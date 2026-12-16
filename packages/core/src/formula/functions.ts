@@ -1,13 +1,12 @@
 import {
-  FormulaError,
   type DateRangeValue,
   type EvaluationContext,
+  FormulaError,
   type FormulaValue,
-  type PageValue,
-  type PersonValue,
   isDateRangeValue,
   isPageValue,
   isPersonValue,
+  type PageValue,
 } from "./types";
 
 export interface FunctionRuntime {
@@ -154,7 +153,20 @@ export function isBuiltinFunction(name: string): boolean {
   return name in BUILTIN_FUNCTIONS || LAZY_FUNCTIONS.has(name);
 }
 
-export const LAZY_FUNCTIONS = new Set(["if", "ifs", "and", "or", "let", "lets", "filter", "some", "every", "find", "findIndex", "map"]);
+export const LAZY_FUNCTIONS = new Set([
+  "if",
+  "ifs",
+  "and",
+  "or",
+  "let",
+  "lets",
+  "filter",
+  "some",
+  "every",
+  "find",
+  "findIndex",
+  "map",
+]);
 
 export function expectNumber(value: FormulaValue, label = "valor"): number {
   if (value === null) throw new FormulaError("E_EMPTY", `${label} está vazio`);
@@ -271,14 +283,7 @@ export function zonedTimeToUtc(
   parts: Pick<ZonedDateParts, "year" | "month" | "day"> & Partial<Pick<ZonedDateParts, "hour" | "minute" | "second">>,
   timezone: string,
 ): Date {
-  const guess = Date.UTC(
-    parts.year,
-    parts.month - 1,
-    parts.day,
-    parts.hour ?? 0,
-    parts.minute ?? 0,
-    parts.second ?? 0,
-  );
+  const guess = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour ?? 0, parts.minute ?? 0, parts.second ?? 0);
   const firstOffset = timezoneOffsetMs(new Date(guess), timezone);
   const adjusted = guess - firstOffset;
   const secondOffset = timezoneOffsetMs(new Date(adjusted), timezone);
@@ -288,9 +293,7 @@ export function zonedTimeToUtc(
 export function parseDateString(raw: string, timezone: string): Date {
   const text = raw.trim();
   const match =
-    /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?)?(Z|[+-]\d{2}:?\d{2})?$/.exec(
-      text,
-    );
+    /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?)?(Z|[+-]\d{2}:?\d{2})?$/.exec(text);
   if (!match) {
     const parsed = Date.parse(text);
     if (Number.isNaN(parsed)) throw new FormulaError("E_TYPE", `Data inválida: "${raw}"`);
@@ -326,7 +329,7 @@ function addCalendarMonths(date: Date, monthsToAdd: number, timezone: string): D
   const parts = zonedParts(date, timezone);
   const totalMonths = parts.year * 12 + (parts.month - 1) + monthsToAdd;
   const year = Math.floor(totalMonths / 12);
-  const month = ((totalMonths % 12) + 12) % 12 + 1;
+  const month = (((totalMonths % 12) + 12) % 12) + 1;
   const day = Math.min(parts.day, daysInMonth(year, month));
   return zonedTimeToUtc({ year, month, day, hour: parts.hour, minute: parts.minute, second: parts.second }, timezone);
 }
@@ -397,7 +400,11 @@ function wholeMonthsBetween(start: Date, end: Date, timezone: string): number {
   const a = zonedParts(start, timezone);
   const b = zonedParts(end, timezone);
   let months = (b.year - a.year) * 12 + (b.month - a.month);
-  const endBefore = b.day < a.day || (b.day === a.day && (b.hour < a.hour || (b.hour === a.hour && (b.minute < a.minute || (b.minute === a.minute && b.second < a.second)))));
+  const endBefore =
+    b.day < a.day ||
+    (b.day === a.day &&
+      (b.hour < a.hour ||
+        (b.hour === a.hour && (b.minute < a.minute || (b.minute === a.minute && b.second < a.second)))));
   if (months > 0 && endBefore) months -= 1;
   if (months < 0 && !endBefore) months += 1;
   return months;
@@ -492,7 +499,8 @@ export function formatValue(value: FormulaValue, timezone: string): string {
   if (typeof value === "boolean") return value ? "true" : "false";
   if (value instanceof Date) return formatDateValue(value, "MMMM D, YYYY HH:mm", timezone);
   if (Array.isArray(value)) return value.map((item) => formatValue(item, timezone)).join(", ");
-  if (isDateRangeValue(value)) return `${formatDateValue(value.start, "MMMM D, YYYY", timezone)} → ${formatDateValue(value.end, "MMMM D, YYYY", timezone)}`;
+  if (isDateRangeValue(value))
+    return `${formatDateValue(value.start, "MMMM D, YYYY", timezone)} → ${formatDateValue(value.end, "MMMM D, YYYY", timezone)}`;
   if (isPageValue(value)) return value.title ?? getPagePropertyText(value, "Name") ?? value.id;
   if (isPersonValue(value)) return value.name ?? value.email ?? value.id;
   return "";
@@ -798,7 +806,8 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
   toNumber: (args, runtime) => toNumberValue(args[0] ?? null, runtime.timezone),
   formatNumber: (args) => {
     const value = expectNumber(args[0] ?? null);
-    const format = args[1] === undefined || args[1] === null ? "number" : expectString(args[1], "formato").toLowerCase();
+    const format =
+      args[1] === undefined || args[1] === null ? "number" : expectString(args[1], "formato").toLowerCase();
     const decimals = args[2] === undefined || args[2] === null ? undefined : Math.trunc(expectNumber(args[2], "casas"));
     if (format === "percent" || format === "percentage") {
       return numberFormatter("en-US", {
@@ -807,7 +816,8 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
         maximumFractionDigits: decimals,
       }).format(value);
     }
-    const currency = /^[a-z]{3}$/.test(format) && format !== "usd" ? format.toUpperCase() : format === "usd" ? "USD" : "";
+    const currency =
+      /^[a-z]{3}$/.test(format) && format !== "usd" ? format.toUpperCase() : format === "usd" ? "USD" : "";
     if (currency) {
       return numberFormatter("en-US", {
         style: "currency",
@@ -841,7 +851,10 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
   hour: (args, runtime) => zonedParts(expectDate(args[0] ?? null), runtime.timezone).hour,
   day: (args, runtime) => {
     const date = expectDate(args[0] ?? null);
-    const weekday = new Intl.DateTimeFormat("en-US", { timeZone: runtime.timezone, weekday: "short" }).format(date);
+    const weekday = new Intl.DateTimeFormat("en-US", {
+      timeZone: runtime.timezone,
+      weekday: "short",
+    }).format(date);
     const map: Record<string, number> = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 };
     return map[weekday] ?? 1;
   },
@@ -968,7 +981,8 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
   },
   sort: (args) => {
     const list = expectList(args[0] ?? null);
-    const direction = args[1] === undefined || args[1] === null ? "ascending" : expectString(args[1], "direção").toLowerCase();
+    const direction =
+      args[1] === undefined || args[1] === null ? "ascending" : expectString(args[1], "direção").toLowerCase();
     const sorted = [...list].sort((a, b) => compareValues(a, b));
     if (direction === "descending" || direction === "desc") sorted.reverse();
     return sorted;

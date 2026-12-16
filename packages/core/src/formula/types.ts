@@ -39,15 +39,7 @@ export interface DateRangeValue {
 }
 
 export type FormulaValue =
-  | number
-  | string
-  | boolean
-  | null
-  | Date
-  | PageValue
-  | PersonValue
-  | DateRangeValue
-  | FormulaValue[];
+  number | string | boolean | null | Date | PageValue | PersonValue | DateRangeValue | FormulaValue[];
 
 export interface FormulaErrorInfo {
   code: FormulaErrorCode;
@@ -91,9 +83,7 @@ export interface EvaluationContext {
   lambdaDepth?: number;
 }
 
-export type EvaluateResult =
-  | { ok: true; value: FormulaValue }
-  | { ok: false; error: FormulaErrorInfo };
+export type EvaluateResult = { ok: true; value: FormulaValue } | { ok: false; error: FormulaErrorInfo };
 
 export const MAX_FORMULA_LENGTH = 10_000;
 export const DEFAULT_MAX_DEPTH = 15;
@@ -101,15 +91,33 @@ export const DEFAULT_MAX_RELATION_HOPS = 2;
 export const DEFAULT_MAX_DATA_SOURCES = 10;
 
 export function isPageValue(value: FormulaValue): value is PageValue {
-  return typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Date) && value.kind === "page";
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    !(value instanceof Date) &&
+    value.kind === "page"
+  );
 }
 
 export function isPersonValue(value: FormulaValue): value is PersonValue {
-  return typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Date) && value.kind === "person";
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    !(value instanceof Date) &&
+    value.kind === "person"
+  );
 }
 
 export function isDateRangeValue(value: FormulaValue): value is DateRangeValue {
-  return typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Date) && value.kind === "date_range";
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    !(value instanceof Date) &&
+    value.kind === "date_range"
+  );
 }
 
 export function normalizeUnknownValue(raw: unknown): FormulaValue {

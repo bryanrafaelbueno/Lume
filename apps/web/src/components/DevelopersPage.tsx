@@ -1,0 +1,906 @@
+import { useCallback, useEffect, useState } from "react";
+import { api } from "../api";
+import { formatDate } from "../i18n";
+import { EmptyState, errorMessage, useToast } from "./ui";
+
+const TABS = [
+  ["tokens", "Tokens & API"],
+  ["webhooks", "Webhooks"],
+  ["oauth", "OAuth 2.1"],
+  ["workers", "Workers"],
+  ["custom", "Custom Blocks"],
+  ["jobs", "Jobs"],
+  ["docs", "OpenAPI · SDK · CLI · MCP"],
+] as const;
+const CAPS = [
+  "read_content",
+  "insert_content",
+  "update_content",
+  "read_comments",
+  "insert_comments",
+  "read_user_info_with_email",
+  "read_user_info_without_email",
+  "view_agents",
+  "edit_agents",
+];
+
+export function DevelopersPage(props: { workspaceId: string }) {
+  const [tab, setTab] = useState("tokens");
+  return (
+    <div className="page-container">
+      <div className="page-header">
+        <div>
+          <h1>Plataforma de desenvolvedores</h1>
+          <p className="page-subtitle">
+            API REST /v1, OAuth 2.1 + PKCE, webhooks assinados, Workers, Custom Blocks, MCP e ferramentas.
+          </p>
+        </div>
+      </div>
+      <div className="tabs" role="tablist">
+        {TABS.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            className={`tab${tab === id ? " active" : ""}`}
+            onClick={() => setTab(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab === "tokens" ? <TokensTab workspaceId={props.workspaceId} /> : null}
+      {tab === "webhooks" ? <WebhooksTab workspaceId={props.workspaceId} /> : null}
+      {tab === "oauth" ? <OAuthTab /> : null}
+      {tab === "workers" ? <WorkersTab workspaceId={props.workspaceId} /> : null}
+      {tab === "custom" ? <CustomBlocksTab workspaceId={props.workspaceId} /> : null}
+      {tab === "jobs" ? <JobsTab workspaceId={props.workspaceId} /> : null}
+      {tab === "docs" ? <DocsTab /> : null}
+    </div>
+  );
+}
+
+function TokensTab(props: { workspaceId: string }) {
+  const { notify } = useToast();
+  const [tokens, setTokens] = useState<
+    Array<{
+      id: string;
+      name: string;
+      kind: string;
+      workspaceId: string | null;
+      prefix: string;
+      capabilities: string[];
+      createdAt: string;
+      lastUsedAt: string | null;
+      revokedAt: string | null;
+    }>
+  >([]);
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState("pat");
+  const [capabilities, setCapabilities] = useState<string[]>(["read_content", "insert_content", "update_content"]);
+  const [created, setCreated] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    setTokens((await api.get<{ tokens: typeof tokens }>("/api/tokens")).tokens);
+  }, []);
+  useEffect(() => {
+    void load().catch(() => undefined);
+  }, [load]);
+  return (
+    <div className="stack">
+      <section className="card">
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Novo token de API</h2>
+        <div className="row" style={{ marginBottom: 8 }}>
+          <input
+            className="input"
+            style={{ maxWidth: 240 }}
+            placeholder="Nome do token"
+            aria-label="Nome do token"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+          <select
+            className="select"
+            style={{ width: "auto" }}
+            aria-label="Tipo de token"
+            value={kind}
+            onChange={(event) => setKind(event.target.value)}
+          >
+            <option value="pat">PAT (age como o usuário)</option>
+            <option value="internal">Internal connection (ACL por conexão)</option>
+            <option value="service">Service token</option>
+            <option value="mcp">MCP</option>
+          </select>
+        </div>
+        <div className="row" style={{ marginBottom: 8 }}>
+          {CAPS.map((cap) => (
+            <label key={cap} className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={capabilities.includes(cap)}
+                onChange={(event) =>
+                  setCapabilities((current) =>
+                    event.target.checked ? [...current, cap] : current.filter((item) => item !== cap),
+                  )
+                }
+              />{" "}
+              {cap}
+            </label>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={!name.trim() || capabilities.length === 0}
+          onClick={async () => {
+            try {
+              const result = await api.post<{ token: string }>("/api/tokens", {
+                name,
+                kind,
+                workspaceId: props.workspaceId,
+                capabilities,
+              });
+              setCreated(result.token);
+              setName("");
+              await load();
+              notify("Token criado; copie agora.");
+            } catch (caught) {
+              notify(errorMessage(caught), "error");
+            }
+          }}
+        >
+          Criar token
+        </button>
+        {created ? (
+          <div className="banner" style={{ marginTop: 10 }}>
+            Token (exibido uma única vez): <code className="code-block">{created}</code>
+          </div>
+        ) : null}
+        <p className="small" style={{ marginTop: 8 }}>
+          Exemplo:{" "}
+          <code>
+            curl -H "Authorization: Bearer SEU_TOKEN" -H "Notion-Version: 2026-12-01" {window.location.origin}
+            /v1/users/me
+          </code>
+        </p>
+      </section>
+      <section className="card">
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Meus tokens</h2>
+        {tokens.length === 0 ? (
+          <p className="small">Nenhum token.</p>
+        ) : (
+          tokens.map((token) => (
+            <div key={token.id} className="item-row">
+              <div style={{ flex: 1 }}>
+                <strong>{token.name}</strong> <span className="badge badge-muted">{token.kind}</span>{" "}
+                <span className="small">{token.prefix}…</span>
+                <div className="small">
+                  {token.capabilities.join(", ")} · criado {formatDate(token.createdAt)}
+                  {token.lastUsedAt ? ` · usado ${formatDate(token.lastUsedAt)}` : ""}
+                  {token.revokedAt ? " · revogado" : ""}
+                </div>
+              </div>
+              {!token.revokedAt ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  onClick={async () => {
+                    await api.delete(`/api/tokens/${token.id}`);
+                    await load();
+                  }}
+                >
+                  Revogar
+                </button>
+              ) : null}
+            </div>
+          ))
+        )}
+      </section>
+    </div>
+  );
+}
+
+function WebhooksTab(props: { workspaceId: string }) {
+  const { notify } = useToast();
+  const [hooks, setHooks] = useState<
+    Array<{
+      id: string;
+      url: string;
+      events: string[];
+      description: string;
+      active: boolean;
+      createdAt: string;
+      lastTriggeredAt: string | null;
+    }>
+  >([]);
+  const [catalog, setCatalog] = useState<string[]>([]);
+  const [url, setUrl] = useState("");
+  const [events, setEvents] = useState<string[]>([]);
+  const [description, setDescription] = useState("");
+  const [secret, setSecret] = useState<string | null>(null);
+  const [deliveries, setDeliveries] = useState<
+    Record<
+      string,
+      Array<{
+        id: string;
+        eventType: string;
+        status: string;
+        attempts: number;
+        lastStatusCode: number | null;
+        lastError: string | null;
+        createdAt: string;
+      }>
+    >
+  >({});
+  const load = useCallback(async () => {
+    const [hooksResult, eventsResult] = await Promise.all([
+      api.get<{ webhooks: typeof hooks }>(`/api/workspaces/${props.workspaceId}/webhooks`),
+      api.get<{ events: string[] }>(`/api/workspaces/${props.workspaceId}/webhooks/events`),
+    ]);
+    setHooks(hooksResult.webhooks);
+    setCatalog(eventsResult.events);
+  }, [props.workspaceId]);
+  useEffect(() => {
+    void load().catch((caught) => notify(errorMessage(caught), "error"));
+  }, [load, notify]);
+  async function loadDeliveries(id: string) {
+    try {
+      const result = await api.get<{ deliveries: (typeof deliveries)[string] }>(
+        `/api/workspaces/${props.workspaceId}/webhooks/${id}/deliveries`,
+      );
+      setDeliveries({ ...deliveries, [id]: result.deliveries });
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+  return (
+    <div className="stack">
+      <section className="card">
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Novo webhook</h2>
+        <div className="field">
+          <label className="label" htmlFor="wh-url">
+            URL de destino (https)
+          </label>
+          <input
+            id="wh-url"
+            className="input"
+            placeholder="https://hooks.example.com/lume"
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+          />
+        </div>
+        <div className="field">
+          <label className="label" htmlFor="wh-desc">
+            Descrição
+          </label>
+          <input
+            id="wh-desc"
+            className="input"
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+        </div>
+        <div className="field">
+          <span className="label">Eventos (nenhum selecionado = todos)</span>
+          <div
+            className="row"
+            style={{
+              maxHeight: 160,
+              overflowY: "auto",
+              border: "1px solid var(--color-border-subtle)",
+              borderRadius: 8,
+              padding: 8,
+            }}
+          >
+            {catalog.map((event) => (
+              <label key={event} className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={events.includes(event)}
+                  onChange={(changeEvent) =>
+                    setEvents((current) =>
+                      changeEvent.target.checked ? [...current, event] : current.filter((item) => item !== event),
+                    )
+                  }
+                />{" "}
+                {event}
+              </label>
+            ))}
+          </div>
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={!url.trim()}
+          onClick={async () => {
+            try {
+              const result = await api.post<{ webhook: { id: string }; secret: string }>(
+                `/api/workspaces/${props.workspaceId}/webhooks`,
+                { url, events, description },
+              );
+              setSecret(result.secret);
+              setUrl("");
+              setEvents([]);
+              setDescription("");
+              await load();
+              notify("Webhook criado; guarde o secret.");
+            } catch (caught) {
+              notify(errorMessage(caught), "error");
+            }
+          }}
+        >
+          Criar webhook
+        </button>
+        {secret ? (
+          <div className="banner" style={{ marginTop: 10 }}>
+            Secret (exibido uma vez): <code>{secret}</code>
+          </div>
+        ) : null}
+        <p className="small" style={{ marginTop: 8 }}>
+          Assinatura:{" "}
+          <code>x-lume-signature: sha256=hex(HMAC_SHA256(secret, "&lt;timestamp&gt;.&lt;rawBody&gt;"))</code>, timestamp
+          em <code>x-lume-timestamp</code>. Retries com backoff exponencial e DLQ após 8 tentativas.
+        </p>
+      </section>
+      <section className="card">
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Webhooks configurados</h2>
+        {hooks.length === 0 ? (
+          <EmptyState title="Nenhum webhook" />
+        ) : (
+          hooks.map((hook) => (
+            <div key={hook.id} className="panel" style={{ marginBottom: 8 }}>
+              <div className="row-between">
+                <div>
+                  <strong>{hook.url}</strong>
+                  <div className="small">
+                    {hook.description || "Sem descrição"} ·{" "}
+                    {hook.events.length ? hook.events.join(", ") : "todos os eventos"} ·{" "}
+                    <span className={`badge ${hook.active ? "badge-success" : "badge-muted"}`}>
+                      {hook.active ? "ativo" : "inativo"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div className="row" style={{ marginTop: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={async () => {
+                    try {
+                      await api.post(`/api/workspaces/${props.workspaceId}/webhooks/${hook.id}/test`, {});
+                      notify("Entrega de teste enfileirada.");
+                    } catch (caught) {
+                      notify(errorMessage(caught), "error");
+                    }
+                  }}
+                >
+                  Enviar teste
+                </button>
+                <button type="button" className="btn btn-sm" onClick={() => void loadDeliveries(hook.id)}>
+                  Entregas
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={async () => {
+                    try {
+                      const result = await api.post<{ secret: string }>(
+                        `/api/workspaces/${props.workspaceId}/webhooks/${hook.id}/rotate-secret`,
+                        {},
+                      );
+                      setSecret(result.secret);
+                      notify("Secret rotacionado.");
+                    } catch (caught) {
+                      notify(errorMessage(caught), "error");
+                    }
+                  }}
+                >
+                  Rotacionar secret
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={async () => {
+                    await api.patch(`/api/workspaces/${props.workspaceId}/webhooks/${hook.id}`, {
+                      active: !hook.active,
+                    });
+                    await load();
+                  }}
+                >
+                  {hook.active ? "Desativar" : "Ativar"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  onClick={async () => {
+                    if (!window.confirm("Excluir webhook?")) return;
+                    await api.delete(`/api/workspaces/${props.workspaceId}/webhooks/${hook.id}`);
+                    await load();
+                  }}
+                >
+                  Excluir
+                </button>
+              </div>
+              {(deliveries[hook.id] ?? []).length > 0 ? (
+                <div style={{ marginTop: 8 }}>
+                  {deliveries[hook.id]!.map((delivery) => (
+                    <div key={delivery.id} className="small">
+                      {formatDate(delivery.createdAt)} · {delivery.eventType} ·{" "}
+                      <span
+                        className={`badge ${delivery.status === "delivered" ? "badge-success" : delivery.status === "dlq" ? "badge-danger" : "badge-warning"}`}
+                      >
+                        {delivery.status}
+                      </span>{" "}
+                      tentativas {delivery.attempts} · HTTP {delivery.lastStatusCode ?? "—"} {delivery.lastError ?? ""}{" "}
+                      {delivery.status !== "delivered" ? (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          onClick={async () => {
+                            await api.post(
+                              `/api/workspaces/${props.workspaceId}/webhooks/deliveries/${delivery.id}/replay`,
+                              {},
+                            );
+                            await loadDeliveries(hook.id);
+                          }}
+                        >
+                          Replay
+                        </button>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ))
+        )}
+      </section>
+    </div>
+  );
+}
+
+function OAuthTab() {
+  const { notify } = useToast();
+  const [clients, setClients] = useState<
+    Array<{
+      id: string;
+      name: string;
+      clientId: string;
+      redirectUris: string[];
+      scopes: string[];
+      revokedAt: string | null;
+    }>
+  >([]);
+  const [name, setName] = useState("");
+  const [redirectUris, setRedirectUris] = useState("");
+  const [scopes, setScopes] = useState<string[]>(["read_content"]);
+  const [created, setCreated] = useState<{ clientId: string; clientSecret: string } | null>(null);
+  const load = useCallback(async () => {
+    setClients((await api.get<{ clients: typeof clients }>("/api/oauth/clients")).clients);
+  }, []);
+  useEffect(() => {
+    void load().catch(() => undefined);
+  }, [load]);
+  const authorizeExample = created
+    ? `${window.location.origin}/v1/oauth/authorize?client_id=${created.clientId}&redirect_uri=${encodeURIComponent(redirectUris.split(/[\s,]+/)[0] ?? "https://example.com/callback")}&response_type=code&code_challenge=CHALLENGE_S256&code_challenge_method=S256&scope=${encodeURIComponent(scopes.join(" "))}&workspace_id=${window.localStorage.getItem("lume_workspace_id") ?? ""}`
+    : "";
+  return (
+    <div className="stack">
+      <section className="card">
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Novo cliente OAuth 2.1 (PKCE obrigatório)</h2>
+        <div className="field">
+          <label className="label" htmlFor="oa-name">
+            Nome
+          </label>
+          <input id="oa-name" className="input" value={name} onChange={(event) => setName(event.target.value)} />
+        </div>
+        <div className="field">
+          <label className="label" htmlFor="oa-redirect">
+            Redirect URIs (uma por linha)
+          </label>
+          <textarea
+            id="oa-redirect"
+            className="textarea"
+            value={redirectUris}
+            onChange={(event) => setRedirectUris(event.target.value)}
+            placeholder="https://app.exemplo.com/callback"
+          />
+        </div>
+        <div className="field">
+          <span className="label">Escopos</span>
+          <div className="row">
+            {CAPS.slice(0, 5).map((cap) => (
+              <label key={cap} className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={scopes.includes(cap)}
+                  onChange={(event) =>
+                    setScopes((current) =>
+                      event.target.checked ? [...current, cap] : current.filter((item) => item !== cap),
+                    )
+                  }
+                />{" "}
+                {cap}
+              </label>
+            ))}
+          </div>
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={!name.trim() || !redirectUris.trim() || scopes.length === 0}
+          onClick={async () => {
+            try {
+              const result = await api.post<{ client: { clientId: string; clientSecret: string } }>(
+                "/api/oauth/clients",
+                { name, redirectUris: redirectUris.split(/[\s,]+/).filter(Boolean), scopes },
+              );
+              setCreated(result.client);
+              setName("");
+              setRedirectUris("");
+              await load();
+              notify("Cliente OAuth criado.");
+            } catch (caught) {
+              notify(errorMessage(caught), "error");
+            }
+          }}
+        >
+          Criar cliente
+        </button>
+        {created ? (
+          <div className="banner" style={{ marginTop: 10 }}>
+            client_id: <code>{created.clientId}</code>
+            <br />
+            client_secret (uma vez): <code>{created.clientSecret}</code>
+            <br />
+            <span className="small">Authorize: {authorizeExample}</span>
+          </div>
+        ) : null}
+        <p className="small" style={{ marginTop: 8 }}>
+          Endpoints: <code>/v1/oauth/authorize</code>, <code>/v1/oauth/token</code> (authorization_code + PKCE S256 e
+          refresh_token), <code>/v1/oauth/introspect</code>, <code>/v1/oauth/revoke</code>.
+        </p>
+      </section>
+      <section className="card">
+        {clients.length === 0 ? (
+          <EmptyState title="Nenhum cliente OAuth" />
+        ) : (
+          clients.map((client) => (
+            <div key={client.id} className="item-row">
+              <div style={{ flex: 1 }}>
+                <strong>{client.name}</strong>
+                <div className="small">
+                  client_id: <code>{client.clientId}</code> · redirects: {client.redirectUris.join(", ")} · escopos:{" "}
+                  {client.scopes.join(", ")}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm btn-danger"
+                disabled={Boolean(client.revokedAt)}
+                onClick={async () => {
+                  await api.delete(`/api/oauth/clients/${client.id}`);
+                  await load();
+                }}
+              >
+                Revogar
+              </button>
+            </div>
+          ))
+        )}
+      </section>
+    </div>
+  );
+}
+
+function WorkersTab(props: { workspaceId: string }) {
+  const { notify } = useToast();
+  const [workers, setWorkers] = useState<
+    Array<{ id: string; name: string; code: string; triggers: string[]; enabled: boolean }>
+  >([]);
+  const [name, setName] = useState("");
+  const [code, setCode] = useState(
+    "const items = input.items || [];\nreturn { total: items.reduce((a, b) => a + b, 0) };",
+  );
+  const [runInput, setRunInput] = useState('{"items":[1,2,3]}');
+  const [output, setOutput] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    setWorkers((await api.get<{ workers: typeof workers }>(`/api/workspaces/${props.workspaceId}/workers`)).workers);
+  }, [props.workspaceId]);
+  useEffect(() => {
+    void load().catch(() => undefined);
+  }, [load]);
+  return (
+    <div className="stack">
+      <section className="card">
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Novo Worker (sandbox JS com timeout de 500 ms)</h2>
+        <div className="field">
+          <label className="label" htmlFor="wrk-name">
+            Nome
+          </label>
+          <input id="wrk-name" className="input" value={name} onChange={(event) => setName(event.target.value)} />
+        </div>
+        <div className="field">
+          <label className="label" htmlFor="wrk-code">
+            Código (corpo da função; `input` disponível; use `return`)
+          </label>
+          <textarea
+            id="wrk-code"
+            className="textarea"
+            style={{ fontFamily: "var(--font-mono)" }}
+            rows={6}
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+          />
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={!name.trim() || !code.trim()}
+          onClick={async () => {
+            try {
+              await api.post(`/api/workspaces/${props.workspaceId}/workers`, { name, code });
+              setName("");
+              await load();
+              notify("Worker criado.");
+            } catch (caught) {
+              notify(errorMessage(caught), "error");
+            }
+          }}
+        >
+          Criar worker
+        </button>
+      </section>
+      <section className="card">
+        {workers.length === 0 ? (
+          <p className="small">Nenhum worker.</p>
+        ) : (
+          workers.map((worker) => (
+            <div key={worker.id} className="panel" style={{ marginBottom: 8 }}>
+              <div className="row-between">
+                <strong>{worker.name}</strong>
+                <span className={`badge ${worker.enabled ? "badge-success" : "badge-muted"}`}>
+                  {worker.enabled ? "ativo" : "pausado"}
+                </span>
+              </div>
+              <pre className="code-block" style={{ marginTop: 6 }}>
+                {worker.code}
+              </pre>
+              <div className="row" style={{ marginTop: 6 }}>
+                <input
+                  className="input"
+                  style={{ flex: 1 }}
+                  aria-label="Input JSON do worker"
+                  value={runInput}
+                  onChange={(event) => setRunInput(event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={async () => {
+                    try {
+                      const parsed = JSON.parse(runInput) as unknown;
+                      const result = await api.post<{
+                        output: unknown;
+                        logs: string[];
+                        durationMs: number;
+                      }>(`/api/workspaces/${props.workspaceId}/workers/${worker.id}/run`, {
+                        input: parsed,
+                      });
+                      setOutput(
+                        JSON.stringify(
+                          {
+                            output: result.output,
+                            logs: result.logs,
+                            durationMs: result.durationMs,
+                          },
+                          null,
+                          2,
+                        ),
+                      );
+                    } catch (caught) {
+                      notify(errorMessage(caught), "error");
+                    }
+                  }}
+                >
+                  Executar
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+        {output ? <pre className="code-block">{output}</pre> : null}
+      </section>
+    </div>
+  );
+}
+
+function CustomBlocksTab(props: { workspaceId: string }) {
+  const { notify } = useToast();
+  const [blocks, setBlocks] = useState<
+    Array<{ id: string; name: string; code: string; manifest: Record<string, unknown> }>
+  >([]);
+  const [name, setName] = useState("");
+  const [code, setCode] = useState(
+    '<style>body{font-family:system-ui;padding:12px;margin:0;background:#E8EEFF;color:#1A3FA8;border-radius:8px}</style><strong>{{props.title}}</strong><p>Contador: <span id="c">0</span></p><button onclick="document.getElementById(\'c\').textContent=++window.n||(window.n=1)">+1</button>',
+  );
+  const load = useCallback(async () => {
+    setBlocks(
+      (await api.get<{ customBlocks: typeof blocks }>(`/api/workspaces/${props.workspaceId}/custom-blocks`))
+        .customBlocks,
+    );
+  }, [props.workspaceId]);
+  useEffect(() => {
+    void load().catch(() => undefined);
+  }, [load]);
+  return (
+    <div className="stack">
+      <div className="banner">
+        Custom Blocks rodam em iframe sandboxed (allow-scripts, sem same-origin), sem scripts externos e sem acesso ao
+        host. Use bloco <code>custom_block</code> com content <code>{'{"customBlockId":"…","props":{…}}'}</code> via API
+        ou inserção no editor.
+      </div>
+      <section className="card">
+        <div className="field">
+          <label className="label" htmlFor="cb-name">
+            Nome
+          </label>
+          <input id="cb-name" className="input" value={name} onChange={(event) => setName(event.target.value)} />
+        </div>
+        <div className="field">
+          <label className="label" htmlFor="cb-code">
+            HTML/CSS/JS
+          </label>
+          <textarea
+            id="cb-code"
+            className="textarea"
+            style={{ fontFamily: "var(--font-mono)" }}
+            rows={6}
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+          />
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={!name.trim() || !code.trim()}
+          onClick={async () => {
+            try {
+              await api.post(`/api/workspaces/${props.workspaceId}/custom-blocks`, {
+                name,
+                code,
+                manifest: { props: [{ name: "title", type: "string", default: "Olá" }] },
+              });
+              setName("");
+              await load();
+              notify("Custom block criado.");
+            } catch (caught) {
+              notify(errorMessage(caught), "error");
+            }
+          }}
+        >
+          Criar custom block
+        </button>
+      </section>
+      <section className="card">
+        {blocks.length === 0 ? (
+          <p className="small">Nenhum custom block.</p>
+        ) : (
+          blocks.map((block) => (
+            <div key={block.id} className="panel" style={{ marginBottom: 8 }}>
+              <div className="row-between">
+                <strong>{block.name}</strong>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  onClick={async () => {
+                    await api.delete(`/api/workspaces/${props.workspaceId}/custom-blocks/${block.id}`);
+                    await load();
+                  }}
+                >
+                  Excluir
+                </button>
+              </div>
+              <div className="small">
+                ID: <code>{block.id}</code>
+              </div>
+              <iframe
+                title={`Prévia ${block.name}`}
+                sandbox="allow-scripts"
+                srcDoc={block.code.replace(/\{\{\s*props\.title\s*\}\}/g, "Olá")}
+                style={{
+                  width: "100%",
+                  minHeight: 120,
+                  border: "1px solid var(--color-border-subtle)",
+                  borderRadius: 8,
+                  marginTop: 6,
+                }}
+              />
+            </div>
+          ))
+        )}
+      </section>
+    </div>
+  );
+}
+
+function JobsTab(props: { workspaceId: string }) {
+  const [jobs, setJobs] = useState<
+    Array<{
+      id: string;
+      type: string;
+      status: string;
+      attempts: number;
+      error: string | null;
+      createdAt: string;
+      result: Record<string, unknown> | null;
+    }>
+  >([]);
+  useEffect(() => {
+    api
+      .get<{ jobs: typeof jobs }>(`/api/workspaces/${props.workspaceId}/jobs`)
+      .then((result) => setJobs(result.jobs))
+      .catch(() => undefined);
+  }, [props.workspaceId]);
+  return (
+    <section className="card">
+      <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Jobs assíncronos</h2>
+      {jobs.length === 0 ? (
+        <p className="small">Nenhum job registrado. Importações, exportações e reindexações aparecem aqui.</p>
+      ) : (
+        jobs.map((job) => (
+          <div key={job.id} className="item-row">
+            <div style={{ flex: 1 }}>
+              <strong>{job.type}</strong>{" "}
+              <span
+                className={`badge ${job.status === "done" ? "badge-success" : job.status === "failed" ? "badge-danger" : "badge-warning"}`}
+              >
+                {job.status}
+              </span>
+              <div className="small">
+                {formatDate(job.createdAt)} · tentativas {job.attempts} {job.error ? `· ${job.error}` : ""}
+              </div>
+            </div>
+          </div>
+        ))
+      )}
+    </section>
+  );
+}
+
+function DocsTab() {
+  return (
+    <div className="stack">
+      <section className="card">
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>OpenAPI 3.1</h2>
+        <p className="small">
+          Especificação completa da API independente e compatível:{" "}
+          <a href="/openapi.yaml" target="_blank" rel="noopener noreferrer">
+            /openapi.yaml
+          </a>
+          . Headers: <code>Authorization: Bearer …</code>, <code>Notion-Version: 2026-12-01</code> (também 2026-03-11,
+          2025-09-03), <code>Idempotency-Key</code>, <code>If-Match</code>.
+        </p>
+      </section>
+      <section className="card">
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>SDK TypeScript e CLI</h2>
+        <pre className="code-block">{`# SDK (@lume/sdk)\nimport { LumeClient } from "@lume/sdk";\nconst lume = new LumeClient({ token: process.env.LUME_TOKEN, baseUrl: "${window.location.origin}" });\nconst me = await lume.users.me();\nawait lume.pages.create({ parent: { type: "page_id", page_id: "…" }, title: "Olá" });\n\n# CLI (@lume/cli)\nlume pages list --workspace <id>\nlume pages create --title "Minha página" --parent <pageId>\nlume search "roadmap"\nlume export <pageId> --format markdown > pagina.md`}</pre>
+      </section>
+      <section className="card">
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>MCP (Streamable HTTP)</h2>
+        <p className="small">
+          POST <code>{window.location.origin}/mcp</code> com JSON-RPC 2.0 (<code>initialize</code>,{" "}
+          <code>tools/list</code>, <code>tools/call</code>) e Bearer token de workspace. Escritas exigem{" "}
+          <code>confirm: true</code>.
+        </p>
+      </section>
+      <section className="card">
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Web Clipper</h2>
+        <p className="small">
+          Extensão em <code>apps/clipper</code>: configure a URL da instância e um token PAT com{" "}
+          <code>insert_content</code>; o recorte usa <code>POST /api/workspaces/:wid/clipper/clip</code>.
+        </p>
+      </section>
+    </div>
+  );
+}

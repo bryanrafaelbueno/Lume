@@ -1,10 +1,10 @@
 import {
-  blockToPlainText,
-  plainText,
-  validateBlock,
-  generateFractionalIndex,
   type BlockType,
+  blockToPlainText,
+  generateFractionalIndex,
+  plainText,
   type RichTextSpan,
+  validateBlock,
 } from "@lume/core";
 import type { DbClient } from "../db/client";
 import type { PageRow } from "../lib/access";
@@ -61,7 +61,11 @@ export async function nextPositionInSet(
   return generateFractionalIndex(result.rows[0]?.position ?? null, null);
 }
 
-export function validateBlockPayload(input: { type: string; content?: Record<string, unknown>; richText?: RichTextSpan[] }): void {
+export function validateBlockPayload(input: {
+  type: string;
+  content?: Record<string, unknown>;
+  richText?: RichTextSpan[];
+}): void {
   const blockErrors = validateBlock({
     type: input.type,
     ...(input.content ? { content: input.content } : {}),
@@ -116,12 +120,14 @@ export function buildBlockTree(rows: readonly BlockRow[]): BlockNode[] {
 export function blocksToSearchContent(rows: readonly BlockRow[]): string {
   const parts: string[] = [];
   for (const row of rows) {
-    const text = plainText(row.rich_text) || blockToPlainText({
-      id: row.id,
-      type: row.type as BlockType,
-      content: row.content,
-      richText: row.rich_text,
-    });
+    const text =
+      plainText(row.rich_text) ||
+      blockToPlainText({
+        id: row.id,
+        type: row.type as BlockType,
+        content: row.content,
+        richText: row.rich_text,
+      });
     if (text) parts.push(text);
     if (row.type === "code" && typeof row.content.code === "string") parts.push(row.content.code);
     if (row.type === "equation" && typeof row.content.expression === "string") parts.push(row.content.expression);
@@ -135,19 +141,35 @@ export async function snapshotPage(
   userId: string | null,
   label?: string,
 ): Promise<number> {
-  const latest = await db.query<{ max: number | null }>("SELECT max(version) AS max FROM page_versions WHERE page_id = $1", [page.id]);
+  const latest = await db.query<{ max: number | null }>(
+    "SELECT max(version) AS max FROM page_versions WHERE page_id = $1",
+    [page.id],
+  );
   const version = (latest.rows[0]?.max ?? 0) + 1;
   const blocks = await listBlocksFlat(db, page.id, false);
   await db.query(
     `INSERT INTO page_versions (id, workspace_id, page_id, version, title, blocks, layout, label, created_by)
      VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9)`,
-    [newId("ver"), page.workspace_id, page.id, version, page.title, JSON.stringify(blocks), JSON.stringify(page.layout ?? {}), label ?? null, userId],
+    [
+      newId("ver"),
+      page.workspace_id,
+      page.id,
+      version,
+      page.title,
+      JSON.stringify(blocks),
+      JSON.stringify(page.layout ?? {}),
+      label ?? null,
+      userId,
+    ],
   );
   return version;
 }
 
 export async function maybeSnapshotPage(db: DbClient, page: PageRow, userId: string | null): Promise<void> {
-  const latest = await db.query<{ created_at: string | null }>("SELECT max(created_at) AS created_at FROM page_versions WHERE page_id = $1", [page.id]);
+  const latest = await db.query<{ created_at: string | null }>(
+    "SELECT max(created_at) AS created_at FROM page_versions WHERE page_id = $1",
+    [page.id],
+  );
   const last = latest.rows[0]?.created_at;
   if (!last || Date.now() - new Date(last).getTime() > 60_000) {
     await snapshotPage(db, page, userId, "autosave");
@@ -165,7 +187,12 @@ export async function rebuildPageDerivedData(db: DbClient, page: PageRow): Promi
     parentId: page.parent_id,
     title: page.title || "Sem título",
     content,
-    metadata: { pageId: page.id, parentId: page.parent_id, icon: page.icon, inTrash: page.in_trash },
+    metadata: {
+      pageId: page.id,
+      parentId: page.parent_id,
+      icon: page.icon,
+      inTrash: page.in_trash,
+    },
   });
 
   // Backlinks: explicit links/mentions and [[Title]] wiki links.
@@ -185,13 +212,19 @@ export async function rebuildPageDerivedData(db: DbClient, page: PageRow): Promi
     }
   }
   for (const title of titleCandidates) {
-    const found = await db.query<{ id: string }>("SELECT id FROM pages WHERE workspace_id = $1 AND lower(title) = lower($2) AND deleted_at IS NULL LIMIT 1", [page.workspace_id, title]);
+    const found = await db.query<{ id: string }>(
+      "SELECT id FROM pages WHERE workspace_id = $1 AND lower(title) = lower($2) AND deleted_at IS NULL LIMIT 1",
+      [page.workspace_id, title],
+    );
     if (found.rows[0]) targets.add(found.rows[0].id);
   }
   await db.query("DELETE FROM page_links WHERE source_page_id = $1", [page.id]);
   for (const targetId of targets) {
     if (targetId === page.id) continue;
-    const exists = await db.query("SELECT 1 FROM pages WHERE id = $1 AND workspace_id = $2", [targetId, page.workspace_id]);
+    const exists = await db.query("SELECT 1 FROM pages WHERE id = $1 AND workspace_id = $2", [
+      targetId,
+      page.workspace_id,
+    ]);
     if (!exists.rows[0]) continue;
     await db.query(
       `INSERT INTO page_links (id, workspace_id, source_page_id, target_page_id, block_id)
@@ -211,7 +244,13 @@ export interface CreatePageInput {
   layout?: Record<string, unknown>;
   teamspaceId?: string | null;
   createdBy: string | null;
-  blocks?: Array<{ type: string; content?: Record<string, unknown>; richText?: RichTextSpan[]; parentId?: string | null; position?: string }>;
+  blocks?: Array<{
+    type: string;
+    content?: Record<string, unknown>;
+    richText?: RichTextSpan[];
+    parentId?: string | null;
+    position?: string;
+  }>;
   position?: string;
   aclFullUserId?: string | null;
   isTemplate?: boolean;
@@ -222,9 +261,17 @@ export async function createPage(db: DbClient, input: CreatePageInput): Promise<
   let position = input.position;
   if (!position) {
     if (input.parentType === "page" && input.parentId) {
-      position = await nextPositionInSet(db, "pages", "workspace_id = $1 AND parent_type = 'page' AND parent_id = $2", [input.workspaceId, input.parentId]);
+      position = await nextPositionInSet(db, "pages", "workspace_id = $1 AND parent_type = 'page' AND parent_id = $2", [
+        input.workspaceId,
+        input.parentId,
+      ]);
     } else {
-      position = await nextPositionInSet(db, "pages", "workspace_id = $1 AND parent_id IS NULL AND parent_type = 'workspace'", [input.workspaceId]);
+      position = await nextPositionInSet(
+        db,
+        "pages",
+        "workspace_id = $1 AND parent_id IS NULL AND parent_type = 'workspace'",
+        [input.workspaceId],
+      );
     }
   }
   const result = await db.query<PageRow>(
@@ -254,7 +301,8 @@ export async function createPage(db: DbClient, input: CreatePageInput): Promise<
       [newId("acl"), input.workspaceId, page.id, creatorId],
     );
   }
-  const blocks = input.blocks && input.blocks.length > 0 ? input.blocks : [{ type: "paragraph", content: {}, richText: [] }];
+  const blocks =
+    input.blocks && input.blocks.length > 0 ? input.blocks : [{ type: "paragraph", content: {}, richText: [] }];
   let previousPosition: string | null = null;
   for (const block of blocks) {
     validateBlockPayload(block);
@@ -284,7 +332,13 @@ export async function duplicatePageTree(
   db: DbClient,
   sourcePage: PageRow,
   actorId: string,
-  options: { includeChildren: boolean; destinationParentType?: "workspace" | "page"; destinationParentId?: string | null; teamspaceId?: string | null; titleSuffix?: string },
+  options: {
+    includeChildren: boolean;
+    destinationParentType?: "workspace" | "page";
+    destinationParentId?: string | null;
+    teamspaceId?: string | null;
+    titleSuffix?: string;
+  },
 ): Promise<PageRow> {
   const title = `${sourcePage.title || "Sem título"}${options.titleSuffix ?? " (cópia)"}`.slice(0, 300);
   const copy = await createPage(db, {
@@ -313,7 +367,7 @@ export async function duplicatePageTree(
         newBlockId,
         copy.workspace_id,
         copy.id,
-        block.parent_id ? idMap.get(block.parent_id) ?? null : null,
+        block.parent_id ? (idMap.get(block.parent_id) ?? null) : null,
         block.type,
         JSON.stringify(block.content ?? {}),
         JSON.stringify(block.rich_text ?? []),
@@ -352,7 +406,12 @@ export async function duplicatePageTree(
 export async function updateBlockRow(
   db: DbClient,
   block: BlockRow,
-  patch: { content?: Record<string, unknown>; richText?: RichTextSpan[]; type?: string; archived?: boolean },
+  patch: {
+    content?: Record<string, unknown>;
+    richText?: RichTextSpan[];
+    type?: string;
+    archived?: boolean;
+  },
   actorId: string | null,
 ): Promise<BlockRow> {
   if (block.synced_from_block_id) {
@@ -371,7 +430,10 @@ export async function updateBlockRow(
   const row = updated.rows[0]!;
   // Propagate synced block content to all instances (FUN-026).
   if (block.type === "synced_block" || row.synced_from_block_id === null) {
-    const instances = await db.query<{ id: string }>("SELECT id FROM blocks WHERE synced_from_block_id = $1 AND archived = false", [block.id]);
+    const instances = await db.query<{ id: string }>(
+      "SELECT id FROM blocks WHERE synced_from_block_id = $1 AND archived = false",
+      [block.id],
+    );
     for (const instance of instances.rows) {
       await db.query(
         "UPDATE blocks SET content = $2::jsonb, rich_text = $3::jsonb, version = version + 1, updated_at = now() WHERE id = $1",

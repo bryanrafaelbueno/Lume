@@ -1,6 +1,13 @@
 /** Import/export mapping and validation (FUN-096, FUN-097). */
 
-import { blockToPlainText, isSafeUrl, type BlockRecord, type BlockType, type RichTextSpan, textToRichText } from "./blocks";
+import {
+  type BlockRecord,
+  type BlockType,
+  blockToPlainText,
+  isSafeUrl,
+  type RichTextSpan,
+  textToRichText,
+} from "./blocks";
 
 export interface ParsedBlock {
   type: BlockType;
@@ -88,13 +95,13 @@ export function parseCsv(input: string): CsvParseResult {
 
 export function toCsv(rows: ReadonlyArray<Record<string, unknown>>, columns?: readonly string[]): string {
   const headers = columns ? [...columns] : [...new Set(rows.flatMap((row) => Object.keys(row)))];
-  const escape = (value: unknown): string => {
+  const csvEscape = (value: unknown): string => {
     if (value === null || value === undefined) return "";
     const text = typeof value === "object" ? JSON.stringify(value) : String(value);
     return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
-  const lines = [headers.map(escape).join(",")];
-  for (const row of rows) lines.push(headers.map((header) => escape(row[header])).join(","));
+  const lines = [headers.map(csvEscape).join(",")];
+  for (const row of rows) lines.push(headers.map((header) => csvEscape(row[header])).join(","));
   return `${lines.join("\n")}\n`;
 }
 
@@ -145,29 +152,49 @@ export function markdownToBlocks(markdown: string): ParsedBlock[] {
         index += 1;
       }
       index += 1;
-      blocks.push({ type: "code", richText: textToRichText(code.join("\n")), content: { language, code: code.join("\n") } });
+      blocks.push({
+        type: "code",
+        richText: textToRichText(code.join("\n")),
+        content: { language, code: code.join("\n") },
+      });
       continue;
     }
     if (/^#{1,3}\s+/.test(line)) {
       const level = line.match(/^#+/)?.[0].length ?? 1;
-      const type = (`heading_${level}` as BlockType);
-      blocks.push({ type, richText: parseInlineMarkdown(line.replace(/^#{1,3}\s+/, "")), content: {} });
+      const type = `heading_${level}` as BlockType;
+      blocks.push({
+        type,
+        richText: parseInlineMarkdown(line.replace(/^#{1,3}\s+/, "")),
+        content: {},
+      });
       index += 1;
       continue;
     }
     if (/^[-*+]\s+\[[ xX]\]\s+/.test(line)) {
       const checked = /\[[xX]\]/.test(line);
-      blocks.push({ type: "to_do", richText: parseInlineMarkdown(line.replace(/^[-*+]\s+\[[ xX]\]\s+/, "")), content: { checked } });
+      blocks.push({
+        type: "to_do",
+        richText: parseInlineMarkdown(line.replace(/^[-*+]\s+\[[ xX]\]\s+/, "")),
+        content: { checked },
+      });
       index += 1;
       continue;
     }
     if (/^[-*+]\s+/.test(line)) {
-      blocks.push({ type: "bulleted_list_item", richText: parseInlineMarkdown(line.replace(/^[-*+]\s+/, "")), content: {} });
+      blocks.push({
+        type: "bulleted_list_item",
+        richText: parseInlineMarkdown(line.replace(/^[-*+]\s+/, "")),
+        content: {},
+      });
       index += 1;
       continue;
     }
     if (/^\d+\.\s+/.test(line)) {
-      blocks.push({ type: "numbered_list_item", richText: parseInlineMarkdown(line.replace(/^\d+\.\s+/, "")), content: {} });
+      blocks.push({
+        type: "numbered_list_item",
+        richText: parseInlineMarkdown(line.replace(/^\d+\.\s+/, "")),
+        content: {},
+      });
       index += 1;
       continue;
     }
@@ -200,11 +227,19 @@ export function markdownToBlocks(markdown: string): ParsedBlock[] {
     }
     const paragraph = [line.trim()];
     index += 1;
-    while (index < lines.length && lines[index]!.trim() !== "" && !/^(#{1,3}\s|[-*+]\s|\d+\.\s|>\s|```)/.test(lines[index]!)) {
+    while (
+      index < lines.length &&
+      lines[index]!.trim() !== "" &&
+      !/^(#{1,3}\s|[-*+]\s|\d+\.\s|>\s|```)/.test(lines[index]!)
+    ) {
       paragraph.push(lines[index]!.trim());
       index += 1;
     }
-    blocks.push({ type: "paragraph", richText: parseInlineMarkdown(paragraph.join(" ")), content: {} });
+    blocks.push({
+      type: "paragraph",
+      richText: parseInlineMarkdown(paragraph.join(" ")),
+      content: {},
+    });
   }
   return blocks;
 }
@@ -256,7 +291,9 @@ export function blocksToMarkdown(blocks: readonly (BlockRecord | ParsedBlock)[])
         lines.push("---");
         break;
       case "code":
-        lines.push(`\`\`\`${String(block.content.language ?? "plain text")}\n${String(block.content.code ?? blockToPlainText(block as BlockRecord))}\n\`\`\``);
+        lines.push(
+          `\`\`\`${String(block.content.language ?? "plain text")}\n${String(block.content.code ?? blockToPlainText(block as BlockRecord))}\n\`\`\``,
+        );
         break;
       case "equation":
         lines.push(`$$${String(block.content.expression ?? "")}$$`);
@@ -285,9 +322,7 @@ export function blocksToMarkdown(blocks: readonly (BlockRecord | ParsedBlock)[])
 /** Very small HTML-to-blocks converter for pasted/imported HTML. */
 export function htmlToBlocks(html: string): ParsedBlock[] {
   const blocks: ParsedBlock[] = [];
-  const cleaned = html
-    .replace(/<script[\s\S]*?<\/script>/gi, "")
-    .replace(/<style[\s\S]*?<\/style>/gi, "");
+  const cleaned = html.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<style[\s\S]*?<\/style>/gi, "");
   const tokenPattern = /<(h[1-6]|p|li|blockquote|pre|hr)[^>]*>([\s\S]*?)<\/\1>|<hr\s*\/?>/gi;
   let match: RegExpExecArray | null;
   let found = false;
@@ -301,12 +336,20 @@ export function htmlToBlocks(html: string): ParsedBlock[] {
       continue;
     }
     if (tag === "pre") {
-      blocks.push({ type: "code", richText: textToRichText(text), content: { language: "plain text", code: text } });
+      blocks.push({
+        type: "code",
+        richText: textToRichText(text),
+        content: { language: "plain text", code: text },
+      });
       continue;
     }
     if (/^h[1-6]$/.test(tag)) {
       const level = Math.min(Number(tag.slice(1)), 3);
-      blocks.push({ type: `heading_${level}` as BlockType, richText: parseInlineMarkdown(text), content: {} });
+      blocks.push({
+        type: `heading_${level}` as BlockType,
+        richText: parseInlineMarkdown(text),
+        content: {},
+      });
       continue;
     }
     if (tag === "li") {
@@ -323,7 +366,12 @@ export function htmlToBlocks(html: string): ParsedBlock[] {
     const text = decodeHtml(stripTags(cleaned)).trim();
     if (text) {
       for (const paragraph of text.split(/\n{2,}/)) {
-        if (paragraph.trim()) blocks.push({ type: "paragraph", richText: textToRichText(paragraph.trim()), content: {} });
+        if (paragraph.trim())
+          blocks.push({
+            type: "paragraph",
+            richText: textToRichText(paragraph.trim()),
+            content: {},
+          });
       }
     }
   }
@@ -410,7 +458,8 @@ export function spansToHtml(spans: readonly RichTextSpan[] | undefined): string 
       if (span.annotations?.italic) html = `<em>${html}</em>`;
       if (span.annotations?.underline) html = `<u>${html}</u>`;
       if (span.annotations?.strikethrough) html = `<s>${html}</s>`;
-      if (span.link?.url && isSafeUrl(span.link.url)) html = `<a href="${escapeHtml(span.link.url)}" rel="noopener noreferrer">${html}</a>`;
+      if (span.link?.url && isSafeUrl(span.link.url))
+        html = `<a href="${escapeHtml(span.link.url)}" rel="noopener noreferrer">${html}</a>`;
       return html;
     })
     .join("");

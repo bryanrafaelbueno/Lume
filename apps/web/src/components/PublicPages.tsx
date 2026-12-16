@@ -1,0 +1,321 @@
+import { useEffect, useState } from "react";
+import { api } from "../api";
+import { formatDate } from "../i18n";
+import { Link, navigate } from "../navigation";
+import type { Block, RichTextSpan } from "../types";
+import { PublicFormEmbed } from "./DatabasePage";
+import { ErrorBanner, errorMessage, LoadingBlock } from "./ui";
+
+function PublicRichText(props: { spans: RichTextSpan[] }) {
+  return (
+    <>
+      {(props.spans ?? []).map((span, index) => {
+        const className = [
+          span.annotations?.bold ? "rt-bold" : "",
+          span.annotations?.italic ? "rt-italic" : "",
+          span.annotations?.underline ? "rt-underline" : "",
+          span.annotations?.strikethrough ? "rt-strike" : "",
+          span.annotations?.code ? "rt-code" : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
+        const content = className ? <span className={className}>{span.text}</span> : span.text;
+        return span.link?.url ? (
+          <a key={index} href={span.link.url} target="_blank" rel="noopener noreferrer">
+            {content}
+          </a>
+        ) : (
+          <span key={index}>{content}</span>
+        );
+      })}
+    </>
+  );
+}
+
+function PublicBlocks(props: { blocks: Block[]; depth?: number }) {
+  return (
+    <>
+      {props.blocks.map((block) => {
+        const text = (block.richText ?? []).map((span) => span.text).join("");
+        const common = { style: { marginLeft: (props.depth ?? 0) * 20 } };
+        if (block.type === "heading_1")
+          return (
+            <h1 key={block.id} {...common}>
+              <PublicRichText spans={block.richText} />
+            </h1>
+          );
+        if (block.type === "heading_2")
+          return (
+            <h2 key={block.id} {...common}>
+              <PublicRichText spans={block.richText} />
+            </h2>
+          );
+        if (block.type === "heading_3")
+          return (
+            <h3 key={block.id} {...common}>
+              <PublicRichText spans={block.richText} />
+            </h3>
+          );
+        if (block.type === "divider") return <hr key={block.id} />;
+        if (block.type === "code")
+          return (
+            <pre key={block.id} className="code-block" {...common}>
+              <code>{text || String(block.content.code ?? "")}</code>
+            </pre>
+          );
+        if (block.type === "quote")
+          return (
+            <blockquote key={block.id} className="block-quote" {...common}>
+              <PublicRichText spans={block.richText} />
+            </blockquote>
+          );
+        if (block.type === "callout")
+          return (
+            <aside key={block.id} className="block-callout" {...common}>
+              💡{" "}
+              <span>
+                <PublicRichText spans={block.richText} />
+              </span>
+            </aside>
+          );
+        if (block.type === "to_do")
+          return (
+            <p key={block.id} {...common}>
+              <input type="checkbox" disabled checked={Boolean(block.content.checked)} /> {text}
+            </p>
+          );
+        if (block.type === "bulleted_list_item")
+          return (
+            <p key={block.id} {...common}>
+              • <PublicRichText spans={block.richText} />
+            </p>
+          );
+        if (block.type === "numbered_list_item")
+          return (
+            <p key={block.id} {...common}>
+              1. <PublicRichText spans={block.richText} />
+            </p>
+          );
+        if (block.type === "image" && typeof block.content.url === "string")
+          return (
+            <figure key={block.id} {...common}>
+              <img
+                src={block.content.url}
+                alt={String(block.content.caption ?? "")}
+                style={{ maxWidth: "100%", borderRadius: 8 }}
+              />
+              <figcaption className="small">{String(block.content.caption ?? "")}</figcaption>
+            </figure>
+          );
+        if (block.type === "bookmark" || block.type === "embed" || block.type === "link_preview")
+          return (
+            <p key={block.id} {...common}>
+              <a href={String(block.content.url ?? "#")} target="_blank" rel="noopener noreferrer">
+                🔗 {String(block.content.title ?? block.content.url ?? "")}
+              </a>
+            </p>
+          );
+        if (block.type === "equation")
+          return (
+            <p key={block.id} className="block-equation" {...common}>
+              {String(block.content.expression ?? text)}
+            </p>
+          );
+        if (text)
+          return (
+            <p key={block.id} {...common}>
+              <PublicRichText spans={block.richText} />
+            </p>
+          );
+        return block.children && block.children.length > 0 ? (
+          <PublicBlocks key={block.id} blocks={block.children} depth={(props.depth ?? 0) + 1} />
+        ) : null;
+      })}
+    </>
+  );
+}
+
+export function PublicPage(props: { slug: string }) {
+  const [data, setData] = useState<{
+    page: {
+      id: string;
+      title: string;
+      icon: string | null;
+      cover: string | null;
+      updatedAt: string;
+      publicSlug: string;
+    };
+    blocks: Block[];
+    children: Array<{ id: string; title: string; icon: string | null; slug: string | null }>;
+    workspaceName: string;
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    setData(null);
+    setError(null);
+    api
+      .get<NonNullable<typeof data>>(`/api/public/pages/${encodeURIComponent(props.slug)}`)
+      .then(setData)
+      .catch((caught) => setError(errorMessage(caught)));
+  }, [props.slug]);
+  if (error)
+    return (
+      <main className="public-page">
+        <div className="public-page-inner">
+          <ErrorBanner message={error} />
+          <Link to="/app" className="btn">
+            Ir para o Lume
+          </Link>
+        </div>
+      </main>
+    );
+  if (!data)
+    return (
+      <main className="public-page">
+        <div className="public-page-inner">
+          <LoadingBlock label="Carregando página pública…" />
+        </div>
+      </main>
+    );
+  return (
+    <main className="public-page">
+      <div className="public-page-inner">
+        <header className="public-page-header">
+          <div className="brand">
+            <span className="brand-mark">L</span>
+            <span>{data.workspaceName || "Lume Workspace"}</span>
+          </div>
+          <span className="small">Publicado com Lume · atualizado em {formatDate(data.page.updatedAt)}</span>
+        </header>
+        {data.page.cover ? (
+          <div
+            className="editor-cover"
+            style={{ backgroundImage: `url("${data.page.cover}")`, marginBottom: 20 }}
+            role="img"
+            aria-label="Capa"
+          />
+        ) : null}
+        <h1 style={{ fontSize: "clamp(2rem, 4vw, 2.6rem)", marginBottom: 16 }}>
+          {data.page.icon || "📄"} {data.page.title || "Sem título"}
+        </h1>
+        <article className="stack" style={{ gap: 10 }}>
+          <PublicBlocks blocks={data.blocks} />
+        </article>
+        {data.children.length > 0 ? (
+          <section
+            style={{
+              marginTop: 28,
+              borderTop: "1px solid var(--color-border-subtle)",
+              paddingTop: 16,
+            }}
+          >
+            <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Subpáginas</h2>
+            <div className="stack">
+              {data.children.map((child) => (
+                <Link key={child.id} to={`/p/${child.slug ?? child.id}`} className="card">
+                  {child.icon || "📄"} {child.title}
+                </Link>
+              ))}
+            </div>
+          </section>
+        ) : null}
+        <footer
+          style={{
+            marginTop: 32,
+            paddingTop: 16,
+            borderTop: "1px solid var(--color-border-subtle)",
+          }}
+          className="row-between"
+        >
+          <span className="small">Feito com Lume Workspace — open source, MIT.</span>
+          <Link to="/app" className="btn btn-sm">
+            Abrir no Lume
+          </Link>
+        </footer>
+      </div>
+    </main>
+  );
+}
+
+export function PublicFormPage(props: { viewId: string }) {
+  return (
+    <main className="public-page">
+      <div className="public-page-inner">
+        <PublicFormEmbed viewId={props.viewId} />
+      </div>
+    </main>
+  );
+}
+
+export function InvitePage(props: { token: string; loggedIn: boolean; onAccepted: () => void }) {
+  const [invitation, setInvitation] = useState<{
+    workspaceName: string;
+    email: string;
+    role: string;
+    pageTitle: string | null;
+    level: string | null;
+    expiresAt: string;
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api
+      .get<NonNullable<typeof invitation>>(`/api/invitations/${encodeURIComponent(props.token)}`)
+      .then(setInvitation)
+      .catch((caught) => setError(errorMessage(caught)));
+  }, [props.token]);
+  return (
+    <main className="auth-page" style={{ gridTemplateColumns: "1fr" }}>
+      <section className="auth-panel">
+        <div className="auth-card stack">
+          <div className="brand">
+            <span className="brand-mark">L</span>
+            <span>Convite Lume</span>
+          </div>
+          {error ? <ErrorBanner message={error} /> : null}
+          {!invitation && !error ? <LoadingBlock /> : null}
+          {invitation ? (
+            <>
+              <h2>Convite para {invitation.workspaceName}</h2>
+              <p className="muted">
+                E-mail convidado: <strong>{invitation.email}</strong>
+              </p>
+              <p className="muted">
+                Papel: <strong>{invitation.role}</strong>
+                {invitation.pageTitle ? ` · página "${invitation.pageTitle}" (${invitation.level})` : ""}
+              </p>
+              <p className="small">Expira em {formatDate(invitation.expiresAt)}.</p>
+              {props.loggedIn ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      const result = await api.post<{ workspaceId: string }>(
+                        `/api/invitations/${encodeURIComponent(props.token)}/accept`,
+                        {},
+                      );
+                      window.localStorage.setItem("lume_workspace_id", result.workspaceId);
+                      props.onAccepted();
+                      navigate("/app");
+                    } catch (caught) {
+                      setError(errorMessage(caught));
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  Aceitar convite
+                </button>
+              ) : (
+                <p className="banner">Entre ou crie uma conta com o e-mail convidado para aceitar.</p>
+              )}
+            </>
+          ) : null}
+        </div>
+      </section>
+    </main>
+  );
+}

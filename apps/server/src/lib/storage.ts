@@ -18,13 +18,17 @@ function safeKey(key: string): string {
 }
 
 export class LocalDiskStorage implements StoragePort {
-  constructor(private readonly root: string, private readonly signingSecret: string) {}
+  constructor(
+    private readonly root: string,
+    private readonly signingSecret: string,
+  ) {}
 
   private resolve(key: string): string {
     const clean = safeKey(key);
     const root = path.resolve(this.root);
     const target = path.resolve(root, clean);
-    if (!target.startsWith(`${root}${path.sep}`) && target !== root) throw errors.validation("Caminho de arquivo inválido");
+    if (!target.startsWith(`${root}${path.sep}`) && target !== root)
+      throw errors.validation("Caminho de arquivo inválido");
     return target;
   }
 
@@ -63,7 +67,13 @@ export class LocalDiskStorage implements StoragePort {
 /** Minimal S3-compatible adapter using AWS Signature V4 (works with MinIO, R2, S3). */
 export class S3CompatibleStorage implements StoragePort {
   constructor(
-    private readonly options: { endpoint: string; bucket: string; accessKey: string; secretKey: string; region: string },
+    private readonly options: {
+      endpoint: string;
+      bucket: string;
+      accessKey: string;
+      secretKey: string;
+      region: string;
+    },
     private readonly signingSecret: string,
   ) {}
 
@@ -74,7 +84,9 @@ export class S3CompatibleStorage implements StoragePort {
     const now = new Date();
     const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
     const dateStamp = amzDate.slice(0, 8);
-    const payloadHash = createHash("sha256").update(body ?? Buffer.alloc(0)).digest("hex");
+    const payloadHash = createHash("sha256")
+      .update(body ?? Buffer.alloc(0))
+      .digest("hex");
     const headers: Record<string, string> = {
       host: url.host,
       "x-amz-content-sha256": payloadHash,
@@ -86,7 +98,12 @@ export class S3CompatibleStorage implements StoragePort {
     const signedHeaders = sortedHeaderKeys.join(";");
     const canonicalRequest = [method, url.pathname, "", canonicalHeaders, signedHeaders, payloadHash].join("\n");
     const credentialScope = `${dateStamp}/${this.options.region}/s3/aws4_request`;
-    const stringToSign = ["AWS4-HMAC-SHA256", amzDate, credentialScope, createHash("sha256").update(canonicalRequest).digest("hex")].join("\n");
+    const stringToSign = [
+      "AWS4-HMAC-SHA256",
+      amzDate,
+      credentialScope,
+      createHash("sha256").update(canonicalRequest).digest("hex"),
+    ].join("\n");
     const kDate = createHmac("sha256", `AWS4${this.options.secretKey}`).update(dateStamp).digest();
     const kRegion = createHmac("sha256", kDate).update(this.options.region).digest();
     const kService = createHmac("sha256", kRegion).update("s3").digest();
@@ -127,20 +144,37 @@ export function signFileAccess(secret: string, fileId: string, expiresAt: number
 }
 
 export function createStoragePort(config: AppConfig): StoragePort {
-  if (config.storageDriver === "s3" && config.s3Endpoint && config.s3Bucket && config.s3AccessKey && config.s3SecretKey) {
+  if (
+    config.storageDriver === "s3" &&
+    config.s3Endpoint &&
+    config.s3Bucket &&
+    config.s3AccessKey &&
+    config.s3SecretKey
+  ) {
     return new S3CompatibleStorage(
-      { endpoint: config.s3Endpoint, bucket: config.s3Bucket, accessKey: config.s3AccessKey, secretKey: config.s3SecretKey, region: config.s3Region },
+      {
+        endpoint: config.s3Endpoint,
+        bucket: config.s3Bucket,
+        accessKey: config.s3AccessKey,
+        secretKey: config.s3SecretKey,
+        region: config.s3Region,
+      },
       config.signingSecret,
     );
   }
   return new LocalDiskStorage(config.uploadsDir, config.signingSecret);
 }
 
-const MALICIOUS_PATTERNS = [/X5O!P%@AP\[4\\PZX54\(P\^\)7CC\)7\}\$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!/, /<script[\s>]/i, /javascript:/i];
+const MALICIOUS_PATTERNS = [
+  /X5O!P%@AP\[4\\PZX54\(P\^\)7CC\)7\}\$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!/,
+  /<script[\s>]/i,
+  /javascript:/i,
+];
 
 /** Deterministic scan hook for the local test double; production can replace with ClamAV/queue. */
 export function scanFileContent(data: Buffer, name: string): { clean: boolean; reason?: string } {
-  if (/\.(exe|bat|cmd|com|scr|msi|ps1|sh)$/i.test(name)) return { clean: false, reason: "Extensão executável bloqueada" };
+  if (/\.(exe|bat|cmd|com|scr|msi|ps1|sh)$/i.test(name))
+    return { clean: false, reason: "Extensão executável bloqueada" };
   const text = data.subarray(0, 64 * 1024).toString("utf8");
   for (const pattern of MALICIOUS_PATTERNS) {
     if (pattern.test(text)) return { clean: false, reason: "Conteúdo potencialmente malicioso detectado" };

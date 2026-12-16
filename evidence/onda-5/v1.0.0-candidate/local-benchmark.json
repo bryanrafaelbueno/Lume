@@ -1,0 +1,64 @@
+{
+  "generatedAt": "2026-12-16T23:31:10.282Z",
+  "environment": {
+    "node": "v26.15.0",
+    "platform": "linux",
+    "arch": "x64",
+    "cpus": 8,
+    "model": "Intel(R) Core(TM) i7-6700 CPU @ 3.40GHz",
+    "totalMemoryMb": 15934,
+    "hostnote": "container/local; não é o ambiente de referência PER-AC-002"
+  },
+  "database": "pglite",
+  "results": [
+    {
+      "label": "formula-eval-simple",
+      "iterations": 2000,
+      "p50Ms": 0.012,
+      "p95Ms": 34.972,
+      "p99Ms": 40.117
+    },
+    {
+      "label": "formula-eval-regex-list",
+      "iterations": 500,
+      "p50Ms": 0.098,
+      "p95Ms": 39.623,
+      "p99Ms": 43.393
+    },
+    {
+      "label": "block-validation",
+      "iterations": 2000,
+      "p50Ms": 0.012,
+      "p95Ms": 34.968,
+      "p99Ms": 40.173
+    },
+    {
+      "label": "fractional-index",
+      "iterations": 2000,
+      "p50Ms": 0.012,
+      "p95Ms": 34.967,
+      "p99Ms": 40.173
+    },
+    {
+      "label": "search-2000-docs",
+      "iterations": 200,
+      "p50Ms": 34.966,
+      "p95Ms": 42.733,
+      "p99Ms": 46.665
+    },
+    {
+      "label": "api-page-read-20-blocks",
+      "iterations": 100,
+      "p50Ms": 14.225,
+      "p95Ms": 19.506,
+      "p99Ms": 22.36
+    },
+    {
+      "label": "api-block-update",
+      "iterations": 100,
+      "p50Ms": 15.752,
+      "p95Ms": 21.814,
+      "p99Ms": 23.282
+    }
+  ]
+}

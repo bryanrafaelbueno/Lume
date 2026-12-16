@@ -51,7 +51,10 @@ class PGliteTransactionClient extends PGliteDbClient {
 class PostgresDbClient implements DbClient {
   readonly kind = "postgres" as const;
 
-  constructor(private readonly pool: Pool | PoolClient, private readonly releaseOnClose = false) {}
+  constructor(
+    private readonly pool: Pool | PoolClient,
+    private readonly releaseOnClose = false,
+  ) {}
 
   async query<T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<QueryResult<T>> {
     const result = await this.pool.query(text, params);
@@ -87,7 +90,11 @@ class PostgresDbClient implements DbClient {
   }
 }
 
-export async function createDbClient(options: { databaseUrl?: string | null; dataDir?: string; memory?: boolean }): Promise<DbClient> {
+export async function createDbClient(options: {
+  databaseUrl?: string | null;
+  dataDir?: string;
+  memory?: boolean;
+}): Promise<DbClient> {
   if (options.databaseUrl) {
     const pool = new Pool({ connectionString: options.databaseUrl, max: 10 });
     const client = new PostgresDbClient(pool);

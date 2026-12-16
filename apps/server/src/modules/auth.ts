@@ -9,11 +9,11 @@ import {
   registerUser,
   requireAuth,
   requireUserId,
-  sessionCookieOptions,
   SlidingWindowLimiter,
+  sessionCookieOptions,
+  validatePasswordPolicy,
   verifyPassword,
   verifyTotp,
-  validatePasswordPolicy,
 } from "../lib/auth";
 import { AppError, errors } from "../lib/errors";
 import { recordAudit } from "../lib/events";
@@ -107,7 +107,14 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
       userAgent: typeof request.headers["user-agent"] === "string" ? request.headers["user-agent"] : undefined,
       ttlDays: config.sessionTtlDays,
     });
-    await recordAudit(db, { workspaceId: null, actorId: user.id, action: "user.logged_in", resourceType: "user", resourceId: user.id, ip: request.ip });
+    await recordAudit(db, {
+      workspaceId: null,
+      actorId: user.id,
+      action: "user.logged_in",
+      resourceType: "user",
+      resourceId: user.id,
+      ip: request.ip,
+    });
     reply.setCookie("lume_session", session.token, sessionCookieOptions(config.nodeEnv === "production"));
     return { user: publicUser(user), csrfToken: session.csrfToken };
   });
@@ -152,7 +159,10 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
         locale: z.enum(["pt-BR", "en-US", "es-ES"]).optional(),
         theme: z.enum(["light", "dark", "system"]).optional(),
         timezone: z.string().max(64).optional(),
-        avatarColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+        avatarColor: z
+          .string()
+          .regex(/^#[0-9a-fA-F]{6}$/)
+          .optional(),
       })
       .parse(request.body);
     const current = await db.query<{
@@ -179,7 +189,14 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
       `UPDATE users SET name = COALESCE($2, name), locale = COALESCE($3, locale), theme = COALESCE($4, theme),
         timezone = COALESCE($5, timezone), avatar_color = COALESCE($6, avatar_color), updated_at = now()
        WHERE id = $1 RETURNING *`,
-      [userId, input.name ?? null, input.locale ?? null, input.theme ?? null, input.timezone ?? null, input.avatarColor ?? null],
+      [
+        userId,
+        input.name ?? null,
+        input.locale ?? null,
+        input.theme ?? null,
+        input.timezone ?? null,
+        input.avatarColor ?? null,
+      ],
     );
     return { user: publicUser(updated.rows[0]!) };
   });
@@ -187,16 +204,24 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
   app.post("/api/users/me/password", async (request) => {
     const userId = requireUserId(request);
     const input = z.object({ currentPassword: z.string(), newPassword: z.string() }).parse(request.body);
-    const current = await db.query<{ password_hash: string }>("SELECT password_hash FROM users WHERE id = $1", [userId]);
+    const current = await db.query<{ password_hash: string }>("SELECT password_hash FROM users WHERE id = $1", [
+      userId,
+    ]);
     if (!current.rows[0] || !verifyPassword(input.currentPassword, current.rows[0].password_hash)) {
       throw errors.forbidden("Senha atual incorreta");
     }
     const policyError = validatePasswordPolicy(input.newPassword);
     if (policyError) throw errors.validation(policyError);
     await db.transaction(async (tx) => {
-      await tx.query("UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1", [userId, hashPassword(input.newPassword)]);
+      await tx.query("UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1", [
+        userId,
+        hashPassword(input.newPassword),
+      ]);
       if (request.auth?.kind === "session") {
-        await tx.query("UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL", [userId, request.auth.sessionId]);
+        await tx.query(
+          "UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL",
+          [userId, request.auth.sessionId],
+        );
       }
     });
     return { ok: true };
@@ -204,17 +229,35 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
 
   app.get("/api/auth/sessions", async (request) => {
     const auth = requireAuth(request);
-    const rows = await db.query<{ id: string; created_at: string; ip: string | null; user_agent: string | null; expires_at: string }>(
+    const rows = await db.query<{
+      id: string;
+      created_at: string;
+      ip: string | null;
+      user_agent: string | null;
+      expires_at: string;
+    }>(
       "SELECT id, created_at, ip, user_agent, expires_at FROM sessions WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now() ORDER BY created_at DESC",
       [auth.userId],
     );
-    return { sessions: rows.rows.map((row) => ({ id: row.id, createdAt: row.created_at, ip: row.ip, userAgent: row.user_agent, expiresAt: row.expires_at, current: auth.kind === "session" && auth.sessionId === row.id })) };
+    return {
+      sessions: rows.rows.map((row) => ({
+        id: row.id,
+        createdAt: row.created_at,
+        ip: row.ip,
+        userAgent: row.user_agent,
+        expiresAt: row.expires_at,
+        current: auth.kind === "session" && auth.sessionId === row.id,
+      })),
+    };
   });
 
   app.delete("/api/auth/sessions/:sessionId", async (request) => {
     const userId = requireUserId(request);
     const { sessionId } = z.object({ sessionId: z.string() }).parse(request.params);
-    const result = await db.query("UPDATE sessions SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL", [sessionId, userId]);
+    const result = await db.query(
+      "UPDATE sessions SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL",
+      [sessionId, userId],
+    );
     if (result.rowCount === 0) throw errors.notFound("Sessão não encontrada");
     return { ok: true };
   });
@@ -222,7 +265,9 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
   app.post("/api/auth/password/forgot", async (request) => {
     const input = z.object({ email: z.string().email() }).parse(request.body);
     const email = normalizeEmail(input.email);
-    const user = await db.query<{ id: string }>("SELECT id FROM users WHERE email = $1 AND deleted_at IS NULL", [email]);
+    const user = await db.query<{ id: string }>("SELECT id FROM users WHERE email = $1 AND deleted_at IS NULL", [
+      email,
+    ]);
     let resetToken: string | undefined;
     if (user.rows[0]) {
       const token = newToken("lume_reset", 24);
@@ -233,7 +278,11 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
       );
     }
     // Always same response to prevent enumeration; sandbox exposes token for local flows.
-    return { ok: true, message: "Se o e-mail existir, enviaremos instruções de redefinição.", ...(resetToken ? { sandboxResetToken: resetToken } : {}) };
+    return {
+      ok: true,
+      message: "Se o e-mail existir, enviaremos instruções de redefinição.",
+      ...(resetToken ? { sandboxResetToken: resetToken } : {}),
+    };
   });
 
   app.post("/api/auth/password/reset", async (request) => {
@@ -247,9 +296,14 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     const tokenRow = row.rows[0];
     if (!tokenRow) throw errors.validation("Token de redefinição inválido ou expirado");
     await db.transaction(async (tx) => {
-      await tx.query("UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1", [tokenRow.user_id, hashPassword(input.newPassword)]);
+      await tx.query("UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1", [
+        tokenRow.user_id,
+        hashPassword(input.newPassword),
+      ]);
       await tx.query("UPDATE password_reset_tokens SET used_at = now() WHERE id = $1", [tokenRow.id]);
-      await tx.query("UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL", [tokenRow.user_id]);
+      await tx.query("UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL", [
+        tokenRow.user_id,
+      ]);
     });
     return { ok: true };
   });
@@ -279,9 +333,12 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
   app.post("/api/auth/mfa/disable", async (request) => {
     const userId = requireUserId(request);
     const input = z.object({ code: z.string().regex(/^\d{6}$/) }).parse(request.body);
-    const user = await db.query<{ mfa_secret: string | null; mfa_enabled: boolean }>("SELECT mfa_secret, mfa_enabled FROM users WHERE id = $1", [userId]);
+    const user = await db.query<{ mfa_secret: string | null; mfa_enabled: boolean }>(
+      "SELECT mfa_secret, mfa_enabled FROM users WHERE id = $1",
+      [userId],
+    );
     const row = user.rows[0];
-    if (!row || !row.mfa_enabled || !row.mfa_secret || !verifyTotp(row.mfa_secret, input.code)) {
+    if (!row?.mfa_enabled || !row.mfa_secret || !verifyTotp(row.mfa_secret, input.code)) {
       throw errors.validation("Código MFA inválido");
     }
     await db.query("UPDATE users SET mfa_enabled = false, mfa_secret = NULL WHERE id = $1", [userId]);

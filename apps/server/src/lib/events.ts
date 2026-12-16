@@ -93,7 +93,14 @@ export async function recordAudit(
 
 export async function createNotification(
   db: DbClient,
-  input: { workspaceId: string; userId: string; type: string; title: string; body?: string; pageId?: string | null },
+  input: {
+    workspaceId: string;
+    userId: string;
+    type: string;
+    title: string;
+    body?: string;
+    pageId?: string | null;
+  },
 ): Promise<void> {
   await db.query(
     `INSERT INTO notifications (id, workspace_id, user_id, type, title, body, page_id) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
@@ -103,7 +110,15 @@ export async function createNotification(
 
 export async function upsertSearchDocument(
   db: DbClient,
-  input: { workspaceId: string; objectType: string; objectId: string; title: string; content: string; parentId?: string | null; metadata?: Record<string, unknown> },
+  input: {
+    workspaceId: string;
+    objectType: string;
+    objectId: string;
+    title: string;
+    content: string;
+    parentId?: string | null;
+    metadata?: Record<string, unknown>;
+  },
 ): Promise<void> {
   await db.query(
     `INSERT INTO search_index (id, workspace_id, object_type, object_id, parent_id, title, content, metadata, updated_at)
@@ -111,12 +126,30 @@ export async function upsertSearchDocument(
      ON CONFLICT (workspace_id, object_type, object_id)
      DO UPDATE SET title = EXCLUDED.title, content = EXCLUDED.content, parent_id = EXCLUDED.parent_id,
        metadata = EXCLUDED.metadata, updated_at = now()`,
-    [newId("sdx"), input.workspaceId, input.objectType, input.objectId, input.parentId ?? null, input.title.slice(0, 500), input.content.slice(0, 20_000), JSON.stringify(input.metadata ?? {})],
+    [
+      newId("sdx"),
+      input.workspaceId,
+      input.objectType,
+      input.objectId,
+      input.parentId ?? null,
+      input.title.slice(0, 500),
+      input.content.slice(0, 20_000),
+      JSON.stringify(input.metadata ?? {}),
+    ],
   );
 }
 
-export async function removeSearchDocument(db: DbClient, workspaceId: string, objectType: string, objectId: string): Promise<void> {
-  await db.query("DELETE FROM search_index WHERE workspace_id = $1 AND object_type = $2 AND object_id = $3", [workspaceId, objectType, objectId]);
+export async function removeSearchDocument(
+  db: DbClient,
+  workspaceId: string,
+  objectType: string,
+  objectId: string,
+): Promise<void> {
+  await db.query("DELETE FROM search_index WHERE workspace_id = $1 AND object_type = $2 AND object_id = $3", [
+    workspaceId,
+    objectType,
+    objectId,
+  ]);
 }
 
 export async function publishEvent(

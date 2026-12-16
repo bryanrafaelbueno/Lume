@@ -1,28 +1,37 @@
 import { createHash } from "node:crypto";
-import {
-  blocksToMarkdown,
-  canPerform,
-  markdownToBlocks,
-  UPLOAD_LIMITS,
-  type RichTextSpan,
-} from "@lume/core";
+import { blocksToMarkdown, canPerform, markdownToBlocks, type RichTextSpan, UPLOAD_LIMITS } from "@lume/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../context";
 import {
   buildWorkspaceAccessMap,
   getMembership,
+  type PageRow,
   requirePageAccess,
   requirePageView,
-  type PageRow,
 } from "../lib/access";
-import { requireAuth, SlidingWindowLimiter, type AuthContext, type TokenAuth } from "../lib/auth";
+import { requireAuth, SlidingWindowLimiter, type TokenAuth } from "../lib/auth";
 import { AppError, errors } from "../lib/errors";
-import { publishEvent, recordAudit, removeSearchDocument, upsertSearchDocument } from "../lib/events";
-import { newId, newToken, sha256, slugify } from "../lib/ids";
+import { publishEvent, recordAudit, removeSearchDocument } from "../lib/events";
 import { runIdempotent } from "../lib/idempotency";
+import { newId, newToken, sha256, slugify } from "../lib/ids";
 import { signFileAccess } from "../lib/storage";
 import {
+  buildDataSourcesMap,
+  computeSourceRows,
+  isValidPropertyType,
+  loadDatabaseBundle,
+  loadDataSource,
+  type PropertyRow,
+  queryDataSource,
+  queryView,
+  type RecordRow,
+  type ViewRow,
+  validateRecordInput,
+  validateViewOrThrow,
+} from "../services/databaseService";
+import {
+  type BlockRow,
   buildBlockTree,
   createPage,
   duplicatePageTree,
@@ -35,33 +44,11 @@ import {
   updateBlockRow,
   validateBlockPayload,
   validateRichText,
-  type BlockRow,
 } from "../services/pageService";
-import {
-  buildDataSourcesMap,
-  computeSourceRows,
-  isValidPropertyType,
-  loadDatabaseBundle,
-  loadDataSource,
-  listRecords,
-  queryDataSource,
-  queryView,
-  validateRecordInput,
-  validateViewOrThrow,
-  type PropertyRow,
-  type RecordRow,
-  type ViewRow,
-} from "../services/databaseService";
 import { createDatabaseInternal } from "./databases";
 
 export const SUPPORTED_API_VERSIONS = ["2025-09-03", "2026-03-11", "2026-12-01"] as const;
 const DEFAULT_API_VERSION = "2026-12-01";
-
-interface ApiContext {
-  auth: TokenAuth;
-  workspaceId: string;
-  userId: string;
-}
 
 function requireApiToken(request: FastifyRequest, versions: readonly string[] = SUPPORTED_API_VERSIONS): TokenAuth {
   const auth = requireAuth(request);
@@ -70,14 +57,19 @@ function requireApiToken(request: FastifyRequest, versions: readonly string[] = 
   const header = request.headers["notion-version"] ?? request.headers["x-lume-version"];
   const version = (Array.isArray(header) ? header[0] : header) ?? DEFAULT_API_VERSION;
   if (typeof version !== "string" || !versions.includes(version)) {
-    throw new AppError(400, "invalid_request", `Versão de API não suportada: ${version}. Versões suportadas: ${versions.join(", ")}`);
+    throw new AppError(
+      400,
+      "invalid_request",
+      `Versão de API não suportada: ${version}. Versões suportadas: ${versions.join(", ")}`,
+    );
   }
   return auth;
 }
 
 function hasCap(auth: TokenAuth, capability: import("@lume/core").Capability): boolean {
   if (auth.capabilities.includes(capability)) return true;
-  if (capability === "read_user_info_without_email" && auth.capabilities.includes("read_user_info_with_email")) return true;
+  if (capability === "read_user_info_without_email" && auth.capabilities.includes("read_user_info_with_email"))
+    return true;
   return false;
 }
 
@@ -142,35 +134,96 @@ function richTextOut(spans: readonly RichTextSpan[] | undefined) {
 }
 
 function simpleRichText(text: string) {
-  return text === "" ? [] : [{ type: "text", text: { content: text, link: null }, annotations: { bold: false, italic: false, strikethrough: false, underline: false, code: false, color: "default" }, plain_text: text, href: null }];
+  return text === ""
+    ? []
+    : [
+        {
+          type: "text",
+          text: { content: text, link: null },
+          annotations: {
+            bold: false,
+            italic: false,
+            strikethrough: false,
+            underline: false,
+            code: false,
+            color: "default",
+          },
+          plain_text: text,
+          href: null,
+        },
+      ];
 }
 
-function formatPropertyValue(property: { id: string; name: string; type: string; config?: Record<string, unknown> }, value: unknown): Record<string, unknown> {
+function formatPropertyValue(
+  property: { id: string; name: string; type: string; config?: Record<string, unknown> },
+  value: unknown,
+): Record<string, unknown> {
   const base = { id: property.id, type: property.type };
   switch (property.type) {
     case "title":
       return { ...base, title: simpleRichText(typeof value === "string" ? value : "") };
     case "rich_text":
-      return { ...base, rich_text: simpleRichText(typeof value === "string" ? value : value === null || value === undefined ? "" : String(value)) };
+      return {
+        ...base,
+        rich_text: simpleRichText(
+          typeof value === "string" ? value : value === null || value === undefined ? "" : String(value),
+        ),
+      };
     case "number":
-      return { ...base, number: typeof value === "number" ? value : value === null || value === undefined || value === "" ? null : Number(value) };
+      return {
+        ...base,
+        number:
+          typeof value === "number"
+            ? value
+            : value === null || value === undefined || value === ""
+              ? null
+              : Number(value),
+      };
     case "select": {
-      const name = typeof value === "string" ? value : typeof value === "object" && value !== null && "name" in value ? String((value as { name: unknown }).name) : value === null || value === undefined ? null : String(value);
+      const name =
+        typeof value === "string"
+          ? value
+          : typeof value === "object" && value !== null && "name" in value
+            ? String((value as { name: unknown }).name)
+            : value === null || value === undefined
+              ? null
+              : String(value);
       return { ...base, select: name === null ? null : { name, color: "default" } };
     }
     case "status": {
-      const name = typeof value === "string" ? value : typeof value === "object" && value !== null && "name" in value ? String((value as { name: unknown }).name) : value === null || value === undefined ? null : String(value);
+      const name =
+        typeof value === "string"
+          ? value
+          : typeof value === "object" && value !== null && "name" in value
+            ? String((value as { name: unknown }).name)
+            : value === null || value === undefined
+              ? null
+              : String(value);
       return { ...base, status: name === null ? null : { name, color: "default" } };
     }
     case "multi_select": {
       const values = Array.isArray(value) ? value : value ? [value] : [];
-      return { ...base, multi_select: values.map((item) => ({ name: typeof item === "string" ? item : typeof item === "object" && item !== null && "name" in item ? String((item as { name: unknown }).name) : String(item), color: "default" })) };
+      return {
+        ...base,
+        multi_select: values.map((item) => ({
+          name:
+            typeof item === "string"
+              ? item
+              : typeof item === "object" && item !== null && "name" in item
+                ? String((item as { name: unknown }).name)
+                : String(item),
+          color: "default",
+        })),
+      };
     }
     case "date": {
       if (!value) return { ...base, date: null };
       if (typeof value === "string") return { ...base, date: { start: value, end: null, time_zone: null } };
       const record = value as Record<string, unknown>;
-      return { ...base, date: { start: record.start ?? null, end: record.end ?? null, time_zone: null } };
+      return {
+        ...base,
+        date: { start: record.start ?? null, end: record.end ?? null, time_zone: null },
+      };
     }
     case "checkbox":
       return { ...base, checkbox: Boolean(value) };
@@ -183,30 +236,60 @@ function formatPropertyValue(property: { id: string; name: string; type: string;
     case "people":
     case "relation": {
       const ids = Array.isArray(value) ? value : [];
-      return { ...base, [property.type]: ids.map((item) => ({ id: typeof item === "string" ? item : typeof item === "object" && item !== null && "id" in item ? String((item as { id: unknown }).id) : String(item) })) };
+      return {
+        ...base,
+        [property.type]: ids.map((item) => ({
+          id:
+            typeof item === "string"
+              ? item
+              : typeof item === "object" && item !== null && "id" in item
+                ? String((item as { id: unknown }).id)
+                : String(item),
+        })),
+      };
     }
     case "formula": {
       const record = typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
-      if (record && record.error) return { ...base, formula: { type: "error", error: `#${String(record.code ?? "ERROR")}` } };
+      if (record?.error) return { ...base, formula: { type: "error", error: `#${String(record.code ?? "ERROR")}` } };
       if (typeof value === "number") return { ...base, formula: { type: "number", number: value } };
       if (typeof value === "boolean") return { ...base, formula: { type: "boolean", boolean: value } };
       if (value instanceof Date) return { ...base, formula: { type: "date", date: { start: value.toISOString() } } };
       if (typeof value === "string") return { ...base, formula: { type: "string", string: value } };
       if (Array.isArray(value)) return { ...base, formula: { type: "array", array: value } };
-      return { ...base, formula: { type: "string", string: value === null || value === undefined ? "" : String(value) } };
+      return {
+        ...base,
+        formula: {
+          type: "string",
+          string: value === null || value === undefined ? "" : String(value),
+        },
+      };
     }
     case "rollup": {
       if (typeof value === "number") return { ...base, rollup: { type: "number", number: value } };
       if (value instanceof Date) return { ...base, rollup: { type: "date", date: { start: value.toISOString() } } };
       if (Array.isArray(value)) return { ...base, rollup: { type: "array", array: value } };
-      return { ...base, rollup: { type: "string", string: value === null || value === undefined ? "" : String(value) } };
+      return {
+        ...base,
+        rollup: {
+          type: "string",
+          string: value === null || value === undefined ? "" : String(value),
+        },
+      };
     }
     case "created_time":
     case "last_edited_time":
       return { ...base, [property.type]: value ?? null };
     case "created_by":
     case "last_edited_by":
-      return { ...base, [property.type]: value ? { object: "user", id: typeof value === "string" ? value : String((value as { id?: unknown }).id ?? "") } : null };
+      return {
+        ...base,
+        [property.type]: value
+          ? {
+              object: "user",
+              id: typeof value === "string" ? value : String((value as { id?: unknown }).id ?? ""),
+            }
+          : null,
+      };
     case "unique_id":
       return { ...base, unique_id: { prefix: null, number: Number(value ?? 0) } };
     case "files":
@@ -266,10 +349,31 @@ function blockObject(block: BlockRow, children?: unknown[]) {
       ...(block.type === "callout" ? { icon: { type: "emoji", emoji: "💡" }, color: "default" } : {}),
       ...(block.type === "code" ? { language: block.content.language ?? "plain text", caption: [] } : {}),
       ...(block.type === "equation" ? { expression: block.content.expression ?? "" } : {}),
-      ...(block.type === "image" || block.type === "video" || block.type === "file" || block.type === "pdf" || block.type === "audio" ? { type: block.content.url ? "external" : "file", external: block.content.url ? { url: block.content.url } : null, caption: simpleRichText(String(block.content.caption ?? "")) } : {}),
-      ...(block.type === "embed" || block.type === "bookmark" || block.type === "link_preview" ? { url: block.content.url ?? "", ...(block.type === "bookmark" ? { caption: simpleRichText(String(block.content.title ?? "")) } : {}) } : {}),
+      ...(block.type === "image" ||
+      block.type === "video" ||
+      block.type === "file" ||
+      block.type === "pdf" ||
+      block.type === "audio"
+        ? {
+            type: block.content.url ? "external" : "file",
+            external: block.content.url ? { url: block.content.url } : null,
+            caption: simpleRichText(String(block.content.caption ?? "")),
+          }
+        : {}),
+      ...(block.type === "embed" || block.type === "bookmark" || block.type === "link_preview"
+        ? {
+            url: block.content.url ?? "",
+            ...(block.type === "bookmark" ? { caption: simpleRichText(String(block.content.title ?? "")) } : {}),
+          }
+        : {}),
       ...(block.type === "child_page" ? { title: block.content.title ?? "" } : {}),
-      ...(block.type === "column_list" || block.type === "column" || block.type === "synced_block" || block.type === "toggle" || block.type === "table" ? { children: [] } : {}),
+      ...(block.type === "column_list" ||
+      block.type === "column" ||
+      block.type === "synced_block" ||
+      block.type === "toggle" ||
+      block.type === "table"
+        ? { children: [] }
+        : {}),
     },
     ...(children ? { children } : {}),
   };
@@ -284,7 +388,12 @@ function extractTextFromRichText(value: unknown): string {
         if (typeof item === "object" && item !== null) {
           const record = item as Record<string, unknown>;
           if (typeof record.plain_text === "string") return record.plain_text;
-          if (typeof record.text === "object" && record.text !== null && "content" in (record.text as Record<string, unknown>)) return String((record.text as { content: unknown }).content ?? "");
+          if (
+            typeof record.text === "object" &&
+            record.text !== null &&
+            "content" in (record.text as Record<string, unknown>)
+          )
+            return String((record.text as { content: unknown }).content ?? "");
           if (typeof record.text === "string") return record.text;
           if (typeof record.content === "string") return record.content;
         }
@@ -292,18 +401,26 @@ function extractTextFromRichText(value: unknown): string {
       })
       .join("");
   }
-  if (typeof value === "object" && value !== null && "content" in (value as Record<string, unknown>)) return String((value as { content: unknown }).content ?? "");
+  if (typeof value === "object" && value !== null && "content" in (value as Record<string, unknown>))
+    return String((value as { content: unknown }).content ?? "");
   return "";
 }
 
-function parsePropertyInput(properties: ReadonlyArray<Pick<PropertyRow, "id" | "name" | "type" | "config">>, input: Record<string, unknown>): Record<string, unknown> {
+function parsePropertyInput(
+  properties: ReadonlyArray<Pick<PropertyRow, "id" | "name" | "type" | "config">>,
+  input: Record<string, unknown>,
+): Record<string, unknown> {
   const output: Record<string, unknown> = {};
-  for (const [key, raw] of Object.entries(input)) {
+  for (const [key, rawInput] of Object.entries(input)) {
     const property = properties.find((item) => item.name === key || item.id === key);
     if (!property) {
-      output[key] = raw;
+      output[key] = rawInput;
       continue;
     }
+    const raw =
+      typeof rawInput === "object" && rawInput !== null && property.type in (rawInput as Record<string, unknown>)
+        ? (rawInput as Record<string, unknown>)[property.type]
+        : rawInput;
     switch (property.type) {
       case "title":
       case "rich_text":
@@ -311,10 +428,19 @@ function parsePropertyInput(properties: ReadonlyArray<Pick<PropertyRow, "id" | "
         break;
       case "select":
       case "status":
-        output[property.name] = typeof raw === "object" && raw !== null && "name" in (raw as Record<string, unknown>) ? (raw as { name: unknown }).name : raw;
+        output[property.name] =
+          typeof raw === "object" && raw !== null && "name" in (raw as Record<string, unknown>)
+            ? (raw as { name: unknown }).name
+            : raw;
         break;
       case "multi_select":
-        output[property.name] = Array.isArray(raw) ? raw.map((item) => (typeof item === "object" && item !== null && "name" in (item as Record<string, unknown>) ? (item as { name: unknown }).name : item)) : raw;
+        output[property.name] = Array.isArray(raw)
+          ? raw.map((item) =>
+              typeof item === "object" && item !== null && "name" in (item as Record<string, unknown>)
+                ? (item as { name: unknown }).name
+                : item,
+            )
+          : raw;
         break;
       case "date":
         if (typeof raw === "object" && raw !== null && "start" in (raw as Record<string, unknown>)) {
@@ -324,10 +450,17 @@ function parsePropertyInput(properties: ReadonlyArray<Pick<PropertyRow, "id" | "
         break;
       case "relation":
       case "people":
-        output[property.name] = Array.isArray(raw) ? raw.map((item) => (typeof item === "object" && item !== null && "id" in (item as Record<string, unknown>) ? (item as { id: unknown }).id : item)) : raw;
+        output[property.name] = Array.isArray(raw)
+          ? raw.map((item) =>
+              typeof item === "object" && item !== null && "id" in (item as Record<string, unknown>)
+                ? (item as { id: unknown }).id
+                : item,
+            )
+          : raw;
         break;
       case "number":
-        output[property.name] = raw === null || raw === undefined || raw === "" ? null : typeof raw === "number" ? raw : Number(typeof raw === "object" && raw !== null && "number" in (raw as Record<string, unknown>) ? (raw as { number: unknown }).number : raw);
+        output[property.name] =
+          raw === null || raw === undefined || raw === "" ? null : typeof raw === "number" ? raw : Number(raw);
         break;
       case "checkbox":
         output[property.name] = typeof raw === "boolean" ? raw : Boolean(raw);
@@ -339,22 +472,33 @@ function parsePropertyInput(properties: ReadonlyArray<Pick<PropertyRow, "id" | "
   return output;
 }
 
-function parseChildrenInput(children: unknown): Array<{ type: string; content: Record<string, unknown>; richText: RichTextSpan[] }> {
+function parseChildrenInput(
+  children: unknown,
+): Array<{ type: string; content: Record<string, unknown>; richText: RichTextSpan[] }> {
   if (!Array.isArray(children)) return [];
   return children.map((child) => {
     if (typeof child !== "object" || child === null) throw errors.validation("Bloco filho inválido");
     const record = child as Record<string, unknown>;
-    const type = String(record.object === "block" ? record.type ?? "paragraph" : record.type ?? "paragraph");
+    const type = String(record.object === "block" ? (record.type ?? "paragraph") : (record.type ?? "paragraph"));
     if (type === "custom_block") {
       const payload = (record as Record<string, unknown>).custom_block as Record<string, unknown> | undefined;
-      return { type, content: { customBlockId: payload?.customBlockId ?? (record as Record<string, unknown>).customBlockId, props: payload?.props ?? {} }, richText: [] };
+      return {
+        type,
+        content: {
+          customBlockId: payload?.customBlockId ?? (record as Record<string, unknown>).customBlockId,
+          props: payload?.props ?? {},
+        },
+        richText: [],
+      };
     }
     const payload = (record[type] as Record<string, unknown> | undefined) ?? {};
     const richText = richTextFromInput(payload.rich_text ?? record.rich_text ?? record.richText);
     const content: Record<string, unknown> = {};
     if (type === "to_do") content.checked = Boolean(payload.checked);
     if (type === "code") content.language = typeof payload.language === "string" ? payload.language : "plain text";
-    if (type === "equation") content.expression = typeof payload.expression === "string" ? payload.expression : String(payload.expression ?? "");
+    if (type === "equation")
+      content.expression =
+        typeof payload.expression === "string" ? payload.expression : String(payload.expression ?? "");
     if (["image", "video", "audio", "file", "pdf"].includes(type)) {
       const external = payload.external as { url?: string } | undefined;
       const file = payload.file as { url?: string; fileId?: string } | undefined;
@@ -386,10 +530,22 @@ function richTextFromInput(value: unknown): RichTextSpan[] {
     }
     if (typeof item !== "object" || item === null) continue;
     const record = item as Record<string, unknown>;
-    const text = typeof record.plain_text === "string" ? record.plain_text : typeof record.text === "object" && record.text !== null && "content" in (record.text as Record<string, unknown>) ? String((record.text as { content: unknown }).content ?? "") : typeof record.text === "string" ? record.text : "";
+    const text =
+      typeof record.plain_text === "string"
+        ? record.plain_text
+        : typeof record.text === "object" &&
+            record.text !== null &&
+            "content" in (record.text as Record<string, unknown>)
+          ? String((record.text as { content: unknown }).content ?? "")
+          : typeof record.text === "string"
+            ? record.text
+            : "";
     if (!text) continue;
     const annotations = (record.annotations as RichTextSpan["annotations"] | undefined) ?? {};
-    const textObj = typeof record.text === "object" && record.text !== null ? (record.text as { link?: { url?: string } | null }) : null;
+    const textObj =
+      typeof record.text === "object" && record.text !== null
+        ? (record.text as { link?: { url?: string } | null })
+        : null;
     const linkUrl = textObj?.link?.url ?? (typeof record.href === "string" ? record.href : undefined);
     spans.push({ text, annotations, ...(linkUrl ? { link: { url: linkUrl } } : {}) });
   }
@@ -409,9 +565,34 @@ function translateNotionFilter(filter: unknown): Record<string, unknown> | null 
     if (typeof condition !== "object" || condition === null) continue;
     const entries = Object.entries(condition as Record<string, unknown>);
     for (const [operator, value] of entries) {
-      if (["equals", "does_not_equal", "contains", "does_not_contain", "greater_than", "greater_than_or_equal_to", "less_than", "less_than_or_equal_to", "before", "after", "on_or_before", "on_or_after", "is_empty", "is_not_empty", "starts_with", "ends_with"].includes(operator)) {
+      if (
+        [
+          "equals",
+          "does_not_equal",
+          "contains",
+          "does_not_contain",
+          "greater_than",
+          "greater_than_or_equal_to",
+          "less_than",
+          "less_than_or_equal_to",
+          "before",
+          "after",
+          "on_or_before",
+          "on_or_after",
+          "is_empty",
+          "is_not_empty",
+          "starts_with",
+          "ends_with",
+        ].includes(operator)
+      ) {
         if (operator === "equals" && typeKey === "checkbox") return { property, equals: Boolean(value) };
-        if (["date", "created_time", "last_edited_time"].includes(typeKey) && ["equals", "does_not_equal", "before", "after", "on_or_before", "on_or_after"].includes(operator) && typeof value === "object" && value !== null && "start" in (value as Record<string, unknown>)) {
+        if (
+          ["date", "created_time", "last_edited_time"].includes(typeKey) &&
+          ["equals", "does_not_equal", "before", "after", "on_or_before", "on_or_after"].includes(operator) &&
+          typeof value === "object" &&
+          value !== null &&
+          "start" in (value as Record<string, unknown>)
+        ) {
           return { property, [operator]: (value as { start: unknown }).start };
         }
         return { property, [operator]: value };
@@ -421,26 +602,38 @@ function translateNotionFilter(filter: unknown): Record<string, unknown> | null 
   return null;
 }
 
-function translateNotionSorts(sorts: unknown): Array<{ property: string; direction: "ascending" | "descending" }> | undefined {
+function translateNotionSorts(
+  sorts: unknown,
+): Array<{ property: string; direction: "ascending" | "descending" }> | undefined {
   if (!Array.isArray(sorts)) return undefined;
   return sorts
-    .filter((sort): sort is Record<string, unknown> => typeof sort === "object" && sort !== null && typeof (sort as Record<string, unknown>).property === "string")
-    .map((sort) => ({ property: String(sort.property), direction: sort.direction === "descending" ? "descending" : "ascending" }));
+    .filter(
+      (sort): sort is Record<string, unknown> =>
+        typeof sort === "object" && sort !== null && typeof (sort as Record<string, unknown>).property === "string",
+    )
+    .map((sort) => ({
+      property: String(sort.property),
+      direction: sort.direction === "descending" ? "descending" : "ascending",
+    }));
 }
 
-function checkIfMatch(request: FastifyRequest, currentUpdatedAt: string): void {
+function checkIfMatch(request: FastifyRequest, currentUpdatedAt: string | Date): void {
   const header = request.headers["if-match"];
   const value = Array.isArray(header) ? header[0] : header;
   if (!value) throw errors.preconditionRequired();
   const trimmed = value.trim();
   if (trimmed === "*") return;
   const normalized = trimmed.replace(/^W\//, "").replace(/^"|"$/g, "");
-  const same = normalized === currentUpdatedAt || (!Number.isNaN(Date.parse(normalized)) && new Date(normalized).getTime() === new Date(currentUpdatedAt).getTime());
+  const currentIso = new Date(currentUpdatedAt).toISOString();
+  const same =
+    normalized === currentIso ||
+    normalized === String(currentUpdatedAt) ||
+    (!Number.isNaN(Date.parse(normalized)) && new Date(normalized).getTime() === new Date(currentUpdatedAt).getTime());
   if (!same) throw errors.preconditionFailed("ETag divergente: recurso modificado");
 }
 
-function setEtag(reply: FastifyReply, updatedAt: string): void {
-  reply.header("etag", `"${updatedAt}"`);
+function setEtag(reply: FastifyReply, updatedAt: string | Date): void {
+  reply.header("etag", `"${new Date(updatedAt).toISOString()}"`);
 }
 
 export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): void {
@@ -454,10 +647,15 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     return auth;
   }
 
-  async function requireApiWorkspace(request: FastifyRequest): Promise<{ auth: TokenAuth; workspaceId: string; workspace: { id: string; plan: string } }> {
+  async function requireApiWorkspace(
+    request: FastifyRequest,
+  ): Promise<{ auth: TokenAuth; workspaceId: string; workspace: { id: string; plan: string } }> {
     const auth = requireApi(request);
     const workspaceId = auth.workspaceId!;
-    const workspace = await db.query<{ id: string; plan: string }>("SELECT id, plan FROM workspaces WHERE id = $1 AND deleted_at IS NULL", [workspaceId]);
+    const workspace = await db.query<{ id: string; plan: string }>(
+      "SELECT id, plan FROM workspaces WHERE id = $1 AND deleted_at IS NULL",
+      [workspaceId],
+    );
     if (!workspace.rows[0]) throw errors.notFound("Workspace não encontrado");
     return { auth, workspaceId, workspace: workspace.rows[0] };
   }
@@ -471,10 +669,24 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
   // -------------------------------------------------------------------------
   app.get("/v1/users/me", async (request) => {
     const auth = requireApi(request);
-    const user = await db.query<{ id: string; name: string; email: string; avatar_color: string }>("SELECT id, name, email, avatar_color FROM users WHERE id = $1", [auth.userId]);
+    const user = await db.query<{ id: string; name: string; email: string; avatar_color: string }>(
+      "SELECT id, name, email, avatar_color FROM users WHERE id = $1",
+      [auth.userId],
+    );
     if (!user.rows[0]) throw errors.unauthorized();
     const showEmail = hasCap(auth, "read_user_info_with_email");
-    return { object: "user", id: user.rows[0].id, name: user.rows[0].name, avatar_url: null, type: "person", person: { email: showEmail ? user.rows[0].email : undefined }, bot: auth.tokenKind === "internal" ? { owner: { type: "user", user: { id: auth.userId } }, workspace_name: null } : undefined };
+    return {
+      object: "user",
+      id: user.rows[0].id,
+      name: user.rows[0].name,
+      avatar_url: null,
+      type: "person",
+      person: { email: showEmail ? user.rows[0].email : undefined },
+      bot:
+        auth.tokenKind === "internal"
+          ? { owner: { type: "user", user: { id: auth.userId } }, workspace_name: null }
+          : undefined,
+    };
   });
 
   app.get("/v1/users", async (request) => {
@@ -482,7 +694,12 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     if (!hasCap(auth, "read_user_info_with_email") && !hasCap(auth, "read_user_info_without_email")) {
       throw errors.forbidden("Token sem capability de leitura de usuários");
     }
-    const query = z.object({ page_size: z.coerce.number().int().min(1).max(100).default(50), start_cursor: z.string().optional() }).parse(request.query);
+    const query = z
+      .object({
+        page_size: z.coerce.number().int().min(1).max(100).default(50),
+        start_cursor: z.string().optional(),
+      })
+      .parse(request.query);
     const offset = decodeCursor(query.start_cursor);
     const rows = await db.query<{ id: string; name: string; email: string; role: string }>(
       `SELECT u.id, u.name, u.email, wm.role FROM workspace_members wm JOIN users u ON u.id = wm.user_id
@@ -494,7 +711,15 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     const showEmail = hasCap(auth, "read_user_info_with_email");
     return {
       object: "list",
-      results: page.map((row) => ({ object: "user", id: row.id, name: row.name, avatar_url: null, type: "person", person: { email: showEmail ? row.email : undefined }, role: row.role })),
+      results: page.map((row) => ({
+        object: "user",
+        id: row.id,
+        name: row.name,
+        avatar_url: null,
+        type: "person",
+        person: { email: showEmail ? row.email : undefined },
+        role: row.role,
+      })),
       next_cursor: hasMore ? encodeCursor(offset + query.page_size) : null,
       has_more: hasMore,
     };
@@ -509,8 +734,18 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     const input = z
       .object({
         query: z.string().max(200).default(""),
-        filter: z.object({ property: z.literal("object"), value: z.enum(["page", "database", "data_source"]) }).optional(),
-        sort: z.object({ property: z.literal("last_edited_time"), direction: z.enum(["ascending", "descending"]) }).optional(),
+        filter: z
+          .object({
+            property: z.literal("object"),
+            value: z.enum(["page", "database", "data_source"]),
+          })
+          .optional(),
+        sort: z
+          .object({
+            property: z.literal("last_edited_time"),
+            direction: z.enum(["ascending", "descending"]),
+          })
+          .optional(),
         page_size: z.number().int().min(1).max(100).default(25),
         start_cursor: z.string().nullable().optional(),
       })
@@ -527,12 +762,31 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       }
     }
     if (!input.filter || input.filter.value === "database") {
-      const databases = await db.query<{ id: string; page_id: string | null; name: string; description: string; created_at: string; updated_at: string }>("SELECT id, page_id, name, description, created_at, updated_at FROM databases WHERE workspace_id = $1 AND archived_at IS NULL", [workspaceId]);
+      const databases = await db.query<{
+        id: string;
+        page_id: string | null;
+        name: string;
+        description: string;
+        created_at: string;
+        updated_at: string;
+      }>(
+        "SELECT id, page_id, name, description, created_at, updated_at FROM databases WHERE workspace_id = $1 AND archived_at IS NULL",
+        [workspaceId],
+      );
       for (const database of databases.rows) {
         if (!database.page_id || (map.levels.get(database.page_id) ?? "none") === "none") continue;
         if (q && !database.name.toLowerCase().includes(q)) continue;
         const bundle = await loadDatabaseBundle(db, database.id, workspaceId);
-        results.push({ object: "database", id: database.id, title: simpleRichText(database.name), description: simpleRichText(database.description), created_time: database.created_at, last_edited_time: database.updated_at, data_sources: bundle.dataSources.map((ds) => ({ id: ds.id, name: ds.name })), url: `/app/db/${database.id}` });
+        results.push({
+          object: "database",
+          id: database.id,
+          title: simpleRichText(database.name),
+          description: simpleRichText(database.description),
+          created_time: database.created_at,
+          last_edited_time: database.updated_at,
+          data_sources: bundle.dataSources.map((ds) => ({ id: ds.id, name: ds.name })),
+          url: `/app/db/${database.id}`,
+        });
       }
     }
     results.sort((a, b) => {
@@ -541,7 +795,13 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       return direction * String(a.last_edited_time ?? "").localeCompare(String(b.last_edited_time ?? ""));
     });
     const slice = results.slice(offset, offset + input.page_size);
-    return { object: "list", results: slice, next_cursor: offset + input.page_size < results.length ? encodeCursor(offset + input.page_size) : null, has_more: offset + input.page_size < results.length, type: "page_or_database" };
+    return {
+      object: "list",
+      results: slice,
+      next_cursor: offset + input.page_size < results.length ? encodeCursor(offset + input.page_size) : null,
+      has_more: offset + input.page_size < results.length,
+      type: "page_or_database",
+    };
   });
 
   // -------------------------------------------------------------------------
@@ -567,23 +827,45 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
           children: z.array(z.unknown()).optional(),
         })
         .parse(raw);
-      const icon = typeof input.icon === "string" ? input.icon : input.icon?.emoji ?? null;
+      const icon = typeof input.icon === "string" ? input.icon : (input.icon?.emoji ?? null);
       const cover = input.cover?.external.url ?? null;
       const children = parseChildrenInput(input.children ?? []);
       for (const child of children) validateBlockPayload(child);
       if (input.parent.type === "page_id") {
         const parent = await getPageRow(db, input.parent.page_id, workspaceId);
-        const access = await requirePageAccess(db, { workspaceId, auth, pageId: parent.id, action: "edit_content" });
+        const access = await requirePageAccess(db, {
+          workspaceId,
+          auth,
+          pageId: parent.id,
+          action: "edit_content",
+        });
         if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Página pai bloqueada");
         const properties = input.properties ?? {};
-        const title = input.title ?? extractTextFromRichText(properties.title ?? properties.Name ?? properties.name) ?? "";
+        const title =
+          input.title ?? extractTextFromRichText(properties.title ?? properties.Name ?? properties.name) ?? "";
         const page = await db.transaction(async (tx) => {
-          const created = await createPage(tx, { workspaceId, parentType: "page", parentId: parent.id, title: title || "", icon, cover, teamspaceId: parent.teamspace_id, createdBy: auth.userId, ...(children.length > 0 ? { blocks: children } : {}) });
+          const created = await createPage(tx, {
+            workspaceId,
+            parentType: "page",
+            parentId: parent.id,
+            title: title || "",
+            icon,
+            cover,
+            teamspaceId: parent.teamspace_id,
+            createdBy: auth.userId,
+            ...(children.length > 0 ? { blocks: children } : {}),
+          });
           await snapshotPage(tx, created, auth.userId, "created");
           return created;
         });
         await rebuildPageDerivedData(db, page);
-        await publishEvent(db, { workspaceId, type: "page.created", aggregateType: "page", aggregateId: page.id, payload: { id: page.id, title: page.title } });
+        await publishEvent(db, {
+          workspaceId,
+          type: "page.created",
+          aggregateType: "page",
+          aggregateId: page.id,
+          payload: { id: page.id, title: page.title },
+        });
         reply.code(200);
         return { statusCode: 200, body: pageObject(page) };
       }
@@ -592,13 +874,25 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       if (input.parent.type === "data_source_id") {
         const ds = await loadDataSource(db, input.parent.data_source_id, workspaceId);
         if (!ds.database.page_id) throw errors.notFound("Database sem página");
-        await requirePageAccess(db, { workspaceId, auth, pageId: ds.database.page_id, action: "edit_content" });
+        await requirePageAccess(db, {
+          workspaceId,
+          auth,
+          pageId: ds.database.page_id,
+          action: "edit_content",
+        });
         dataSourceId = ds.dataSource.id;
       } else if (input.parent.type === "database_id") {
         const bundle = await loadDatabaseBundle(db, input.parent.database_id, workspaceId);
         if (!bundle.database.page_id) throw errors.notFound("Database sem página");
-        await requirePageAccess(db, { workspaceId, auth, pageId: bundle.database.page_id, action: "edit_content" });
-        const ds = bundle.dataSources.find((item) => item.properties.some((property) => property.type === "title")) ?? bundle.dataSources[0];
+        await requirePageAccess(db, {
+          workspaceId,
+          auth,
+          pageId: bundle.database.page_id,
+          action: "edit_content",
+        });
+        const ds =
+          bundle.dataSources.find((item) => item.properties.some((property) => property.type === "title")) ??
+          bundle.dataSources[0];
         if (!ds) throw errors.validation("Database sem data source");
         dataSourceId = ds.id;
       } else {
@@ -607,7 +901,16 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         const properties = input.properties ?? {};
         const title = input.title ?? extractTextFromRichText(properties.title ?? properties.Name ?? "");
         const page = await db.transaction(async (tx) => {
-          const created = await createPage(tx, { workspaceId, parentType: "workspace", parentId: null, title: title || "", icon, cover, createdBy: auth.userId, ...(children.length > 0 ? { blocks: children } : {}) });
+          const created = await createPage(tx, {
+            workspaceId,
+            parentType: "workspace",
+            parentId: null,
+            title: title || "",
+            icon,
+            cover,
+            createdBy: auth.userId,
+            ...(children.length > 0 ? { blocks: children } : {}),
+          });
           await snapshotPage(tx, created, auth.userId, "created");
           return created;
         });
@@ -615,27 +918,46 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         reply.code(200);
         return { statusCode: 200, body: pageObject(page) };
       }
-      const { dataSource, database, properties } = await loadDataSource(db, dataSourceId, workspaceId);
+      const { database, properties } = await loadDataSource(db, dataSourceId, workspaceId);
       const parsed = parsePropertyInput(properties, input.properties ?? { title: input.title ?? "" });
       const validated = await validateRecordInput(db, workspaceId, properties, parsed);
       const titleProp = properties.find((property) => property.type === "title");
       if (titleProp && !validated[titleProp.name]) validated[titleProp.name] = "Sem título";
       const title = titleProp ? String(validated[titleProp.name] ?? "Sem título") : "Sem título";
       const created = await db.transaction(async (tx) => {
-        const page = await createPage(tx, { workspaceId, parentType: database.page_id ? "page" : "database", parentId: database.page_id ?? database.id, title, icon: icon ?? "▤", createdBy: auth.userId, ...(children.length > 0 ? { blocks: children } : {}) });
+        const page = await createPage(tx, {
+          workspaceId,
+          parentType: database.page_id ? "page" : "database",
+          parentId: database.page_id ?? database.id,
+          title,
+          icon: icon ?? "▤",
+          createdBy: auth.userId,
+          ...(children.length > 0 ? { blocks: children } : {}),
+        });
         const recordId = newId("rec");
         const inserted = await tx.query<RecordRow>(
           "INSERT INTO records (id, workspace_id, data_source_id, page_id, properties, created_by, updated_by) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $6) RETURNING *",
           [recordId, workspaceId, dataSourceId, page.id, JSON.stringify(validated), auth.userId],
         );
-        await tx.query("UPDATE pages SET layout = layout || $2::jsonb WHERE id = $1", [page.id, JSON.stringify({ databaseId: database.id, dataSourceId, recordId })]);
+        await tx.query("UPDATE pages SET layout = layout || $2::jsonb WHERE id = $1", [
+          page.id,
+          JSON.stringify({ databaseId: database.id, dataSourceId, recordId }),
+        ]);
         return { page, record: inserted.rows[0]! };
       });
       await rebuildPageDerivedData(db, created.page);
-      await publishEvent(db, { workspaceId, type: "page.created", aggregateType: "record", aggregateId: created.record.id, payload: { id: created.record.id, pageId: created.page.id } });
+      await publishEvent(db, {
+        workspaceId,
+        type: "page.created",
+        aggregateType: "record",
+        aggregateId: created.record.id,
+        payload: { id: created.record.id, pageId: created.page.id },
+      });
       const computed = await computeSourceRows(db, workspaceId, dataSourceId);
       const rendered = computed.rendered.get(created.record.id) ?? validated;
-      const dbProps = Object.fromEntries(properties.map((property) => [property.name, formatPropertyValue(property, rendered[property.name])]));
+      const dbProps = Object.fromEntries(
+        properties.map((property) => [property.name, formatPropertyValue(property, rendered[property.name])]),
+      );
       reply.code(200);
       return { statusCode: 200, body: pageObject(created.page, dbProps) };
     });
@@ -648,12 +970,17 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     const page = await getPageRow(db, pageId, workspaceId);
     await requirePageView(db, { workspaceId, auth, pageId });
     setEtag(reply, page.updated_at);
-    const record = await db.query<RecordRow>("SELECT * FROM records WHERE page_id = $1 AND workspace_id = $2 AND deleted_at IS NULL", [pageId, workspaceId]);
+    const record = await db.query<RecordRow>(
+      "SELECT * FROM records WHERE page_id = $1 AND workspace_id = $2 AND deleted_at IS NULL",
+      [pageId, workspaceId],
+    );
     if (record.rows[0]) {
       const computed = await computeSourceRows(db, workspaceId, record.rows[0].data_source_id);
       const source = await loadDataSource(db, record.rows[0].data_source_id, workspaceId);
       const rendered = computed.rendered.get(record.rows[0].id) ?? record.rows[0].properties;
-      const dbProps = Object.fromEntries(source.properties.map((property) => [property.name, formatPropertyValue(property, rendered[property.name])]));
+      const dbProps = Object.fromEntries(
+        source.properties.map((property) => [property.name, formatPropertyValue(property, rendered[property.name])]),
+      );
       return pageObject(page, dbProps);
     }
     return pageObject(page);
@@ -667,20 +994,31 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       requireCapability(auth, "update_content");
       const page = await getPageRow(db, pageId, workspaceId);
       checkIfMatch(request, page.updated_at);
-      const access = await requirePageAccess(db, { workspaceId, auth, pageId, action: "edit_content" });
+      const access = await requirePageAccess(db, {
+        workspaceId,
+        auth,
+        pageId,
+        action: "edit_content",
+      });
       if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Página bloqueada");
       const input = z
         .object({
           properties: z.record(z.unknown()).optional(),
           title: z.string().max(300).optional(),
           icon: z.union([z.string(), z.object({ emoji: z.string() }), z.null()]).optional(),
-          cover: z.object({ external: z.object({ url: z.string() }) }).nullable().optional(),
+          cover: z
+            .object({ external: z.object({ url: z.string() }) })
+            .nullable()
+            .optional(),
           archived: z.boolean().optional(),
           in_trash: z.boolean().optional(),
           is_locked: z.boolean().optional(),
         })
         .parse(raw);
-      const record = await db.query<RecordRow>("SELECT * FROM records WHERE page_id = $1 AND workspace_id = $2 AND deleted_at IS NULL", [pageId, workspaceId]);
+      const record = await db.query<RecordRow>(
+        "SELECT * FROM records WHERE page_id = $1 AND workspace_id = $2 AND deleted_at IS NULL",
+        [pageId, workspaceId],
+      );
       let nextTitle = page.title;
       if (record.rows[0]) {
         const { properties } = await loadDataSource(db, record.rows[0].data_source_id, workspaceId);
@@ -689,23 +1027,40 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         const nextProps = { ...record.rows[0].properties, ...validated };
         const titleProp = properties.find((property) => property.type === "title");
         if (titleProp && typeof validated[titleProp.name] === "string") nextTitle = validated[titleProp.name] as string;
-        await db.query("UPDATE records SET properties = $2::jsonb, updated_by = $3, updated_at = now() WHERE id = $1", [record.rows[0].id, JSON.stringify(nextProps), auth.userId]);
+        await db.query("UPDATE records SET properties = $2::jsonb, updated_by = $3, updated_at = now() WHERE id = $1", [
+          record.rows[0].id,
+          JSON.stringify(nextProps),
+          auth.userId,
+        ]);
       } else if (input.properties && typeof input.properties.title === "string") {
         nextTitle = input.properties.title.slice(0, 300);
       } else if (input.properties && Array.isArray(input.properties.title)) {
         nextTitle = extractTextFromRichText(input.properties.title).slice(0, 300);
       }
       if (input.title !== undefined) nextTitle = input.title;
-      const icon = input.icon === null ? null : typeof input.icon === "string" ? input.icon : input.icon?.emoji ?? page.icon;
-      const cover = input.cover === null ? null : input.cover?.external.url ?? page.cover;
+      const icon =
+        input.icon === null ? null : typeof input.icon === "string" ? input.icon : (input.icon?.emoji ?? page.icon);
+      const cover = input.cover === null ? null : (input.cover?.external.url ?? page.cover);
       const toTrash = input.archived === true || input.in_trash === true;
       const restore = input.archived === false || input.in_trash === false;
       if (toTrash) {
-        await db.query("UPDATE pages SET in_trash = true, trashed_at = now(), updated_by = $2, updated_at = now() WHERE id = $1", [pageId, auth.userId]);
+        await db.query(
+          "UPDATE pages SET in_trash = true, trashed_at = now(), updated_by = $2, updated_at = now() WHERE id = $1",
+          [pageId, auth.userId],
+        );
         await removeSearchDocument(db, workspaceId, "page", pageId);
-        await publishEvent(db, { workspaceId, type: "page.deleted", aggregateType: "page", aggregateId: pageId, payload: { id: pageId } });
+        await publishEvent(db, {
+          workspaceId,
+          type: "page.deleted",
+          aggregateType: "page",
+          aggregateId: pageId,
+          payload: { id: pageId },
+        });
       } else if (restore) {
-        await db.query("UPDATE pages SET in_trash = false, trashed_at = NULL, updated_by = $2, updated_at = now() WHERE id = $1", [pageId, auth.userId]);
+        await db.query(
+          "UPDATE pages SET in_trash = false, trashed_at = NULL, updated_by = $2, updated_at = now() WHERE id = $1",
+          [pageId, auth.userId],
+        );
       } else {
         await db.query(
           "UPDATE pages SET title = $2, icon = $3, cover = $4, is_locked = COALESCE($5, is_locked), updated_by = $6, updated_at = now() WHERE id = $1",
@@ -715,14 +1070,28 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       const updated = await getPageRow(db, pageId, workspaceId);
       await maybeSnapshotPage(db, updated, auth.userId);
       await rebuildPageDerivedData(db, updated);
-      await publishEvent(db, { workspaceId, type: "page.updated", aggregateType: "page", aggregateId: pageId, payload: { id: pageId, title: updated.title } });
+      await publishEvent(db, {
+        workspaceId,
+        type: "page.updated",
+        aggregateType: "page",
+        aggregateId: pageId,
+        payload: { id: pageId, title: updated.title },
+      });
       setEtag(reply, updated.updated_at);
       let body = pageObject(updated);
       if (record.rows[0]) {
         const computed = await computeSourceRows(db, workspaceId, record.rows[0].data_source_id);
         const source = await loadDataSource(db, record.rows[0].data_source_id, workspaceId);
         const rendered = computed.rendered.get(record.rows[0].id) ?? record.rows[0].properties;
-        body = pageObject(updated, Object.fromEntries(source.properties.map((property) => [property.name, formatPropertyValue(property, rendered[property.name])])));
+        body = pageObject(
+          updated,
+          Object.fromEntries(
+            source.properties.map((property) => [
+              property.name,
+              formatPropertyValue(property, rendered[property.name]),
+            ]),
+          ),
+        );
       }
       return { statusCode: 200, body };
     });
@@ -734,9 +1103,18 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     requireCapability(auth, "update_content");
     const page = await getPageRow(db, pageId, workspaceId);
     await requirePageAccess(db, { workspaceId, auth, pageId, action: "edit_content" });
-    await db.query("UPDATE pages SET in_trash = true, trashed_at = now(), updated_by = $2, updated_at = now() WHERE id = $1", [pageId, auth.userId]);
+    await db.query(
+      "UPDATE pages SET in_trash = true, trashed_at = now(), updated_by = $2, updated_at = now() WHERE id = $1",
+      [pageId, auth.userId],
+    );
     await removeSearchDocument(db, workspaceId, "page", pageId);
-    await publishEvent(db, { workspaceId, type: "page.deleted", aggregateType: "page", aggregateId: pageId, payload: { id: pageId } });
+    await publishEvent(db, {
+      workspaceId,
+      type: "page.deleted",
+      aggregateType: "page",
+      aggregateId: pageId,
+      payload: { id: pageId },
+    });
     reply.code(200);
     return pageObject({ ...page, in_trash: true });
   });
@@ -749,8 +1127,21 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     const page = await getPageRow(db, pageId, workspaceId);
     await requirePageView(db, { workspaceId, auth, pageId });
     const blocks = await listBlocksFlat(db, pageId);
-    const markdown = blocksToMarkdown(blocks.map((block) => ({ id: block.id, type: block.type as never, content: block.content, richText: block.rich_text })));
-    return { object: "page_markdown", id: pageId, markdown: `# ${page.title}\n\n${markdown}`, truncated: false, unknown_block_ids: [] };
+    const markdown = blocksToMarkdown(
+      blocks.map((block) => ({
+        id: block.id,
+        type: block.type as never,
+        content: block.content,
+        richText: block.rich_text,
+      })),
+    );
+    return {
+      object: "page_markdown",
+      id: pageId,
+      markdown: `# ${page.title}\n\n${markdown}`,
+      truncated: false,
+      unknown_block_ids: [],
+    };
   });
 
   app.patch("/v1/pages/:pageId/markdown", async (request, reply) => {
@@ -759,19 +1150,40 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     const raw = parseRequestBody(request);
     return runIdempotent(db, request, reply, workspaceId, async () => {
       requireCapability(auth, "update_content");
-      const input = z.object({ markdown: z.string().max(500_000), type: z.enum(["replace_content", "insert_content", "update_content"]).default("replace_content") }).parse(raw);
+      const input = z
+        .object({
+          markdown: z.string().max(500_000),
+          type: z.enum(["replace_content", "insert_content", "update_content"]).default("replace_content"),
+        })
+        .parse(raw);
       const page = await getPageRow(db, pageId, workspaceId);
-      const access = await requirePageAccess(db, { workspaceId, auth, pageId, action: "edit_content" });
+      const access = await requirePageAccess(db, {
+        workspaceId,
+        auth,
+        pageId,
+        action: "edit_content",
+      });
       if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Página bloqueada");
-      const parsed = markdownToBlocks(input.markdown.replace(/^#\s+.+\n+/, ""));
-      for (const block of parsed) validateBlockPayload({ type: block.type, content: block.content, richText: block.richText });
+      const parsed = markdownToBlocks(input.markdown);
+      for (const block of parsed)
+        validateBlockPayload({
+          type: block.type,
+          content: block.content,
+          richText: block.richText,
+        });
       if (input.type === "replace_content") {
         await snapshotPage(db, page, auth.userId, "before-markdown-update");
-        await db.query("UPDATE blocks SET archived = true, updated_at = now() WHERE page_id = $1 AND archived = false", [pageId]);
+        await db.query(
+          "UPDATE blocks SET archived = true, updated_at = now() WHERE page_id = $1 AND archived = false",
+          [pageId],
+        );
       }
       let previousPosition: string | null = null;
       if (input.type === "insert_content") {
-        const last = await db.query<{ position: string }>("SELECT position FROM blocks WHERE page_id = $1 AND parent_id IS NULL AND archived = false ORDER BY position DESC LIMIT 1", [pageId]);
+        const last = await db.query<{ position: string }>(
+          "SELECT position FROM blocks WHERE page_id = $1 AND parent_id IS NULL AND archived = false ORDER BY position DESC LIMIT 1",
+          [pageId],
+        );
         previousPosition = last.rows[0]?.position ?? null;
       }
       const { generateFractionalIndex } = await import("@lume/core");
@@ -780,14 +1192,32 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         previousPosition = position;
         await db.query(
           "INSERT INTO blocks (id, workspace_id, page_id, type, content, rich_text, position, created_by) VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8)",
-          [newId("blk"), workspaceId, pageId, block.type, JSON.stringify(block.content ?? {}), JSON.stringify(block.richText ?? []), position, auth.userId],
+          [
+            newId("blk"),
+            workspaceId,
+            pageId,
+            block.type,
+            JSON.stringify(block.content ?? {}),
+            JSON.stringify(block.richText ?? []),
+            position,
+            auth.userId,
+          ],
         );
       }
       await db.query("UPDATE pages SET updated_at = now(), updated_by = $2 WHERE id = $1", [pageId, auth.userId]);
       await rebuildPageDerivedData(db, await getPageRow(db, pageId, workspaceId));
-      await publishEvent(db, { workspaceId, type: "page.content_updated", aggregateType: "page", aggregateId: pageId, payload: { id: pageId, blocks: parsed.length } });
+      await publishEvent(db, {
+        workspaceId,
+        type: "page.content_updated",
+        aggregateType: "page",
+        aggregateId: pageId,
+        payload: { id: pageId, blocks: parsed.length },
+      });
       reply.code(200);
-      return { statusCode: 200, body: { object: "page_markdown", id: pageId, markdown: input.markdown, truncated: false } };
+      return {
+        statusCode: 200,
+        body: { object: "page_markdown", id: pageId, markdown: input.markdown, truncated: false },
+      };
     });
   });
 
@@ -798,37 +1228,70 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     const { auth, workspaceId } = await requireApiWorkspace(request);
     requireCapability(auth, "read_content");
     const { blockId } = z.object({ blockId: z.string() }).parse(request.params);
-    const row = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1 AND workspace_id = $2", [blockId, workspaceId]);
+    const row = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1 AND workspace_id = $2", [
+      blockId,
+      workspaceId,
+    ]);
     if (!row.rows[0]) throw errors.notFound("Bloco não encontrado");
     await requirePageView(db, { workspaceId, auth, pageId: row.rows[0].page_id });
     setEtag(reply, row.rows[0].updated_at);
-    const children = db.query<BlockRow>("SELECT * FROM blocks WHERE parent_id = $1 AND archived = false ORDER BY position", [blockId]);
-    return blockObject(row.rows[0], (await children).rows.map((child) => blockObject(child)));
+    const children = db.query<BlockRow>(
+      "SELECT * FROM blocks WHERE parent_id = $1 AND archived = false ORDER BY position",
+      [blockId],
+    );
+    return blockObject(
+      row.rows[0],
+      (await children).rows.map((child) => blockObject(child)),
+    );
   });
 
-  app.get("/v1/blocks/:blockId/children", async (request, reply) => {
+  app.get("/v1/blocks/:blockId/children", async (request, _reply) => {
     const { auth, workspaceId } = await requireApiWorkspace(request);
     requireCapability(auth, "read_content");
     const { blockId } = z.object({ blockId: z.string() }).parse(request.params);
-    const query = z.object({ page_size: z.coerce.number().int().min(1).max(100).default(50), start_cursor: z.string().optional() }).parse(request.query);
-    const row = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1 AND workspace_id = $2", [blockId, workspaceId]);
+    const query = z
+      .object({
+        page_size: z.coerce.number().int().min(1).max(100).default(50),
+        start_cursor: z.string().optional(),
+      })
+      .parse(request.query);
+    const row = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1 AND workspace_id = $2", [
+      blockId,
+      workspaceId,
+    ]);
     if (row.rows[0]) {
       await requirePageView(db, { workspaceId, auth, pageId: row.rows[0].page_id });
       const offset = decodeCursor(query.start_cursor);
-      const children = await db.query<BlockRow>("SELECT * FROM blocks WHERE parent_id = $1 AND archived = false ORDER BY position LIMIT $2 OFFSET $3", [blockId, query.page_size + 1, offset]);
+      const children = await db.query<BlockRow>(
+        "SELECT * FROM blocks WHERE parent_id = $1 AND archived = false ORDER BY position LIMIT $2 OFFSET $3",
+        [blockId, query.page_size + 1, offset],
+      );
       const hasMore = children.rows.length > query.page_size;
       const page = children.rows.slice(0, query.page_size);
-      return { object: "list", results: page.map((child) => blockObject(child)), next_cursor: hasMore ? encodeCursor(offset + query.page_size) : null, has_more: hasMore };
+      return {
+        object: "list",
+        results: page.map((child) => blockObject(child)),
+        next_cursor: hasMore ? encodeCursor(offset + query.page_size) : null,
+        has_more: hasMore,
+      };
     }
     // Allow using a page id as block id (Notion convention: page's children are blocks with parent=page).
     const page = await getPageRow(db, blockId, workspaceId);
     await requirePageView(db, { workspaceId, auth, pageId: blockId });
     const offset = decodeCursor(query.start_cursor);
-    const children = await db.query<BlockRow>("SELECT * FROM blocks WHERE page_id = $1 AND parent_id IS NULL AND archived = false ORDER BY position LIMIT $2 OFFSET $3", [blockId, query.page_size + 1, offset]);
+    const children = await db.query<BlockRow>(
+      "SELECT * FROM blocks WHERE page_id = $1 AND parent_id IS NULL AND archived = false ORDER BY position LIMIT $2 OFFSET $3",
+      [blockId, query.page_size + 1, offset],
+    );
     const hasMore = children.rows.length > query.page_size;
     const pageRows = children.rows.slice(0, query.page_size);
     void page;
-    return { object: "list", results: pageRows.map((child) => blockObject(child)), next_cursor: hasMore ? encodeCursor(offset + query.page_size) : null, has_more: hasMore };
+    return {
+      object: "list",
+      results: pageRows.map((child) => blockObject(child)),
+      next_cursor: hasMore ? encodeCursor(offset + query.page_size) : null,
+      has_more: hasMore,
+    };
   });
 
   app.patch("/v1/blocks/:blockId", async (request, reply) => {
@@ -837,27 +1300,57 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     const raw = parseRequestBody(request);
     return runIdempotent(db, request, reply, workspaceId, async () => {
       requireCapability(auth, "update_content");
-      const row = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1 AND workspace_id = $2", [blockId, workspaceId]);
+      const row = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1 AND workspace_id = $2", [
+        blockId,
+        workspaceId,
+      ]);
       if (!row.rows[0]) throw errors.notFound("Bloco não encontrado");
       const block = row.rows[0];
-      const access = await requirePageAccess(db, { workspaceId, auth, pageId: block.page_id, action: "edit_content" });
+      const access = await requirePageAccess(db, {
+        workspaceId,
+        auth,
+        pageId: block.page_id,
+        action: "edit_content",
+      });
       if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Página bloqueada");
       checkIfMatch(request, block.updated_at);
-      const input = z.object({ type: z.string().optional(), archived: z.boolean().optional(), content: z.record(z.unknown()).optional(), richText: z.array(z.unknown()).optional(), text: z.string().optional() }).parse(raw);
+      const input = z
+        .object({
+          type: z.string().optional(),
+          archived: z.boolean().optional(),
+          content: z.record(z.unknown()).optional(),
+          richText: z.array(z.unknown()).optional(),
+          text: z.string().optional(),
+        })
+        .parse(raw);
       // Accept Notion-shaped payloads such as {paragraph: {rich_text: [...]}}.
       const type = input.type ?? block.type;
       const notionPayload = (raw[type] ?? {}) as Record<string, unknown>;
-      const richTextInput = input.richText ?? notionPayload.rich_text ?? (input.text !== undefined ? input.text : undefined);
+      const richTextInput =
+        input.richText ?? notionPayload.rich_text ?? (input.text !== undefined ? input.text : undefined);
       const contentPatch: Record<string, unknown> = { ...(input.content ?? {}) };
       if (type === "to_do" && notionPayload.checked !== undefined) contentPatch.checked = notionPayload.checked;
       if (type === "code" && notionPayload.language !== undefined) contentPatch.language = notionPayload.language;
-      if (type === "equation" && notionPayload.expression !== undefined) contentPatch.expression = notionPayload.expression;
-      if (["image", "video", "audio", "file", "pdf"].includes(type) && notionPayload.external) contentPatch.url = (notionPayload.external as { url?: string }).url;
-      const patch: { content?: Record<string, unknown>; richText?: RichTextSpan[]; type?: string; archived?: boolean } = {};
+      if (type === "equation" && notionPayload.expression !== undefined)
+        contentPatch.expression = notionPayload.expression;
+      if (["image", "video", "audio", "file", "pdf"].includes(type) && notionPayload.external)
+        contentPatch.url = (notionPayload.external as { url?: string }).url;
+      const patch: {
+        content?: Record<string, unknown>;
+        richText?: RichTextSpan[];
+        type?: string;
+        archived?: boolean;
+      } = {};
       if (input.type) patch.type = input.type;
       if (Object.keys(contentPatch).length > 0) patch.content = contentPatch;
       if (input.archived !== undefined) patch.archived = input.archived;
-      if (richTextInput !== undefined) patch.richText = typeof richTextInput === "string" ? (richTextInput ? [{ text: richTextInput }] : []) : validateRichText(richTextFromInput(richTextInput));
+      if (richTextInput !== undefined)
+        patch.richText =
+          typeof richTextInput === "string"
+            ? richTextInput
+              ? [{ text: richTextInput }]
+              : []
+            : validateRichText(richTextFromInput(richTextInput));
       const updated = await updateBlockRow(db, block, patch, auth.userId);
       await rebuildPageDerivedData(db, await getPageRow(db, block.page_id, workspaceId));
       setEtag(reply, updated.updated_at);
@@ -869,10 +1362,20 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     const { auth, workspaceId } = await requireApiWorkspace(request);
     const { blockId } = z.object({ blockId: z.string() }).parse(request.params);
     requireCapability(auth, "update_content");
-    const row = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1 AND workspace_id = $2", [blockId, workspaceId]);
+    const row = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1 AND workspace_id = $2", [
+      blockId,
+      workspaceId,
+    ]);
     if (!row.rows[0]) throw errors.notFound("Bloco não encontrado");
-    await requirePageAccess(db, { workspaceId, auth, pageId: row.rows[0].page_id, action: "edit_content" });
-    await db.query("UPDATE blocks SET archived = true, updated_at = now(), version = version + 1 WHERE id = $1", [blockId]);
+    await requirePageAccess(db, {
+      workspaceId,
+      auth,
+      pageId: row.rows[0].page_id,
+      action: "edit_content",
+    });
+    await db.query("UPDATE blocks SET archived = true, updated_at = now(), version = version + 1 WHERE id = $1", [
+      blockId,
+    ]);
     await rebuildPageDerivedData(db, await getPageRow(db, row.rows[0].page_id, workspaceId));
     reply.code(200);
     return blockObject({ ...row.rows[0], archived: true });
@@ -886,7 +1389,10 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       requireCapability(auth, "insert_content");
       let pageId: string;
       let parentId: string | null;
-      const blockRow = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1 AND workspace_id = $2 AND archived = false", [blockId, workspaceId]);
+      const blockRow = await db.query<BlockRow>(
+        "SELECT * FROM blocks WHERE id = $1 AND workspace_id = $2 AND archived = false",
+        [blockId, workspaceId],
+      );
       if (blockRow.rows[0]) {
         pageId = blockRow.rows[0].page_id;
         parentId = blockRow.rows[0].id;
@@ -895,7 +1401,12 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         pageId = page.id;
         parentId = null;
       }
-      const access = await requirePageAccess(db, { workspaceId, auth, pageId, action: "edit_content" });
+      const access = await requirePageAccess(db, {
+        workspaceId,
+        auth,
+        pageId,
+        action: "edit_content",
+      });
       if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Página bloqueada");
       const input = z.object({ children: z.array(z.unknown()).min(1).max(100) }).parse(raw);
       const blocks = parseChildrenInput(input.children);
@@ -912,21 +1423,36 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         previous = position;
         const inserted = await db.query<BlockRow>(
           "INSERT INTO blocks (id, workspace_id, page_id, parent_id, type, content, rich_text, position, created_by) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9) RETURNING *",
-          [newId("blk"), workspaceId, pageId, parentId, block.type, JSON.stringify(block.content ?? {}), JSON.stringify(block.richText ?? []), position, auth.userId],
+          [
+            newId("blk"),
+            workspaceId,
+            pageId,
+            parentId,
+            block.type,
+            JSON.stringify(block.content ?? {}),
+            JSON.stringify(block.richText ?? []),
+            position,
+            auth.userId,
+          ],
         );
         created.push(inserted.rows[0]!);
       }
       await db.query("UPDATE pages SET updated_at = now(), updated_by = $2 WHERE id = $1", [pageId, auth.userId]);
       await rebuildPageDerivedData(db, await getPageRow(db, pageId, workspaceId));
       reply.code(200);
-      return { statusCode: 200, body: { object: "list", results: created.map((block) => blockObject(block)) } };
+      return {
+        statusCode: 200,
+        body: { object: "list", results: created.map((block) => blockObject(block)) },
+      };
     });
   });
 
   // -------------------------------------------------------------------------
   // Databases & data sources
   // -------------------------------------------------------------------------
-  function notionPropertiesToLume(properties: Record<string, unknown>): Array<{ name: string; type: string; config: Record<string, unknown> }> {
+  function notionPropertiesToLume(
+    properties: Record<string, unknown>,
+  ): Array<{ name: string; type: string; config: Record<string, unknown> }> {
     const result = [];
     for (const [name, raw] of Object.entries(properties)) {
       if (typeof raw !== "object" || raw === null) throw errors.validation(`Propriedade "${name}" inválida`);
@@ -935,14 +1461,19 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       const config: Record<string, unknown> = {};
       const typeConfig = record[type] as Record<string, unknown> | undefined;
       if (typeConfig && Array.isArray(typeConfig.options)) {
-        config.options = typeConfig.options.map((option) => (typeof option === "object" && option !== null && "name" in (option as Record<string, unknown>) ? String((option as { name: unknown }).name) : String(option)));
+        config.options = typeConfig.options.map((option) =>
+          typeof option === "object" && option !== null && "name" in (option as Record<string, unknown>)
+            ? String((option as { name: unknown }).name)
+            : String(option),
+        );
       }
       if (type === "relation" && typeConfig && typeof typeConfig.data_source_id === "string") {
         config.dataSourceId = typeConfig.data_source_id;
         config.type = typeConfig.type === "dual_property" ? "dual_property" : "single_property";
         if (typeof typeConfig.synced_property_name === "string") config.relationName = typeConfig.synced_property_name;
       }
-      if (type === "formula" && typeConfig && typeof typeConfig.expression === "string") config.expression = typeConfig.expression;
+      if (type === "formula" && typeConfig && typeof typeConfig.expression === "string")
+        config.expression = typeConfig.expression;
       if (type === "rollup" && typeConfig) {
         config.relationPropertyId = typeConfig.relation_property_name ?? typeConfig.relation_property_id;
         config.targetPropertyId = typeConfig.rollup_property_name ?? typeConfig.rollup_property_id;
@@ -966,20 +1497,47 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       archived: Boolean(bundle.database.archived_at),
       in_trash: Boolean(bundle.database.archived_at),
       is_inline: false,
-      parent: bundle.database.page_id ? { type: "page_id", page_id: bundle.database.page_id } : { type: "workspace", workspace: true },
+      parent: bundle.database.page_id
+        ? { type: "page_id", page_id: bundle.database.page_id }
+        : { type: "workspace", workspace: true },
       url: `/app/db/${bundle.database.id}`,
       data_sources: bundle.dataSources.map((ds) => ({
         id: ds.id,
         name: ds.name,
-        properties: Object.fromEntries(ds.properties.map((property) => [property.name, { id: property.id, name: property.name, type: property.type, config: property.config ?? {} }])),
+        properties: Object.fromEntries(
+          ds.properties.map((property) => [
+            property.name,
+            {
+              id: property.id,
+              name: property.name,
+              type: property.type,
+              config: property.config ?? {},
+            },
+          ]),
+        ),
         views: bundle.views.filter((view) => view.data_source_id === ds.id).map(viewJsonOut),
       })),
-      properties: Object.fromEntries((bundle.dataSources[0]?.properties ?? []).map((property) => [property.name, { id: property.id, name: property.name, type: property.type }])),
+      properties: Object.fromEntries(
+        (bundle.dataSources[0]?.properties ?? []).map((property) => [
+          property.name,
+          { id: property.id, name: property.name, type: property.type },
+        ]),
+      ),
     };
   }
 
   function viewJsonOut(view: ViewRow) {
-    return { object: "view", id: view.id, database_id: view.database_id, data_source_id: view.data_source_id, name: view.name, type: view.type, configuration: view.config, created_time: view.created_at, last_edited_time: view.updated_at };
+    return {
+      object: "view",
+      id: view.id,
+      database_id: view.database_id,
+      data_source_id: view.data_source_id,
+      name: view.name,
+      type: view.type,
+      configuration: view.config,
+      created_time: view.created_at,
+      last_edited_time: view.updated_at,
+    };
   }
 
   app.post("/v1/databases", async (request, reply) => {
@@ -989,7 +1547,10 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       requireCapability(auth, "insert_content");
       const input = z
         .object({
-          parent: z.union([z.object({ type: z.literal("page_id"), page_id: z.string() }), z.object({ type: z.literal("workspace"), workspace: z.literal(true).optional() })]),
+          parent: z.union([
+            z.object({ type: z.literal("page_id"), page_id: z.string() }),
+            z.object({ type: z.literal("workspace"), workspace: z.literal(true).optional() }),
+          ]),
           title: z.array(z.unknown()).optional(),
           name: z.string().optional(),
           description: z.array(z.unknown()).optional(),
@@ -1000,16 +1561,31 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       let parentPageId: string | null = null;
       if (input.parent.type === "page_id") {
         const parent = await getPageRow(db, input.parent.page_id, workspaceId);
-        await requirePageAccess(db, { workspaceId, auth, pageId: parent.id, action: "edit_content" });
+        await requirePageAccess(db, {
+          workspaceId,
+          auth,
+          pageId: parent.id,
+          action: "edit_content",
+        });
         parentPageId = parent.id;
       } else {
         const member = await getMembership(db, workspaceId, auth.userId);
         if (!member || ["guest", "restricted"].includes(member.role)) throw errors.forbidden();
       }
       const properties = notionPropertiesToLume(input.properties);
-      const bundle = await createDatabaseInternal(ctx, { workspaceId, name, parentPageId, createdBy: auth.userId, properties });
+      const bundle = await createDatabaseInternal(ctx, {
+        workspaceId,
+        name,
+        parentPageId,
+        createdBy: auth.userId,
+        properties,
+      });
       const description = extractTextFromRichText(input.description);
-      if (description) await db.query("UPDATE databases SET description = $2 WHERE id = $1", [bundle.database.id, description.slice(0, 2000)]);
+      if (description)
+        await db.query("UPDATE databases SET description = $2 WHERE id = $1", [
+          bundle.database.id,
+          description.slice(0, 2000),
+        ]);
       reply.code(200);
       return { statusCode: 200, body: await databaseObject(bundle.database.id, workspaceId) };
     });
@@ -1033,15 +1609,37 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       requireCapability(auth, "update_content");
       const bundle = await loadDatabaseBundle(db, databaseId, workspaceId);
       if (!bundle.database.page_id) throw errors.notFound("Database não encontrado");
-      await requirePageAccess(db, { workspaceId, auth, pageId: bundle.database.page_id, action: "edit_structure" });
-      const input = z.object({ title: z.array(z.unknown()).optional(), description: z.array(z.unknown()).optional(), archived: z.boolean().optional() }).parse(raw);
+      await requirePageAccess(db, {
+        workspaceId,
+        auth,
+        pageId: bundle.database.page_id,
+        action: "edit_structure",
+      });
+      const input = z
+        .object({
+          title: z.array(z.unknown()).optional(),
+          description: z.array(z.unknown()).optional(),
+          archived: z.boolean().optional(),
+        })
+        .parse(raw);
       if (input.title) {
         const name = extractTextFromRichText(input.title);
         await db.query("UPDATE databases SET name = $2, updated_at = now() WHERE id = $1", [databaseId, name]);
-        await db.query("UPDATE pages SET title = $2, updated_at = now() WHERE id = $1", [bundle.database.page_id, name]);
+        await db.query("UPDATE pages SET title = $2, updated_at = now() WHERE id = $1", [
+          bundle.database.page_id,
+          name,
+        ]);
       }
-      if (input.description) await db.query("UPDATE databases SET description = $2, updated_at = now() WHERE id = $1", [databaseId, extractTextFromRichText(input.description).slice(0, 2000)]);
-      if (input.archived !== undefined) await db.query("UPDATE databases SET archived_at = CASE WHEN $2 THEN now() ELSE NULL END, updated_at = now() WHERE id = $1", [databaseId, input.archived]);
+      if (input.description)
+        await db.query("UPDATE databases SET description = $2, updated_at = now() WHERE id = $1", [
+          databaseId,
+          extractTextFromRichText(input.description).slice(0, 2000),
+        ]);
+      if (input.archived !== undefined)
+        await db.query(
+          "UPDATE databases SET archived_at = CASE WHEN $2 THEN now() ELSE NULL END, updated_at = now() WHERE id = $1",
+          [databaseId, input.archived],
+        );
       reply.code(200);
       return { statusCode: 200, body: await databaseObject(databaseId, workspaceId) };
     });
@@ -1049,32 +1647,89 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
 
   app.post("/v1/data_sources", async (request, reply) => {
     const { auth, workspaceId } = await requireApiWorkspace(request);
-    const validation = z.object({ parent: z.object({ type: z.literal("database_id"), database_id: z.string() }), title: z.array(z.unknown()).optional(), properties: z.record(z.unknown()).default({ Name: { title: {} } }) }).safeParse(parseRequestBody(request));
+    const validation = z
+      .object({
+        parent: z.object({ type: z.literal("database_id"), database_id: z.string() }),
+        title: z.array(z.unknown()).optional(),
+        properties: z.record(z.unknown()).default({ Name: { title: {} } }),
+      })
+      .safeParse(parseRequestBody(request));
     if (!validation.success) throw errors.validation("Payload inválido", validation.error.issues);
     const input = validation.data;
     requireCapability(auth, "insert_content");
-    const databaseResult = await db.query<{ id: string; page_id: string | null }>("SELECT id, page_id FROM databases WHERE id = $1 AND workspace_id = $2 AND archived_at IS NULL", [input.parent.database_id, workspaceId]);
+    const databaseResult = await db.query<{ id: string; page_id: string | null }>(
+      "SELECT id, page_id FROM databases WHERE id = $1 AND workspace_id = $2 AND archived_at IS NULL",
+      [input.parent.database_id, workspaceId],
+    );
     const databaseRow = databaseResult.rows[0];
     if (!databaseRow?.page_id) throw errors.notFound("Database não encontrado");
-    await requirePageAccess(db, { workspaceId, auth, pageId: databaseRow.page_id, action: "edit_structure" });
+    await requirePageAccess(db, {
+      workspaceId,
+      auth,
+      pageId: databaseRow.page_id,
+      action: "edit_structure",
+    });
     const name = extractTextFromRichText(input.title) || "Data source";
     const properties = notionPropertiesToLume(input.properties);
     return runIdempotent(db, request, reply, workspaceId, async () => {
       const dsId = newId("ds");
-      const count = await db.query<{ count: string }>("SELECT count(*)::text AS count FROM data_sources WHERE database_id = $1", [databaseRow.id]);
+      const count = await db.query<{ count: string }>(
+        "SELECT count(*)::text AS count FROM data_sources WHERE database_id = $1",
+        [databaseRow.id],
+      );
       await db.transaction(async (tx) => {
-        await tx.query("INSERT INTO data_sources (id, workspace_id, database_id, name, position, created_by) VALUES ($1, $2, $3, $4, $5, $6)", [dsId, workspaceId, databaseRow.id, name, Number(count.rows[0]?.count ?? 0), auth.userId]);
+        await tx.query(
+          "INSERT INTO data_sources (id, workspace_id, database_id, name, position, created_by) VALUES ($1, $2, $3, $4, $5, $6)",
+          [dsId, workspaceId, databaseRow.id, name, Number(count.rows[0]?.count ?? 0), auth.userId],
+        );
         let position = 0;
         for (const property of properties) {
-          await tx.query("INSERT INTO database_properties (id, workspace_id, data_source_id, name, type, config, position) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)", [newId("prp"), workspaceId, dsId, property.name, property.type, JSON.stringify(property.config), position]);
+          await tx.query(
+            "INSERT INTO database_properties (id, workspace_id, data_source_id, name, type, config, position) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)",
+            [newId("prp"), workspaceId, dsId, property.name, property.type, JSON.stringify(property.config), position],
+          );
           position += 1;
         }
       });
       const { defaultViewConfig } = await import("@lume/core");
-      const props = await db.query<PropertyRow>("SELECT * FROM database_properties WHERE data_source_id = $1 ORDER BY position", [dsId]);
-      await db.query("INSERT INTO views (id, workspace_id, database_id, data_source_id, name, type, config, position, created_by) VALUES ($1, $2, $3, $4, $5, 'table', $6::jsonb, $7, $8)", [newId("viw"), workspaceId, databaseRow.id, dsId, name, JSON.stringify(defaultViewConfig("table", props.rows as never)), `z${Date.now()}`, auth.userId]);
+      const props = await db.query<PropertyRow>(
+        "SELECT * FROM database_properties WHERE data_source_id = $1 ORDER BY position",
+        [dsId],
+      );
+      await db.query(
+        "INSERT INTO views (id, workspace_id, database_id, data_source_id, name, type, config, position, created_by) VALUES ($1, $2, $3, $4, $5, 'table', $6::jsonb, $7, $8)",
+        [
+          newId("viw"),
+          workspaceId,
+          databaseRow.id,
+          dsId,
+          name,
+          JSON.stringify(defaultViewConfig("table", props.rows as never)),
+          `z${Date.now()}`,
+          auth.userId,
+        ],
+      );
       reply.code(200);
-      return { statusCode: 200, body: { object: "data_source", id: dsId, database_id: databaseRow.id, name: simpleRichText(name), properties: Object.fromEntries(props.rows.map((property) => [property.name, { id: property.id, name: property.name, type: property.type, config: property.config }])) } };
+      return {
+        statusCode: 200,
+        body: {
+          object: "data_source",
+          id: dsId,
+          database_id: databaseRow.id,
+          name: simpleRichText(name),
+          properties: Object.fromEntries(
+            props.rows.map((property) => [
+              property.name,
+              {
+                id: property.id,
+                name: property.name,
+                type: property.type,
+                config: property.config,
+              },
+            ]),
+          ),
+        },
+      };
     });
   });
 
@@ -1090,7 +1745,12 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       id: dataSource.id,
       database_id: database.id,
       name: simpleRichText(dataSource.name),
-      properties: Object.fromEntries(properties.map((property) => [property.name, { id: property.id, name: property.name, type: property.type, config: property.config }])),
+      properties: Object.fromEntries(
+        properties.map((property) => [
+          property.name,
+          { id: property.id, name: property.name, type: property.type, config: property.config },
+        ]),
+      ),
     };
   });
 
@@ -1100,33 +1760,92 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     const raw = parseRequestBody(request);
     return runIdempotent(db, request, reply, workspaceId, async () => {
       requireCapability(auth, "update_content");
-      const { dataSource, database, properties } = await loadDataSource(db, dataSourceId, workspaceId);
+      const { database, properties } = await loadDataSource(db, dataSourceId, workspaceId);
       if (!database.page_id) throw errors.notFound("Data source não encontrado");
-      await requirePageAccess(db, { workspaceId, auth, pageId: database.page_id, action: "edit_structure" });
-      const input = z.object({ title: z.array(z.unknown()).optional(), properties: z.record(z.unknown()).optional() }).parse(raw);
-      if (input.title) await db.query("UPDATE data_sources SET name = $2, updated_at = now() WHERE id = $1", [dataSourceId, extractTextFromRichText(input.title)]);
+      await requirePageAccess(db, {
+        workspaceId,
+        auth,
+        pageId: database.page_id,
+        action: "edit_structure",
+      });
+      const input = z
+        .object({
+          title: z.array(z.unknown()).optional(),
+          properties: z.record(z.unknown()).optional(),
+        })
+        .parse(raw);
+      if (input.title)
+        await db.query("UPDATE data_sources SET name = $2, updated_at = now() WHERE id = $1", [
+          dataSourceId,
+          extractTextFromRichText(input.title),
+        ]);
       if (input.properties) {
         for (const [name, rawProperty] of Object.entries(input.properties)) {
           const existing = properties.find((property) => property.name === name);
           if (existing) {
-            const record = (typeof rawProperty === "object" && rawProperty !== null ? rawProperty : {}) as Record<string, unknown>;
+            const record = (typeof rawProperty === "object" && rawProperty !== null ? rawProperty : {}) as Record<
+              string,
+              unknown
+            >;
             const type = String(Object.keys(record)[0] ?? existing.type);
-            if (type !== existing.type) throw errors.validation(`Não é possível alterar o tipo da propriedade "${name}"`);
+            if (type !== existing.type)
+              throw errors.validation(`Não é possível alterar o tipo da propriedade "${name}"`);
             const typeConfig = record[type] as Record<string, unknown> | undefined;
             const config = { ...existing.config };
-            if (typeConfig && Array.isArray(typeConfig.options)) config.options = typeConfig.options.map((option) => (typeof option === "object" && option !== null && "name" in (option as Record<string, unknown>) ? String((option as { name: unknown }).name) : String(option)));
-            await db.query("UPDATE database_properties SET config = $3::jsonb, updated_at = now() WHERE id = $1 AND data_source_id = $2", [existing.id, dataSourceId, JSON.stringify(config)]);
+            if (typeConfig && Array.isArray(typeConfig.options))
+              config.options = typeConfig.options.map((option) =>
+                typeof option === "object" && option !== null && "name" in (option as Record<string, unknown>)
+                  ? String((option as { name: unknown }).name)
+                  : String(option),
+              );
+            await db.query(
+              "UPDATE database_properties SET config = $3::jsonb, updated_at = now() WHERE id = $1 AND data_source_id = $2",
+              [existing.id, dataSourceId, JSON.stringify(config)],
+            );
           } else {
             const specs = notionPropertiesToLume({ [name]: rawProperty });
             const spec = specs[0]!;
-            const maxPos = await db.query<{ max: number | null }>("SELECT max(position) AS max FROM database_properties WHERE data_source_id = $1", [dataSourceId]);
-            await db.query("INSERT INTO database_properties (id, workspace_id, data_source_id, name, type, config, position) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)", [newId("prp"), workspaceId, dataSourceId, spec.name, spec.type, JSON.stringify(spec.config), (maxPos.rows[0]?.max ?? -1) + 1]);
+            const maxPos = await db.query<{ max: number | null }>(
+              "SELECT max(position) AS max FROM database_properties WHERE data_source_id = $1",
+              [dataSourceId],
+            );
+            await db.query(
+              "INSERT INTO database_properties (id, workspace_id, data_source_id, name, type, config, position) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)",
+              [
+                newId("prp"),
+                workspaceId,
+                dataSourceId,
+                spec.name,
+                spec.type,
+                JSON.stringify(spec.config),
+                (maxPos.rows[0]?.max ?? -1) + 1,
+              ],
+            );
           }
         }
       }
       const updated = await loadDataSource(db, dataSourceId, workspaceId);
       reply.code(200);
-      return { statusCode: 200, body: { object: "data_source", id: dataSourceId, database_id: database.id, name: simpleRichText(updated.dataSource.name), properties: Object.fromEntries(updated.properties.map((property) => [property.name, { id: property.id, name: property.name, type: property.type, config: property.config }])) } };
+      return {
+        statusCode: 200,
+        body: {
+          object: "data_source",
+          id: dataSourceId,
+          database_id: database.id,
+          name: simpleRichText(updated.dataSource.name),
+          properties: Object.fromEntries(
+            updated.properties.map((property) => [
+              property.name,
+              {
+                id: property.id,
+                name: property.name,
+                type: property.type,
+                config: property.config,
+              },
+            ]),
+          ),
+        },
+      };
     });
   });
 
@@ -1165,11 +1884,19 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     }
     const results = result.records.map((record) => {
       const page = pageById.get(record.id);
-      const formatted = Object.fromEntries(properties.map((property) => [property.name, formatPropertyValue(property, record.properties[property.name])]));
+      const formatted = Object.fromEntries(
+        properties.map((property) => [property.name, formatPropertyValue(property, record.properties[property.name])]),
+      );
       return page ? pageObject(page, formatted) : { object: "page", id: record.id, properties: formatted };
     });
     reply.header("lume-total-count", String(result.total));
-    return { object: "list", results, next_cursor: result.nextCursor, has_more: Boolean(result.nextCursor), type: "page" };
+    return {
+      object: "list",
+      results,
+      next_cursor: result.nextCursor,
+      has_more: Boolean(result.nextCursor),
+      type: "page",
+    };
   });
 
   // -------------------------------------------------------------------------
@@ -1185,22 +1912,62 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
           database_id: z.string(),
           data_source_id: z.string().optional(),
           name: z.string().trim().min(1).max(120).optional(),
-          type: z.enum(["table", "board", "gallery", "list", "calendar", "timeline", "chart", "map", "dashboard", "form"]),
+          type: z.enum([
+            "table",
+            "board",
+            "gallery",
+            "list",
+            "calendar",
+            "timeline",
+            "chart",
+            "map",
+            "dashboard",
+            "form",
+          ]),
           configuration: z.record(z.unknown()).optional(),
         })
         .parse(raw);
       const bundle = await loadDatabaseBundle(db, input.database_id, workspaceId);
       if (!bundle.database.page_id) throw errors.notFound("Database não encontrado");
-      await requirePageAccess(db, { workspaceId, auth, pageId: bundle.database.page_id, action: "edit_content" });
-      const ds = input.data_source_id ? bundle.dataSources.find((item) => item.id === input.data_source_id) : bundle.dataSources[0];
+      await requirePageAccess(db, {
+        workspaceId,
+        auth,
+        pageId: bundle.database.page_id,
+        action: "edit_content",
+      });
+      const ds = input.data_source_id
+        ? bundle.dataSources.find((item) => item.id === input.data_source_id)
+        : bundle.dataSources[0];
       if (!ds) throw errors.validation("Data source inválido");
       const { defaultViewConfig, generateFractionalIndex } = await import("@lume/core");
       const base = defaultViewConfig(input.type, ds.properties as never);
-      const config = validateViewOrThrow({ ...base, ...(input.configuration ?? {}), type: input.type } as never, ds.properties);
+      const config = validateViewOrThrow(
+        { ...base, ...(input.configuration ?? {}), type: input.type } as never,
+        ds.properties,
+      );
       const id = newId("viw");
       const last = bundle.views[bundle.views.length - 1]?.position ?? null;
-      await db.query("INSERT INTO views (id, workspace_id, database_id, data_source_id, name, type, config, position, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)", [id, workspaceId, input.database_id, ds.id, input.name ?? config.name ?? input.type, input.type, JSON.stringify(config), generateFractionalIndex(last, null), auth.userId]);
-      await publishEvent(db, { workspaceId, type: "view.created", aggregateType: "view", aggregateId: id, payload: { id } });
+      await db.query(
+        "INSERT INTO views (id, workspace_id, database_id, data_source_id, name, type, config, position, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)",
+        [
+          id,
+          workspaceId,
+          input.database_id,
+          ds.id,
+          input.name ?? config.name ?? input.type,
+          input.type,
+          JSON.stringify(config),
+          generateFractionalIndex(last, null),
+          auth.userId,
+        ],
+      );
+      await publishEvent(db, {
+        workspaceId,
+        type: "view.created",
+        aggregateType: "view",
+        aggregateId: id,
+        payload: { id },
+      });
       const row = await db.query<ViewRow>("SELECT * FROM views WHERE id = $1", [id]);
       reply.code(200);
       return { statusCode: 200, body: viewJsonOut(row.rows[0]!) };
@@ -1211,9 +1978,14 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     const { auth, workspaceId } = await requireApiWorkspace(request);
     requireCapability(auth, "read_content");
     const { viewId } = z.object({ viewId: z.string() }).parse(request.params);
-    const row = await db.query<ViewRow>("SELECT * FROM views WHERE id = $1 AND workspace_id = $2", [viewId, workspaceId]);
+    const row = await db.query<ViewRow>("SELECT * FROM views WHERE id = $1 AND workspace_id = $2", [
+      viewId,
+      workspaceId,
+    ]);
     if (!row.rows[0]) throw errors.notFound("View não encontrada");
-    const database = await db.query<{ page_id: string | null }>("SELECT page_id FROM databases WHERE id = $1", [row.rows[0].database_id]);
+    const database = await db.query<{ page_id: string | null }>("SELECT page_id FROM databases WHERE id = $1", [
+      row.rows[0].database_id,
+    ]);
     if (!database.rows[0]?.page_id) throw errors.notFound("View não encontrada");
     await requirePageView(db, { workspaceId, auth, pageId: database.rows[0].page_id });
     return viewJsonOut(row.rows[0]);
@@ -1225,22 +1997,44 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     const raw = parseRequestBody(request);
     return runIdempotent(db, request, reply, workspaceId, async () => {
       requireCapability(auth, "update_content");
-      const row = await db.query<ViewRow>("SELECT * FROM views WHERE id = $1 AND workspace_id = $2", [viewId, workspaceId]);
+      const row = await db.query<ViewRow>("SELECT * FROM views WHERE id = $1 AND workspace_id = $2", [
+        viewId,
+        workspaceId,
+      ]);
       if (!row.rows[0]) throw errors.notFound("View não encontrada");
       const view = row.rows[0];
-      const database = await db.query<{ page_id: string | null }>("SELECT page_id FROM databases WHERE id = $1", [view.database_id]);
+      const database = await db.query<{ page_id: string | null }>("SELECT page_id FROM databases WHERE id = $1", [
+        view.database_id,
+      ]);
       if (!database.rows[0]?.page_id) throw errors.notFound("View não encontrada");
-      const access = await requirePageAccess(db, { workspaceId, auth, pageId: database.rows[0].page_id, action: "edit_content" });
-      const input = z.object({ name: z.string().trim().min(1).max(120).optional(), configuration: z.record(z.unknown()).optional() }).parse(raw);
+      const access = await requirePageAccess(db, {
+        workspaceId,
+        auth,
+        pageId: database.rows[0].page_id,
+        action: "edit_content",
+      });
+      const input = z
+        .object({
+          name: z.string().trim().min(1).max(120).optional(),
+          configuration: z.record(z.unknown()).optional(),
+        })
+        .parse(raw);
       const bundle = await loadDatabaseBundle(db, view.database_id, workspaceId);
       const ds = bundle.dataSources.find((item) => item.id === view.data_source_id) ?? bundle.dataSources[0];
       if (!ds) throw errors.validation("Data source inválido");
       let nextConfig = view.config;
       if (input.configuration) {
-        if (!canPerform(access.level, "edit_structure")) throw errors.forbidden("Alteração estrutural da view exige acesso total");
-        nextConfig = validateViewOrThrow({ ...view.config, ...input.configuration, type: view.type } as never, ds.properties);
+        if (!canPerform(access.level, "edit_structure"))
+          throw errors.forbidden("Alteração estrutural da view exige acesso total");
+        nextConfig = validateViewOrThrow(
+          { ...view.config, ...input.configuration, type: view.type } as never,
+          ds.properties,
+        );
       }
-      await db.query("UPDATE views SET name = COALESCE($2, name), config = $3::jsonb, updated_at = now() WHERE id = $1", [viewId, input.name ?? null, JSON.stringify(nextConfig)]);
+      await db.query(
+        "UPDATE views SET name = COALESCE($2, name), config = $3::jsonb, updated_at = now() WHERE id = $1",
+        [viewId, input.name ?? null, JSON.stringify(nextConfig)],
+      );
       const updated = await db.query<ViewRow>("SELECT * FROM views WHERE id = $1", [viewId]);
       reply.code(200);
       return { statusCode: 200, body: viewJsonOut(updated.rows[0]!) };
@@ -1252,10 +2046,22 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     requireCapability(auth, "read_content");
     const { viewId } = z.object({ viewId: z.string() }).parse(request.params);
     const raw = parseRequestBody(request);
-    const input = z.object({ page_size: z.number().int().min(1).max(100).default(50), start_cursor: z.string().nullable().optional(), filter: z.unknown().optional(), sorts: z.array(z.unknown()).optional() }).parse(raw ?? {});
-    const viewRow = await db.query<ViewRow>("SELECT * FROM views WHERE id = $1 AND workspace_id = $2", [viewId, workspaceId]);
+    const input = z
+      .object({
+        page_size: z.number().int().min(1).max(100).default(50),
+        start_cursor: z.string().nullable().optional(),
+        filter: z.unknown().optional(),
+        sorts: z.array(z.unknown()).optional(),
+      })
+      .parse(raw ?? {});
+    const viewRow = await db.query<ViewRow>("SELECT * FROM views WHERE id = $1 AND workspace_id = $2", [
+      viewId,
+      workspaceId,
+    ]);
     if (!viewRow.rows[0]) throw errors.notFound("View não encontrada");
-    const database = await db.query<{ page_id: string | null }>("SELECT page_id FROM databases WHERE id = $1", [viewRow.rows[0].database_id]);
+    const database = await db.query<{ page_id: string | null }>("SELECT page_id FROM databases WHERE id = $1", [
+      viewRow.rows[0].database_id,
+    ]);
     if (!database.rows[0]?.page_id) throw errors.notFound("View não encontrada");
     await requirePageView(db, { workspaceId, auth, pageId: database.rows[0].page_id });
     const filter = translateNotionFilter(input.filter);
@@ -1272,11 +2078,24 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     const results = [];
     for (const record of result.result.records) {
       const page = record.pageId ? await getPageRow(db, record.pageId, workspaceId) : null;
-      const formatted = Object.fromEntries(source.properties.map((property) => [property.name, formatPropertyValue(property, record.properties[property.name])]));
+      const formatted = Object.fromEntries(
+        source.properties.map((property) => [
+          property.name,
+          formatPropertyValue(property, record.properties[property.name]),
+        ]),
+      );
       results.push(page ? pageObject(page, formatted) : { object: "page", id: record.id, properties: formatted });
     }
     reply.code(200);
-    return results && { object: "list", results, next_cursor: result.result.nextCursor, has_more: Boolean(result.result.nextCursor), type: "page" };
+    return (
+      results && {
+        object: "list",
+        results,
+        next_cursor: result.result.nextCursor,
+        has_more: Boolean(result.result.nextCursor),
+        type: "page",
+      }
+    );
   });
 
   // -------------------------------------------------------------------------
@@ -1285,27 +2104,60 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
   app.get("/v1/comments", async (request) => {
     const { auth, workspaceId } = await requireApiWorkspace(request);
     requireCapability(auth, "read_comments");
-    const query = z.object({ block_id: z.string().optional(), page_id: z.string().optional(), page_size: z.coerce.number().int().min(1).max(100).default(50), start_cursor: z.string().optional() }).parse(request.query);
+    const query = z
+      .object({
+        block_id: z.string().optional(),
+        page_id: z.string().optional(),
+        page_size: z.coerce.number().int().min(1).max(100).default(50),
+        start_cursor: z.string().optional(),
+      })
+      .parse(request.query);
     if (!query.block_id && !query.page_id) throw errors.validation("Informe block_id ou page_id");
     let pageId = query.page_id ?? null;
     if (query.block_id) {
-      const block = await db.query<{ page_id: string }>("SELECT page_id FROM blocks WHERE id = $1 AND workspace_id = $2", [query.block_id, workspaceId]);
+      const block = await db.query<{ page_id: string }>(
+        "SELECT page_id FROM blocks WHERE id = $1 AND workspace_id = $2",
+        [query.block_id, workspaceId],
+      );
       if (!block.rows[0]) throw errors.notFound("Bloco não encontrado");
       pageId = block.rows[0].page_id;
     }
     await requirePageView(db, { workspaceId, auth, pageId: pageId! });
     const offset = decodeCursor(query.start_cursor);
-    const rows = await db.query<{ id: string; page_id: string; parent_id: string | null; block_id: string | null; content: string; resolved: boolean; created_at: string; author_id: string | null }>(
+    const rows = await db.query<{
+      id: string;
+      page_id: string;
+      parent_id: string | null;
+      block_id: string | null;
+      content: string;
+      resolved: boolean;
+      created_at: string;
+      author_id: string | null;
+    }>(
       `SELECT id, page_id, parent_id, block_id, content, resolved, created_at, author_id FROM comments
        WHERE workspace_id = $1 AND page_id = $2 AND deleted_at IS NULL ${query.block_id ? "AND block_id = $3" : ""}
        ORDER BY created_at ASC LIMIT $${query.block_id ? 4 : 3} OFFSET $${query.block_id ? 5 : 4}`,
-      query.block_id ? [workspaceId, pageId, query.block_id, query.page_size + 1, offset] : [workspaceId, pageId, query.page_size + 1, offset],
+      query.block_id
+        ? [workspaceId, pageId, query.block_id, query.page_size + 1, offset]
+        : [workspaceId, pageId, query.page_size + 1, offset],
     );
     const hasMore = rows.rows.length > query.page_size;
     const page = rows.rows.slice(0, query.page_size);
     return {
       object: "list",
-      results: page.map((row) => ({ object: "comment", id: row.id, parent: row.parent_id ? { type: "comment_id", comment_id: row.parent_id } : { type: "page_id", page_id: row.page_id }, discussion_id: row.parent_id ?? row.id, created_time: row.created_at, last_edited_time: row.created_at, created_by: { object: "user", id: row.author_id }, rich_text: simpleRichText(row.content), resolved: row.resolved })),
+      results: page.map((row) => ({
+        object: "comment",
+        id: row.id,
+        parent: row.parent_id
+          ? { type: "comment_id", comment_id: row.parent_id }
+          : { type: "page_id", page_id: row.page_id },
+        discussion_id: row.parent_id ?? row.id,
+        created_time: row.created_at,
+        last_edited_time: row.created_at,
+        created_by: { object: "user", id: row.author_id },
+        rich_text: simpleRichText(row.content),
+        resolved: row.resolved,
+      })),
       next_cursor: hasMore ? encodeCursor(offset + query.page_size) : null,
       has_more: hasMore,
       type: "comment",
@@ -1317,13 +2169,22 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     const raw = parseRequestBody(request);
     return runIdempotent(db, request, reply, workspaceId, async () => {
       requireCapability(auth, "insert_comments");
-      const input = z.object({ parent: z.union([z.object({ page_id: z.string() }), z.object({ discussion_id: z.string() })]), rich_text: z.array(z.unknown()).min(1), text: z.string().optional() }).parse(raw);
+      const input = z
+        .object({
+          parent: z.union([z.object({ page_id: z.string() }), z.object({ discussion_id: z.string() })]),
+          rich_text: z.array(z.unknown()).min(1),
+          text: z.string().optional(),
+        })
+        .parse(raw);
       let pageId: string;
       let parentId: string | null = null;
       if ("page_id" in input.parent) {
         pageId = input.parent.page_id;
       } else {
-        const parent = await db.query<{ page_id: string }>("SELECT page_id FROM comments WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL", [input.parent.discussion_id, workspaceId]);
+        const parent = await db.query<{ page_id: string }>(
+          "SELECT page_id FROM comments WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL",
+          [input.parent.discussion_id, workspaceId],
+        );
         if (!parent.rows[0]) throw errors.notFound("Discussão não encontrada");
         pageId = parent.rows[0].page_id;
         parentId = input.parent.discussion_id;
@@ -1332,10 +2193,29 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       const textValue = input.text ?? extractTextFromRichText(input.rich_text);
       if (!textValue.trim()) throw errors.validation("Comentário vazio");
       const id = newId("cmt");
-      await db.query("INSERT INTO comments (id, workspace_id, page_id, parent_id, author_id, content) VALUES ($1, $2, $3, $4, $5, $6)", [id, workspaceId, pageId, parentId, auth.userId, textValue.slice(0, 10_000)]);
-      await publishEvent(db, { workspaceId, type: "comment.created", aggregateType: "comment", aggregateId: id, payload: { id, pageId } });
+      await db.query(
+        "INSERT INTO comments (id, workspace_id, page_id, parent_id, author_id, content) VALUES ($1, $2, $3, $4, $5, $6)",
+        [id, workspaceId, pageId, parentId, auth.userId, textValue.slice(0, 10_000)],
+      );
+      await publishEvent(db, {
+        workspaceId,
+        type: "comment.created",
+        aggregateType: "comment",
+        aggregateId: id,
+        payload: { id, pageId },
+      });
       reply.code(200);
-      return { statusCode: 200, body: { object: "comment", id, parent: parentId ? { type: "comment_id", comment_id: parentId } : { type: "page_id", page_id: pageId }, discussion_id: parentId ?? id, rich_text: simpleRichText(textValue), created_by: { object: "user", id: auth.userId } } };
+      return {
+        statusCode: 200,
+        body: {
+          object: "comment",
+          id,
+          parent: parentId ? { type: "comment_id", comment_id: parentId } : { type: "page_id", page_id: pageId },
+          discussion_id: parentId ?? id,
+          rich_text: simpleRichText(textValue),
+          created_by: { object: "user", id: auth.userId },
+        },
+      };
     });
   });
 
@@ -1346,27 +2226,67 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     const { auth, workspaceId } = await requireApiWorkspace(request);
     const raw = parseRequestBody(request);
     requireCapability(auth, "insert_content");
-    const input = z.object({ filename: z.string().trim().min(1).max(200), content_type: z.string().max(120).default("application/octet-stream"), size_bytes: z.number().int().min(0).optional(), sha256: z.string().regex(/^[a-f0-9]{64}$/).optional() }).parse(raw);
+    const input = z
+      .object({
+        filename: z.string().trim().min(1).max(200),
+        content_type: z.string().max(120).default("application/octet-stream"),
+        size_bytes: z.number().int().min(0).optional(),
+        sha256: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
+      })
+      .parse(raw);
     const fileId = newId("fil");
     const plannedSize = input.size_bytes ?? 0;
-    if (plannedSize > 20 * 1024 * 1024) throw errors.validation("Uploads acima de 20 MiB devem usar o fluxo multipart em /api/workspaces/:wid/uploads");
+    if (plannedSize > 20 * 1024 * 1024)
+      throw errors.validation("Uploads acima de 20 MiB devem usar o fluxo multipart em /api/workspaces/:wid/uploads");
     await db.query(
       "INSERT INTO files (id, workspace_id, uploader_id, name, mime_type, size_bytes, sha256, storage_key, status) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending')",
-      [fileId, workspaceId, auth.userId, input.filename.replace(/[\\/]/g, "_"), input.content_type, plannedSize, input.sha256 ?? "0".repeat(64), "pending"],
+      [
+        fileId,
+        workspaceId,
+        auth.userId,
+        input.filename.replace(/[\\/]/g, "_"),
+        input.content_type,
+        plannedSize,
+        input.sha256 ?? "0".repeat(64),
+        "pending",
+      ],
     );
     const expiresAt = Date.now() + 3_600_000;
     const signature = signFileAccess(config.signingSecret, `upload:${fileId}`, expiresAt);
     const host = typeof request.headers.host === "string" ? request.headers.host : `localhost:${config.port}`;
     const uploadUrl = `${request.protocol}://${host}/api/files/${fileId}/upload?expires=${expiresAt}&signature=${signature}`;
     reply.code(200);
-    return { object: "file_upload", id: fileId, status: "pending", filename: input.filename, content_type: input.content_type, content_length: plannedSize, upload_url: uploadUrl, expires_at: new Date(expiresAt).toISOString(), url: `/v1/files/${fileId}` };
+    return {
+      object: "file_upload",
+      id: fileId,
+      status: "pending",
+      filename: input.filename,
+      content_type: input.content_type,
+      content_length: plannedSize,
+      upload_url: uploadUrl,
+      expires_at: new Date(expiresAt).toISOString(),
+      url: `/v1/files/${fileId}`,
+    };
   });
 
   app.get("/v1/files/:fileId", async (request) => {
     const { auth, workspaceId } = await requireApiWorkspace(request);
     requireCapability(auth, "read_content");
     const { fileId } = z.object({ fileId: z.string() }).parse(request.params);
-    const row = await db.query<{ id: string; name: string; mime_type: string; size_bytes: string; status: string; created_at: string }>("SELECT id, name, mime_type, size_bytes, status, created_at FROM files WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL", [fileId, workspaceId]);
+    const row = await db.query<{
+      id: string;
+      name: string;
+      mime_type: string;
+      size_bytes: string;
+      status: string;
+      created_at: string;
+    }>(
+      "SELECT id, name, mime_type, size_bytes, status, created_at FROM files WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL",
+      [fileId, workspaceId],
+    );
     const file = row.rows[0];
     if (!file) throw errors.notFound("Arquivo não encontrado");
     const expiresAt = Date.now() + UPLOAD_LIMITS.signedUrlTtlMs;
@@ -1379,7 +2299,10 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       content_type: file.mime_type,
       content_length: Number(file.size_bytes),
       created_time: file.created_at,
-      download_url: file.status === "uploaded" ? `${request.protocol}://${host}/api/files/${file.id}/content?expires=${expiresAt}&signature=${signFileAccess(config.signingSecret, file.id, expiresAt)}` : null,
+      download_url:
+        file.status === "uploaded"
+          ? `${request.protocol}://${host}/api/files/${file.id}/content?expires=${expiresAt}&signature=${signFileAccess(config.signingSecret, file.id, expiresAt)}`
+          : null,
       // Avoid unused variable warning for workspaceId in some configurations.
       ...(auth ? {} : {}),
       ...(workspaceId ? {} : {}),
@@ -1391,28 +2314,81 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
   // -------------------------------------------------------------------------
   app.get("/api/oauth/clients", async (request) => {
     const auth = requireAuth(request);
-    const rows = await db.query<{ id: string; name: string; client_id: string; redirect_uris: string[]; scopes: string[]; created_at: string; revoked_at: string | null }>("SELECT id, name, client_id, redirect_uris, scopes, created_at, revoked_at FROM oauth_clients WHERE created_by = $1 ORDER BY created_at DESC", [auth.userId]);
-    return { clients: rows.rows.map((row) => ({ id: row.id, name: row.name, clientId: row.client_id, redirectUris: row.redirect_uris, scopes: row.scopes, createdAt: row.created_at, revokedAt: row.revoked_at })) };
+    const rows = await db.query<{
+      id: string;
+      name: string;
+      client_id: string;
+      redirect_uris: string[];
+      scopes: string[];
+      created_at: string;
+      revoked_at: string | null;
+    }>(
+      "SELECT id, name, client_id, redirect_uris, scopes, created_at, revoked_at FROM oauth_clients WHERE created_by = $1 ORDER BY created_at DESC",
+      [auth.userId],
+    );
+    return {
+      clients: rows.rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        clientId: row.client_id,
+        redirectUris: row.redirect_uris,
+        scopes: row.scopes,
+        createdAt: row.created_at,
+        revokedAt: row.revoked_at,
+      })),
+    };
   });
 
   app.post("/api/oauth/clients", async (request, reply) => {
     const auth = requireAuth(request);
     if (auth.kind !== "session") throw errors.forbidden("Portal do desenvolvedor exige sessão de usuário");
-    const input = z.object({ name: z.string().trim().min(1).max(100), redirectUris: z.array(z.string().url().max(2000)).min(1).max(10), scopes: z.array(z.enum(VALID_CAP as unknown as [string, ...string[]])).min(1) }).parse(request.body);
+    const input = z
+      .object({
+        name: z.string().trim().min(1).max(100),
+        redirectUris: z.array(z.string().url().max(2000)).min(1).max(10),
+        scopes: z.array(z.enum(VALID_CAP as unknown as [string, ...string[]])).min(1),
+      })
+      .parse(request.body);
     const id = newId("oac");
     const clientId = newId("client");
     const clientSecret = newToken("lume_cs", 24);
-    await db.query("INSERT INTO oauth_clients (id, name, client_id, client_secret_hash, redirect_uris, scopes, created_by) VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7)", [id, input.name, clientId, sha256(clientSecret), JSON.stringify(input.redirectUris), JSON.stringify(input.scopes), auth.userId]);
+    await db.query(
+      "INSERT INTO oauth_clients (id, name, client_id, client_secret_hash, redirect_uris, scopes, created_by) VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7)",
+      [
+        id,
+        input.name,
+        clientId,
+        sha256(clientSecret),
+        JSON.stringify(input.redirectUris),
+        JSON.stringify(input.scopes),
+        auth.userId,
+      ],
+    );
     reply.code(201);
-    return { client: { id, name: input.name, clientId, clientSecret, redirectUris: input.redirectUris, scopes: input.scopes }, warning: "Guarde o clientSecret; ele não será exibido novamente." };
+    return {
+      client: {
+        id,
+        name: input.name,
+        clientId,
+        clientSecret,
+        redirectUris: input.redirectUris,
+        scopes: input.scopes,
+      },
+      warning: "Guarde o clientSecret; ele não será exibido novamente.",
+    };
   });
 
   app.delete("/api/oauth/clients/:clientId", async (request) => {
     const auth = requireAuth(request);
     const { clientId } = z.object({ clientId: z.string() }).parse(request.params);
-    const result = await db.query("UPDATE oauth_clients SET revoked_at = now() WHERE id = $1 AND created_by = $2 AND revoked_at IS NULL RETURNING client_id", [clientId, auth.userId]);
+    const result = await db.query(
+      "UPDATE oauth_clients SET revoked_at = now() WHERE id = $1 AND created_by = $2 AND revoked_at IS NULL RETURNING client_id",
+      [clientId, auth.userId],
+    );
     if (!result.rows[0]) throw errors.notFound("Cliente OAuth não encontrado");
-    await db.query("UPDATE oauth_tokens SET revoked_at = now() WHERE client_id = $1 AND revoked_at IS NULL", [result.rows[0].client_id]);
+    await db.query("UPDATE oauth_tokens SET revoked_at = now() WHERE client_id = $1 AND revoked_at IS NULL", [
+      result.rows[0].client_id,
+    ]);
     return { ok: true };
   });
 
@@ -1430,17 +2406,29 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         workspace_id: z.string().optional(),
       })
       .parse(request.query);
-    const client = await db.query<{ client_id: string; redirect_uris: string[]; scopes: string[]; revoked_at: string | null }>("SELECT client_id, redirect_uris, scopes, revoked_at FROM oauth_clients WHERE client_id = $1", [query.client_id]);
+    const client = await db.query<{
+      client_id: string;
+      redirect_uris: string[];
+      scopes: string[];
+      revoked_at: string | null;
+    }>("SELECT client_id, redirect_uris, scopes, revoked_at FROM oauth_clients WHERE client_id = $1", [
+      query.client_id,
+    ]);
     const row = client.rows[0];
     if (!row || row.revoked_at) throw errors.validation("client_id inválido");
-    if (!row.redirect_uris.includes(query.redirect_uri)) throw errors.validation("redirect_uri não registrada para o cliente");
+    if (!row.redirect_uris.includes(query.redirect_uri))
+      throw errors.validation("redirect_uri não registrada para o cliente");
     const scopes = query.scope.split(/\s+/).filter(Boolean);
     for (const scope of scopes) {
-      if (!(VALID_CAP as readonly string[]).includes(scope) || !row.scopes.includes(scope)) throw errors.validation(`Escopo não permitido: ${scope}`);
+      if (!(VALID_CAP as readonly string[]).includes(scope) || !row.scopes.includes(scope))
+        throw errors.validation(`Escopo não permitido: ${scope}`);
     }
     let workspaceId = query.workspace_id;
     if (!workspaceId) {
-      const memberships = await db.query<{ workspace_id: string }>("SELECT workspace_id FROM workspace_members WHERE user_id = $1 AND status = 'active' ORDER BY created_at LIMIT 1", [auth.userId]);
+      const memberships = await db.query<{ workspace_id: string }>(
+        "SELECT workspace_id FROM workspace_members WHERE user_id = $1 AND status = 'active' ORDER BY created_at LIMIT 1",
+        [auth.userId],
+      );
       workspaceId = memberships.rows[0]?.workspace_id;
     }
     if (!workspaceId) throw errors.validation("workspace_id obrigatório");
@@ -1449,9 +2437,24 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     const code = newToken("lume_code", 32);
     await db.query(
       "INSERT INTO oauth_codes (code, client_id, user_id, workspace_id, redirect_uri, scopes, code_challenge, expires_at) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, now() + interval '5 minutes')",
-      [sha256(code), query.client_id, auth.userId, workspaceId, query.redirect_uri, JSON.stringify(scopes), query.code_challenge],
+      [
+        sha256(code),
+        query.client_id,
+        auth.userId,
+        workspaceId,
+        query.redirect_uri,
+        JSON.stringify(scopes),
+        query.code_challenge,
+      ],
     );
-    await recordAudit(db, { workspaceId, actorId: auth.userId, action: "oauth.authorization_granted", resourceType: "oauth_client", resourceId: query.client_id, metadata: { scopes } });
+    await recordAudit(db, {
+      workspaceId,
+      actorId: auth.userId,
+      action: "oauth.authorization_granted",
+      resourceType: "oauth_client",
+      resourceId: query.client_id,
+      metadata: { scopes },
+    });
     const redirect = new URL(query.redirect_uri);
     redirect.searchParams.set("code", code);
     if (query.state) redirect.searchParams.set("state", query.state);
@@ -1471,65 +2474,162 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         refresh_token: z.string().optional(),
       })
       .parse(body);
-    const client = await db.query<{ client_id: string; client_secret_hash: string; revoked_at: string | null }>("SELECT client_id, client_secret_hash, revoked_at FROM oauth_clients WHERE client_id = $1", [input.client_id]);
-    if (!client.rows[0] || client.rows[0].revoked_at || client.rows[0].client_secret_hash !== sha256(input.client_secret)) {
+    const client = await db.query<{
+      client_id: string;
+      client_secret_hash: string;
+      revoked_at: string | null;
+    }>("SELECT client_id, client_secret_hash, revoked_at FROM oauth_clients WHERE client_id = $1", [input.client_id]);
+    if (
+      !client.rows[0] ||
+      client.rows[0].revoked_at ||
+      client.rows[0].client_secret_hash !== sha256(input.client_secret)
+    ) {
       reply.header("www-authenticate", 'Basic realm="lume"');
       throw new AppError(401, "unauthorized", "Credenciais do cliente inválidas");
     }
-    const workspaceId = async (userId: string): Promise<string | null> => (await db.query<{ workspace_id: string }>("SELECT workspace_id FROM workspace_members WHERE user_id = $1 AND status = 'active' LIMIT 1", [userId])).rows[0]?.workspace_id ?? null;
+    const workspaceId = async (userId: string): Promise<string | null> =>
+      (
+        await db.query<{ workspace_id: string }>(
+          "SELECT workspace_id FROM workspace_members WHERE user_id = $1 AND status = 'active' LIMIT 1",
+          [userId],
+        )
+      ).rows[0]?.workspace_id ?? null;
     if (input.grant_type === "authorization_code") {
       if (!input.code || !input.code_verifier) throw errors.validation("code e code_verifier obrigatórios");
       const codeHash = sha256(input.code);
-      const codeRow = await db.query<{ code: string; client_id: string; user_id: string; workspace_id: string | null; redirect_uri: string; scopes: string[]; code_challenge: string | null; expires_at: string; used_at: string | null }>("SELECT * FROM oauth_codes WHERE code = $1", [codeHash]);
+      const codeRow = await db.query<{
+        code: string;
+        client_id: string;
+        user_id: string;
+        workspace_id: string | null;
+        redirect_uri: string;
+        scopes: string[];
+        code_challenge: string | null;
+        expires_at: string;
+        used_at: string | null;
+      }>("SELECT * FROM oauth_codes WHERE code = $1", [codeHash]);
       const code = codeRow.rows[0];
-      if (!code || code.client_id !== input.client_id || code.used_at || new Date(code.expires_at).getTime() < Date.now()) throw errors.validation("Código de autorização inválido ou expirado");
-      if (input.redirect_uri && input.redirect_uri !== code.redirect_uri) throw errors.validation("redirect_uri divergente");
+      if (
+        !code ||
+        code.client_id !== input.client_id ||
+        code.used_at ||
+        new Date(code.expires_at).getTime() < Date.now()
+      )
+        throw errors.validation("Código de autorização inválido ou expirado");
+      if (input.redirect_uri && input.redirect_uri !== code.redirect_uri)
+        throw errors.validation("redirect_uri divergente");
       const verifierHash = createHash("sha256").update(input.code_verifier).digest("base64url");
-      if (!code.code_challenge || verifierHash !== code.code_challenge) throw errors.validation("PKCE code_verifier inválido");
+      if (!code.code_challenge || verifierHash !== code.code_challenge)
+        throw errors.validation("PKCE code_verifier inválido");
       await db.query("UPDATE oauth_codes SET used_at = now() WHERE code = $1", [codeHash]);
       const accessToken = newToken("lume_oauth", 32);
       const refreshToken = newToken("lume_refresh", 32);
       await db.query(
         "INSERT INTO oauth_tokens (id, client_id, user_id, workspace_id, access_token_hash, refresh_token_hash, scopes, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, now() + interval '1 hour')",
-        [newId("otk"), input.client_id, code.user_id, code.workspace_id ?? (await workspaceId(code.user_id)), sha256(accessToken), sha256(refreshToken), JSON.stringify(code.scopes)],
+        [
+          newId("otk"),
+          input.client_id,
+          code.user_id,
+          code.workspace_id ?? (await workspaceId(code.user_id)),
+          sha256(accessToken),
+          sha256(refreshToken),
+          JSON.stringify(code.scopes),
+        ],
       );
       reply.header("cache-control", "no-store");
-      return { access_token: accessToken, token_type: "Bearer", expires_in: 3600, refresh_token: refreshToken, scope: code.scopes.join(" ") };
+      return {
+        access_token: accessToken,
+        token_type: "Bearer",
+        expires_in: 3600,
+        refresh_token: refreshToken,
+        scope: code.scopes.join(" "),
+      };
     }
     if (!input.refresh_token) throw errors.validation("refresh_token obrigatório");
-    const tokenRow = await db.query<{ id: string; client_id: string; user_id: string; workspace_id: string | null; scopes: string[]; revoked_at: string | null }>("SELECT id, client_id, user_id, workspace_id, scopes, revoked_at FROM oauth_tokens WHERE refresh_token_hash = $1", [sha256(input.refresh_token)]);
+    const tokenRow = await db.query<{
+      id: string;
+      client_id: string;
+      user_id: string;
+      workspace_id: string | null;
+      scopes: string[];
+      revoked_at: string | null;
+    }>(
+      "SELECT id, client_id, user_id, workspace_id, scopes, revoked_at FROM oauth_tokens WHERE refresh_token_hash = $1",
+      [sha256(input.refresh_token)],
+    );
     const existing = tokenRow.rows[0];
-    if (!existing || existing.client_id !== input.client_id || existing.revoked_at) throw errors.validation("refresh_token inválido");
+    if (!existing || existing.client_id !== input.client_id || existing.revoked_at)
+      throw errors.validation("refresh_token inválido");
     const accessToken = newToken("lume_oauth", 32);
     const refreshToken = newToken("lume_refresh", 32);
     await db.transaction(async (tx) => {
       await tx.query("UPDATE oauth_tokens SET revoked_at = now() WHERE id = $1", [existing.id]);
       await tx.query(
         "INSERT INTO oauth_tokens (id, client_id, user_id, workspace_id, access_token_hash, refresh_token_hash, scopes, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, now() + interval '1 hour')",
-        [newId("otk"), existing.client_id, existing.user_id, existing.workspace_id, sha256(accessToken), sha256(refreshToken), JSON.stringify(existing.scopes)],
+        [
+          newId("otk"),
+          existing.client_id,
+          existing.user_id,
+          existing.workspace_id,
+          sha256(accessToken),
+          sha256(refreshToken),
+          JSON.stringify(existing.scopes),
+        ],
       );
     });
     reply.header("cache-control", "no-store");
-    return { access_token: accessToken, token_type: "Bearer", expires_in: 3600, refresh_token: refreshToken, scope: existing.scopes.join(" ") };
+    return {
+      access_token: accessToken,
+      token_type: "Bearer",
+      expires_in: 3600,
+      refresh_token: refreshToken,
+      scope: existing.scopes.join(" "),
+    };
   });
 
   app.post("/v1/oauth/introspect", async (request) => {
     const body = parseRequestBody(request);
     const input = z.object({ token: z.string(), client_id: z.string(), client_secret: z.string() }).parse(body);
-    const client = await db.query<{ client_secret_hash: string }>("SELECT client_secret_hash FROM oauth_clients WHERE client_id = $1 AND revoked_at IS NULL", [input.client_id]);
-    if (!client.rows[0] || client.rows[0].client_secret_hash !== sha256(input.client_secret)) throw errors.unauthorized("Credenciais do cliente inválidas");
-    const row = await db.query<{ user_id: string; workspace_id: string | null; scopes: string[]; expires_at: string; revoked_at: string | null }>("SELECT user_id, workspace_id, scopes, expires_at, revoked_at FROM oauth_tokens WHERE access_token_hash = $1", [sha256(input.token)]);
+    const client = await db.query<{ client_secret_hash: string }>(
+      "SELECT client_secret_hash FROM oauth_clients WHERE client_id = $1 AND revoked_at IS NULL",
+      [input.client_id],
+    );
+    if (!client.rows[0] || client.rows[0].client_secret_hash !== sha256(input.client_secret))
+      throw errors.unauthorized("Credenciais do cliente inválidas");
+    const row = await db.query<{
+      user_id: string;
+      workspace_id: string | null;
+      scopes: string[];
+      expires_at: string;
+      revoked_at: string | null;
+    }>("SELECT user_id, workspace_id, scopes, expires_at, revoked_at FROM oauth_tokens WHERE access_token_hash = $1", [
+      sha256(input.token),
+    ]);
     const token = row.rows[0];
     if (!token || token.revoked_at || new Date(token.expires_at).getTime() < Date.now()) return { active: false };
-    return { active: true, scope: token.scopes.join(" "), client_id: input.client_id, sub: token.user_id, workspace_id: token.workspace_id, exp: Math.floor(new Date(token.expires_at).getTime() / 1000) };
+    return {
+      active: true,
+      scope: token.scopes.join(" "),
+      client_id: input.client_id,
+      sub: token.user_id,
+      workspace_id: token.workspace_id,
+      exp: Math.floor(new Date(token.expires_at).getTime() / 1000),
+    };
   });
 
   app.post("/v1/oauth/revoke", async (request) => {
     const body = parseRequestBody(request);
     const input = z.object({ token: z.string(), client_id: z.string(), client_secret: z.string() }).parse(body);
-    const client = await db.query<{ client_secret_hash: string }>("SELECT client_secret_hash FROM oauth_clients WHERE client_id = $1 AND revoked_at IS NULL", [input.client_id]);
-    if (!client.rows[0] || client.rows[0].client_secret_hash !== sha256(input.client_secret)) throw errors.unauthorized("Credenciais do cliente inválidas");
-    await db.query("UPDATE oauth_tokens SET revoked_at = now() WHERE client_id = $1 AND (access_token_hash = $2 OR refresh_token_hash = $2) AND revoked_at IS NULL", [input.client_id, sha256(input.token)]);
+    const client = await db.query<{ client_secret_hash: string }>(
+      "SELECT client_secret_hash FROM oauth_clients WHERE client_id = $1 AND revoked_at IS NULL",
+      [input.client_id],
+    );
+    if (!client.rows[0] || client.rows[0].client_secret_hash !== sha256(input.client_secret))
+      throw errors.unauthorized("Credenciais do cliente inválidas");
+    await db.query(
+      "UPDATE oauth_tokens SET revoked_at = now() WHERE client_id = $1 AND (access_token_hash = $2 OR refresh_token_hash = $2) AND revoked_at IS NULL",
+      [input.client_id, sha256(input.token)],
+    );
     return { ok: true };
   });
 
@@ -1541,14 +2641,21 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     if (auth.workspaceId !== workspaceId) throw errors.notFound("Workspace não encontrado");
     requireCapability(auth, write ? "update_content" : "read_content");
     const member = await getMembership(db, workspaceId, auth.userId);
-    if (!member || !["owner", "admin"].includes(member.role)) throw errors.forbidden("Admin API exige papel owner ou admin");
+    if (!member || !["owner", "admin"].includes(member.role))
+      throw errors.forbidden("Admin API exige papel owner ou admin");
     return auth;
   }
 
   app.get("/v1/admin/workspaces/:wid/analytics", async (request) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     await requireAdminToken(request, wid, false);
-    const counts = await db.query<{ members: string; pages: string; records: string; storage_bytes: string; ai_messages: string }>(
+    const counts = await db.query<{
+      members: string;
+      pages: string;
+      records: string;
+      storage_bytes: string;
+      ai_messages: string;
+    }>(
       `SELECT
         (SELECT count(*) FROM workspace_members WHERE workspace_id = $1 AND status = 'active')::text AS members,
         (SELECT count(*) FROM pages WHERE workspace_id = $1 AND deleted_at IS NULL AND in_trash = false)::text AS pages,
@@ -1558,34 +2665,96 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       [wid],
     );
     const row = counts.rows[0]!;
-    return { workspaceId: wid, generatedAt: new Date().toISOString(), members: Number(row.members), pages: Number(row.pages), records: Number(row.records), storageBytes: Number(row.storage_bytes), aiMessages: Number(row.ai_messages) };
+    return {
+      workspaceId: wid,
+      generatedAt: new Date().toISOString(),
+      members: Number(row.members),
+      pages: Number(row.pages),
+      records: Number(row.records),
+      storageBytes: Number(row.storage_bytes),
+      aiMessages: Number(row.ai_messages),
+    };
   });
 
   app.get("/v1/admin/workspaces/:wid/members", async (request) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     await requireAdminToken(request, wid, false);
-    const rows = await db.query<{ id: string; name: string; email: string; role: string; status: string }>(
+    const rows = await db.query<{
+      id: string;
+      name: string;
+      email: string;
+      role: string;
+      status: string;
+    }>(
       "SELECT u.id, u.name, u.email, wm.role, wm.status FROM workspace_members wm JOIN users u ON u.id = wm.user_id WHERE wm.workspace_id = $1 ORDER BY u.name",
       [wid],
     );
-    return { object: "list", results: rows.rows.map((row) => ({ object: "user", id: row.id, name: row.name, email: row.email, role: row.role, status: row.status })) };
+    return {
+      object: "list",
+      results: rows.rows.map((row) => ({
+        object: "user",
+        id: row.id,
+        name: row.name,
+        email: row.email,
+        role: row.role,
+        status: row.status,
+      })),
+    };
   });
 
   app.get("/v1/admin/workspaces/:wid/legal-holds", async (request) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     await requireAdminToken(request, wid, false);
-    const rows = await db.query<{ id: string; name: string; description: string; resource_type: string; resource_id: string | null; status: string; created_at: string }>("SELECT id, name, description, resource_type, resource_id, status, created_at FROM legal_holds WHERE workspace_id = $1 ORDER BY created_at DESC", [wid]);
-    return { object: "list", results: rows.rows.map((row) => ({ id: row.id, name: row.name, description: row.description, resourceType: row.resource_type, resourceId: row.resource_id, status: row.status, createdAt: row.created_at })) };
+    const rows = await db.query<{
+      id: string;
+      name: string;
+      description: string;
+      resource_type: string;
+      resource_id: string | null;
+      status: string;
+      created_at: string;
+    }>(
+      "SELECT id, name, description, resource_type, resource_id, status, created_at FROM legal_holds WHERE workspace_id = $1 ORDER BY created_at DESC",
+      [wid],
+    );
+    return {
+      object: "list",
+      results: rows.rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        description: row.description,
+        resourceType: row.resource_type,
+        resourceId: row.resource_id,
+        status: row.status,
+        createdAt: row.created_at,
+      })),
+    };
   });
 
   app.post("/v1/admin/workspaces/:wid/legal-holds", async (request, reply) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = await requireAdminToken(request, wid, true);
-    const input = z.object({ name: z.string().trim().min(1).max(150), description: z.string().max(2000).default(""), resourceType: z.enum(["workspace", "page", "user"]).default("workspace"), resourceId: z.string().nullable().optional() }).parse(parseRequestBody(request));
+    const input = z
+      .object({
+        name: z.string().trim().min(1).max(150),
+        description: z.string().max(2000).default(""),
+        resourceType: z.enum(["workspace", "page", "user"]).default("workspace"),
+        resourceId: z.string().nullable().optional(),
+      })
+      .parse(parseRequestBody(request));
     if (input.resourceType !== "workspace" && !input.resourceId) throw errors.validation("resourceId obrigatório");
     const id = newId("hld");
-    await db.query("INSERT INTO legal_holds (id, workspace_id, name, description, resource_type, resource_id, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7)", [id, wid, input.name, input.description, input.resourceType, input.resourceId ?? null, auth.userId]);
-    await recordAudit(db, { workspaceId: wid, actorId: auth.userId, action: "legal_hold.created", resourceType: "legal_hold", resourceId: id });
+    await db.query(
+      "INSERT INTO legal_holds (id, workspace_id, name, description, resource_type, resource_id, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+      [id, wid, input.name, input.description, input.resourceType, input.resourceId ?? null, auth.userId],
+    );
+    await recordAudit(db, {
+      workspaceId: wid,
+      actorId: auth.userId,
+      action: "legal_hold.created",
+      resourceType: "legal_hold",
+      resourceId: id,
+    });
     reply.code(201);
     return { id, ...input, status: "active" };
   });
@@ -1593,33 +2762,67 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
   app.post("/v1/admin/workspaces/:wid/legal-holds/:holdId/release", async (request) => {
     const { wid, holdId } = z.object({ wid: z.string(), holdId: z.string() }).parse(request.params);
     const auth = await requireAdminToken(request, wid, true);
-    await db.query("UPDATE legal_holds SET status = 'released', released_by = $3, released_at = now() WHERE id = $1 AND workspace_id = $2 AND status = 'active'", [holdId, wid, auth.userId]);
+    await db.query(
+      "UPDATE legal_holds SET status = 'released', released_by = $3, released_at = now() WHERE id = $1 AND workspace_id = $2 AND status = 'active'",
+      [holdId, wid, auth.userId],
+    );
     return { ok: true };
   });
 
   app.get("/v1/admin/workspaces/:wid/audit", async (request) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     await requireAdminToken(request, wid, false);
-    const rows = await db.query<{ id: string; action: string; actor_id: string | null; resource_type: string; resource_id: string; created_at: string }>("SELECT id, action, actor_id, resource_type, resource_id, created_at FROM audit_logs WHERE workspace_id = $1 ORDER BY created_at DESC LIMIT 100", [wid]);
+    const rows = await db.query<{
+      id: string;
+      action: string;
+      actor_id: string | null;
+      resource_type: string;
+      resource_id: string;
+      created_at: string;
+    }>(
+      "SELECT id, action, actor_id, resource_type, resource_id, created_at FROM audit_logs WHERE workspace_id = $1 ORDER BY created_at DESC LIMIT 100",
+      [wid],
+    );
     return { object: "list", results: rows.rows };
   });
 
   app.get("/v1/admin/workspaces/:wid/groups", async (request) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     await requireAdminToken(request, wid, false);
-    const rows = await db.query<{ id: string; name: string; description: string }>("SELECT id, name, description FROM groups WHERE workspace_id = $1 ORDER BY name", [wid]);
+    const rows = await db.query<{ id: string; name: string; description: string }>(
+      "SELECT id, name, description FROM groups WHERE workspace_id = $1 ORDER BY name",
+      [wid],
+    );
     return { object: "list", results: rows.rows };
   });
 
   app.post("/v1/admin/workspaces/:wid/groups", async (request, reply) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     await requireAdminToken(request, wid, true);
-    const input = z.object({ name: z.string().trim().min(1).max(80), description: z.string().max(300).default(""), memberIds: z.array(z.string()).default([]) }).parse(parseRequestBody(request));
+    const input = z
+      .object({
+        name: z.string().trim().min(1).max(80),
+        description: z.string().max(300).default(""),
+        memberIds: z.array(z.string()).default([]),
+      })
+      .parse(parseRequestBody(request));
     const id = newId("grp");
-    await db.query("INSERT INTO groups (id, workspace_id, name, description) VALUES ($1, $2, $3, $4)", [id, wid, input.name, input.description]);
+    await db.query("INSERT INTO groups (id, workspace_id, name, description) VALUES ($1, $2, $3, $4)", [
+      id,
+      wid,
+      input.name,
+      input.description,
+    ]);
     for (const memberId of input.memberIds) {
-      const member = await db.query("SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 AND status = 'active'", [wid, memberId]);
-      if (member.rows[0]) await db.query("INSERT INTO group_members (group_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [id, memberId]);
+      const member = await db.query(
+        "SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 AND status = 'active'",
+        [wid, memberId],
+      );
+      if (member.rows[0])
+        await db.query("INSERT INTO group_members (group_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [
+          id,
+          memberId,
+        ]);
     }
     reply.code(201);
     return { id, name: input.name, description: input.description, memberIds: input.memberIds };
@@ -1628,7 +2831,10 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
   app.delete("/v1/admin/workspaces/:wid/sessions/:sessionId", async (request) => {
     const { wid, sessionId } = z.object({ wid: z.string(), sessionId: z.string() }).parse(request.params);
     await requireAdminToken(request, wid, true);
-    const result = await db.query("UPDATE sessions SET revoked_at = now() WHERE id = $1 AND user_id IN (SELECT user_id FROM workspace_members WHERE workspace_id = $2) AND revoked_at IS NULL RETURNING id", [sessionId, wid]);
+    const result = await db.query(
+      "UPDATE sessions SET revoked_at = now() WHERE id = $1 AND user_id IN (SELECT user_id FROM workspace_members WHERE workspace_id = $2) AND revoked_at IS NULL RETURNING id",
+      [sessionId, wid],
+    );
     if (!result.rows[0]) throw errors.notFound("Sessão não encontrada");
     return { ok: true };
   });
@@ -1641,4 +2847,14 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
   void nextPositionInSet;
 }
 
-const VALID_CAP = ["read_content", "insert_content", "update_content", "read_comments", "insert_comments", "read_user_info_with_email", "read_user_info_without_email", "view_agents", "edit_agents"] as const;
+const VALID_CAP = [
+  "read_content",
+  "insert_content",
+  "update_content",
+  "read_comments",
+  "insert_comments",
+  "read_user_info_with_email",
+  "read_user_info_without_email",
+  "view_agents",
+  "edit_agents",
+] as const;

@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   ALL_FUNCTION_NAMES,
-  OFFICIAL_FUNCTION_NAMES,
-  PROPOSED_FUNCTION_NAMES,
+  type EvaluationContext,
   evaluateFormula,
   evaluateFormulaOrThrow,
+  OFFICIAL_FUNCTION_NAMES,
+  PROPOSED_FUNCTION_NAMES,
   parseDateString,
   tryParseFormula,
-  type EvaluationContext,
 } from "../src";
 
 const baseCtx: EvaluationContext = {
@@ -45,9 +45,9 @@ describe("Fórmula — VFY-TC-001 parser, precedência e sintaxe", () => {
     expect(evalValue("true or false and false")).toBe(true);
     expect(evalValue("true && false || true")).toBe(true);
     expect(evalValue("not false and !false")).toBe(true);
-    expect(evalValue("1 < 2 ? \"yes\" : \"no\"")).toBe("yes");
+    expect(evalValue('1 < 2 ? "yes" : "no"')).toBe("yes");
     expect(evalValue("false ? 1 / 0 : 42")).toBe(42);
-    expect(evalValue("true ? \"a\" : unknown_identifier")).toBe("a");
+    expect(evalValue('true ? "a" : unknown_identifier')).toBe("a");
   });
 
   it("supports method chains and property references", () => {
@@ -74,7 +74,12 @@ describe("Fórmula — VFY-TC-001 parser, precedência e sintaxe", () => {
 });
 
 describe("Fórmula — VFY-TC-002 limites de relações, profundidade e ciclos", () => {
-  const page = (id: string, props: Record<string, unknown>, databaseId = "ds1") => ({ kind: "page" as const, id, databaseId, properties: props });
+  const page = (id: string, props: Record<string, unknown>, databaseId = "ds1") => ({
+    kind: "page" as const,
+    id,
+    databaseId,
+    properties: props,
+  });
 
   it("allows two hops and rejects a third hop", () => {
     const level3 = page("r3", { Status: "Done" });
@@ -85,16 +90,21 @@ describe("Fórmula — VFY-TC-002 limites de relações, profundidade e ciclos",
     const deep3 = page("d3", { Next: [level3] });
     const deep2 = page("d2", { Next: [deep3] });
     const deep1 = page("d1", { Next: [deep2] });
-    const result = evaluateFormula('prop("Relations").first().prop("Next").first().prop("Next").first().prop("Next").first().prop("Status")', {
-      props: { Relations: [deep1] },
-    });
+    const result = evaluateFormula(
+      'prop("Relations").first().prop("Next").first().prop("Next").first().prop("Next").first().prop("Status")',
+      {
+        props: { Relations: [deep1] },
+      },
+    );
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe("E_DEPTH");
   });
 
   it("enforces data source limit of 10", () => {
     const pages = Array.from({ length: 12 }, (_, index) => page(`p${index}`, { Value: index }, `ds-${index}`));
-    const result = evaluateFormula('prop("Pages").map(current.Value).sum()', { props: { Pages: pages } });
+    const result = evaluateFormula('prop("Pages").map(current.Value).sum()', {
+      props: { Pages: pages },
+    });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe("E_DEPTH");
   });
@@ -125,15 +135,19 @@ describe("Fórmula — VFY-TC-003 tipagem, somente leitura e isolamento de erros
     const missing = evaluateFormula('prop("DoesNotExist")', { ...baseCtx, strictProps: true });
     expect(missing.ok).toBe(false);
     if (!missing.ok) expect(missing.error.code).toBe("E_UNKNOWN_PROPERTY");
-    expect(evalValue('prop("DoesNotExist") == empty()', { props: { ...baseCtx.props, DoesNotExist: null } })).toBe(true);
+    expect(
+      evalValue('prop("DoesNotExist") == empty()', {
+        props: { ...baseCtx.props, DoesNotExist: null },
+      }),
+    ).toBe(true);
   });
 
   it("protects branches via lazy if/ifs and reports conditional errors", () => {
     expect(evalValue('if(prop("EmptyText") != "", prop("EmptyText") / 2, 0)')).toBe(0);
-    expect(evalValue('ifs(false, 1/0, true, 5, 9)')).toBe(5);
-    expect(evalValue('ifs(false, 1/0, false, 2/0, 7)')).toBe(7);
-    expect(evalValue('false && (1/0 > 1)')).toBe(false);
-    expect(evalValue('true || (1/0 > 1)')).toBe(true);
+    expect(evalValue("ifs(false, 1/0, true, 5, 9)")).toBe(5);
+    expect(evalValue("ifs(false, 1/0, false, 2/0, 7)")).toBe(7);
+    expect(evalValue("false && (1/0 > 1)")).toBe(false);
+    expect(evalValue("true || (1/0 > 1)")).toBe(true);
   });
 });
 
@@ -146,20 +160,20 @@ describe("Fórmula — VFY-TC-004 catálogo de funções, aliases e extensões",
   });
 
   it("implements control-flow functions", () => {
-    expect(evalValue('if(true, 1, 2)')).toBe(1);
-    expect(evalValue('ifs(false, 1, false, 2, 3)')).toBe(3);
-    expect(evalValue('and(true, false)')).toBe(false);
-    expect(evalValue('or(true, false)')).toBe(true);
-    expect(evalValue('equal(1, 1)')).toBe(true);
-    expect(evalValue('unequal(1, 2)')).toBe(true);
+    expect(evalValue("if(true, 1, 2)")).toBe(1);
+    expect(evalValue("ifs(false, 1, false, 2, 3)")).toBe(3);
+    expect(evalValue("and(true, false)")).toBe(false);
+    expect(evalValue("or(true, false)")).toBe(true);
+    expect(evalValue("equal(1, 1)")).toBe(true);
+    expect(evalValue("unequal(1, 2)")).toBe(true);
     expect(evalValue('let(person, "Alan", "Hello, " + person + "!")')).toBe("Hello, Alan!");
-    expect(evalValue('let(radius, 4, round(pi() * radius ^ 2))')).toBe(50);
+    expect(evalValue("let(radius, 4, round(pi() * radius ^ 2))")).toBe(50);
     expect(evalValue('lets(a, "Hello", b, "world", a + " " + b)')).toBe("Hello world");
   });
 
   it("implements text and regex functions", () => {
-    expect(evalValue('empty(0)')).toBe(true);
-    expect(evalValue('empty([])')).toBe(true);
+    expect(evalValue("empty(0)")).toBe(true);
+    expect(evalValue("empty([])")).toBe(true);
     expect(evalValue('empty("x")')).toBe(false);
     expect(evalValue('length("hello")')).toBe(5);
     expect(evalValue('substring("Notion", 0, 3)')).toBe("Not");
@@ -179,7 +193,7 @@ describe("Fórmula — VFY-TC-004 catálogo de funções, aliases e extensões",
     expect(evalValue('endsWith("notion", "on")')).toBe(true);
     expect(evalValue('indexOf("notion", "ti")')).toBe(2);
     expect(evalValue('padStart("7", 3, "0")')).toBe("007");
-    expect(evalValue('toText(123)')).toBe("123");
+    expect(evalValue("toText(123)")).toBe("123");
     expect(evalValue('toBoolean("true")')).toBe(true);
     expect(evalValue('style("Notion", "blue", "gray_background")')).toBe("Notion");
     expect(evalValue('link("Notion", "https://example.com")')).toBe("Notion");
@@ -235,30 +249,34 @@ describe("Fórmula — VFY-TC-004 catálogo de funções, aliases e extensões",
     expect(evalValue('formatDate(dateAdd(parseDate("2023-01-31"), 1, "months"), "YYYY-MM-DD")')).toBe("2023-02-28");
     expect(evalValue('formatDate(dateSubtract(parseDate("2023-03-01"), 1, "days"), "YYYY-MM-DD")')).toBe("2023-02-28");
     expect(evalValue('dateBetween(parseDate("2023-01-01"), parseDate("2023-03-01"), "months")')).toBe(2);
-    expect(evalValue('formatDate(dateStart(dateRange(parseDate("2023-01-01"), parseDate("2023-01-10"))), "YYYY-MM-DD")')).toBe("2023-01-01");
-    expect(evalValue('formatDate(dateEnd(dateRange(parseDate("2023-01-01"), parseDate("2023-01-10"))), "YYYY-MM-DD")')).toBe("2023-01-10");
-    expect(evalValue("timestamp(parseDate(\"1970-01-01T00:00Z\"))")).toBe(0);
+    expect(
+      evalValue('formatDate(dateStart(dateRange(parseDate("2023-01-01"), parseDate("2023-01-10"))), "YYYY-MM-DD")'),
+    ).toBe("2023-01-01");
+    expect(
+      evalValue('formatDate(dateEnd(dateRange(parseDate("2023-01-01"), parseDate("2023-01-10"))), "YYYY-MM-DD")'),
+    ).toBe("2023-01-10");
+    expect(evalValue('timestamp(parseDate("1970-01-01T00:00Z"))')).toBe(0);
     expect(evalValue("timestamp(fromTimestamp(1689024900000))")).toBe(1689024900000);
     expect(evalValue("timestamp(fromTimestamp(1689024912345))")).toBe(1689024900000);
     expect(evalValue('toNumber(parseDate("1970-01-01T00:00:01Z"))')).toBe(1000);
   });
 
   it("implements list higher-order functions with current/index bindings", () => {
-    expect(evalValue('map([1, 2, 3], current + index)')).toEqual([1, 3, 5]);
-    expect(evalValue('filter([1, 2, 3, 4], current > 2)')).toEqual([3, 4]);
-    expect(evalValue('some([1, 2, 3], current > 2)')).toBe(true);
-    expect(evalValue('some([], current > 2)')).toBe(false);
-    expect(evalValue('every([], current > 2)')).toBe(true);
-    expect(evalValue('find([1, 2, 3], current > 5)')).toBeNull();
-    expect(evalValue('findIndex([1, 2, 3], current > 5)')).toBe(-1);
-    expect(evalValue('findIndex([1, 2, 3], current > 1)')).toBe(1);
+    expect(evalValue("map([1, 2, 3], current + index)")).toEqual([1, 3, 5]);
+    expect(evalValue("filter([1, 2, 3, 4], current > 2)")).toEqual([3, 4]);
+    expect(evalValue("some([1, 2, 3], current > 2)")).toBe(true);
+    expect(evalValue("some([], current > 2)")).toBe(false);
+    expect(evalValue("every([], current > 2)")).toBe(true);
+    expect(evalValue("find([1, 2, 3], current > 5)")).toBeNull();
+    expect(evalValue("findIndex([1, 2, 3], current > 5)")).toBe(-1);
+    expect(evalValue("findIndex([1, 2, 3], current > 1)")).toBe(1);
     expect(evalValue("at([1, 2, 3], 1)")).toBe(2);
     expect(evalValue("at([1, 2, 3], 9)")).toBeNull();
     expect(evalValue("first([1, 2, 3])")).toBe(1);
     expect(evalValue("last([1, 2, 3])")).toBe(3);
     expect(evalValue("slice([1, 2, 3, 4], 1, 3)")).toEqual([2, 3]);
     expect(evalValue("concat([1, 2], [3])")).toEqual([1, 2, 3]);
-    expect(evalValue('sort([3, 1, 2])')).toEqual([1, 2, 3]);
+    expect(evalValue("sort([3, 1, 2])")).toEqual([1, 2, 3]);
     expect(evalValue('sort(["b", "a"], "descending")')).toEqual(["b", "a"]);
     expect(evalValue("reverse([1, 2, 3])")).toEqual([3, 2, 1]);
     expect(evalValue('join(["a", "b"], "-")')).toBe("a-b");
@@ -272,13 +290,16 @@ describe("Fórmula — VFY-TC-004 catálogo de funções, aliases e extensões",
 
 describe("Fórmula — VFY-TC-005 vazios, nulos, coerção e erros", () => {
   it("handles empty/nil semantics and string concatenation coercion", () => {
-    expect(evalValue('empty()')).toBeNull();
-    expect(evalValue('format(empty())')).toBe("");
+    expect(evalValue("empty()")).toBeNull();
+    expect(evalValue("format(empty())")).toBe("");
     expect(evalValue('"Revenue: " + formatNumber(1234, "usd", 0)')).toBe("Revenue: $1,234");
     expect(evalValue("equal(empty(), empty())")).toBe(true);
     expect(evalValue("empty() == 0")).toBe(false);
-    expect(evalValue('format(1234)')).toBe("1234");
-    expect(evaluateFormula('toNumber("abc")', baseCtx)).toMatchObject({ ok: false, error: { code: "E_TYPE" } });
+    expect(evalValue("format(1234)")).toBe("1234");
+    expect(evaluateFormula('toNumber("abc")', baseCtx)).toMatchObject({
+      ok: false,
+      error: { code: "E_TYPE" },
+    });
   });
 
   it("throws E_TYPE for invalid conversions and E_MATH for invalid domains", () => {
@@ -301,13 +322,22 @@ describe("Fórmula — VFY-TC-006 datas, fusos e parseDate", () => {
   it("uses ISO week and weekday semantics in the configured timezone", () => {
     expect(evalValue('formatDate(parseDate("2023-01-02"), "dddd", "UTC")')).toBe("Monday");
     expect(evalValue('day(parseDate("2023-01-01"))')).toBe(7);
-    expect(evalValue('formatDate(today(), "YYYY-MM-DD")', { now: new Date("2023-08-30T23:30:00Z"), timezone: "America/Sao_Paulo" })).toBe("2023-08-30");
+    expect(
+      evalValue('formatDate(today(), "YYYY-MM-DD")', {
+        now: new Date("2023-08-30T23:30:00Z"),
+        timezone: "America/Sao_Paulo",
+      }),
+    ).toBe("2023-08-30");
   });
 
   it("parses dates with offsets and preserves instant", () => {
     const parsed = parseDateString("2023-07-10T17:35:00-03:00", "UTC");
     expect(parsed.toISOString()).toBe("2023-07-10T20:35:00.000Z");
     expect(evalValue('parseDate("2023-07-10T17:35Z") == parseDate("2023-07-10T20:35Z")')).toBe(false);
-    expect(evalValue('formatDate(inTimeZone(parseDate("2023-07-10T17:35Z"), "America/Sao_Paulo"), "HH:mm", "America/Sao_Paulo")')).toBe("14:35");
+    expect(
+      evalValue(
+        'formatDate(inTimeZone(parseDate("2023-07-10T17:35Z"), "America/Sao_Paulo"), "HH:mm", "America/Sao_Paulo")',
+      ),
+    ).toBe("14:35");
   });
 });

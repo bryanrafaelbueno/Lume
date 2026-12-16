@@ -1,0 +1,9 @@
+{
+  "name": "@lume/clipper",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Extensão Web Clipper (MV3) do Lume Workspace",
+  "scripts": {
+    "build": "node --check popup.js && node -e \"JSON.parse(require('fs').readFileSync('manifest.json','utf8')); console.log('clipper ok')\""
+  }
+}

@@ -1,4 +1,4 @@
-import { createHash, generateKeyPairSync, randomBytes, type KeyObject } from "node:crypto";
+import { createHash, generateKeyPairSync, type KeyObject, randomBytes } from "node:crypto";
 import { SignedXml } from "xml-crypto";
 
 export interface SamlAssertionData {
@@ -23,17 +23,30 @@ let cachedTestKey: TestIdpKey | null = null;
 export function getTestIdpKey(): TestIdpKey {
   if (!cachedTestKey) {
     const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-    cachedTestKey = { privateKey, publicKeyPem: publicKey.export({ type: "spki", format: "pem" }).toString() };
+    cachedTestKey = {
+      privateKey,
+      publicKeyPem: publicKey.export({ type: "spki", format: "pem" }).toString(),
+    };
   }
   return cachedTestKey;
 }
 
 function xmlEscape(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
 }
 
 function xmlUnescape(value: string): string {
-  return value.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+  return value
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&");
 }
 
 export function createSignedTestAssertion(input: {
@@ -99,27 +112,41 @@ export function verifySamlAssertion(
   const signatureMatch = /<(?:[A-Za-z0-9]+:)?Signature\b[\s\S]*?<\/(?:[A-Za-z0-9]+:)?Signature>/.exec(assertionXml);
   if (!signatureMatch) return { valid: false, reason: "signature_missing" };
   try {
-    const verifier = new SignedXml({ publicCert: certificatePem, getCertFromKeyInfo: () => certificatePem });
+    const verifier = new SignedXml({
+      publicCert: certificatePem,
+      getCertFromKeyInfo: () => certificatePem,
+    });
     verifier.loadSignature(signatureMatch[0]);
     const signatureValid = verifier.checkSignature(assertionXml);
     if (!signatureValid) return { valid: false, reason: "invalid_signature" };
   } catch {
     return { valid: false, reason: "signature_verification_failed" };
   }
-  const issuer = xmlUnescape(/<(?:[A-Za-z0-9]+:)?Issuer[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?Issuer>/.exec(assertionXml)?.[1]?.trim() ?? "");
-  const nameId = xmlUnescape(/<(?:[A-Za-z0-9]+:)?NameID[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?NameID>/.exec(assertionXml)?.[1]?.trim() ?? "");
-  const audience = xmlUnescape(/<(?:[A-Za-z0-9]+:)?Audience[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?Audience>/.exec(assertionXml)?.[1]?.trim() ?? "");
+  const issuer = xmlUnescape(
+    /<(?:[A-Za-z0-9]+:)?Issuer[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?Issuer>/.exec(assertionXml)?.[1]?.trim() ?? "",
+  );
+  const nameId = xmlUnescape(
+    /<(?:[A-Za-z0-9]+:)?NameID[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?NameID>/.exec(assertionXml)?.[1]?.trim() ?? "",
+  );
+  const audience = xmlUnescape(
+    /<(?:[A-Za-z0-9]+:)?Audience(?:\s[^>]*)?>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?Audience>/
+      .exec(assertionXml)?.[1]
+      ?.trim() ?? "",
+  );
   const conditions = /<(?:[A-Za-z0-9]+:)?Conditions\b([^>]*)>/.exec(assertionXml)?.[1] ?? "";
   const notBefore = /NotBefore="([^"]+)"/.exec(conditions)?.[1] ?? "";
   const notOnOrAfter = /NotOnOrAfter="([^"]+)"/.exec(conditions)?.[1] ?? "";
   const now = options.now ?? new Date();
   const skew = (options.maxClockSkewSeconds ?? 60) * 1000;
-  if (notBefore && now.getTime() + skew < Date.parse(notBefore)) return { valid: false, reason: "assertion_not_yet_valid" };
-  if (notOnOrAfter && now.getTime() - skew > Date.parse(notOnOrAfter)) return { valid: false, reason: "assertion_expired" };
+  if (notBefore && now.getTime() + skew < Date.parse(notBefore))
+    return { valid: false, reason: "assertion_not_yet_valid" };
+  if (notOnOrAfter && now.getTime() - skew > Date.parse(notOnOrAfter))
+    return { valid: false, reason: "assertion_expired" };
   if (!audience || audience !== options.audience) return { valid: false, reason: "invalid_audience" };
   if (options.issuer && issuer !== options.issuer) return { valid: false, reason: "invalid_issuer" };
   const attributes: Record<string, string> = {};
-  const attributeRegex = /<(?:[A-Za-z0-9]+:)?Attribute\b[^>]*Name="([^"]+)"[^>]*>[\s\S]*?<(?:[A-Za-z0-9]+:)?AttributeValue[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?AttributeValue>/g;
+  const attributeRegex =
+    /<(?:[A-Za-z0-9]+:)?Attribute\b[^>]*Name="([^"]+)"[^>]*>[\s\S]*?<(?:[A-Za-z0-9]+:)?AttributeValue[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?AttributeValue>/g;
   let attrMatch: RegExpExecArray | null;
   while ((attrMatch = attributeRegex.exec(assertionXml)) !== null) {
     attributes[xmlUnescape(attrMatch[1]!)] = xmlUnescape(attrMatch[2]!.trim());
@@ -141,7 +168,12 @@ export function verifySamlAssertion(
   };
 }
 
-export function spMetadataXml(input: { entityId: string; acsUrl: string; sloUrl?: string; workspaceSlug: string }): string {
+export function spMetadataXml(input: {
+  entityId: string;
+  acsUrl: string;
+  sloUrl?: string;
+  workspaceSlug: string;
+}): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="${xmlEscape(input.entityId)}">
   <md:SPSSODescriptor AuthnRequestsSigned="false" WantAssertionsSigned="true" protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
@@ -152,7 +184,12 @@ export function spMetadataXml(input: { entityId: string; acsUrl: string; sloUrl?
 </md:EntityDescriptor>`;
 }
 
-export function buildAuthnRequest(input: { spEntityId: string; acsUrl: string; idpSsoUrl: string; workspaceId: string }): string {
+export function buildAuthnRequest(input: {
+  spEntityId: string;
+  acsUrl: string;
+  idpSsoUrl: string;
+  workspaceId: string;
+}): string {
   const id = `_${createHash("sha256").update(randomBytes(16)).digest("hex").slice(0, 32)}`;
   const issueInstant = new Date().toISOString();
   const xml = `<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="${id}" Version="2.0" IssueInstant="${issueInstant}" Destination="${xmlEscape(input.idpSsoUrl)}" AssertionConsumerServiceURL="${xmlEscape(input.acsUrl)}" ProtocolBinding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"><saml:Issuer>${xmlEscape(input.spEntityId)}</saml:Issuer></samlp:AuthnRequest>`;

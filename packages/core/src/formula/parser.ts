@@ -1,5 +1,5 @@
-import { tokenize, type Token } from "./lexer";
-import { FormulaError, MAX_FORMULA_LENGTH, type FormulaErrorInfo } from "./types";
+import { type Token, tokenize } from "./lexer";
+import { FormulaError, type FormulaErrorInfo, MAX_FORMULA_LENGTH } from "./types";
 
 export type AstNode =
   | { type: "Literal"; value: number | string | boolean | null; position: number }
@@ -7,7 +7,13 @@ export type AstNode =
   | { type: "List"; items: AstNode[]; position: number }
   | { type: "Unary"; operator: string; operand: AstNode; position: number }
   | { type: "Binary"; operator: string; left: AstNode; right: AstNode; position: number }
-  | { type: "Ternary"; condition: AstNode; consequent: AstNode; alternate: AstNode; position: number }
+  | {
+      type: "Ternary";
+      condition: AstNode;
+      consequent: AstNode;
+      alternate: AstNode;
+      position: number;
+    }
   | { type: "Call"; name: string; args: AstNode[]; position: number }
   | { type: "MethodCall"; receiver: AstNode; name: string; args: AstNode[]; position: number }
   | { type: "Member"; receiver: AstNode; name: string; position: number };
@@ -174,7 +180,13 @@ class Parser {
     if (operator) {
       // Right-associative and binds tighter than unary on the left.
       const exponent = this.parseUnary();
-      return { type: "Binary", operator: "^", left: base, right: exponent, position: operator.position };
+      return {
+        type: "Binary",
+        operator: "^",
+        left: base,
+        right: exponent,
+        position: operator.position,
+      };
     }
     return base;
   }
@@ -187,7 +199,13 @@ class Parser {
         const nameToken = this.expect("IDENT");
         if (this.peek().type === "LPAREN") {
           const args = this.parseArgumentList();
-          node = { type: "MethodCall", receiver: node, name: nameToken.value, args, position: dot.position };
+          node = {
+            type: "MethodCall",
+            receiver: node,
+            name: nameToken.value,
+            args,
+            position: dot.position,
+          };
         } else {
           node = { type: "Member", receiver: node, name: nameToken.value, position: dot.position };
         }

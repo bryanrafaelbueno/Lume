@@ -1,4 +1,4 @@
-import { searchDocuments, type SearchDocument, type SearchObjectType } from "@lume/core";
+import { type SearchDocument, type SearchObjectType, searchDocuments } from "@lume/core";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../context";
@@ -18,18 +18,33 @@ const TYPE_MAP: Record<string, SearchObjectType> = {
   file: "file",
 };
 
-export async function rebuildSearchIndex(db: AppContext["db"], workspaceId: string): Promise<{ pages: number; records: number; comments: number }> {
-  const pages = await db.query<{ id: string; parent_id: string | null; title: string; icon: string | null }>(
+export async function rebuildSearchIndex(
+  db: AppContext["db"],
+  workspaceId: string,
+): Promise<{ pages: number; records: number; comments: number }> {
+  const pages = await db.query<{
+    id: string;
+    parent_id: string | null;
+    title: string;
+    icon: string | null;
+  }>(
     "SELECT id, parent_id, title, icon FROM pages WHERE workspace_id = $1 AND deleted_at IS NULL AND in_trash = false",
     [workspaceId],
   );
-  const blocks = await db.query<{ page_id: string; type: string; content: Record<string, unknown>; rich_text: Array<{ text: string }> }>(
+  const blocks = await db.query<{
+    page_id: string;
+    type: string;
+    content: Record<string, unknown>;
+    rich_text: Array<{ text: string }>;
+  }>(
     "SELECT b.page_id, b.type, b.content, b.rich_text FROM blocks b JOIN pages p ON p.id = b.page_id WHERE b.workspace_id = $1 AND b.archived = false AND p.deleted_at IS NULL AND p.in_trash = false",
     [workspaceId],
   );
   const contentByPage = new Map<string, string[]>();
   for (const block of blocks.rows) {
-    const text = (block.rich_text ?? []).map((span) => span.text).join("") || String(block.content.code ?? block.content.expression ?? "");
+    const text =
+      (block.rich_text ?? []).map((span) => span.text).join("") ||
+      String(block.content.code ?? block.content.expression ?? "");
     if (text) {
       const list = contentByPage.get(block.page_id) ?? [];
       list.push(text);
@@ -45,35 +60,71 @@ export async function rebuildSearchIndex(db: AppContext["db"], workspaceId: stri
     await db.query(
       `INSERT INTO search_index (id, workspace_id, object_type, object_id, parent_id, title, content, metadata)
        VALUES ($1, $2, 'page', $3, $4, $5, $6, $7::jsonb)`,
-      [newId("sdx"), workspaceId, page.id, page.parent_id, page.title || "Sem título", text, JSON.stringify({ pageId: page.id, parentId: page.parent_id, icon: page.icon })],
+      [
+        newId("sdx"),
+        workspaceId,
+        page.id,
+        page.parent_id,
+        page.title || "Sem título",
+        text,
+        JSON.stringify({ pageId: page.id, parentId: page.parent_id, icon: page.icon }),
+      ],
     );
     pagesCount += 1;
   }
-  const records = await db.query<{ id: string; page_id: string | null; properties: Record<string, unknown> }>(
+  const records = await db.query<{
+    id: string;
+    page_id: string | null;
+    properties: Record<string, unknown>;
+  }>(
     "SELECT r.id, r.page_id, r.properties FROM records r JOIN data_sources ds ON ds.id = r.data_source_id WHERE ds.workspace_id = $1 AND r.deleted_at IS NULL AND r.is_template = false",
     [workspaceId],
   );
   for (const record of records.rows) {
-    const values = Object.values(record.properties ?? {}).flatMap((value) => (Array.isArray(value) ? value : [value])).filter((value) => typeof value === "string" || typeof value === "number").map(String);
+    const values = Object.values(record.properties ?? {})
+      .flatMap((value) => (Array.isArray(value) ? value : [value]))
+      .filter((value) => typeof value === "string" || typeof value === "number")
+      .map(String);
     await db.query(
       `INSERT INTO search_index (id, workspace_id, object_type, object_id, parent_id, title, content, metadata)
        VALUES ($1, $2, 'record', $3, $4, $5, $6, $7::jsonb)
        ON CONFLICT (workspace_id, object_type, object_id) DO UPDATE SET title = EXCLUDED.title, content = EXCLUDED.content, metadata = EXCLUDED.metadata, updated_at = now()`,
-      [newId("sdx"), workspaceId, record.id, record.page_id, values[0] ?? "Registro", values.join(" ").slice(0, 5000), JSON.stringify({ pageId: record.page_id })],
+      [
+        newId("sdx"),
+        workspaceId,
+        record.id,
+        record.page_id,
+        values[0] ?? "Registro",
+        values.join(" ").slice(0, 5000),
+        JSON.stringify({ pageId: record.page_id }),
+      ],
     );
     recordsCount += 1;
   }
-  const comments = await db.query<{ id: string; page_id: string; content: string }>("SELECT id, page_id, content FROM comments WHERE workspace_id = $1 AND deleted_at IS NULL", [workspaceId]);
+  const comments = await db.query<{ id: string; page_id: string; content: string }>(
+    "SELECT id, page_id, content FROM comments WHERE workspace_id = $1 AND deleted_at IS NULL",
+    [workspaceId],
+  );
   for (const comment of comments.rows) {
     await db.query(
       `INSERT INTO search_index (id, workspace_id, object_type, object_id, parent_id, title, content, metadata)
        VALUES ($1, $2, 'comment', $3, $4, 'Comentário', $5, $6::jsonb)
        ON CONFLICT (workspace_id, object_type, object_id) DO UPDATE SET content = EXCLUDED.content, updated_at = now()`,
-      [newId("sdx"), workspaceId, comment.id, comment.page_id, comment.content.slice(0, 5000), JSON.stringify({ pageId: comment.page_id })],
+      [
+        newId("sdx"),
+        workspaceId,
+        comment.id,
+        comment.page_id,
+        comment.content.slice(0, 5000),
+        JSON.stringify({ pageId: comment.page_id }),
+      ],
     );
     commentsCount += 1;
   }
-  await db.query("UPDATE jobs SET status = 'done', result = $2::jsonb, updated_at = now() WHERE workspace_id = $1 AND type = 'search.reindex' AND status IN ('queued','running')", [workspaceId, JSON.stringify({ pages: pagesCount, records: recordsCount, comments: commentsCount })]);
+  await db.query(
+    "UPDATE jobs SET status = 'done', result = $2::jsonb, updated_at = now() WHERE workspace_id = $1 AND type = 'search.reindex' AND status IN ('queued','running')",
+    [workspaceId, JSON.stringify({ pages: pagesCount, records: recordsCount, comments: commentsCount })],
+  );
   return { pages: pagesCount, records: recordsCount, comments: commentsCount };
 }
 
@@ -95,19 +146,37 @@ export function registerSearchRoutes(app: FastifyInstance, ctx: AppContext): voi
         cursor: z.string().optional(),
       })
       .parse(request.query);
-    const indexed = await db.query<{ object_type: string; object_id: string; parent_id: string | null; title: string; content: string; metadata: Record<string, unknown>; updated_at: string }>(
+    const indexed = await db.query<{
+      object_type: string;
+      object_id: string;
+      parent_id: string | null;
+      title: string;
+      content: string;
+      metadata: Record<string, unknown>;
+      updated_at: string;
+    }>(
       "SELECT object_type, object_id, parent_id, title, content, metadata, updated_at FROM search_index WHERE workspace_id = $1",
       [wid],
     );
-    const favorited = await db.query<{ page_id: string }>("SELECT page_id FROM favorites WHERE user_id = $1", [auth.userId]);
-    const recent = await db.query<{ page_id: string }>("SELECT page_id FROM recent_items WHERE user_id = $1 AND workspace_id = $2 ORDER BY accessed_at DESC LIMIT 50", [auth.userId, wid]);
+    const favorited = await db.query<{ page_id: string }>("SELECT page_id FROM favorites WHERE user_id = $1", [
+      auth.userId,
+    ]);
+    const recent = await db.query<{ page_id: string }>(
+      "SELECT page_id FROM recent_items WHERE user_id = $1 AND workspace_id = $2 ORDER BY accessed_at DESC LIMIT 50",
+      [auth.userId, wid],
+    );
     const favoriteIds = favorited.rows.map((row) => row.page_id);
     const recentIds = recent.rows.map((row) => row.page_id);
     const favoriteSet = new Set(favoriteIds);
     const recentSet = new Set(recentIds);
     const documents: SearchDocument[] = indexed.rows.map((row) => {
-      const metaPageId = typeof row.metadata.pageId === "string" ? row.metadata.pageId : row.object_type === "page" ? row.object_id : null;
-      const pageLevel = metaPageId ? map.levels.get(metaPageId) ?? "none" : "none";
+      const metaPageId =
+        typeof row.metadata.pageId === "string"
+          ? row.metadata.pageId
+          : row.object_type === "page"
+            ? row.object_id
+            : null;
+      const pageLevel = metaPageId ? (map.levels.get(metaPageId) ?? "none") : "none";
       const type = TYPE_MAP[row.object_type] ?? "page";
       let accessible = pageLevel !== "none";
       if (map.capabilities && !map.capabilities.includes("read_content")) accessible = false;
@@ -132,11 +201,19 @@ export function registerSearchRoutes(app: FastifyInstance, ctx: AppContext): voi
             return pageId !== null && set.has(pageId);
           })
         : documents;
-    let result;
+    let result: ReturnType<typeof searchDocuments>;
     try {
       result = searchDocuments(scopedDocuments, {
         text: query.q,
-        ...(query.types ? { types: query.types.split(",").map((type) => type.trim()).filter((type): type is SearchObjectType => type in TYPE_MAP).map((type) => TYPE_MAP[type]!) } : {}),
+        ...(query.types
+          ? {
+              types: query.types
+                .split(",")
+                .map((type) => type.trim())
+                .filter((type): type is SearchObjectType => type in TYPE_MAP)
+                .map((type) => TYPE_MAP[type]!),
+            }
+          : {}),
         scope: query.scope,
         ...(query.pageId ? { pageId: query.pageId } : {}),
         recentIds,
@@ -169,9 +246,19 @@ export function registerSearchRoutes(app: FastifyInstance, ctx: AppContext): voi
     const { membership } = await requireWorkspaceMember(db, wid, auth.userId);
     if (membership.role === "guest") throw errors.forbidden();
     const jobId = newId("job");
-    await db.query("INSERT INTO jobs (id, workspace_id, type, payload, status) VALUES ($1, $2, 'search.reindex', $3::jsonb, 'queued')", [jobId, wid, JSON.stringify({ requestedBy: auth.userId })]);
+    await db.query(
+      "INSERT INTO jobs (id, workspace_id, type, payload, status) VALUES ($1, $2, 'search.reindex', $3::jsonb, 'queued')",
+      [jobId, wid, JSON.stringify({ requestedBy: auth.userId })],
+    );
     const result = await rebuildSearchIndex(db, wid);
-    await recordAudit(db, { workspaceId: wid, actorId: auth.userId, action: "search.reindexed", resourceType: "workspace", resourceId: wid, metadata: { ...result } });
+    await recordAudit(db, {
+      workspaceId: wid,
+      actorId: auth.userId,
+      action: "search.reindexed",
+      resourceType: "workspace",
+      resourceId: wid,
+      metadata: { ...result },
+    });
     reply.code(202);
     return { ok: true, jobId, result };
   });
@@ -180,11 +267,27 @@ export function registerSearchRoutes(app: FastifyInstance, ctx: AppContext): voi
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
     await requireWorkspaceMember(db, wid, auth.userId);
-    const counts = await db.query<{ object_type: string; count: string }>("SELECT object_type, count(*)::text AS count FROM search_index WHERE workspace_id = $1 GROUP BY object_type", [wid]);
-    const jobs = await db.query<{ id: string; status: string; created_at: string; result: Record<string, unknown> | null }>("SELECT id, status, created_at, result FROM jobs WHERE workspace_id = $1 AND type = 'search.reindex' ORDER BY created_at DESC LIMIT 5", [wid]);
+    const counts = await db.query<{ object_type: string; count: string }>(
+      "SELECT object_type, count(*)::text AS count FROM search_index WHERE workspace_id = $1 GROUP BY object_type",
+      [wid],
+    );
+    const jobs = await db.query<{
+      id: string;
+      status: string;
+      created_at: string;
+      result: Record<string, unknown> | null;
+    }>(
+      "SELECT id, status, created_at, result FROM jobs WHERE workspace_id = $1 AND type = 'search.reindex' ORDER BY created_at DESC LIMIT 5",
+      [wid],
+    );
     return {
       counts: Object.fromEntries(counts.rows.map((row) => [row.object_type, Number(row.count)])),
-      lastJobs: jobs.rows.map((row) => ({ id: row.id, status: row.status, createdAt: row.created_at, result: row.result })),
+      lastJobs: jobs.rows.map((row) => ({
+        id: row.id,
+        status: row.status,
+        createdAt: row.created_at,
+        result: row.result,
+      })),
     };
   });
 }

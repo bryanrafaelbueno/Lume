@@ -1,0 +1,62 @@
+# Relatório de Conformidade — build candidata v1.0.0-candidate
+
+Data: 2026-12-16 · Build: `v1.0.0-candidate` · Ambiente: Linux, Node 26, PGlite (PostgreSQL 17 WASM), Vitest 3 · Licença MIT · Sem billing (ADR-0001)
+
+## 1. Resumo executivo
+- Suíte executada: **99 testes / 99 aprovados / 0 falhas** em 7 arquivos (`evidence/onda-5/v1.0.0-candidate/vitest-results.json`).
+- Lint (Biome), typecheck (todo o monorepo), build (web Vite + server + SDK/CLI + mobile PWA + clipper) verdes (`lint.log`, `typecheck.log`, `build.log`).
+- OpenAPI 3.1 validado: 33 paths, 44 operações (`openapi-validation.json`).
+- Contraste Lume (11 pares claro/escuro/HC) aprovado (`contrast-report.json`).
+- Migração + seed + start do servidor + health/login/openapi/SPA smoke executados em diretório limpo (`migrate-smoke.log`, `seed-smoke.log`, `server-smoke.log`).
+- **Conclusão honesta: o checklist da seção 12 NÃO está integralmente comprovado.** 50 dos 156 `VFY-TC` têm evidência automatizada explícita (25 de 70 P0); os demais estão `PARTIALLY CONFORMANT` (76) ou `NOT VERIFIED` (30). Consequentemente os gates de produto **não podem ser declarados aprovados**.
+
+## 2. Catálogo VFY-TC — contagem real
+| Status | Total | P0 |
+| --- | ---: | ---: |
+| CONFORMANT (escopo automatizado, build candidata) | 50 | 25 |
+| PARTIALLY CONFORMANT | 76 | 34 |
+| NOT VERIFIED | 30 | 11 |
+| **Total** | **156** | **70** |
+
+Detalhe por caso em `docs/traceability.md`. Casos sem evidência de execução **não** foram arredondados para `CONFORMANT`.
+
+## 3. Gates de produto
+| Gate | Critério | Estado | Evidência/observação |
+| --- | --- | --- | --- |
+| VFY-GATE-1 Design | P0 design/visual/a11y 100% | **NÃO APROVADO** | Tokens Lume, build web, contraste automatizado OK; baseline visual, axe e auditoria manual/teclado/leitor de tela pendentes (VFY-TC-067..078) |
+| VFY-GATE-2 Functional | P0 funcional 100% | **NÃO APROVADO** | 25/70 P0 com evidência automatizada explícita; E2E Playwright completo pendente |
+| VFY-GATE-3 Data | Integridade/dados P0 | **NÃO APROVADO** | Schema/RLS/migração/relações/fórmulas testados parcialmente (VFY-TC-025..035, 127..136 incompletos) |
+| VFY-GATE-4 Security | 112 SEC-TEST, zero crítico/alto | **NÃO APROVADO** | Subconjunto automatizado aprovado (SEC-TEST-097/098/100..109/111); suíte completa, DAST/pentest e revisão DPO pendentes |
+| VFY-GATE-5 Performance | PER-BM/PER-AC ambiente de referência | **NÃO APROVADO** | Apenas benchmark local informativo; k6/ambiente qualificado/soak/escala pendentes |
+| VFY-GATE-6 Integration | API/OpenAPI/integrações | **NÃO APROVADO** | OpenAPI válido, API /v1/OAuth/webhooks/MCP testados; integrações live sem credenciais (BLOCKED) e parte dos contratos pendente |
+| VFY-GATE-7 Release | SCP ≥95%, P0 100%, zero flaky P0 | **NÃO APROVADO** | Suíte completa P0/P1/P2 e 3 execuções de flakiness não realizadas; SCP global não calculável como aprovado |
+
+## 4. Segurança e confiabilidade
+- Evidências automatizadas: política de senha/força, MFA TOTP, reset revogando sessões, rate limit de login com Retry-After, mensagens genéricas anti-enumeração, CSRF, IDOR/BOLA entre workspaces (pages/blocks/databases/records/data sources), guests restritos, link público expirado, capabilities de tokens, workspace pinning, upload com quarentena/path traversal/URL assinada/limite, SSRF de webhook, XSS em import/HTML/blocos, sandbox de worker/fórmula, PKCE/redirect URI/client secret, redação de PII e ACL em IA/agentes.
+- Cobertura: `apps/server/test/security.test.ts`, `platform.test.ts`, `api.test.ts`; execução 99/99.
+- Pendências: 112 `SEC-TEST-*` completos, pentest externo, DAST/SAST/SCA formal, SBOM, teste de 25 clientes WS simultâneos, DR/restore formal e revisão jurídica/DPO (SEC-GAP-09).
+- Backup/restore: procedimento documentado em `docs/RUNBOOK.md`; drill real não executado.
+
+## 5. Performance
+- Benchmark local (`local-benchmark.json`): fórmula simples p95 baixo (ver arquivo), busca em 2.000 documentos, leitura de página com 20 blocos e criação de bloco; ambiente não é o de referência `PER-AC-002`.
+- Pendente: k6, perfis Medium/Large/Extreme, 24h soak, stress/spike, backpressure, escalabilidade horizontal, queries 250k rows.
+
+## 6. Acessibilidade e identidade visual
+- Lume DS próprio com tokens semânticos claro/escuro/alto contraste; nenhum ativo proprietário do Notion; `check-contrast.ts` aprovou 11 pares críticos.
+- HTML semântico, skip link, foco visível, aria-labels, redução de movimento, layout responsivo 480/768/1024/1280.
+- Pendente: axe em navegador real, auditoria manual com teclado/leitor de tela, baseline visual Playwright (VFY-TC-067..078), teste com zoom 200%/RTL.
+
+## 7. Waivers e itens N/A/BLOCKED
+- `FUN-095` (cliente de e-mail standalone): **NOT APPLICABLE** por decisão de escopo (DEF-013); conector Gmail condicional implementado.
+- **Nenhum waiver foi usado para esconder falha de implementação.** Itens não verificados permanecem explicitamente não verificados.
+- `BLOCKED` por ambiente/credenciais: builds nativos Electron/Android/iOS (sem toolchain), auditoria visual/axe (sem Chromium), benchmarks de referência/k6 (sem ambiente qualificado), integrações/IA live (sem credenciais), IdP SSO externo real (testado com IdP de teste), pentest externo.
+
+## 8. Como reproduzir
+```bash
+pnpm install --allow-build=esbuild
+pnpm lint && pnpm typecheck && pnpm test && pnpm build
+pnpm exec tsx scripts/validate-openapi.ts
+pnpm exec tsx scripts/check-contrast.ts
+pnpm exec tsx scripts/bench.ts
+LUME_DATA_DIR=/tmp/lume-evidence pnpm db:migrate && LUME_DATA_DIR=/tmp/lume-evidence pnpm db:seed
+```

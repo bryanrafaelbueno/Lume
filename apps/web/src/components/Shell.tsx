@@ -1,0 +1,389 @@
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../api";
+import { formatDate, useLocale } from "../i18n";
+import { Link, navigate, useLocation } from "../navigation";
+import type { PageSummary, Workspace } from "../types";
+import type { CurrentUser } from "./Auth";
+import { Avatar } from "./ui";
+
+export function Shell(props: {
+  user: CurrentUser;
+  workspace: Workspace;
+  workspaces: Workspace[];
+  pages: PageSummary[];
+  onSwitchWorkspace: (workspace: Workspace) => void;
+  onRefreshPages: () => void;
+  onUserUpdate: (user: CurrentUser) => void;
+  onLogout: () => void;
+  theme: "light" | "dark" | "high";
+  onCycleTheme: () => void;
+  children: ReactNode;
+}) {
+  const { t, locale, changeLocale } = useLocale();
+  const location = useLocation();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [workspaceMenu, setWorkspaceMenu] = useState(false);
+  const [userMenu, setUserMenu] = useState(false);
+  const [newWorkspaceName, setNewWorkspaceName] = useState("");
+  const [creatingWorkspace, setCreatingWorkspace] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const userMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setSidebarOpen(false);
+    setWorkspaceMenu(false);
+    setUserMenu(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        navigate("/app/search");
+      }
+      if (event.key === "Escape") {
+        setWorkspaceMenu(false);
+        setUserMenu(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (menuRef.current && !menuRef.current.contains(target)) setWorkspaceMenu(false);
+      if (userMenuRef.current && !userMenuRef.current.contains(target)) setUserMenu(false);
+    };
+    document.addEventListener("mousedown", onClick);
+    return () => document.removeEventListener("mousedown", onClick);
+  }, []);
+
+  const tree = useMemo(() => {
+    const visible = props.pages.filter(
+      (page) => !page.inTrash && page.parentType !== "database" && page.parentType !== "data_source",
+    );
+    const byParent = new Map<string | null, PageSummary[]>();
+    for (const page of visible) {
+      const key = page.parentType === "page" ? page.parentId : null;
+      const list = byParent.get(key) ?? [];
+      list.push(page);
+      byParent.set(key, list);
+    }
+    const ordered: Array<{ page: PageSummary; depth: number }> = [];
+    const walk = (parentId: string | null, depth: number) => {
+      for (const page of byParent.get(parentId) ?? []) {
+        ordered.push({ page, depth });
+        if (depth < 4) walk(page.id, depth + 1);
+      }
+    };
+    walk(null, 0);
+    return ordered;
+  }, [props.pages]);
+
+  async function createPage() {
+    try {
+      const result = await api.post<{ page: PageSummary }>(`/api/workspaces/${props.workspace.id}/pages`, {
+        title: "",
+      });
+      props.onRefreshPages();
+      navigate(`/app/page/${result.page.id}`);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Erro ao criar página");
+    }
+  }
+
+  async function createWorkspace() {
+    if (!newWorkspaceName.trim()) return;
+    setCreatingWorkspace(true);
+    try {
+      const result = await api.post<{ workspace: Workspace }>("/api/workspaces", {
+        name: newWorkspaceName.trim(),
+      });
+      setNewWorkspaceName("");
+      setWorkspaceMenu(false);
+      await props.onSwitchWorkspace(result.workspace);
+    } finally {
+      setCreatingWorkspace(false);
+    }
+  }
+
+  const isActive = (path: string) =>
+    location.pathname === path || (path !== "/app" && location.pathname.startsWith(`${path}/`));
+
+  return (
+    <div className="app-shell">
+      <a className="skip-link" href="#main-content">
+        Pular para o conteúdo
+      </a>
+      {sidebarOpen ? (
+        <div className="sidebar-overlay" onClick={() => setSidebarOpen(false)} aria-hidden="true" />
+      ) : null}
+      <aside className={`sidebar${sidebarOpen ? " open" : ""}`} aria-label="Navegação principal">
+        <div className="sidebar-header" ref={menuRef} style={{ position: "relative" }}>
+          <div className="row-between">
+            <Link to="/app" className="brand" aria-label="Lume Workspace — Início">
+              <span className="brand-mark">L</span>
+              <span>Lume</span>
+            </Link>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Alternar tema"
+              title={`${t("theme.label")}: ${props.theme}`}
+              onClick={props.onCycleTheme}
+            >
+              {props.theme === "dark" ? "☀️" : props.theme === "high" ? "◐" : "🌙"}
+            </button>
+          </div>
+          <button
+            type="button"
+            className="workspace-switcher"
+            aria-haspopup="menu"
+            aria-expanded={workspaceMenu}
+            onClick={() => setWorkspaceMenu((open) => !open)}
+          >
+            <span aria-hidden="true">{props.workspace.icon || "✦"}</span>
+            <span
+              style={{
+                flex: 1,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+                fontWeight: 600,
+              }}
+            >
+              {props.workspace.name}
+            </span>
+            <span aria-hidden="true">▾</span>
+          </button>
+          {workspaceMenu ? (
+            <div className="menu" style={{ top: 78, left: 12, right: 12 }} role="menu">
+              <div className="menu-label">Workspaces</div>
+              {props.workspaces.map((workspace) => (
+                <button
+                  key={workspace.id}
+                  type="button"
+                  className="menu-item"
+                  role="menuitem"
+                  onClick={() => {
+                    setWorkspaceMenu(false);
+                    void props.onSwitchWorkspace(workspace);
+                  }}
+                >
+                  <span>{workspace.icon || "✦"}</span>
+                  <span style={{ flex: 1 }}>{workspace.name}</span>
+                  {workspace.id === props.workspace.id ? <span aria-label="Atual">✓</span> : null}
+                </button>
+              ))}
+              <div style={{ borderTop: "1px solid var(--color-border-subtle)", margin: "4px 0" }} />
+              <div style={{ padding: 6, display: "flex", gap: 4 }}>
+                <input
+                  className="input input-sm"
+                  placeholder="Novo workspace"
+                  aria-label="Nome do novo workspace"
+                  value={newWorkspaceName}
+                  onChange={(event) => setNewWorkspaceName(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") void createWorkspace();
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={creatingWorkspace || !newWorkspaceName.trim()}
+                  onClick={() => void createWorkspace()}
+                >
+                  +
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+
+        <nav className="sidebar-nav" aria-label="Seções do workspace">
+          <Link to="/app/search" className={`sidebar-link${isActive("/app/search") ? " active" : ""}`}>
+            <span aria-hidden="true">🔍</span> {t("nav.search")}{" "}
+            <kbd style={{ marginLeft: "auto", fontSize: 10, opacity: 0.7 }}>⌘K</kbd>
+          </Link>
+          <Link to="/app" className={`sidebar-link${location.pathname === "/app" ? " active" : ""}`}>
+            <span aria-hidden="true">🏠</span> {t("nav.home")}
+          </Link>
+          <Link to="/app/inbox" className={`sidebar-link${isActive("/app/inbox") ? " active" : ""}`}>
+            <span aria-hidden="true">📥</span> {t("nav.inbox")}
+            {(props.workspace.unreadNotifications ?? 0) > 0 ? (
+              <span className="badge" style={{ marginLeft: "auto" }}>
+                {props.workspace.unreadNotifications}
+              </span>
+            ) : null}
+          </Link>
+          <Link to="/app/calendar" className={`sidebar-link${isActive("/app/calendar") ? " active" : ""}`}>
+            <span aria-hidden="true">📅</span> {t("nav.calendar")}
+          </Link>
+          <Link to="/app/ai" className={`sidebar-link${isActive("/app/ai") ? " active" : ""}`}>
+            <span aria-hidden="true">✨</span> {t("nav.ai")}
+          </Link>
+
+          <div className="sidebar-section">
+            <span>{t("home.pages")}</span>
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ width: 24, height: 24 }}
+              aria-label={t("nav.newPage")}
+              title={t("nav.newPage")}
+              onClick={() => void createPage()}
+            >
+              ＋
+            </button>
+          </div>
+          <div className="page-tree">
+            {tree.length === 0 ? (
+              <p className="small" style={{ padding: "4px 10px" }}>
+                Nenhuma página ainda.
+              </p>
+            ) : null}
+            {tree.map(({ page, depth }) => (
+              <Link
+                key={page.id}
+                to={`/app/page/${page.id}`}
+                className={`page-tree-item depth-${Math.min(depth, 4)}${location.pathname === `/app/page/${page.id}` ? " active" : ""}`}
+                title={page.title || "Sem título"}
+              >
+                <span aria-hidden="true">{page.icon || "📄"}</span>
+                <span className="tree-title">{page.title || "Sem título"}</span>
+                {page.isFavorite ? (
+                  <span aria-hidden="true" style={{ marginLeft: "auto" }}>
+                    ★
+                  </span>
+                ) : null}
+              </Link>
+            ))}
+          </div>
+
+          <div className="sidebar-section" style={{ marginTop: "var(--space-4)" }}>
+            <span>Produtividade</span>
+          </div>
+          <Link to="/app/templates" className={`sidebar-link${isActive("/app/templates") ? " active" : ""}`}>
+            <span aria-hidden="true">🧩</span> {t("nav.templates")}
+          </Link>
+          <Link to="/app/automations" className={`sidebar-link${isActive("/app/automations") ? " active" : ""}`}>
+            <span aria-hidden="true">⚡</span> {t("nav.automations")}
+          </Link>
+          <Link to="/app/trash" className={`sidebar-link${isActive("/app/trash") ? " active" : ""}`}>
+            <span aria-hidden="true">🗑️</span> {t("nav.trash")}
+          </Link>
+
+          <div className="sidebar-section" style={{ marginTop: "var(--space-4)" }}>
+            <span>Administração</span>
+          </div>
+          <Link to="/app/settings" className={`sidebar-link${isActive("/app/settings") ? " active" : ""}`}>
+            <span aria-hidden="true">⚙️</span> {t("nav.settings")}
+          </Link>
+          <Link to="/app/admin" className={`sidebar-link${isActive("/app/admin") ? " active" : ""}`}>
+            <span aria-hidden="true">🛡️</span> {t("nav.admin")}
+          </Link>
+          <Link to="/app/developers" className={`sidebar-link${isActive("/app/developers") ? " active" : ""}`}>
+            <span aria-hidden="true">🧑‍💻</span> {t("nav.developers")}
+          </Link>
+        </nav>
+
+        <div className="sidebar-footer">
+          <div className="small" style={{ textAlign: "center" }}>
+            {t("common.free")} · MIT
+          </div>
+          <div style={{ position: "relative" }} ref={userMenuRef}>
+            <button
+              type="button"
+              className="workspace-switcher"
+              aria-haspopup="menu"
+              aria-expanded={userMenu}
+              onClick={() => setUserMenu((open) => !open)}
+            >
+              <Avatar name={props.user.name} color={props.user.avatarColor} />
+              <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis" }}>{props.user.name}</span>
+              <span aria-hidden="true">⋯</span>
+            </button>
+            {userMenu ? (
+              <div className="menu" style={{ bottom: 42, left: 0, right: 0 }} role="menu">
+                <div className="small" style={{ padding: "4px 10px" }}>
+                  {props.user.email}
+                </div>
+                <div className="menu-label">{t("locale.label")}</div>
+                <div style={{ display: "flex", gap: 4, padding: "2px 8px 6px" }}>
+                  {(["pt-BR", "en-US", "es-ES"] as const).map((code) => (
+                    <button
+                      key={code}
+                      type="button"
+                      className={`btn btn-sm${locale === code ? " btn-primary" : ""}`}
+                      onClick={() => {
+                        changeLocale(code);
+                        void api
+                          .patch("/api/users/me", { locale: code })
+                          .then((result) =>
+                            props.onUserUpdate({
+                              ...props.user,
+                              ...(result as { user: CurrentUser }).user,
+                            }),
+                          )
+                          .catch(() => undefined);
+                      }}
+                    >
+                      {code}
+                    </button>
+                  ))}
+                </div>
+                <Link to="/app/settings" className="menu-item" role="menuitem" onClick={() => setUserMenu(false)}>
+                  ⚙️ {t("nav.settings")}
+                </Link>
+                <button
+                  type="button"
+                  className="menu-item menu-item-danger"
+                  role="menuitem"
+                  onClick={() => void props.onLogout()}
+                >
+                  ↪ {t("nav.logout")}
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </aside>
+
+      <div className="main-area">
+        <header className="topbar">
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="icon-btn mobile-only"
+              aria-label="Abrir menu"
+              onClick={() => setSidebarOpen(true)}
+            >
+              ☰
+            </button>
+            <span className="small desktop-only">{formatDate(new Date(), locale, { dateStyle: "medium" })}</span>
+            <span className="badge badge-success desktop-only">Open Source</span>
+          </div>
+          <div className="topbar-actions">
+            <button
+              type="button"
+              className="search-trigger"
+              onClick={() => navigate("/app/search")}
+              aria-label={t("nav.search")}
+            >
+              <span aria-hidden="true">🔍</span>
+              <span>{t("common.search")}…</span>
+            </button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => void createPage()}>
+              ＋ <span className="desktop-only">{t("nav.newPage")}</span>
+            </button>
+          </div>
+        </header>
+        <main id="main-content" className="content-scroll" tabIndex={-1}>
+          {props.children}
+        </main>
+      </div>
+    </div>
+  );
+}

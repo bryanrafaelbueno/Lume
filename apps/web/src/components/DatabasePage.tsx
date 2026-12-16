@@ -1,0 +1,2319 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api } from "../api";
+import { Link } from "../navigation";
+import type { DatabaseBundle, PropertyDef, RecordRow, ViewDef } from "../types";
+import { ConfirmDialog, EmptyState, ErrorBanner, errorMessage, LoadingBlock, Modal, Spinner, useToast } from "./ui";
+
+interface QueryResult {
+  records: RecordRow[];
+  total: number;
+  nextCursor: string | null;
+  groups: Array<{ key: string; label: string; count: number }>;
+  calculations: Record<string, number | string | null>;
+  errors: Record<string, Array<{ property: string; code: string; message: string }>>;
+  dashboard?: Array<{
+    widget: { id: string; type: string; title: string; property?: string; aggregate?: string };
+    result: QueryResult;
+  }>;
+}
+
+const PROPERTY_TYPES = [
+  "title",
+  "rich_text",
+  "number",
+  "select",
+  "multi_select",
+  "status",
+  "date",
+  "checkbox",
+  "url",
+  "email",
+  "phone",
+  "people",
+  "files",
+  "formula",
+  "relation",
+  "rollup",
+  "place",
+  "button",
+  "verification",
+];
+const VIEW_TYPE_LABELS: Record<string, string> = {
+  table: "Tabela",
+  board: "Board",
+  gallery: "Galeria",
+  list: "Lista",
+  calendar: "Calendário",
+  timeline: "Timeline",
+  chart: "Gráfico",
+  map: "Mapa",
+  dashboard: "Dashboard",
+  form: "Formulário",
+};
+const VIEW_TYPE_ICONS: Record<string, string> = {
+  table: "▦",
+  board: "▤",
+  gallery: "🖼️",
+  list: "☰",
+  calendar: "📅",
+  timeline: "⏱️",
+  chart: "📊",
+  map: "🗺️",
+  dashboard: "📈",
+  form: "📝",
+};
+
+function valueToText(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "boolean") return value ? "Sim" : "Não";
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  if (value instanceof Date) return value.toISOString();
+  if (Array.isArray(value))
+    return value
+      .map((item) =>
+        typeof item === "object" && item !== null
+          ? String(
+              (item as { title?: string; name?: string; id?: string }).title ??
+                (item as { name?: string }).name ??
+                (item as { id?: string }).id ??
+                JSON.stringify(item),
+            )
+          : String(item),
+      )
+      .join(", ");
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    if (record.start) return String(record.start) + (record.end ? ` → ${String(record.end)}` : "");
+    if (record.name) return String(record.name);
+    if (record.error) return `#${String(record.code ?? "ERRO")}`;
+    if (record.title) return String(record.title);
+    if (record.kind === "person") return String(record.name ?? record.email ?? record.id ?? "");
+    return JSON.stringify(value);
+  }
+  return String(value);
+}
+
+function isReadOnlyType(type: string): boolean {
+  return [
+    "formula",
+    "rollup",
+    "created_time",
+    "created_by",
+    "last_edited_time",
+    "last_edited_by",
+    "unique_id",
+    "button",
+    "verification",
+    "place",
+  ].includes(type);
+}
+
+function defaultPropertyValue(property: PropertyDef, raw: string): unknown {
+  const value = raw.trim();
+  switch (property.type) {
+    case "number":
+      return value === "" ? null : Number(value);
+    case "checkbox":
+      return value === "true";
+    case "multi_select":
+      return value === ""
+        ? []
+        : value
+            .split(",")
+            .map((item) => item.trim())
+            .filter(Boolean);
+    case "relation":
+    case "people":
+      return value === ""
+        ? []
+        : value
+            .split(",")
+            .map((item) => item.trim())
+            .filter(Boolean);
+    case "date":
+      return value === "" ? null : value;
+    default:
+      return raw;
+  }
+}
+
+export function DatabasePage(props: { databaseId: string; workspaceId: string; onPagesChanged?: () => void }) {
+  const { notify } = useToast();
+  const [bundle, setBundle] = useState<DatabaseBundle | null>(null);
+  const [capabilities, setCapabilities] = useState({
+    canEditContent: false,
+    canEditStructure: false,
+    canShare: false,
+  });
+  const [pageInfo, setPageInfo] = useState<{
+    id: string;
+    title: string;
+    icon: string | null;
+    isLocked: boolean;
+    teamspaceId: string | null;
+  } | null>(null);
+  const [accessLevel, setAccessLevel] = useState("view");
+  const [activeDsId, setActiveDsId] = useState<string>("");
+  const [activeViewId, setActiveViewId] = useState<string>("");
+  const [result, setResult] = useState<QueryResult | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [queryLoading, setQueryLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [sortProperty, setSortProperty] = useState("");
+  const [sortDirection, setSortDirection] = useState<"ascending" | "descending">("ascending");
+  const [filterProperty, setFilterProperty] = useState("");
+  const [filterValue, setFilterValue] = useState("");
+  const [peekRecordId, setPeekRecordId] = useState<string | null>(null);
+  const [newRecordOpen, setNewRecordOpen] = useState(false);
+  const [propertyModal, setPropertyModal] = useState(false);
+  const [viewModal, setViewModal] = useState(false);
+  const [dangerRecord, setDangerRecord] = useState<string | null>(null);
+  const [templates, setTemplates] = useState<Array<{ id: string; name: string }>>([]);
+  const [selectedTemplate, setSelectedTemplate] = useState("");
+  const [calendarCursor, setCalendarCursor] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
+  const [formPreview, setFormPreview] = useState(false);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const response = await api.get<{
+        database: DatabaseBundle;
+        capabilities: typeof capabilities;
+        accessLevel: string;
+        page: typeof pageInfo;
+      }>(`/api/databases/${props.databaseId}`);
+      setBundle(response.database);
+      setCapabilities(response.capabilities);
+      setAccessLevel(response.accessLevel);
+      setPageInfo(response.page);
+      const dsId = activeDsId || response.database.dataSources[0]?.id || "";
+      setActiveDsId(dsId);
+      const view =
+        response.database.views.find((item) => item.id === activeViewId) ??
+        response.database.views.find((item) => item.dataSourceId === dsId) ??
+        response.database.views[0];
+      setActiveViewId(view?.id ?? "");
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setLoading(false);
+    }
+  }, [props.databaseId, activeDsId, activeViewId]);
+
+  useEffect(() => {
+    setActiveDsId("");
+    setActiveViewId("");
+    setBundle(null);
+    setLoading(true);
+    void load(); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.databaseId]);
+
+  const activeDs = bundle?.dataSources.find((item) => item.id === activeDsId) ?? bundle?.dataSources[0];
+  const activeView: ViewDef | undefined =
+    bundle?.views.find((item) => item.id === activeViewId) ??
+    bundle?.views.find((item) => item.dataSourceId === activeDs?.id) ??
+    bundle?.views[0];
+  const properties = activeDs?.properties ?? [];
+
+  const loadView = useCallback(async () => {
+    if (!activeView) return;
+    setQueryLoading(true);
+    try {
+      if (activeView.type === "form") {
+        setResult({
+          records: [],
+          total: 0,
+          nextCursor: null,
+          groups: [],
+          calculations: {},
+          errors: {},
+        });
+      } else {
+        const data = await api.get<QueryResult>(`/api/views/${activeView.id}/query?limit=100`);
+        setResult(data);
+      }
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setQueryLoading(false);
+    }
+  }, [activeView]);
+
+  useEffect(() => {
+    void loadView();
+  }, [loadView]);
+
+  useEffect(() => {
+    if (activeView?.type !== "form" || !activeDs) return;
+    api
+      .get<{ templates: Array<{ id: string; name: string }> }>(`/api/data-sources/${activeDs.id}/templates`)
+      .then((response) => setTemplates(response.templates))
+      .catch(() => undefined);
+  }, [activeView, activeDs]);
+
+  const visibleProperties = useMemo(() => {
+    const configured = activeView?.config.visibleProperties;
+    return properties.filter(
+      (property) => !configured || configured.length === 0 || configured.includes(property.name),
+    );
+  }, [properties, activeView]);
+
+  const records = useMemo(() => {
+    let list = result?.records ?? [];
+    const term = search.trim().toLowerCase();
+    if (term) {
+      list = list.filter((record) =>
+        Object.values(record.properties).some((value) => valueToText(value).toLowerCase().includes(term)),
+      );
+    }
+    if (filterProperty && filterValue.trim()) {
+      const term2 = filterValue.trim().toLowerCase();
+      list = list.filter((record) => valueToText(record.properties[filterProperty]).toLowerCase().includes(term2));
+    }
+    if (sortProperty) {
+      list = [...list].sort((a, b) => {
+        const left = valueToText(a.properties[sortProperty]).toLowerCase();
+        const right = valueToText(b.properties[sortProperty]).toLowerCase();
+        const comparison = left.localeCompare(right, "pt-BR", { numeric: true });
+        return sortDirection === "ascending" ? comparison : -comparison;
+      });
+    }
+    return list;
+  }, [result, search, filterProperty, filterValue, sortProperty, sortDirection]);
+
+  function titleOf(record: RecordRow): string {
+    const titleProp = properties.find((property) => property.type === "title");
+    return String((titleProp ? record.properties[titleProp.name] : null) ?? "Sem título");
+  }
+
+  async function createRecord(extra: Record<string, unknown> = {}) {
+    if (!activeDs) return;
+    try {
+      const templateId = selectedTemplate || undefined;
+      const titleProp = properties.find((property) => property.type === "title");
+      const resultCreate = await api.post<{ record: { id: string } }>(`/api/data-sources/${activeDs.id}/records`, {
+        properties: {
+          ...(titleProp ? { [titleProp.name]: extra.title ?? "Sem título" } : {}),
+          ...(extra.properties as Record<string, unknown> | undefined),
+        },
+        ...(templateId ? { templateId } : {}),
+        ...(extra.parentRecordId ? { parentRecordId: extra.parentRecordId } : {}),
+      });
+      setNewRecordOpen(false);
+      setSelectedTemplate("");
+      await loadView();
+      setPeekRecordId(resultCreate.record.id);
+      props.onPagesChanged?.();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
+  async function updateRecordProperty(record: RecordRow, property: PropertyDef, value: unknown) {
+    try {
+      await api.patch(`/api/records/${record.id}`, { properties: { [property.name]: value } });
+      await loadView();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
+  if (error)
+    return (
+      <div className="page-container">
+        <ErrorBanner message={error} onRetry={() => void load()} />
+      </div>
+    );
+  if (loading || !bundle || !activeDs) return <LoadingBlock label="Carregando database…" />;
+
+  const titleProp = properties.find((property) => property.type === "title");
+
+  return (
+    <div className="db-layout">
+      <header className="db-header">
+        <div style={{ flex: 1, minWidth: 240 }}>
+          <div className="row" style={{ marginBottom: 4 }}>
+            <span style={{ fontSize: "1.8rem" }} aria-hidden="true">
+              {pageInfo?.icon || "▦"}
+            </span>
+            <input
+              className="db-title-input"
+              aria-label="Nome do database"
+              defaultValue={bundle.database.name}
+              disabled={!capabilities.canEditStructure}
+              onBlur={async (event) => {
+                const name = event.target.value.trim();
+                if (!name || name === bundle.database.name) return;
+                try {
+                  await api.patch(`/api/databases/${bundle.database.id}`, { name });
+                  await load();
+                  props.onPagesChanged?.();
+                } catch (caught) {
+                  notify(errorMessage(caught), "error");
+                }
+              }}
+            />
+          </div>
+          <div className="row">
+            <span className="badge badge-muted">{bundle.dataSources.length} data source(s)</span>
+            <span className="badge badge-muted">{result?.total ?? 0} registro(s)</span>
+            <span className={`badge ${accessLevel === "full" ? "badge-success" : "badge-muted"}`}>
+              Acesso: {accessLevel}
+            </span>
+            {pageInfo?.id ? (
+              <Link to={`/app/page/${pageInfo.id}`} className="btn btn-sm btn-ghost">
+                📄 Abrir como página
+              </Link>
+            ) : null}
+            <a
+              className="btn btn-sm btn-ghost"
+              href={`/api/workspaces/${props.workspaceId}/export?databaseId=${bundle.database.id}&format=csv`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              ⬇️ CSV
+            </a>
+            <a
+              className="btn btn-sm btn-ghost"
+              href={`/api/workspaces/${props.workspaceId}/export?databaseId=${bundle.database.id}&format=json`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              ⬇️ JSON
+            </a>
+          </div>
+        </div>
+        <div className="row">
+          {bundle.dataSources.length > 1 ? (
+            <select
+              className="select"
+              style={{ width: "auto" }}
+              aria-label="Data source"
+              value={activeDs.id}
+              onChange={(event) => {
+                const dsId = event.target.value;
+                setActiveDsId(dsId);
+                const nextView = bundle.views.find((view) => view.dataSourceId === dsId);
+                if (nextView) setActiveViewId(nextView.id);
+              }}
+            >
+              {bundle.dataSources.map((ds) => (
+                <option key={ds.id} value={ds.id}>
+                  Fonte: {ds.name}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          {capabilities.canEditStructure ? (
+            <>
+              <button type="button" className="btn btn-sm" onClick={() => setViewModal(true)}>
+                ＋ View
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => setPropertyModal(true)}>
+                ⚙️ Propriedades
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={async () => {
+                  const name = window.prompt("Nome do novo data source");
+                  if (!name) return;
+                  try {
+                    await api.post(`/api/databases/${bundle.database.id}/data-sources`, { name });
+                    await load();
+                  } catch (caught) {
+                    notify(errorMessage(caught), "error");
+                  }
+                }}
+              >
+                ＋ Fonte
+              </button>
+            </>
+          ) : null}
+          {capabilities.canEditContent ? (
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setNewRecordOpen(true)}>
+              ＋ Novo registro
+            </button>
+          ) : null}
+        </div>
+      </header>
+
+      <div className="db-views" role="tablist" aria-label="Views do database">
+        {bundle.views
+          .filter((view) => !view.dataSourceId || view.dataSourceId === activeDs.id || bundle.dataSources.length === 1)
+          .map((view) => (
+            <button
+              key={view.id}
+              type="button"
+              role="tab"
+              aria-selected={view.id === activeView?.id}
+              className={`view-tab${view.id === activeView?.id ? " active" : ""}`}
+              onClick={() => {
+                setActiveViewId(view.id);
+                setActiveDsId(view.dataSourceId ?? activeDs.id);
+              }}
+            >
+              <span aria-hidden="true">{VIEW_TYPE_ICONS[view.type] ?? "▦"}</span> {view.name}
+            </button>
+          ))}
+        {capabilities.canEditContent && activeView ? (
+          <button
+            type="button"
+            className="icon-btn"
+            title="Duplicar view"
+            aria-label="Duplicar view atual"
+            onClick={async () => {
+              try {
+                const resultDup = await api.post<{ view: ViewDef }>(`/api/views/${activeView.id}/duplicate`, {});
+                await load();
+                setActiveViewId(resultDup.view.id);
+              } catch (caught) {
+                notify(errorMessage(caught), "error");
+              }
+            }}
+          >
+            ⧉
+          </button>
+        ) : null}
+      </div>
+
+      {activeView?.type !== "form" ? (
+        <div className="db-toolbar">
+          <input
+            className="input"
+            style={{ maxWidth: 220 }}
+            placeholder="Buscar nos registros…"
+            aria-label="Buscar nos registros"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+          <select
+            className="select"
+            style={{ width: "auto" }}
+            aria-label="Filtrar por propriedade"
+            value={filterProperty}
+            onChange={(event) => setFilterProperty(event.target.value)}
+          >
+            <option value="">Filtrar por…</option>
+            {properties.map((property) => (
+              <option key={property.id} value={property.name}>
+                {property.name}
+              </option>
+            ))}
+          </select>
+          {filterProperty ? (
+            <input
+              className="input"
+              style={{ maxWidth: 160 }}
+              placeholder="Contém…"
+              aria-label="Valor do filtro"
+              value={filterValue}
+              onChange={(event) => setFilterValue(event.target.value)}
+            />
+          ) : null}
+          <select
+            className="select"
+            style={{ width: "auto" }}
+            aria-label="Ordenar por"
+            value={sortProperty}
+            onChange={(event) => setSortProperty(event.target.value)}
+          >
+            <option value="">Ordenar por…</option>
+            {properties.map((property) => (
+              <option key={property.id} value={property.name}>
+                {property.name}
+              </option>
+            ))}
+          </select>
+          {sortProperty ? (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setSortDirection((current) => (current === "ascending" ? "descending" : "ascending"))}
+            >
+              {sortDirection === "ascending" ? "↑ Asc" : "↓ Desc"}
+            </button>
+          ) : null}
+          {queryLoading ? <Spinner /> : null}
+          <span className="small" style={{ marginLeft: "auto" }}>
+            {records.length} de {result?.total ?? 0}
+          </span>
+        </div>
+      ) : null}
+
+      {activeView?.type === "table" ? (
+        <TableView
+          records={records}
+          properties={visibleProperties}
+          titleOf={titleOf}
+          canEdit={capabilities.canEditContent}
+          onOpen={setPeekRecordId}
+          onUpdate={updateRecordProperty}
+          onAdd={() => setNewRecordOpen(true)}
+          calculations={result?.calculations ?? {}}
+          groups={result?.groups ?? []}
+          viewConfig={activeView.config}
+        />
+      ) : null}
+      {activeView?.type === "board" ? (
+        <BoardView
+          records={records}
+          properties={properties}
+          view={activeView}
+          titleOf={titleOf}
+          canEdit={capabilities.canEditContent}
+          onOpen={setPeekRecordId}
+          onUpdate={updateRecordProperty}
+          onAdd={(groupValue) => {
+            const groupPropName = String(
+              activeView.config.boardGroupProperty ??
+                activeView.config.groupBy ??
+                properties.find((property) => property.type === "select" || property.type === "status")?.name ??
+                "",
+            );
+            const groupProp = properties.find((property) => property.name === groupPropName);
+            if (groupProp && groupValue !== "__empty__")
+              void createRecord({ properties: { [groupProp.name]: groupValue } });
+            else void createRecord();
+          }}
+        />
+      ) : null}
+      {activeView?.type === "gallery" ? (
+        <GalleryView records={records} properties={visibleProperties} titleOf={titleOf} onOpen={setPeekRecordId} />
+      ) : null}
+      {activeView?.type === "list" ? (
+        <div className="list-view">
+          {records.length === 0 ? <EmptyState title="Nenhum registro" /> : null}
+          {records.map((record) => (
+            <button
+              key={record.id}
+              type="button"
+              className="item-row"
+              style={{
+                width: "100%",
+                border: 0,
+                background: "transparent",
+                textAlign: "left",
+                cursor: "pointer",
+              }}
+              onClick={() => setPeekRecordId(record.id)}
+            >
+              <strong>{titleOf(record)}</strong>
+              <span className="small" style={{ marginLeft: "auto" }}>
+                {visibleProperties
+                  .filter((prop) => prop.type !== "title")
+                  .slice(0, 2)
+                  .map((prop) => `${prop.name}: ${valueToText(record.properties[prop.name]) || "—"}`)
+                  .join(" · ")}
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {activeView?.type === "calendar" ? (
+        <CalendarView
+          records={records}
+          properties={properties}
+          dateProperty={String(
+            activeView.config.dateProperty ?? properties.find((property) => property.type === "date")?.name ?? "",
+          )}
+          titleOf={titleOf}
+          cursor={calendarCursor}
+          setCursor={setCalendarCursor}
+          onOpen={setPeekRecordId}
+          onAddOnDate={(date) => {
+            const prop = properties.find(
+              (item) => item.name === (activeView.config.dateProperty ?? "") && item.type === "date",
+            );
+            if (prop) void createRecord({ properties: { [prop.name]: date } });
+          }}
+          canEdit={capabilities.canEditContent}
+        />
+      ) : null}
+      {activeView?.type === "timeline" ? (
+        <TimelineView
+          records={records}
+          properties={properties}
+          startProperty={String(
+            activeView.config.startDateProperty ??
+              activeView.config.dateProperty ??
+              properties.find((property) => property.type === "date")?.name ??
+              "",
+          )}
+          endProperty={
+            typeof activeView.config.endDateProperty === "string" ? activeView.config.endDateProperty : undefined
+          }
+          titleOf={titleOf}
+          onOpen={setPeekRecordId}
+        />
+      ) : null}
+      {activeView?.type === "chart" ? <ChartView records={records} view={activeView} properties={properties} /> : null}
+      {activeView?.type === "map" ? (
+        <MapView records={records} properties={properties} titleOf={titleOf} onOpen={setPeekRecordId} />
+      ) : null}
+      {activeView?.type === "dashboard" ? (
+        <div className="dashboard-grid">
+          {(result?.dashboard ?? []).map((item) => (
+            <section key={item.widget.id} className="card">
+              <h3 style={{ fontSize: "var(--text-md)", marginBottom: 8 }}>{item.widget.title}</h3>
+              <p className="small">
+                {item.result.total} registro(s) · {String(item.widget.aggregate ?? "contagem")}
+              </p>
+              {item.result.records.slice(0, 5).map((record) => (
+                <div key={record.id} className="item-row">
+                  <span>{titleOf(record)}</span>
+                  <span className="small" style={{ marginLeft: "auto" }}>
+                    {valueToText(record.properties[item.widget.property ?? ""])}
+                  </span>
+                </div>
+              ))}
+            </section>
+          ))}
+          {(result?.dashboard ?? []).length === 0 ? (
+            <EmptyState
+              title="Dashboard sem widgets"
+              hint="Adicione widgets via configuração da view (widgets: [{id,type,title,property,aggregate}])."
+            />
+          ) : null}
+        </div>
+      ) : null}
+      {activeView?.type === "form" && activeView ? (
+        <FormView
+          view={activeView}
+          properties={properties}
+          databaseId={bundle.database.id}
+          canEdit={capabilities.canEditStructure}
+          onSaved={() => void loadView()}
+          preview={formPreview}
+          setPreview={setFormPreview}
+        />
+      ) : null}
+
+      {peekRecordId ? (
+        <RecordPeek
+          recordId={peekRecordId}
+          properties={properties}
+          canEdit={capabilities.canEditContent}
+          onClose={() => setPeekRecordId(null)}
+          onChanged={() => void loadView()}
+          onDelete={(id) => setDangerRecord(id)}
+        />
+      ) : null}
+
+      {newRecordOpen ? (
+        <Modal
+          title="Novo registro"
+          onClose={() => setNewRecordOpen(false)}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setNewRecordOpen(false)}>
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  const titleInput = document.getElementById("new-record-title") as HTMLInputElement | null;
+                  void createRecord({ title: titleInput?.value || "Sem título" });
+                }}
+              >
+                Criar registro
+              </button>
+            </>
+          }
+        >
+          <div className="field">
+            <label className="label" htmlFor="new-record-title">
+              {titleProp?.name ?? "Título"}
+            </label>
+            <input id="new-record-title" className="input" autoFocus defaultValue="" placeholder="Sem título" />
+          </div>
+          {templates.length > 0 ? (
+            <div className="field">
+              <label className="label" htmlFor="new-record-template">
+                Usar template
+              </label>
+              <select
+                id="new-record-template"
+                className="select"
+                value={selectedTemplate}
+                onChange={(event) => setSelectedTemplate(event.target.value)}
+              >
+                <option value="">Nenhum</option>
+                {templates.map((template) => (
+                  <option key={template.id} value={template.id}>
+                    {template.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+        </Modal>
+      ) : null}
+      {propertyModal ? (
+        <PropertyManager
+          databaseId={bundle.database.id}
+          dataSources={bundle.dataSources}
+          activeDs={activeDs}
+          canEdit={capabilities.canEditStructure}
+          onClose={() => setPropertyModal(false)}
+          onChanged={() => {
+            void load();
+            void loadView();
+          }}
+        />
+      ) : null}
+      {viewModal ? (
+        <ViewCreator
+          databaseId={bundle.database.id}
+          dataSources={bundle.dataSources}
+          activeDsId={activeDs.id}
+          canEdit={capabilities.canEditStructure}
+          onClose={() => setViewModal(false)}
+          onCreated={async (viewId) => {
+            setViewModal(false);
+            await load();
+            setActiveViewId(viewId);
+          }}
+        />
+      ) : null}
+      {dangerRecord ? (
+        <ConfirmDialog
+          title="Excluir registro"
+          message="O registro e sua página irão para a lixeira."
+          danger
+          confirmLabel="Excluir"
+          onCancel={() => setDangerRecord(null)}
+          onConfirm={async () => {
+            const id = dangerRecord;
+            setDangerRecord(null);
+            try {
+              await api.delete(`/api/records/${id}`);
+              setPeekRecordId(null);
+              await loadView();
+            } catch (caught) {
+              notify(errorMessage(caught), "error");
+            }
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function TableView(props: {
+  records: RecordRow[];
+  properties: PropertyDef[];
+  titleOf: (record: RecordRow) => string;
+  canEdit: boolean;
+  calculations: Record<string, number | string | null>;
+  groups: Array<{ key: string; label: string; count: number }>;
+  viewConfig: Record<string, unknown>;
+  onOpen: (id: string) => void;
+  onUpdate: (record: RecordRow, property: PropertyDef, value: unknown) => void;
+  onAdd: () => void;
+}) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  return (
+    <div className="table-scroll">
+      <table className="data-table">
+        <thead>
+          <tr>
+            {props.properties.map((property) => (
+              <th key={property.id} scope="col">
+                {property.type === "title"
+                  ? "Aa "
+                  : property.type === "number" || property.type === "formula" || property.type === "rollup"
+                    ? "# "
+                    : property.type === "date"
+                      ? "📅 "
+                      : property.type === "checkbox"
+                        ? "☑ "
+                        : property.type === "select" || property.type === "status"
+                          ? "◉ "
+                          : ""}
+                {property.name}
+              </th>
+            ))}
+            <th scope="col" style={{ minWidth: 70 }}>
+              Ações
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {props.records.length === 0 ? (
+            <tr>
+              <td
+                colSpan={props.properties.length + 1}
+                style={{ textAlign: "center", padding: 24, color: "var(--color-text-secondary)" }}
+              >
+                Nenhum registro encontrado.{" "}
+                {props.canEdit ? (
+                  <button type="button" className="btn btn-sm" onClick={props.onAdd}>
+                    Criar registro
+                  </button>
+                ) : null}
+              </td>
+            </tr>
+          ) : null}
+          {props.records.map((record) => (
+            <tr key={record.id}>
+              {props.properties.map((property) => {
+                const value = record.properties[property.name];
+                const key = `${record.id}:${property.id}`;
+                if (isReadOnlyType(property.type)) {
+                  return (
+                    <td key={property.id} title={valueToText(value)}>
+                      {valueToText(value) || <span className="muted">—</span>}
+                    </td>
+                  );
+                }
+                if (property.type === "checkbox") {
+                  return (
+                    <td key={property.id}>
+                      <input
+                        type="checkbox"
+                        aria-label={`${property.name} de ${props.titleOf(record)}`}
+                        checked={Boolean(value)}
+                        disabled={!props.canEdit}
+                        onChange={(event) => props.onUpdate(record, property, event.target.checked)}
+                      />
+                    </td>
+                  );
+                }
+                if (property.type === "select" || property.type === "status") {
+                  const options = Array.isArray(property.config.options)
+                    ? (property.config.options as Array<string | { name?: string }>).map((option) =>
+                        typeof option === "string" ? option : (option.name ?? ""),
+                      )
+                    : [];
+                  const current = valueToText(value);
+                  return (
+                    <td key={property.id}>
+                      {props.canEdit ? (
+                        <select
+                          className="cell-input"
+                          aria-label={`${property.name} de ${props.titleOf(record)}`}
+                          value={current}
+                          onChange={(event) => props.onUpdate(record, property, event.target.value || null)}
+                        >
+                          <option value="">—</option>
+                          {[...new Set([...options, ...(current && !options.includes(current) ? [current] : [])])].map(
+                            (option) => (
+                              <option key={option} value={option}>
+                                {option}
+                              </option>
+                            ),
+                          )}
+                        </select>
+                      ) : (
+                        <span className="cell-chip">{current || "—"}</span>
+                      )}
+                    </td>
+                  );
+                }
+                if (property.type === "multi_select" || property.type === "relation" || property.type === "people") {
+                  const items = Array.isArray(value) ? value : [];
+                  return (
+                    <td key={property.id}>
+                      {items.map((item, index) => (
+                        <span key={index} className="cell-chip">
+                          {valueToText(item)}
+                        </span>
+                      ))}
+                      {props.canEdit ? (
+                        editing === key ? (
+                          <input
+                            className="cell-input"
+                            autoFocus
+                            aria-label={`Editar ${property.name}`}
+                            value={draft}
+                            onChange={(event) => setDraft(event.target.value)}
+                            onBlur={() => {
+                              setEditing(null);
+                              props.onUpdate(
+                                record,
+                                property,
+                                draft
+                                  .split(",")
+                                  .map((item) => item.trim())
+                                  .filter(Boolean),
+                              );
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter") (event.target as HTMLInputElement).blur();
+                              if (event.key === "Escape") setEditing(null);
+                            }}
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost"
+                            aria-label={`Editar ${property.name}`}
+                            onClick={() => {
+                              setEditing(key);
+                              setDraft(items.map((item) => valueToText(item)).join(", "));
+                            }}
+                          >
+                            ＋
+                          </button>
+                        )
+                      ) : null}
+                    </td>
+                  );
+                }
+                return (
+                  <td key={property.id}>
+                    <input
+                      className="cell-input"
+                      aria-label={`${property.name} de ${props.titleOf(record)}`}
+                      type={
+                        property.type === "number"
+                          ? "number"
+                          : property.type === "date"
+                            ? "date"
+                            : property.type === "email"
+                              ? "email"
+                              : "text"
+                      }
+                      disabled={!props.canEdit}
+                      defaultValue={
+                        property.type === "date" && typeof value === "string" ? value.slice(0, 10) : valueToText(value)
+                      }
+                      key={`${key}:${valueToText(value)}`}
+                      onBlur={(event) => {
+                        const raw = event.target.value;
+                        if (raw === valueToText(value)) return;
+                        let next: unknown = raw;
+                        if (property.type === "number") next = raw === "" ? null : Number(raw);
+                        else if (property.type === "date") next = raw === "" ? null : raw;
+                        props.onUpdate(record, property, next);
+                      }}
+                    />
+                  </td>
+                );
+              })}
+              <td>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => props.onOpen(record.id)}>
+                  Abrir
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+        {Object.keys(props.calculations ?? {}).length > 0 ? (
+          <tfoot>
+            <tr>
+              {props.properties.map((property) => (
+                <td
+                  key={property.id}
+                  style={{
+                    background: "var(--color-surface-sunken)",
+                    fontSize: "var(--text-xs)",
+                    fontWeight: 600,
+                  }}
+                >
+                  {property.name in (props.calculations ?? {})
+                    ? `${property.name}: ${String(props.calculations[property.name] ?? "—")}`
+                    : ""}
+                </td>
+              ))}
+              <td style={{ background: "var(--color-surface-sunken)" }} />
+            </tr>
+          </tfoot>
+        ) : null}
+      </table>
+    </div>
+  );
+}
+
+function BoardView(props: {
+  records: RecordRow[];
+  properties: PropertyDef[];
+  view: ViewDef;
+  titleOf: (record: RecordRow) => string;
+  canEdit: boolean;
+  onOpen: (id: string) => void;
+  onUpdate: (record: RecordRow, property: PropertyDef, value: unknown) => void;
+  onAdd: (groupValue: string) => void;
+}) {
+  const groupName = String(
+    props.view.config.boardGroupProperty ??
+      props.view.config.groupBy ??
+      props.properties.find((property) => property.type === "select" || property.type === "status")?.name ??
+      "",
+  );
+  const groupProperty = props.properties.find((property) => property.name === groupName);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const configuredOptions =
+    groupProperty && Array.isArray(groupProperty.config.options)
+      ? (groupProperty.config.options as Array<string | { name?: string }>).map((option) =>
+          typeof option === "string" ? option : (option.name ?? ""),
+        )
+      : [];
+  const values = new Set<string>(configuredOptions);
+  for (const record of props.records) {
+    const value = valueToText(record.properties[groupName]);
+    if (value) values.add(value);
+  }
+  const groups = [...values];
+  if (props.records.some((record) => !valueToText(record.properties[groupName]))) groups.push("__empty__");
+  return (
+    <div className="kanban">
+      {groups.map((groupValue) => {
+        const groupRecords = props.records.filter(
+          (record) => (valueToText(record.properties[groupName]) || "__empty__") === groupValue,
+        );
+        return (
+          <section
+            key={groupValue}
+            className="kanban-column"
+            aria-label={`Coluna ${groupValue === "__empty__" ? "Sem valor" : groupValue}`}
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={() => {
+              if (dragId && groupProperty && groupValue !== "__empty__") {
+                const record = props.records.find((item) => item.id === dragId);
+                if (record) props.onUpdate(record, groupProperty, groupValue);
+              }
+              setDragId(null);
+            }}
+          >
+            <h3>
+              <span>{groupValue === "__empty__" ? "Sem valor" : groupValue}</span>
+              <span className="badge badge-muted">{groupRecords.length}</span>
+            </h3>
+            {groupRecords.map((record) => (
+              <article
+                key={record.id}
+                className="kanban-card"
+                draggable={props.canEdit}
+                onDragStart={() => setDragId(record.id)}
+                onClick={() => props.onOpen(record.id)}
+              >
+                <strong>{props.titleOf(record)}</strong>
+                <div style={{ marginTop: 6 }}>
+                  {props.properties
+                    .filter((property) => property.type !== "title" && property.name !== groupName)
+                    .slice(0, 3)
+                    .map((property) => (
+                      <div key={property.id} className="small">
+                        {property.name}: {valueToText(record.properties[property.name]) || "—"}
+                      </div>
+                    ))}
+                </div>
+              </article>
+            ))}
+            {props.canEdit ? (
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => props.onAdd(groupValue)}>
+                ＋ Adicionar
+              </button>
+            ) : null}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function GalleryView(props: {
+  records: RecordRow[];
+  properties: PropertyDef[];
+  titleOf: (record: RecordRow) => string;
+  onOpen: (id: string) => void;
+}) {
+  if (props.records.length === 0) return <EmptyState title="Galeria vazia" />;
+  return (
+    <div className="gallery-grid">
+      {props.records.map((record) => (
+        <article
+          key={record.id}
+          className="gallery-card"
+          onClick={() => props.onOpen(record.id)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") props.onOpen(record.id);
+          }}
+        >
+          <div className="gallery-cover" aria-hidden="true">
+            {props.titleOf(record).slice(0, 1).toUpperCase()}
+          </div>
+          <strong>{props.titleOf(record)}</strong>
+          <div style={{ marginTop: 6 }}>
+            {props.properties
+              .filter((property) => property.type !== "title")
+              .slice(0, 3)
+              .map((property) => (
+                <div key={property.id} className="small">
+                  {property.name}: {valueToText(record.properties[property.name]) || "—"}
+                </div>
+              ))}
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+function CalendarView(props: {
+  records: RecordRow[];
+  properties: PropertyDef[];
+  dateProperty: string;
+  titleOf: (record: RecordRow) => string;
+  cursor: Date;
+  setCursor: (date: Date) => void;
+  onOpen: (id: string) => void;
+  onAddOnDate: (date: string) => void;
+  canEdit: boolean;
+}) {
+  const year = props.cursor.getFullYear();
+  const month = props.cursor.getMonth();
+  const firstDay = new Date(year, month, 1);
+  const startOffset = firstDay.getDay();
+  const _daysInMonth = new Date(year, month + 1, 0).getDate();
+  const cells: Array<{ date: Date; current: boolean; iso: string }> = [];
+  for (let index = 0; index < 42; index += 1) {
+    const day = new Date(year, month, 1 - startOffset + index);
+    cells.push({
+      date: day,
+      current: day.getMonth() === month,
+      iso: `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`,
+    });
+  }
+  const eventsByDate = new Map<string, RecordRow[]>();
+  for (const record of props.records) {
+    const raw = record.properties[props.dateProperty];
+    const text =
+      typeof raw === "string"
+        ? raw
+        : typeof raw === "object" && raw !== null && "start" in (raw as Record<string, unknown>)
+          ? String((raw as { start: unknown }).start)
+          : "";
+    if (!text) continue;
+    const iso = text.slice(0, 10);
+    eventsByDate.set(iso, [...(eventsByDate.get(iso) ?? []), record]);
+  }
+  return (
+    <div>
+      <div className="row-between" style={{ marginBottom: 8 }}>
+        <button type="button" className="btn btn-sm" onClick={() => props.setCursor(new Date(year, month - 1, 1))}>
+          ← Anterior
+        </button>
+        <strong>{props.cursor.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</strong>
+        <button type="button" className="btn btn-sm" onClick={() => props.setCursor(new Date(year, month + 1, 1))}>
+          Próximo →
+        </button>
+      </div>
+      <div className="calendar-grid" role="grid" aria-label="Calendário do database">
+        {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map((day) => (
+          <div key={day} className="calendar-weekday" role="columnheader">
+            {day}
+          </div>
+        ))}
+        {cells.map((cell) => (
+          <div key={cell.iso} className={`calendar-cell${cell.current ? "" : " other-month"}`} role="gridcell">
+            <div className="row-between">
+              <span>{cell.date.getDate()}</span>
+              {props.canEdit && cell.current ? (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ width: 18, height: 18, fontSize: 11 }}
+                  aria-label={`Adicionar registro em ${cell.iso}`}
+                  onClick={() => props.onAddOnDate(cell.iso)}
+                >
+                  ＋
+                </button>
+              ) : null}
+            </div>
+            {(eventsByDate.get(cell.iso) ?? []).map((record) => (
+              <button
+                key={record.id}
+                type="button"
+                className="calendar-event"
+                title={props.titleOf(record)}
+                onClick={() => props.onOpen(record.id)}
+              >
+                {props.titleOf(record)}
+              </button>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function TimelineView(props: {
+  records: RecordRow[];
+  properties: PropertyDef[];
+  startProperty: string;
+  endProperty?: string;
+  titleOf: (record: RecordRow) => string;
+  onOpen: (id: string) => void;
+}) {
+  function dateOf(record: RecordRow, propertyName: string | undefined): number | null {
+    if (!propertyName) return null;
+    const raw = record.properties[propertyName];
+    const text =
+      typeof raw === "string"
+        ? raw
+        : typeof raw === "object" && raw !== null && "start" in (raw as Record<string, unknown>)
+          ? String((raw as { start: unknown }).start)
+          : null;
+    if (!text) return null;
+    const time = Date.parse(text);
+    return Number.isNaN(time) ? null : time;
+  }
+  const rows = props.records
+    .map((record) => ({
+      record,
+      start: dateOf(record, props.startProperty),
+      end: dateOf(record, props.endProperty) ?? dateOf(record, props.startProperty),
+    }))
+    .filter((row) => row.start !== null);
+  if (rows.length === 0)
+    return (
+      <EmptyState
+        title="Timeline sem datas"
+        hint="Adicione datas na propriedade configurada para posicionar os registros."
+      />
+    );
+  const min = Math.min(...rows.map((row) => row.start!));
+  const max = Math.max(...rows.map((row) => Math.max(row.start!, row.end ?? row.start!)));
+  const span = Math.max(1, max - min);
+  return (
+    <div className="timeline" aria-label="Linha do tempo">
+      {rows.map((row) => {
+        const left = ((row.start! - min) / span) * 100;
+        const width = Math.max(2, (((row.end ?? row.start!) - row.start! + 86_400_000) / span) * 100);
+        return (
+          <div key={row.record.id} className="timeline-row">
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              style={{ justifyContent: "flex-start", overflow: "hidden" }}
+              onClick={() => props.onOpen(row.record.id)}
+            >
+              {props.titleOf(row.record)}
+            </button>
+            <div className="timeline-track">
+              <div
+                className="timeline-bar"
+                style={{
+                  left: `${Math.min(96, left)}%`,
+                  width: `${Math.min(100 - Math.min(96, left), width)}%`,
+                }}
+                title={`${new Date(row.start!).toLocaleDateString("pt-BR")} → ${new Date(row.end ?? row.start!).toLocaleDateString("pt-BR")}`}
+              />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ChartView(props: { records: RecordRow[]; view: ViewDef; properties: PropertyDef[] }) {
+  const xAxis = String(
+    props.view.config.xAxis ??
+      props.properties.find((property) => property.type === "select" || property.type === "status")?.name ??
+      "",
+  );
+  const yAxis =
+    typeof props.view.config.yAxis === "string"
+      ? props.view.config.yAxis
+      : props.properties.find((property) => property.type === "number")?.name;
+  const chartType = String(props.view.config.chartType ?? "bar");
+  const buckets = new Map<string, number>();
+  for (const record of props.records) {
+    const key = valueToText(record.properties[xAxis]) || "Sem valor";
+    const yRaw = yAxis ? record.properties[yAxis] : null;
+    const numeric = typeof yRaw === "number" ? yRaw : typeof yRaw === "string" && yRaw !== "" ? Number(yRaw) : 1;
+    buckets.set(key, (buckets.get(key) ?? 0) + (Number.isFinite(numeric) ? numeric : 1));
+  }
+  const entries = [...buckets.entries()];
+  const max = Math.max(1, ...entries.map(([, value]) => value));
+  return (
+    <div className="card">
+      <div className="row-between" style={{ marginBottom: 8 }}>
+        <strong>
+          {chartType === "number" ? "Indicador" : `Gráfico de ${chartType}`} — {xAxis || "—"}
+          {yAxis ? ` × ${yAxis}` : " (contagem)"}
+        </strong>
+        <span className="small">{props.records.length} registro(s)</span>
+      </div>
+      {chartType === "number" ? (
+        <div className="stat-card">
+          <div className="stat-value">{entries.reduce((total, [, value]) => total + value, 0)}</div>
+          <div className="stat-label">total</div>
+        </div>
+      ) : (
+        <div className="chart-bars" role="img" aria-label={`Gráfico de barras por ${xAxis}`}>
+          {entries.length === 0 ? <span className="muted">Sem dados para exibir.</span> : null}
+          {entries.map(([key, value]) => (
+            <div key={key} className="chart-bar-col" title={`${key}: ${value}`}>
+              <span>{value}</span>
+              <div className="chart-bar" style={{ height: `${Math.max(4, (value / max) * 170)}px` }} />
+              <span
+                style={{
+                  maxWidth: 80,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {key}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MapView(props: {
+  records: RecordRow[];
+  properties: PropertyDef[];
+  titleOf: (record: RecordRow) => string;
+  onOpen: (id: string) => void;
+}) {
+  const placeProperty = props.properties.find((property) => property.type === "place");
+  const points = props.records
+    .map((record) => {
+      const raw = placeProperty ? record.properties[placeProperty.name] : null;
+      const place =
+        typeof raw === "object" && raw !== null ? (raw as { lat?: number; lng?: number; name?: string }) : null;
+      return { record, place };
+    })
+    .filter((item) => item.place && typeof item.place.lat === "number" && typeof item.place.lng === "number");
+  if (points.length === 0)
+    return (
+      <EmptyState
+        title="Mapa sem localizações"
+        hint="Preencha uma propriedade do tipo local (place) com latitude e longitude."
+      />
+    );
+  return (
+    <div className="map-grid" aria-label="Mapa de registros">
+      {points.map(({ record, place }) => (
+        <button key={record.id} type="button" className="map-pin" onClick={() => props.onOpen(record.id)}>
+          <strong>📍 {props.titleOf(record)}</strong>
+          <div className="small">{place!.name ?? `${place!.lat!.toFixed(3)}, ${place!.lng!.toFixed(3)}`}</div>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function FormView(props: {
+  view: ViewDef;
+  properties: PropertyDef[];
+  databaseId: string;
+  canEdit: boolean;
+  preview: boolean;
+  setPreview: (value: boolean) => void;
+  onSaved: () => void;
+}) {
+  const { notify } = useToast();
+  const formConfig = props.view.config.form ?? {};
+  const [fields, setFields] = useState<string[]>(
+    formConfig.fields ?? props.properties.map((property) => property.name),
+  );
+  const [submitLabel, setSubmitLabel] = useState(formConfig.submitLabel ?? "Enviar");
+  const [successMessage, setSuccessMessage] = useState(formConfig.successMessage ?? "Resposta registrada.");
+  const [description, setDescription] = useState(String((formConfig as { description?: string }).description ?? ""));
+  const [isPublic, setIsPublic] = useState(formConfig.public !== false);
+  useEffect(() => {
+    const next = props.view.config.form ?? {};
+    setFields(next.fields ?? props.properties.map((property) => property.name));
+    setSubmitLabel(next.submitLabel ?? "Enviar");
+    setSuccessMessage(next.successMessage ?? "Resposta registrada.");
+    setDescription(String((next as { description?: string }).description ?? ""));
+    setIsPublic(next.public !== false);
+  }, [props.view.id, props.properties]);
+  async function save() {
+    try {
+      await api.patch(`/api/views/${props.view.id}`, {
+        config: { form: { fields, submitLabel, successMessage, description, public: isPublic } },
+      });
+      notify("Formulário atualizado.");
+      props.onSaved();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+  const formUrl = `${window.location.origin}/f/${props.view.id}`;
+  return (
+    <div className="stack">
+      <div className="panel">
+        <div className="row-between" style={{ marginBottom: 8 }}>
+          <strong>Link público do formulário</strong>
+          <div className="row">
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                void navigator.clipboard?.writeText(formUrl);
+                notify("Link copiado.");
+              }}
+            >
+              Copiar link
+            </button>
+            <a className="btn btn-sm btn-primary" href={formUrl} target="_blank" rel="noopener noreferrer">
+              Abrir formulário
+            </a>
+            <button type="button" className="btn btn-sm" onClick={() => props.setPreview(!props.preview)}>
+              {props.preview ? "Editar configuração" : "Pré-visualizar"}
+            </button>
+          </div>
+        </div>
+        <code className="code-block">{formUrl}</code>
+      </div>
+      {props.preview ? (
+        <PublicFormEmbed viewId={props.view.id} />
+      ) : (
+        <div className="panel">
+          <h3 style={{ fontSize: "var(--text-lg)", marginBottom: 10 }}>Configuração do formulário</h3>
+          <div className="field">
+            <label className="label" htmlFor="form-desc">
+              Descrição
+            </label>
+            <textarea
+              id="form-desc"
+              className="textarea"
+              value={description}
+              disabled={!props.canEdit}
+              onChange={(event) => setDescription(event.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="form-submit">
+              Texto do botão
+            </label>
+            <input
+              id="form-submit"
+              className="input"
+              value={submitLabel}
+              disabled={!props.canEdit}
+              onChange={(event) => setSubmitLabel(event.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="form-success">
+              Mensagem de sucesso
+            </label>
+            <input
+              id="form-success"
+              className="input"
+              value={successMessage}
+              disabled={!props.canEdit}
+              onChange={(event) => setSuccessMessage(event.target.value)}
+            />
+          </div>
+          <label className="checkbox-row" style={{ marginBottom: 10 }}>
+            <input
+              type="checkbox"
+              checked={isPublic}
+              disabled={!props.canEdit}
+              onChange={(event) => setIsPublic(event.target.checked)}
+            />{" "}
+            Formulário público (acessível sem login)
+          </label>
+          <fieldset style={{ border: "1px solid var(--color-border-subtle)", borderRadius: 8, padding: 12 }}>
+            <legend className="label">Campos exibidos</legend>
+            {props.properties
+              .filter((property) => !isReadOnlyType(property.type))
+              .map((property) => (
+                <label key={property.id} className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={fields.includes(property.name)}
+                    disabled={!props.canEdit}
+                    onChange={(event) =>
+                      setFields((current) =>
+                        event.target.checked
+                          ? [...current, property.name]
+                          : current.filter((name) => name !== property.name),
+                      )
+                    }
+                  />
+                  {property.name} <span className="small">({property.type})</span>
+                </label>
+              ))}
+          </fieldset>
+          {props.canEdit ? (
+            <div className="row" style={{ marginTop: 12 }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => void save()}
+                disabled={fields.length === 0}
+              >
+                Salvar configuração
+              </button>
+            </div>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function PublicFormEmbed(props: { viewId: string }) {
+  const [form, setForm] = useState<{
+    title: string;
+    description: string;
+    submitLabel: string;
+    successMessage: string;
+    fields: Array<{
+      name: string;
+      type: string;
+      required: boolean;
+      config: Record<string, unknown>;
+    }>;
+  } | null>(null);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [email, setEmail] = useState("");
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  useEffect(() => {
+    api
+      .get<{ form: NonNullable<typeof form> }>(`/api/public/forms/${props.viewId}`)
+      .then((response) => setForm(response.form))
+      .catch((caught) => setError(errorMessage(caught)));
+  }, [props.viewId]);
+  if (error) return <ErrorBanner message={error} />;
+  if (!form) return <LoadingBlock />;
+  if (message)
+    return (
+      <div className="card form-preview">
+        <h2>{form.title}</h2>
+        <div className="banner banner-success" role="status">
+          {message}
+        </div>
+      </div>
+    );
+  return (
+    <form
+      className="card form-preview"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        setSubmitting(true);
+        setError(null);
+        try {
+          const data: Record<string, unknown> = {};
+          for (const field of form.fields) {
+            const raw = values[field.name] ?? "";
+            const config = field.config ?? {};
+            if (field.type === "number") data[field.name] = raw === "" ? null : Number(raw);
+            else if (field.type === "checkbox") data[field.name] = raw === "true";
+            else if (field.type === "multi_select")
+              data[field.name] = raw === "" ? [] : raw.split(",").map((item) => item.trim());
+            else if (field.type === "select" || field.type === "status") data[field.name] = raw || null;
+            else if (field.type === "date") data[field.name] = raw || null;
+            else if (field.type === "email") data[field.name] = raw || null;
+            else if (field.type === "url") data[field.name] = raw || null;
+            void config;
+            data[field.name] = data[field.name] === undefined ? raw : data[field.name];
+          }
+          const result = await api.post<{ message: string }>(`/api/public/forms/${props.viewId}/submit`, {
+            data,
+            ...(email.trim() ? { email: email.trim() } : {}),
+          });
+          setMessage(result.message);
+        } catch (caught) {
+          setError(errorMessage(caught));
+        } finally {
+          setSubmitting(false);
+        }
+      }}
+    >
+      <h2 style={{ fontSize: "var(--text-2xl)", marginBottom: 6 }}>{form.title}</h2>
+      {form.description ? (
+        <p className="muted" style={{ marginBottom: 16 }}>
+          {form.description}
+        </p>
+      ) : null}
+      {error ? (
+        <div className="banner banner-error" role="alert">
+          {error}
+        </div>
+      ) : null}
+      {form.fields.map((field) => (
+        <div key={field.name} className="field">
+          <label className="label" htmlFor={`form-field-${field.name}`}>
+            {field.name}
+            {field.required ? " *" : ""}
+          </label>
+          {field.type === "checkbox" ? (
+            <select
+              id={`form-field-${field.name}`}
+              className="select"
+              value={values[field.name] ?? "false"}
+              onChange={(event) => setValues({ ...values, [field.name]: event.target.value })}
+            >
+              <option value="false">Não</option>
+              <option value="true">Sim</option>
+            </select>
+          ) : field.type === "select" || field.type === "status" ? (
+            <select
+              id={`form-field-${field.name}`}
+              className="select"
+              required={field.required}
+              value={values[field.name] ?? ""}
+              onChange={(event) => setValues({ ...values, [field.name]: event.target.value })}
+            >
+              <option value="">Selecione…</option>
+              {(Array.isArray(field.config.options)
+                ? (field.config.options as Array<string | { name?: string }>)
+                : []
+              ).map((option) => {
+                const name = typeof option === "string" ? option : (option.name ?? "");
+                return (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                );
+              })}
+            </select>
+          ) : (
+            <input
+              id={`form-field-${field.name}`}
+              className="input"
+              required={field.required}
+              type={
+                field.type === "number"
+                  ? "number"
+                  : field.type === "date"
+                    ? "date"
+                    : field.type === "email"
+                      ? "email"
+                      : field.type === "url"
+                        ? "url"
+                        : "text"
+              }
+              value={values[field.name] ?? ""}
+              onChange={(event) => setValues({ ...values, [field.name]: event.target.value })}
+            />
+          )}
+        </div>
+      ))}
+      <div className="field">
+        <label className="label" htmlFor="form-email">
+          Seu e-mail (opcional)
+        </label>
+        <input
+          id="form-email"
+          className="input"
+          type="email"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+        />
+      </div>
+      <button type="submit" className="btn btn-primary" disabled={submitting}>
+        {submitting ? <Spinner /> : form.submitLabel}
+      </button>
+    </form>
+  );
+}
+
+function RecordPeek(props: {
+  recordId: string;
+  properties: PropertyDef[];
+  canEdit: boolean;
+  onClose: () => void;
+  onChanged: () => void;
+  onDelete: (id: string) => void;
+}) {
+  const { notify } = useToast();
+  const [data, setData] = useState<{
+    record: RecordRow;
+    properties: Record<string, unknown>;
+    errors: Array<{ property: string; code: string; message: string }>;
+    page: { id: string; title: string } | null;
+  } | null>(null);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const load = useCallback(async () => {
+    const response = await api.get<NonNullable<typeof data>>(`/api/records/${props.recordId}`);
+    setData(response);
+    const initial: Record<string, string> = {};
+    for (const property of props.properties)
+      initial[property.name] = valueToText(
+        response.record.properties?.[property.name] ?? response.properties?.[property.name],
+      );
+    setValues(initial);
+  }, [props.recordId, props.properties]);
+  useEffect(() => {
+    void load().catch((caught) => notify(errorMessage(caught), "error"));
+  }, [load, notify]);
+  if (!data)
+    return (
+      <aside className="record-peek">
+        <div className="record-peek-header">
+          <strong>Registro</strong>
+          <button type="button" className="icon-btn" onClick={props.onClose} aria-label="Fechar">
+            ✕
+          </button>
+        </div>
+        <LoadingBlock />
+      </aside>
+    );
+  const titleProp = props.properties.find((property) => property.type === "title");
+  return (
+    <aside className="record-peek" aria-label="Detalhes do registro">
+      <div className="record-peek-header">
+        <div className="row">
+          <strong>{titleProp ? values[titleProp.name] || "Sem título" : data.record.id.slice(-6)}</strong>
+          {data.page ? (
+            <Link to={`/app/page/${data.page.id}`} className="btn btn-sm btn-ghost">
+              📄 Abrir página
+            </Link>
+          ) : null}
+        </div>
+        <button type="button" className="icon-btn" onClick={props.onClose} aria-label="Fechar painel">
+          ✕
+        </button>
+      </div>
+      <div className="record-peek-body">
+        {data.errors.length > 0 ? (
+          <div className="banner banner-error">
+            {data.errors.map((item) => `${item.property}: ${item.code} — ${item.message}`).join(" · ")}
+          </div>
+        ) : null}
+        {props.properties.map((property) => (
+          <div key={property.id} className="field">
+            <label className="label" htmlFor={`peek-${property.id}`}>
+              {property.name} <span className="small">({property.type})</span>
+            </label>
+            {isReadOnlyType(property.type) ? (
+              <div className="panel" style={{ padding: "6px 10px" }}>
+                {valueToText(data.properties[property.name]) || <span className="muted">—</span>}
+              </div>
+            ) : property.type === "checkbox" ? (
+              <input
+                id={`peek-${property.id}`}
+                type="checkbox"
+                checked={values[property.name] === "Sim" || values[property.name] === "true"}
+                disabled={!props.canEdit}
+                onChange={(event) => setValues({ ...values, [property.name]: event.target.checked ? "true" : "false" })}
+              />
+            ) : property.type === "select" || property.type === "status" ? (
+              <select
+                id={`peek-${property.id}`}
+                className="select"
+                disabled={!props.canEdit}
+                value={values[property.name] ?? ""}
+                onChange={(event) => setValues({ ...values, [property.name]: event.target.value })}
+              >
+                <option value="">—</option>
+                {(Array.isArray(property.config.options)
+                  ? (property.config.options as Array<string | { name?: string }>)
+                  : []
+                ).map((option) => {
+                  const name = typeof option === "string" ? option : (option.name ?? "");
+                  return (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  );
+                })}
+                {values[property.name] &&
+                !(
+                  Array.isArray(property.config.options) &&
+                  (property.config.options as Array<string | { name?: string }>).some(
+                    (option) => (typeof option === "string" ? option : option.name) === values[property.name],
+                  )
+                ) ? (
+                  <option value={values[property.name]}>{values[property.name]}</option>
+                ) : null}
+              </select>
+            ) : (
+              <input
+                id={`peek-${property.id}`}
+                className="input"
+                type={property.type === "number" ? "number" : property.type === "date" ? "date" : "text"}
+                disabled={!props.canEdit}
+                value={values[property.name] ?? ""}
+                onChange={(event) => setValues({ ...values, [property.name]: event.target.value })}
+              />
+            )}
+          </div>
+        ))}
+        {props.canEdit ? (
+          <div className="row">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={saving}
+              onClick={async () => {
+                setSaving(true);
+                try {
+                  const changed: Record<string, unknown> = {};
+                  for (const property of props.properties) {
+                    if (isReadOnlyType(property.type)) continue;
+                    const raw = values[property.name] ?? "";
+                    let next: unknown;
+                    if (property.type === "checkbox") next = raw === "true" || raw === "Sim";
+                    else next = defaultPropertyValue(property, raw);
+                    const previous = valueToText(
+                      data.record.properties?.[property.name] ?? data.properties?.[property.name],
+                    );
+                    if (valueToText(next) !== previous) changed[property.name] = next;
+                  }
+                  if (Object.keys(changed).length > 0)
+                    await api.patch(`/api/records/${props.recordId}`, { properties: changed });
+                  notify("Registro salvo.");
+                  await load();
+                  props.onChanged();
+                } catch (caught) {
+                  notify(errorMessage(caught), "error");
+                } finally {
+                  setSaving(false);
+                }
+              }}
+            >
+              {saving ? <Spinner /> : "Salvar alterações"}
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={async () => {
+                try {
+                  const result = await api.post<{ record: { id: string } }>(
+                    `/api/records/${props.recordId}/duplicate`,
+                    {},
+                  );
+                  notify("Registro duplicado.");
+                  props.onChanged();
+                  await load();
+                  void result;
+                } catch (caught) {
+                  notify(errorMessage(caught), "error");
+                }
+              }}
+            >
+              ⧉ Duplicar
+            </button>
+            <button type="button" className="btn btn-sm btn-danger" onClick={() => props.onDelete(props.recordId)}>
+              🗑️ Excluir
+            </button>
+          </div>
+        ) : null}
+        <div className="row">
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={async () => {
+              try {
+                const result = await api.post<{ record: { id: string } }>(
+                  `/api/data-sources/${data.record.dataSourceId}/records`,
+                  { properties: {}, parentRecordId: props.recordId },
+                );
+                notify("Sub-item criado.");
+                await load();
+                props.onChanged();
+                setData(await api.get(`/api/records/${result.record.id}`));
+              } catch (caught) {
+                notify(errorMessage(caught), "error");
+              }
+            }}
+          >
+            ＋ Sub-item
+          </button>
+          <a
+            className="btn btn-sm btn-ghost"
+            href={`/api/workspaces/${data.record.workspaceId ?? window.localStorage.getItem("lume_workspace_id") ?? ""}/export?pageId=${data.page?.id ?? ""}&format=markdown`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Exportar .md
+          </a>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+function PropertyManager(props: {
+  databaseId: string;
+  dataSources: DatabaseBundle["dataSources"];
+  activeDs: DatabaseBundle["dataSources"][number];
+  canEdit: boolean;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const { notify } = useToast();
+  const [name, setName] = useState("");
+  const [type, setType] = useState("rich_text");
+  const [options, setOptions] = useState("");
+  const [expression, setExpression] = useState("");
+  const [targetDs, setTargetDs] = useState("");
+  const [relationName, setRelationName] = useState("");
+  const [rollupRelation, setRollupRelation] = useState("");
+  const [rollupTarget, setRollupTarget] = useState("");
+  const [rollupFunction, setRollupFunction] = useState("count");
+  async function addProperty() {
+    const config: Record<string, unknown> = {};
+    if (type === "select" || type === "status")
+      config.options = options
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean);
+    if (type === "formula") config.expression = expression;
+    if (type === "relation") {
+      config.dataSourceId = targetDs || props.activeDs.id;
+      config.type = "dual_property";
+      config.relationName = relationName || undefined;
+    }
+    if (type === "rollup") {
+      config.relationPropertyId = rollupRelation;
+      config.targetPropertyId = rollupTarget;
+      config.function = rollupFunction;
+    }
+    try {
+      await api.post(`/api/data-sources/${props.activeDs.id}/properties`, {
+        name: name.trim(),
+        type,
+        config,
+      });
+      notify("Propriedade criada.");
+      setName("");
+      setOptions("");
+      setExpression("");
+      props.onChanged();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+  const relationProps = props.activeDs.properties.filter((property) => property.type === "relation");
+  const targetProps = props.dataSources.find((ds) => ds.id === targetDs)?.properties ?? [];
+  return (
+    <Modal title={`Propriedades — ${props.activeDs.name}`} onClose={props.onClose} wide>
+      <div className="stack" style={{ marginBottom: 16 }}>
+        {props.activeDs.properties.map((property) => (
+          <div key={property.id} className="item-row">
+            <div style={{ flex: 1 }}>
+              <input
+                className="input input-sm"
+                defaultValue={property.name}
+                aria-label={`Renomear ${property.name}`}
+                disabled={!props.canEdit}
+                onBlur={async (event) => {
+                  const next = event.target.value.trim();
+                  if (!next || next === property.name) return;
+                  try {
+                    await api.patch(`/api/database-properties/${property.id}`, { name: next });
+                    notify("Propriedade renomeada.");
+                    props.onChanged();
+                  } catch (caught) {
+                    notify(errorMessage(caught), "error");
+                  }
+                }}
+              />
+            </div>
+            <span className="badge badge-muted">{property.type}</span>
+            {property.type === "formula" ? (
+              <code
+                className="small"
+                style={{
+                  maxWidth: 260,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {String(property.config.expression ?? "")}
+              </code>
+            ) : null}
+            {props.canEdit && property.type !== "title" ? (
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={async () => {
+                  if (!window.confirm(`Excluir propriedade "${property.name}"?`)) return;
+                  try {
+                    await api.delete(`/api/database-properties/${property.id}`);
+                    notify("Propriedade removida.");
+                    props.onChanged();
+                  } catch (caught) {
+                    notify(errorMessage(caught), "error");
+                  }
+                }}
+              >
+                Excluir
+              </button>
+            ) : null}
+          </div>
+        ))}
+      </div>
+      {props.canEdit ? (
+        <section className="panel">
+          <h3 style={{ fontSize: "var(--text-md)", marginBottom: 8 }}>Adicionar propriedade</h3>
+          <div className="row">
+            <input
+              className="input"
+              placeholder="Nome"
+              aria-label="Nome da nova propriedade"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              style={{ flex: 1 }}
+            />
+            <select
+              className="select"
+              style={{ width: "auto" }}
+              aria-label="Tipo da propriedade"
+              value={type}
+              onChange={(event) => setType(event.target.value)}
+            >
+              {PROPERTY_TYPES.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+          </div>
+          {type === "select" || type === "status" ? (
+            <div className="field" style={{ marginTop: 8 }}>
+              <label className="label" htmlFor="prop-options">
+                Opções (separadas por vírgula)
+              </label>
+              <input
+                id="prop-options"
+                className="input"
+                value={options}
+                onChange={(event) => setOptions(event.target.value)}
+                placeholder="A fazer, Em andamento, Concluído"
+              />
+            </div>
+          ) : null}
+          {type === "formula" ? (
+            <div className="field" style={{ marginTop: 8 }}>
+              <label className="label" htmlFor="prop-formula">
+                Expressão (ex.: prop(&quot;Budget&quot;) * 2)
+              </label>
+              <input
+                id="prop-formula"
+                className="input"
+                value={expression}
+                onChange={(event) => setExpression(event.target.value)}
+              />
+            </div>
+          ) : null}
+          {type === "relation" ? (
+            <div className="row" style={{ marginTop: 8 }}>
+              <select
+                className="select"
+                style={{ width: "auto" }}
+                aria-label="Data source de destino"
+                value={targetDs}
+                onChange={(event) => setTargetDs(event.target.value)}
+              >
+                <option value="">Mesmo data source (auto-relação)</option>
+                {props.dataSources.map((ds) => (
+                  <option key={ds.id} value={ds.id}>
+                    {ds.name}
+                  </option>
+                ))}
+              </select>
+              <input
+                className="input"
+                style={{ maxWidth: 200 }}
+                placeholder="Nome da relação reversa"
+                value={relationName}
+                onChange={(event) => setRelationName(event.target.value)}
+              />
+            </div>
+          ) : null}
+          {type === "rollup" ? (
+            <div className="row" style={{ marginTop: 8 }}>
+              <select
+                className="select"
+                style={{ width: "auto" }}
+                aria-label="Propriedade de relação"
+                value={rollupRelation}
+                onChange={(event) => setRollupRelation(event.target.value)}
+              >
+                <option value="">Relação…</option>
+                {relationProps.map((property) => (
+                  <option key={property.id} value={property.name}>
+                    {property.name}
+                  </option>
+                ))}
+              </select>
+              <input
+                className="input"
+                style={{ maxWidth: 180 }}
+                placeholder="Propriedade alvo"
+                value={rollupTarget}
+                onChange={(event) => setRollupTarget(event.target.value)}
+              />
+              <select
+                className="select"
+                style={{ width: "auto" }}
+                aria-label="Função de rollup"
+                value={rollupFunction}
+                onChange={(event) => setRollupFunction(event.target.value)}
+              >
+                {[
+                  "count",
+                  "count_values",
+                  "sum",
+                  "average",
+                  "median",
+                  "min",
+                  "max",
+                  "range",
+                  "unique",
+                  "show_unique",
+                  "percent_empty",
+                  "percent_not_empty",
+                  "checked",
+                  "percent_checked",
+                  "earliest_date",
+                  "latest_date",
+                  "show_original",
+                ].map((fn) => (
+                  <option key={fn} value={fn}>
+                    {fn}
+                  </option>
+                ))}
+              </select>
+              {targetProps.length > 0 ? (
+                <span className="small">Alvo disponível no data source de destino selecionado acima.</span>
+              ) : null}
+            </div>
+          ) : null}
+          <div className="row" style={{ marginTop: 10 }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!name.trim()}
+              onClick={() => void addProperty()}
+            >
+              Adicionar propriedade
+            </button>
+          </div>
+        </section>
+      ) : null}
+    </Modal>
+  );
+}
+
+function ViewCreator(props: {
+  databaseId: string;
+  dataSources: DatabaseBundle["dataSources"];
+  activeDsId: string;
+  canEdit: boolean;
+  onClose: () => void;
+  onCreated: (viewId: string) => void;
+}) {
+  const { notify } = useToast();
+  const [name, setName] = useState("");
+  const [type, setType] = useState("table");
+  const [dataSourceId, setDataSourceId] = useState(props.activeDsId);
+  const [configText, setConfigText] = useState("{}");
+  return (
+    <Modal
+      title="Nova view"
+      onClose={props.onClose}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={props.onClose}>
+            Cancelar
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!props.canEdit}
+            onClick={async () => {
+              let config: Record<string, unknown> = {};
+              try {
+                config = JSON.parse(configText) as Record<string, unknown>;
+              } catch {
+                notify("Configuração JSON inválida.", "error");
+                return;
+              }
+              try {
+                const result = await api.post<{ view: ViewDef }>(`/api/databases/${props.databaseId}/views`, {
+                  name: name.trim() || VIEW_TYPE_LABELS[type],
+                  type,
+                  dataSourceId,
+                  config,
+                });
+                notify("View criada.");
+                props.onCreated(result.view.id);
+              } catch (caught) {
+                notify(errorMessage(caught), "error");
+              }
+            }}
+          >
+            Criar view
+          </button>
+        </>
+      }
+    >
+      <div className="field">
+        <label className="label" htmlFor="view-name">
+          Nome
+        </label>
+        <input
+          id="view-name"
+          className="input"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          placeholder={VIEW_TYPE_LABELS[type]}
+        />
+      </div>
+      <div className="field">
+        <label className="label" htmlFor="view-type">
+          Tipo
+        </label>
+        <select id="view-type" className="select" value={type} onChange={(event) => setType(event.target.value)}>
+          {Object.entries(VIEW_TYPE_LABELS).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="field">
+        <label className="label" htmlFor="view-ds">
+          Data source
+        </label>
+        <select
+          id="view-ds"
+          className="select"
+          value={dataSourceId}
+          onChange={(event) => setDataSourceId(event.target.value)}
+        >
+          {props.dataSources.map((ds) => (
+            <option key={ds.id} value={ds.id}>
+              {ds.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="field">
+        <label className="label" htmlFor="view-config">
+          Configuração avançada (JSON)
+        </label>
+        <textarea
+          id="view-config"
+          className="textarea"
+          value={configText}
+          onChange={(event) => setConfigText(event.target.value)}
+        />
+        <span className="small">
+          Ex.: {'{"boardGroupProperty":"Status"} '}ou {'{"chartType":"bar","xAxis":"Status","yAxis":"Budget"}'}.
+        </span>
+      </div>
+    </Modal>
+  );
+}

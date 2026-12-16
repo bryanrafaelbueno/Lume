@@ -1,0 +1,86 @@
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details?: unknown;
+
+  constructor(status: number, code: string, message: string, details?: unknown) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+let csrfToken: string | null = null;
+
+export function setCsrfToken(token: string | null): void {
+  csrfToken = token;
+}
+
+export function getCsrfToken(): string | null {
+  return csrfToken;
+}
+
+interface RequestOptions {
+  method?: string;
+  body?: unknown;
+  headers?: Record<string, string>;
+  formData?: FormData;
+  binary?: Blob | ArrayBuffer;
+  contentType?: string;
+  skipCsrf?: boolean;
+}
+
+async function parseError(response: Response): Promise<ApiError> {
+  let code = "request_failed";
+  let message = `Erro HTTP ${response.status}`;
+  let details: unknown;
+  try {
+    const data = (await response.json()) as Record<string, unknown>;
+    if (typeof data.code === "string") code = data.code;
+    if (typeof data.detail === "string") message = data.detail;
+    else if (typeof data.message === "string") message = data.message;
+    details = data.errors;
+  } catch {
+    // Non-JSON error body.
+  }
+  return new ApiError(response.status, code, message, details);
+}
+
+export async function apiRequest<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
+  const method = options.method ?? "GET";
+  const headers: Record<string, string> = { ...(options.headers ?? {}) };
+  if (!["GET", "HEAD"].includes(method) && csrfToken && !options.skipCsrf) headers["x-csrf-token"] = csrfToken;
+  let body: BodyInit | undefined;
+  if (options.formData) body = options.formData;
+  else if (options.binary) {
+    body = options.binary;
+    headers["content-type"] = options.contentType ?? "application/octet-stream";
+  } else if (options.body !== undefined) {
+    headers["content-type"] = "application/json";
+    body = JSON.stringify(options.body);
+  }
+  const response = await fetch(path, { method, headers, body, credentials: "include" });
+  if (!response.ok) throw await parseError(response);
+  if (response.status === 204) return undefined as T;
+  const contentType = response.headers.get("content-type") ?? "";
+  if (contentType.includes("application/json")) return (await response.json()) as T;
+  return (await response.text()) as T;
+}
+
+export const api = {
+  get: <T = unknown>(path: string) => apiRequest<T>(path),
+  post: <T = unknown>(path: string, body?: unknown, headers?: Record<string, string>) =>
+    apiRequest<T>(path, { method: "POST", body: body ?? {}, headers }),
+  put: <T = unknown>(path: string, body?: unknown) => apiRequest<T>(path, { method: "PUT", body: body ?? {} }),
+  patch: <T = unknown>(path: string, body?: unknown, headers?: Record<string, string>) =>
+    apiRequest<T>(path, { method: "PATCH", body: body ?? {}, headers }),
+  delete: <T = unknown>(path: string) => apiRequest<T>(path, { method: "DELETE" }),
+  upload: <T = unknown>(path: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return apiRequest<T>(path, { method: "POST", formData: form });
+  },
+  tokenRequest: <T = unknown>(path: string, body: unknown) =>
+    apiRequest<T>(path, { method: "POST", body, skipCsrf: true }),
+};

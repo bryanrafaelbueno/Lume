@@ -1,0 +1,95 @@
+{
+  "generatedAt": "2026-12-16T23:30:55.887Z",
+  "standard": "WCAG 2.2 AA (1.4.3 / 1.4.11)",
+  "results": [
+    {
+      "name": "light/base-primary",
+      "fg": "#191C21",
+      "bg": "#FFFFFF",
+      "min": 7,
+      "ratio": 17.08,
+      "pass": true
+    },
+    {
+      "name": "light/canvas-secondary",
+      "fg": "#434B59",
+      "bg": "#F3F3EF",
+      "min": 4.5,
+      "ratio": 7.9,
+      "pass": true
+    },
+    {
+      "name": "light/on-accent",
+      "fg": "#FFFFFF",
+      "bg": "#2352D8",
+      "min": 4.5,
+      "ratio": 6.42,
+      "pass": true
+    },
+    {
+      "name": "light/danger-fg-on-bg",
+      "fg": "#A3231C",
+      "bg": "#FCE9E7",
+      "min": 4.5,
+      "ratio": 6.38,
+      "pass": true
+    },
+    {
+      "name": "light/success-fg-on-bg",
+      "fg": "#146B43",
+      "bg": "#E6F4EC",
+      "min": 4.5,
+      "ratio": 5.76,
+      "pass": true
+    },
+    {
+      "name": "dark/base-primary",
+      "fg": "#F2F3F5",
+      "bg": "#1B1D22",
+      "min": 7,
+      "ratio": 15.19,
+      "pass": true
+    },
+    {
+      "name": "dark/canvas-secondary",
+      "fg": "#B6BCC8",
+      "bg": "#131417",
+      "min": 4.5,
+      "ratio": 9.66,
+      "pass": true
+    },
+    {
+      "name": "dark/on-accent",
+      "fg": "#101623",
+      "bg": "#8FB0FF",
+      "min": 4.5,
+      "ratio": 8.46,
+      "pass": true
+    },
+    {
+      "name": "hc/on-accent",
+      "fg": "#000000",
+      "bg": "#FFD84D",
+      "min": 7,
+      "ratio": 15.18,
+      "pass": true
+    },
+    {
+      "name": "light/focus-on-base",
+      "fg": "#2C5FE6",
+      "bg": "#FFFFFF",
+      "min": 3,
+      "ratio": 5.4,
+      "pass": true
+    },
+    {
+      "name": "dark/focus-on-base",
+      "fg": "#9CBBFF",
+      "bg": "#1B1D22",
+      "min": 3,
+      "ratio": 8.8,
+      "pass": true
+    }
+  ],
+  "allPass": true
+}

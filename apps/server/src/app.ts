@@ -7,28 +7,28 @@ import fastifyStatic from "@fastify/static";
 import websocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
 import { ZodError } from "zod";
-import { loadConfig, type AppConfig } from "./config";
+import { type AppConfig, loadConfig } from "./config";
 import type { AppContext } from "./context";
 import { createDbClient, type DbClient } from "./db/client";
 import { runMigrations } from "./db/migrator";
 import { assertCsrf, resolveAuth } from "./lib/auth";
-import { AppError, errors, registerErrorHandlers } from "./lib/errors";
+import { errors, registerErrorHandlers } from "./lib/errors";
 import { MetricsRegistry } from "./lib/metrics";
 import { RealtimeHub } from "./lib/realtime";
-import { registerAuthRoutes } from "./modules/auth";
-import { registerWorkspaceRoutes } from "./modules/workspaces";
-import { registerPageRoutes } from "./modules/pages";
-import { registerDatabaseRoutes } from "./modules/databases";
-import { registerDeveloperRoutes } from "./modules/developer";
-import { registerCollabRoutes } from "./modules/collab";
-import { registerFileRoutes } from "./modules/files";
-import { registerSearchRoutes } from "./modules/search";
-import { registerAutomationRoutes } from "./modules/automations";
-import { registerProductivityRoutes } from "./modules/productivity";
 import { registerAdminRoutes } from "./modules/admin";
 import { registerAiRoutes } from "./modules/ai";
-import { registerPublicApiRoutes } from "./modules/publicApi";
+import { registerAuthRoutes } from "./modules/auth";
+import { registerAutomationRoutes } from "./modules/automations";
+import { registerCollabRoutes } from "./modules/collab";
+import { registerDatabaseRoutes } from "./modules/databases";
+import { registerDeveloperRoutes } from "./modules/developer";
+import { registerFileRoutes } from "./modules/files";
 import { registerIntegrationRoutes } from "./modules/integrations";
+import { registerPageRoutes } from "./modules/pages";
+import { registerProductivityRoutes } from "./modules/productivity";
+import { registerPublicApiRoutes } from "./modules/publicApi";
+import { registerSearchRoutes } from "./modules/search";
+import { registerWorkspaceRoutes } from "./modules/workspaces";
 
 export interface BuildAppOptions {
   config?: Partial<AppConfig>;
@@ -46,7 +46,13 @@ export interface BuiltApp {
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp> {
   const config = loadConfig(options.config);
-  const db = options.db ?? (await createDbClient({ databaseUrl: config.databaseUrl, dataDir: config.dataDir, memory: options.memoryDb ?? config.nodeEnv === "test" }));
+  const db =
+    options.db ??
+    (await createDbClient({
+      databaseUrl: config.databaseUrl,
+      dataDir: config.dataDir,
+      memory: options.memoryDb ?? config.nodeEnv === "test",
+    }));
   if (options.runMigrationsOnStart !== false) {
     await runMigrations(db, config.migrationsDir);
   }
@@ -54,7 +60,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   const ctx: AppContext = { db, config, realtime };
   const metrics = new MetricsRegistry();
   const app = Fastify({
-    logger: config.nodeEnv === "test" ? false : { level: config.logLevel, redact: ["req.headers.authorization", "req.headers.cookie", "req.headers['x-csrf-token']"] },
+    logger:
+      config.nodeEnv === "test"
+        ? false
+        : {
+            level: config.logLevel,
+            redact: ["req.headers.authorization", "req.headers.cookie", "req.headers['x-csrf-token']"],
+          },
     bodyLimit: 2 * 1024 * 1024,
     genReqId: () => `req_${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`,
   });
@@ -63,7 +75,18 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   await app.register(cors, {
     origin: config.nodeEnv === "production" ? [config.webOrigin] : true,
     credentials: true,
-    allowedHeaders: ["content-type", "authorization", "x-csrf-token", "x-request-id", "idempotency-key", "if-match", "if-none-match", "notion-version", "x-lume-signature", "x-lume-delivery"],
+    allowedHeaders: [
+      "content-type",
+      "authorization",
+      "x-csrf-token",
+      "x-request-id",
+      "idempotency-key",
+      "if-match",
+      "if-none-match",
+      "notion-version",
+      "x-lume-signature",
+      "x-lume-delivery",
+    ],
     exposedHeaders: ["x-request-id", "etag", "retry-after"],
   });
   await app.register(multipart, { limits: { fileSize: 25 * 1024 * 1024, files: 1 } });
@@ -81,13 +104,19 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
     reply.header("permissions-policy", "camera=(), microphone=(), geolocation=()");
     if (config.nodeEnv === "production") {
       reply.header("strict-transport-security", "max-age=31536000; includeSubDomains");
-      reply.header("content-security-policy", "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'none'");
+      reply.header(
+        "content-security-policy",
+        "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'none'",
+      );
     }
     const started = process.hrtime.bigint();
     reply.raw.on("finish", () => {
       const durationMs = Number(process.hrtime.bigint() - started) / 1_000_000;
       metrics.observe("http_request_duration_ms", durationMs, { method: request.method });
-      metrics.increment("http_requests_total", { method: request.method, status: String(reply.statusCode) });
+      metrics.increment("http_requests_total", {
+        method: request.method,
+        status: String(reply.statusCode),
+      });
       if (reply.statusCode >= 500) metrics.increment("http_server_errors_total", { method: request.method });
     });
   });
@@ -103,20 +132,53 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
       request.url.startsWith("/healthz") ||
       request.url.startsWith("/readyz") ||
       request.url.startsWith("/metrics") ||
-      request.url.startsWith("/openapi")
-    ) return;
+      request.url.startsWith("/openapi.yaml")
+    )
+      return;
     request.auth = await resolveAuth(db, request);
-    if (!request.url.startsWith("/api/auth/login") && !request.url.startsWith("/api/auth/register") && !request.url.startsWith("/api/auth/password/")) {
+    // Workspace-pinned tokens can only act inside their workspace.
+    if (request.auth?.kind === "token" && request.auth.workspaceId) {
+      const pathMatch = /^\/api\/workspaces\/([^/]+)/.exec(request.url);
+      const params = request.params as Record<string, string> | undefined;
+      const requestedWorkspace = pathMatch?.[1] ?? params?.wid ?? params?.workspaceId;
+      if (requestedWorkspace && requestedWorkspace !== request.auth.workspaceId) {
+        const error = errors.notFound("Workspace não encontrado");
+        throw error;
+      }
+    }
+    if (
+      !request.url.startsWith("/api/auth/login") &&
+      !request.url.startsWith("/api/auth/register") &&
+      !request.url.startsWith("/api/auth/password/")
+    ) {
       assertCsrf(request);
     }
   });
 
-  registerErrorHandlers(app);
+  const webDist = process.env.LUME_WEB_DIST ?? path.resolve(process.cwd(), "../web/dist");
+  const hasWebDist = fs.existsSync(webDist) && fs.existsSync(path.join(webDist, "index.html"));
+  registerErrorHandlers(app, hasWebDist && fs.existsSync(webDist) ? webDist : null);
 
-  app.get("/healthz", async () => ({ status: "ok", service: "lume-api", timestamp: new Date().toISOString() }));
+  app.get("/healthz", async () => ({
+    status: "ok",
+    service: "lume-api",
+    timestamp: new Date().toISOString(),
+  }));
   app.get("/readyz", async () => {
     await db.query("SELECT 1");
     return { status: "ready", database: db.kind };
+  });
+  app.get("/openapi.yaml", async (_request, reply) => {
+    const candidates = [
+      process.env.LUME_OPENAPI_PATH,
+      path.resolve(process.cwd(), "api/openapi.yaml"),
+      path.resolve(process.cwd(), "../../api/openapi.yaml"),
+      path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../../api/openapi.yaml"),
+    ].filter((item): item is string => Boolean(item));
+    const found = candidates.find((candidate) => fs.existsSync(candidate));
+    if (!found) throw errors.notFound("OpenAPI não encontrado");
+    reply.header("content-type", "application/yaml; charset=utf-8");
+    return reply.send(fs.readFileSync(found, "utf8"));
   });
   app.get("/metrics", async (_request, reply) => {
     reply.type("text/plain; version=0.0.4");
@@ -139,17 +201,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   registerIntegrationRoutes(app, ctx);
 
   // Static web app (production build) when present.
-  const webDist = process.env.LUME_WEB_DIST ?? path.resolve(process.cwd(), "../web/dist");
-  if (fs.existsSync(webDist) && fs.existsSync(path.join(webDist, "index.html"))) {
+  if (hasWebDist) {
     await app.register(fastifyStatic, { root: webDist, prefix: "/" });
-    app.setNotFoundHandler((request, reply) => {
-      if (request.method === "GET" && !request.url.startsWith("/api") && !request.url.startsWith("/v1") && !request.url.startsWith("/openapi")) {
-        reply.sendFile("index.html");
-        return;
-      }
-      const error = errors.notFound(`Rota não encontrada: ${request.method} ${request.url}`);
-      reply.code(404).type("application/problem+json").send({ type: "https://lume.local/problems/object_not_found", title: error.code, status: 404, detail: error.message, code: error.code, request_id: request.id });
-    });
   }
 
   app.setValidatorCompiler(() => (data) => ({ value: data }));

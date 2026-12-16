@@ -1,10 +1,9 @@
-import { searchDocuments, type SearchDocument } from "@lume/core";
+import { type SearchDocument, searchDocuments } from "@lume/core";
 import type { AppConfig } from "../config";
 import type { DbClient } from "../db/client";
-import type { AuthContext } from "../lib/auth";
 import { buildWorkspaceAccessMap } from "../lib/access";
-import { AppError, errors } from "../lib/errors";
-import { newId } from "../lib/ids";
+import type { AuthContext } from "../lib/auth";
+import { errors } from "../lib/errors";
 
 export type AiAction = "writing" | "chat" | "connected_search" | "autofill" | "meeting_notes" | "agent" | "skill";
 
@@ -47,7 +46,10 @@ export interface AiCompletionResult {
 }
 
 /** Open-source edition: AI usage is unlimited and free; no credit ledger or paywall (ADR-0001). */
-export async function getAiUsageSummary(db: DbClient, workspaceId: string): Promise<{ requests: number; units: number }> {
+export async function getAiUsageSummary(
+  db: DbClient,
+  workspaceId: string,
+): Promise<{ requests: number; units: number }> {
   const row = await db.query<{ requests: string; units: string | null }>(
     "SELECT count(*)::text AS requests, COALESCE(sum(credits_used), 0)::text AS units FROM ai_sessions WHERE workspace_id = $1",
     [workspaceId],
@@ -80,7 +82,7 @@ function firstSentences(text: string, count = 3): string[] {
 
 /** Deterministic local provider used in tests/CI and whenever no external key is configured. */
 export function stubCompletion(input: AiCompletionInput): string {
-  const contextText = (input.context ?? []).map((item) => `${item.title}: ${item.content}`).join("\n");
+  const _contextText = (input.context ?? []).map((item) => `${item.title}: ${item.content}`).join("\n");
   const prompt = input.prompt.trim();
   switch (input.action) {
     case "writing": {
@@ -93,7 +95,13 @@ export function stubCompletion(input: AiCompletionInput): string {
         return `Tradução (stub determinístico): ${base}`;
       }
       if (/corrig|revis|fix/i.test(base)) {
-        return base.charAt(0).toUpperCase() + base.slice(1).replace(/\s+/g, " ").replace(/\s+([.,;!?])/g, "$1");
+        return (
+          base.charAt(0).toUpperCase() +
+          base
+            .slice(1)
+            .replace(/\s+/g, " ")
+            .replace(/\s+([.,;!?])/g, "$1")
+        );
       }
       return `Texto aprimorado: ${base}`;
     }
@@ -115,7 +123,9 @@ export function stubCompletion(input: AiCompletionInput): string {
     }
     case "meeting_notes": {
       const sentences = firstSentences(prompt.replace(/\n/g, " "), 5);
-      const actionItems = sentences.filter((sentence) => /\b(vai|irá|iremos|ação|action|todo|prazo|deadline)\b/i.test(sentence));
+      const actionItems = sentences.filter((sentence) =>
+        /\b(vai|irá|iremos|ação|action|todo|prazo|deadline)\b/i.test(sentence),
+      );
       return [
         "## Resumo",
         sentences.length > 0 ? sentences.slice(0, 3).join(" ") : "Reunião sem transcrição disponível.",
@@ -134,7 +144,12 @@ export function stubCompletion(input: AiCompletionInput): string {
   }
 }
 
-async function callExternalProvider(config: AppConfig, input: AiCompletionInput, systemPrompt: string, userPrompt: string): Promise<string | null> {
+async function callExternalProvider(
+  config: AppConfig,
+  input: AiCompletionInput,
+  systemPrompt: string,
+  userPrompt: string,
+): Promise<string | null> {
   if (config.aiProvider === "stub") return null;
   const timeout = AbortSignal.timeout(20_000);
   try {
@@ -156,7 +171,9 @@ async function callExternalProvider(config: AppConfig, input: AiCompletionInput,
         signal: timeout,
       });
       if (!response.ok) throw new Error(`OpenAI HTTP ${response.status}`);
-      const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
+      const data = (await response.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
       return data.choices?.[0]?.message?.content ?? "";
     }
     if (config.aiProvider === "anthropic") {
@@ -164,7 +181,11 @@ async function callExternalProvider(config: AppConfig, input: AiCompletionInput,
       const base = (config.aiBaseUrl ?? "https://api.anthropic.com").replace(/\/$/, "");
       const response = await fetch(`${base}/v1/messages`, {
         method: "POST",
-        headers: { "content-type": "application/json", "x-api-key": config.aiApiKey, "anthropic-version": "2023-06-01" },
+        headers: {
+          "content-type": "application/json",
+          "x-api-key": config.aiApiKey,
+          "anthropic-version": "2023-06-01",
+        },
         body: JSON.stringify({
           model: config.aiModel === "lume-stub-1" ? "claude-3-5-haiku-latest" : config.aiModel,
           system: systemPrompt,
@@ -182,7 +203,12 @@ async function callExternalProvider(config: AppConfig, input: AiCompletionInput,
       const response = await fetch(`${base}/api/generate`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ model: config.aiModel === "lume-stub-1" ? "llama3.2" : config.aiModel, system: systemPrompt, prompt: userPrompt, stream: false }),
+        body: JSON.stringify({
+          model: config.aiModel === "lume-stub-1" ? "llama3.2" : config.aiModel,
+          system: systemPrompt,
+          prompt: userPrompt,
+          stream: false,
+        }),
         signal: timeout,
       });
       if (!response.ok) throw new Error(`Ollama HTTP ${response.status}`);
@@ -191,7 +217,9 @@ async function callExternalProvider(config: AppConfig, input: AiCompletionInput,
     }
   } catch (error) {
     if (config.nodeEnv !== "test") {
-      console.warn(`[ai] provedor ${config.aiProvider} indisponível; usando stub determinístico: ${(error as Error).message}`);
+      console.warn(
+        `[ai] provedor ${config.aiProvider} indisponível; usando stub determinístico: ${(error as Error).message}`,
+      );
     }
     return null;
   }
@@ -212,12 +240,17 @@ export async function generateAiCompletion(
   input: AiCompletionInput,
   options: { workspaceSettings?: Record<string, unknown> } = {},
 ): Promise<AiCompletionResult> {
-  const policyRow = await db.query<{ settings: Record<string, unknown> }>("SELECT settings FROM ai_policies WHERE workspace_id = $1", [input.workspaceId]);
+  const policyRow = await db.query<{ settings: Record<string, unknown> }>(
+    "SELECT settings FROM ai_policies WHERE workspace_id = $1",
+    [input.workspaceId],
+  );
   const policy = { ...(policyRow.rows[0]?.settings ?? {}), ...(options.workspaceSettings ?? {}) };
   if (policy.enabled === false) throw errors.forbidden("Recursos de IA desabilitados neste workspace");
-  const cost = AI_ACTION_COST[input.action];
+  const _cost = AI_ACTION_COST[input.action];
   const context = (input.context ?? []).slice(0, 8);
-  const rawContext = context.map((item) => `<source title="${item.title.replace(/[<>"]/g, "")}">\n${item.content.slice(0, 2500)}\n</source>`).join("\n\n");
+  const rawContext = context
+    .map((item) => `<source title="${item.title.replace(/[<>"]/g, "")}">\n${item.content.slice(0, 2500)}\n</source>`)
+    .join("\n\n");
   const redaction = redactSensitiveText(`${input.prompt}\n${rawContext}`);
   const systemPrompt = `${SAFE_SYSTEM_PROMPT} ${input.system ?? ""}`;
   const userPrompt = redaction.redacted
@@ -226,14 +259,27 @@ export async function generateAiCompletion(
 
   // Provider call is made before debiting so failures never charge credits.
   const external = await callExternalProvider(config, input, systemPrompt, userPrompt);
-  const text = external !== null && external.trim() !== "" ? external : stubCompletion({ ...input, context, prompt: redaction.redacted ? redaction.text.split("\n\n<context>")[0] ?? input.prompt : input.prompt });
+  const text =
+    external !== null && external.trim() !== ""
+      ? external
+      : stubCompletion({
+          ...input,
+          context,
+          prompt: redaction.redacted ? (redaction.text.split("\n\n<context>")[0] ?? input.prompt) : input.prompt,
+        });
   const creditsUsed = 0;
   return {
     text,
     provider: external !== null ? config.aiProvider : "stub",
     model: external !== null ? config.aiModel : "lume-stub-1",
     creditsUsed,
-    citations: context.filter((item) => item.id).map((item) => ({ pageId: item.id!, title: item.title, snippet: item.content.slice(0, 160) })),
+    citations: context
+      .filter((item) => item.id)
+      .map((item) => ({
+        pageId: item.id!,
+        title: item.title,
+        snippet: item.content.slice(0, 160),
+      })),
     redacted: redaction.redacted,
   };
 }
@@ -243,16 +289,32 @@ export async function retrieveAccessibleContext(
   db: DbClient,
   input: { workspaceId: string; auth: NonNullable<AuthContext>; query: string; limit?: number },
 ): Promise<Array<{ id: string; title: string; content: string; snippet: string }>> {
-  const map = await buildWorkspaceAccessMap(db, { workspaceId: input.workspaceId, auth: input.auth });
+  const map = await buildWorkspaceAccessMap(db, {
+    workspaceId: input.workspaceId,
+    auth: input.auth,
+  });
   if (!map.membership) throw errors.notFound("Workspace não encontrado");
-  const indexed = await db.query<{ object_type: string; object_id: string; title: string; content: string; metadata: Record<string, unknown>; updated_at: string }>(
-    "SELECT object_type, object_id, title, content, metadata, updated_at FROM search_index WHERE workspace_id = $1",
-    [input.workspaceId],
-  );
+  const indexed = await db.query<{
+    object_type: string;
+    object_id: string;
+    title: string;
+    content: string;
+    metadata: Record<string, unknown>;
+    updated_at: string;
+  }>("SELECT object_type, object_id, title, content, metadata, updated_at FROM search_index WHERE workspace_id = $1", [
+    input.workspaceId,
+  ]);
   const documents: SearchDocument[] = indexed.rows.map((row) => {
-    const pageId = row.object_type === "page" ? row.object_id : typeof row.metadata.pageId === "string" ? row.metadata.pageId : null;
-    const accessLevel = pageId ? map.levels.get(pageId) ?? "none" : "none";
-    const typeMap: Record<string, SearchDocument["type"]> = { page: "page", database: "database", record: "record", template: "template", agent: "agent" };
+    const pageId =
+      row.object_type === "page" ? row.object_id : typeof row.metadata.pageId === "string" ? row.metadata.pageId : null;
+    const accessLevel = pageId ? (map.levels.get(pageId) ?? "none") : "none";
+    const typeMap: Record<string, SearchDocument["type"]> = {
+      page: "page",
+      database: "database",
+      record: "record",
+      template: "template",
+      agent: "agent",
+    };
     return {
       id: row.object_id,
       type: typeMap[row.object_type] ?? "page",

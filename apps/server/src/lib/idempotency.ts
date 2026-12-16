@@ -24,7 +24,12 @@ export async function runIdempotent(
   if (!key) return finish(reply, await work());
   if (key.length < 8 || key.length > 200) throw errors.validation("Idempotency-Key deve ter entre 8 e 200 caracteres");
   const path = request.url.split("?")[0]!;
-  const existing = await db.query<{ method: string; path: string; status_code: number; response_body: unknown }>(
+  const existing = await db.query<{
+    method: string;
+    path: string;
+    status_code: number;
+    response_body: unknown;
+  }>(
     "SELECT method, path, status_code, response_body FROM idempotency_keys WHERE workspace_id = $1 AND key = $2 AND expires_at > now()",
     [workspaceId, key],
   );

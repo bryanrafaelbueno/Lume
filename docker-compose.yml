@@ -1,0 +1,76 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: lume
+      POSTGRES_PASSWORD: lume
+      POSTGRES_DB: lume
+    ports: ["5432:5432"]
+    volumes: ["lume_pg:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lume -d lume"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports: ["6379:6379"]
+    volumes: ["lume_redis:/data"]
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: lume
+      MINIO_ROOT_PASSWORD: lumeminio123
+    ports: ["9000:9000", "9001:9001"]
+    volumes: ["lume_minio:/data"]
+  opensearch:
+    image: opensearchproject/opensearch:2.17.1
+    profiles: ["search"]
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
+    ports: ["9200:9200"]
+    volumes: ["lume_opensearch:/usr/share/opensearch/data"]
+  redpanda:
+    image: redpandadata/redpanda:latest
+    profiles: ["events"]
+    command:
+      [
+        "redpanda",
+        "start",
+        "--smp",
+        "1",
+        "--overprovisioned",
+        "--kafka-addr",
+        "PLAINTEXT://0.0.0.0:9092",
+        "--advertise-kafka-addr",
+        "PLAINTEXT://redpanda:9092",
+      ]
+    ports: ["9092:9092"]
+  api:
+    build: { context: ., dockerfile: apps/server/Dockerfile }
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://lume:lume@postgres:5432/lume
+      LUME_PUBLIC_URL: http://localhost:8787
+      LUME_WEB_ORIGIN: http://localhost:8080
+      LUME_SIGNING_SECRET: ${LUME_SIGNING_SECRET:-dev-only-change-me-in-production}
+      LUME_AI_PROVIDER: ${LUME_AI_PROVIDER:-stub}
+      LUME_DATA_DIR: /data
+    ports: ["8787:8787"]
+    volumes: ["lume_data:/data"]
+    depends_on:
+      postgres: { condition: service_healthy }
+  web:
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    ports: ["8080:80"]
+    depends_on: [api]
+volumes:
+  lume_pg:
+  lume_redis:
+  lume_minio:
+  lume_opensearch:
+  lume_data:

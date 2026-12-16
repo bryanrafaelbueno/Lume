@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Lume Web Clipper",
+  "version": "1.0.0",
+  "description": "Salve páginas e recortes da web diretamente no seu workspace Lume (open source).",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["http://localhost:8787/*", "https://*/*", "http://*/*"],
+  "action": { "default_popup": "popup.html", "default_title": "Lume Web Clipper" },
+  "icons": { "128": "icon.svg" }
+}

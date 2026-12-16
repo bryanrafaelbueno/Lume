@@ -1,8 +1,8 @@
 /** Database, properties, filters, sorts, rollups, formulas and views (FUN-034..FUN-064). */
 
-import { evaluateFormula } from "./formula/evaluator";
-import { FormulaError, type FormulaValue, type PageValue, normalizeUnknownValue } from "./formula/types";
 import { isSafeUrl } from "./blocks";
+import { evaluateFormula } from "./formula/evaluator";
+import { FormulaError, type FormulaValue, normalizeUnknownValue, type PageValue } from "./formula/types";
 
 export const PROPERTY_TYPES = [
   "title",
@@ -94,7 +94,12 @@ export function validatePropertyValue(property: PropertyDefinition, raw: unknown
   }
   if (raw === undefined || raw === null || raw === "") {
     if (property.type === "checkbox") return { ok: true, value: false };
-    if (property.type === "multi_select" || property.type === "people" || property.type === "files" || property.type === "relation") {
+    if (
+      property.type === "multi_select" ||
+      property.type === "people" ||
+      property.type === "files" ||
+      property.type === "relation"
+    ) {
       return { ok: true, value: [] };
     }
     return { ok: true, value: null };
@@ -106,7 +111,8 @@ export function validatePropertyValue(property: PropertyDefinition, raw: unknown
       if (raw.length > 2000) return { ok: false, error: `${property.type} excede 2000 caracteres` };
       return { ok: true, value: raw };
     case "number": {
-      const value = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : Number.NaN;
+      const value =
+        typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : Number.NaN;
       if (!Number.isFinite(value)) return { ok: false, error: "number deve ser um número finito" };
       return { ok: true, value };
     }
@@ -121,7 +127,8 @@ export function validatePropertyValue(property: PropertyDefinition, raw: unknown
       if (!values) return { ok: false, error: "multi_select deve ser lista" };
       const names: string[] = [];
       for (const item of values) {
-        const name = typeof item === "object" && item !== null && "name" in item ? (item as { name: unknown }).name : item;
+        const name =
+          typeof item === "object" && item !== null && "name" in item ? (item as { name: unknown }).name : item;
         if (typeof name !== "string") return { ok: false, error: "multi_select contém item inválido" };
         names.push(name);
       }
@@ -129,7 +136,8 @@ export function validatePropertyValue(property: PropertyDefinition, raw: unknown
     }
     case "date": {
       if (typeof raw === "string") {
-        if (!DATE_PATTERN.test(raw) || Number.isNaN(Date.parse(raw))) return { ok: false, error: "date inválida (use ISO 8601)" };
+        if (!DATE_PATTERN.test(raw) || Number.isNaN(Date.parse(raw)))
+          return { ok: false, error: "date inválida (use ISO 8601)" };
         return { ok: true, value: raw };
       }
       if (typeof raw === "object" && raw !== null && "start" in raw) {
@@ -164,8 +172,14 @@ export function validatePropertyValue(property: PropertyDefinition, raw: unknown
       if (!Array.isArray(raw)) return { ok: false, error: `${property.type} deve ser lista de IDs` };
       const ids: string[] = [];
       for (const item of raw) {
-        const id = typeof item === "string" ? item : typeof item === "object" && item !== null && "id" in item ? (item as { id: unknown }).id : null;
-        if (typeof id !== "string" || id.length === 0) return { ok: false, error: `${property.type} contém ID inválido` };
+        const id =
+          typeof item === "string"
+            ? item
+            : typeof item === "object" && item !== null && "id" in item
+              ? (item as { id: unknown }).id
+              : null;
+        if (typeof id !== "string" || id.length === 0)
+          return { ok: false, error: `${property.type} contém ID inválido` };
         ids.push(id);
       }
       const maxItems = property.config?.maxItems;
@@ -184,7 +198,8 @@ export function validatePropertyValue(property: PropertyDefinition, raw: unknown
         if (typeof item !== "object" || item === null) return { ok: false, error: "files contém item inválido" };
         const record = item as Record<string, unknown>;
         if (typeof record.name !== "string") return { ok: false, error: "files exige name" };
-        if (typeof record.url === "string" && !isSafeUrl(record.url)) return { ok: false, error: "files contém URL insegura" };
+        if (typeof record.url === "string" && !isSafeUrl(record.url))
+          return { ok: false, error: "files contém URL insegura" };
         files.push({
           name: record.name,
           ...(typeof record.url === "string" ? { url: record.url } : {}),
@@ -201,7 +216,10 @@ export function validatePropertyValue(property: PropertyDefinition, raw: unknown
       if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
         return { ok: false, error: "Coordenadas inválidas" };
       }
-      return { ok: true, value: { lat, lng, ...(typeof record.name === "string" ? { name: record.name } : {}) } };
+      return {
+        ok: true,
+        value: { lat, lng, ...(typeof record.name === "string" ? { name: record.name } : {}) },
+      };
     }
     case "button":
     case "verification": {
@@ -312,7 +330,11 @@ export const ROLLUP_FUNCTIONS: readonly RollupFunction[] = [
   "show_original",
 ];
 
-function propertyLookup(records: RecordData, schema: readonly PropertyDefinition[], rendered?: Record<string, unknown>): Map<string, unknown> {
+function propertyLookup(
+  records: RecordData,
+  schema: readonly PropertyDefinition[],
+  rendered?: Record<string, unknown>,
+): Map<string, unknown> {
   const values = new Map<string, unknown>();
   for (const property of schema) {
     const value = rendered && property.name in rendered ? rendered[property.name] : records.properties[property.name];
@@ -368,8 +390,10 @@ export function matchesFilter(
 ): boolean {
   if (!filter) return true;
   const node = filter as Record<string, unknown>;
-  if (Array.isArray(node.and)) return (node.and as FilterNode[]).every((child) => matchesFilter(child, record, schema, rendered));
-  if (Array.isArray(node.or)) return (node.or as FilterNode[]).some((child) => matchesFilter(child, record, schema, rendered));
+  if (Array.isArray(node.and))
+    return (node.and as FilterNode[]).every((child) => matchesFilter(child, record, schema, rendered));
+  if (Array.isArray(node.or))
+    return (node.or as FilterNode[]).some((child) => matchesFilter(child, record, schema, rendered));
   if (node.not !== undefined) return !matchesFilter(node.not as FilterNode, record, schema, rendered);
   const propertyName = String(node.property ?? "");
   const values = propertyLookup(record, schema, rendered);
@@ -380,7 +404,12 @@ export function matchesFilter(
   return operators.every(([operator, expected]) => evaluateOperator(operator, actual, expected, propertyDef));
 }
 
-function evaluateOperator(operator: string, actual: unknown, expected: unknown, definition?: PropertyDefinition): boolean {
+function evaluateOperator(
+  operator: string,
+  actual: unknown,
+  expected: unknown,
+  definition?: PropertyDefinition,
+): boolean {
   switch (operator) {
     case "equals":
       if (Array.isArray(actual)) return listValues(actual).includes(String(expected));
@@ -390,14 +419,21 @@ function evaluateOperator(operator: string, actual: unknown, expected: unknown, 
     case "does_not_equal":
       return !evaluateOperator("equals", actual, expected, definition);
     case "contains":
-      if (Array.isArray(actual)) return listValues(actual).some((item) => item.toLowerCase().includes(String(expected).toLowerCase()));
-      return String(comparableOf(actual) ?? "").toLowerCase().includes(String(expected).toLowerCase());
+      if (Array.isArray(actual))
+        return listValues(actual).some((item) => item.toLowerCase().includes(String(expected).toLowerCase()));
+      return String(comparableOf(actual) ?? "")
+        .toLowerCase()
+        .includes(String(expected).toLowerCase());
     case "does_not_contain":
       return !evaluateOperator("contains", actual, expected, definition);
     case "starts_with":
-      return String(comparableOf(actual) ?? "").toLowerCase().startsWith(String(expected).toLowerCase());
+      return String(comparableOf(actual) ?? "")
+        .toLowerCase()
+        .startsWith(String(expected).toLowerCase());
     case "ends_with":
-      return String(comparableOf(actual) ?? "").toLowerCase().endsWith(String(expected).toLowerCase());
+      return String(comparableOf(actual) ?? "")
+        .toLowerCase()
+        .endsWith(String(expected).toLowerCase());
     case "greater_than":
       return compareForFilter(actual, expected) > 0;
     case "greater_than_or_equal_to":
@@ -478,7 +514,11 @@ export function applySorts(
       if (bValue === null) return -1;
       let comparison: number;
       if (typeof aValue === "number" && typeof bValue === "number") comparison = aValue - bValue;
-      else comparison = String(aValue).localeCompare(String(bValue), "pt-BR", { numeric: true, sensitivity: "base" });
+      else
+        comparison = String(aValue).localeCompare(String(bValue), "pt-BR", {
+          numeric: true,
+          sensitivity: "base",
+        });
       if (comparison !== 0) return sort.direction === "descending" ? -comparison : comparison;
     }
     return 0;
@@ -496,7 +536,12 @@ export function groupRecords(
   for (const record of records) {
     const values = propertyLookup(record, schema, renderedById?.get(record.id));
     const raw = values.get(groupByProperty);
-    const keys = Array.isArray(raw) && raw.length > 0 ? listValues(raw) : raw === null || raw === undefined || raw === "" ? ["__empty__"] : [String(comparableOf(raw) ?? raw)];
+    const keys =
+      Array.isArray(raw) && raw.length > 0
+        ? listValues(raw)
+        : raw === null || raw === undefined || raw === ""
+          ? ["__empty__"]
+          : [String(comparableOf(raw) ?? raw)];
     for (const key of keys) {
       let group = groups.get(key);
       if (!group) {
@@ -542,11 +587,16 @@ export function calculateColumn(
   renderedById?: ReadonlyMap<string, Record<string, unknown>>,
 ): number | string | null {
   const values = records.map((record) => {
-    if (!propertyName) return record.title ?? (propertyLookup(record, schema, renderedById?.get(record.id)).get("Name") ?? null);
+    if (!propertyName)
+      return record.title ?? propertyLookup(record, schema, renderedById?.get(record.id)).get("Name") ?? null;
     return propertyLookup(record, schema, renderedById?.get(record.id)).get(propertyName) ?? null;
   });
   const nonEmpty = values.filter((value) => !isEmptyFilterValue(value));
-  const numbers = nonEmpty.map((value) => (typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : Number.NaN)).filter((value) => Number.isFinite(value));
+  const numbers = nonEmpty
+    .map((value) =>
+      typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : Number.NaN,
+    )
+    .filter((value) => Number.isFinite(value));
   const sum = (items: number[]): number => items.reduce((total, item) => total + item, 0);
   switch (calculation) {
     case "count":
@@ -589,9 +639,7 @@ export function calculateColumn(
       return values.length === 0 ? 0 : values.filter((value) => value !== true).length / values.length;
     case "earliest_date":
     case "latest_date": {
-      const dates = values
-        .map((value) => dateStartOf(value))
-        .filter((value): value is number => value !== null);
+      const dates = values.map((value) => dateStartOf(value)).filter((value): value is number => value !== null);
       if (dates.length === 0) return null;
       const selected = calculation === "earliest_date" ? Math.min(...dates) : Math.max(...dates);
       return new Date(selected).toISOString();
@@ -621,7 +669,9 @@ function dateStartOf(value: unknown): number | null {
 export function computeRollup(fn: RollupFunction, rawValues: readonly unknown[]): unknown {
   const values = rawValues.filter((value) => !isEmptyFilterValue(value));
   const numbers = values
-    .map((value) => (typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : Number.NaN))
+    .map((value) =>
+      typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : Number.NaN,
+    )
     .filter((value) => Number.isFinite(value));
   const dates = values.map((value) => dateStartOf(value)).filter((value): value is number => value !== null);
   const sum = numbers.reduce((total, value) => total + value, 0);
@@ -663,7 +713,12 @@ export function computeRollup(fn: RollupFunction, rawValues: readonly unknown[])
     case "latest_date":
       return dates.length === 0 ? null : new Date(Math.max(...dates)).toISOString();
     case "date_range":
-      return dates.length === 0 ? null : { start: new Date(Math.min(...dates)).toISOString(), end: new Date(Math.max(...dates)).toISOString() };
+      return dates.length === 0
+        ? null
+        : {
+            start: new Date(Math.min(...dates)).toISOString(),
+            end: new Date(Math.max(...dates)).toISOString(),
+          };
     case "checked":
       return rawValues.filter((value) => value === true).length;
     case "unchecked":
@@ -722,7 +777,12 @@ export function computeDataSourceRecords(
   const computing = new Set<string>();
   const errors = new Map<string, Array<{ property: string; code: string; message: string }>>();
 
-  const buildPage = (sourceId: string, recordId: string, depth: number, visitedSources: ReadonlySet<string>): PageValue | null => {
+  const buildPage = (
+    sourceId: string,
+    recordId: string,
+    depth: number,
+    visitedSources: ReadonlySet<string>,
+  ): PageValue | null => {
     const memoKey = `${sourceId}:${recordId}:${Math.min(depth, maxHops + 1)}:${[...visitedSources].sort().join(",")}`;
     const cached = memo.get(memoKey);
     if (cached) return cached;
@@ -750,19 +810,37 @@ export function computeDataSourceRecords(
     // Pre-populate raw values and read-only metadata.
     for (const property of source.properties) {
       const raw = localProps[property.name];
-      if (property.type === "created_time") page.properties[property.name] = record.createdAt ?? options.now?.toISOString() ?? new Date().toISOString();
-      else if (property.type === "last_edited_time") page.properties[property.name] = record.updatedAt ?? record.createdAt ?? options.now?.toISOString() ?? new Date().toISOString();
-      else if (property.type === "created_by") page.properties[property.name] = record.createdBy ? { kind: "person", id: record.createdBy, name: record.createdBy } : null;
-      else if (property.type === "last_edited_by") page.properties[property.name] = record.lastEditedBy || record.createdBy ? { kind: "person", id: record.lastEditedBy ?? record.createdBy ?? "", name: record.lastEditedBy ?? record.createdBy ?? "" } : null;
-      else if (property.type === "unique_id") page.properties[property.name] = typeof raw === "number" ? raw : record.position ?? 0;
-      else if (property.type === "formula" || property.type === "rollup" || property.type === "relation") page.properties[property.name] = null;
+      if (property.type === "created_time")
+        page.properties[property.name] = record.createdAt ?? options.now?.toISOString() ?? new Date().toISOString();
+      else if (property.type === "last_edited_time")
+        page.properties[property.name] =
+          record.updatedAt ?? record.createdAt ?? options.now?.toISOString() ?? new Date().toISOString();
+      else if (property.type === "created_by")
+        page.properties[property.name] = record.createdBy
+          ? { kind: "person", id: record.createdBy, name: record.createdBy }
+          : null;
+      else if (property.type === "last_edited_by")
+        page.properties[property.name] =
+          record.lastEditedBy || record.createdBy
+            ? {
+                kind: "person",
+                id: record.lastEditedBy ?? record.createdBy ?? "",
+                name: record.lastEditedBy ?? record.createdBy ?? "",
+              }
+            : null;
+      else if (property.type === "unique_id")
+        page.properties[property.name] = typeof raw === "number" ? raw : (record.position ?? 0);
+      else if (property.type === "formula" || property.type === "rollup" || property.type === "relation")
+        page.properties[property.name] = null;
       else page.properties[property.name] = normalizeUnknownValue(raw);
     }
     // Relations first (they only need record IDs).
     if (depth < maxHops + 2) {
       for (const property of source.properties) {
         if (property.type !== "relation") continue;
-        const ids = Array.isArray(localProps[property.name]) ? (localProps[property.name] as unknown[]).filter((id): id is string => typeof id === "string") : [];
+        const ids = Array.isArray(localProps[property.name])
+          ? (localProps[property.name] as unknown[]).filter((id): id is string => typeof id === "string")
+          : [];
         const targetSourceId = String(property.config?.dataSourceId ?? source.id);
         const pages: FormulaValue[] = [];
         for (const targetId of ids) {
@@ -774,7 +852,12 @@ export function computeDataSourceRecords(
             const targetPage = buildPage(targetSourceId, targetId, depth + 1, nextVisited);
             if (targetPage) pages.push(targetPage);
           } catch (error) {
-            if (error instanceof FormulaError) propErrors.push({ property: property.name, code: error.code, message: error.message });
+            if (error instanceof FormulaError)
+              propErrors.push({
+                property: property.name,
+                code: error.code,
+                message: error.message,
+              });
           }
         }
         page.properties[property.name] = pages;
@@ -797,7 +880,11 @@ export function computeDataSourceRecords(
           return null;
         });
         if (!ROLLUP_FUNCTIONS.includes(config.function)) {
-          propErrors.push({ property: property.name, code: "E_TYPE", message: `Função de rollup inválida: ${config.function}` });
+          propErrors.push({
+            property: property.name,
+            code: "E_TYPE",
+            message: `Função de rollup inválida: ${config.function}`,
+          });
           page.properties[property.name] = null;
           continue;
         }
@@ -811,8 +898,16 @@ export function computeDataSourceRecords(
     const resolveProperty = (property: PropertyDefinition): void => {
       if (property.type !== "formula") return;
       if (resolving.has(property.name)) {
-        propErrors.push({ property: property.name, code: "E_CYCLE", message: "Ciclo entre propriedades de fórmula" });
-        page.properties[property.name] = { error: true, code: "E_CYCLE", message: "Ciclo entre fórmulas" };
+        propErrors.push({
+          property: property.name,
+          code: "E_CYCLE",
+          message: "Ciclo entre propriedades de fórmula",
+        });
+        page.properties[property.name] = {
+          error: true,
+          code: "E_CYCLE",
+          message: "Ciclo entre fórmulas",
+        };
         return;
       }
       resolving.add(property.name);
@@ -843,8 +938,16 @@ export function computeDataSourceRecords(
       if (result.ok) {
         page.properties[property.name] = result.value;
       } else {
-        propErrors.push({ property: property.name, code: result.error.code, message: result.error.message });
-        page.properties[property.name] = { error: true, code: result.error.code, message: result.error.message };
+        propErrors.push({
+          property: property.name,
+          code: result.error.code,
+          message: result.error.message,
+        });
+        page.properties[property.name] = {
+          error: true,
+          code: result.error.code,
+          message: result.error.message,
+        };
       }
       resolving.delete(property.name);
       resolvedFormulas.add(property.name);
@@ -866,7 +969,10 @@ export function computeDataSourceRecords(
       rendered.set(record.id, page ? page.properties : { ...record.properties });
     } catch (error) {
       if (error instanceof FormulaError) {
-        errors.set(record.id, [...(errors.get(record.id) ?? []), { property: "*", code: error.code, message: error.message }]);
+        errors.set(record.id, [
+          ...(errors.get(record.id) ?? []),
+          { property: "*", code: error.code, message: error.message },
+        ]);
       }
       rendered.set(record.id, { ...record.properties });
     }
@@ -925,7 +1031,13 @@ export interface ViewConfig {
   xAxis?: string;
   yAxis?: string;
   aggregate?: CalculationType;
-  widgets?: Array<{ id: string; type: ViewType; title: string; property?: string; aggregate?: CalculationType }>;
+  widgets?: Array<{
+    id: string;
+    type: ViewType;
+    title: string;
+    property?: string;
+    aggregate?: CalculationType;
+  }>;
   form?: { fields?: string[]; submitLabel?: string; successMessage?: string; public?: boolean };
   boardGroupProperty?: string;
   cardSize?: "small" | "medium" | "large";
@@ -956,7 +1068,12 @@ export function defaultViewConfig(type: ViewType, properties: readonly PropertyD
     if (selectProperty) base.xAxis = selectProperty;
   }
   if (type === "dashboard") base.widgets = [];
-  if (type === "form") base.form = { fields: properties.map((property) => property.name), submitLabel: "Enviar", successMessage: "Resposta registrada." };
+  if (type === "form")
+    base.form = {
+      fields: properties.map((property) => property.name),
+      submitLabel: "Enviar",
+      successMessage: "Resposta registrada.",
+    };
   return base;
 }
 
@@ -984,13 +1101,21 @@ export function validateViewConfig(config: Partial<ViewConfig>, properties: read
   };
   switch (config.type) {
     case "board":
-      requireProperty(config.boardGroupProperty ?? config.groupBy ?? undefined, ["select", "status"], "Agrupamento do board");
+      requireProperty(
+        config.boardGroupProperty ?? config.groupBy ?? undefined,
+        ["select", "status"],
+        "Agrupamento do board",
+      );
       break;
     case "calendar":
       requireProperty(config.dateProperty, ["date", "created_time", "last_edited_time"], "Propriedade de data");
       break;
     case "timeline":
-      requireProperty(config.startDateProperty ?? config.dateProperty, ["date", "created_time", "last_edited_time"], "Data inicial");
+      requireProperty(
+        config.startDateProperty ?? config.dateProperty,
+        ["date", "created_time", "last_edited_time"],
+        "Data inicial",
+      );
       if (config.endDateProperty) requireProperty(config.endDateProperty, ["date"], "Data final");
       break;
     case "map":
@@ -1001,11 +1126,14 @@ export function validateViewConfig(config: Partial<ViewConfig>, properties: read
         errors.push("chartType inválido");
       }
       if (!config.xAxis) errors.push("xAxis é obrigatório para gráficos");
-      else if (!propertyByName.has(config.xAxis)) errors.push(`xAxis referencia propriedade inexistente: ${config.xAxis}`);
-      if (config.yAxis && !propertyByName.has(config.yAxis)) errors.push(`yAxis referencia propriedade inexistente: ${config.yAxis}`);
+      else if (!propertyByName.has(config.xAxis))
+        errors.push(`xAxis referencia propriedade inexistente: ${config.xAxis}`);
+      if (config.yAxis && !propertyByName.has(config.yAxis))
+        errors.push(`yAxis referencia propriedade inexistente: ${config.yAxis}`);
       break;
     case "dashboard":
-      if (!Array.isArray(config.widgets) || config.widgets.length === 0) errors.push("Dashboard exige ao menos um widget");
+      if (!Array.isArray(config.widgets) || config.widgets.length === 0)
+        errors.push("Dashboard exige ao menos um widget");
       break;
     case "form":
       if (!config.form || !Array.isArray(config.form.fields) || config.form.fields.length === 0) {
@@ -1033,11 +1161,16 @@ export function validateViewConfig(config: Partial<ViewConfig>, properties: read
       if (sort.direction !== "ascending" && sort.direction !== "descending") errors.push("Direção de sort inválida");
     }
   }
-  if (config.groupBy && !propertyByName.has(config.groupBy)) errors.push(`groupBy referencia propriedade inexistente: ${config.groupBy}`);
+  if (config.groupBy && !propertyByName.has(config.groupBy))
+    errors.push(`groupBy referencia propriedade inexistente: ${config.groupBy}`);
   return errors;
 }
 
-export function validateFilterAst(filter: unknown, properties: readonly PropertyDefinition[], depth = 0): string | null {
+export function validateFilterAst(
+  filter: unknown,
+  properties: readonly PropertyDefinition[],
+  depth = 0,
+): string | null {
   if (depth > 10) return "Filtro excede profundidade máxima";
   if (typeof filter !== "object" || filter === null) return "Filtro inválido";
   const node = filter as Record<string, unknown>;

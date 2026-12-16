@@ -68,11 +68,17 @@ export function validateAutomation(definition: AutomationDefinition): Automation
     });
   }
   if (definition.trigger?.type === "schedule.daily" && definition.trigger.config?.time !== undefined) {
-    if (typeof definition.trigger.config.time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(definition.trigger.config.time)) {
+    if (
+      typeof definition.trigger.config.time !== "string" ||
+      !/^([01]\d|2[0-3]):[0-5]\d$/.test(definition.trigger.config.time)
+    ) {
       errors.push("Horário agendado deve usar HH:MM");
     }
   }
-  if (definition.maxRunsPerDay !== undefined && (!Number.isInteger(definition.maxRunsPerDay) || definition.maxRunsPerDay < 1)) {
+  if (
+    definition.maxRunsPerDay !== undefined &&
+    (!Number.isInteger(definition.maxRunsPerDay) || definition.maxRunsPerDay < 1)
+  ) {
     errors.push("maxRunsPerDay deve ser inteiro positivo");
   }
   return { ok: errors.length === 0, errors };
@@ -83,7 +89,12 @@ function validateActionConfig(action: AutomationAction, errors: string[], label:
   switch (action.type) {
     case "edit_property":
       if (typeof config.property !== "string" || config.property === "") errors.push(`${label}: property obrigatória`);
-      if (typeof config.value !== "string" && typeof config.value !== "number" && typeof config.value !== "boolean" && config.value !== null) {
+      if (
+        typeof config.value !== "string" &&
+        typeof config.value !== "number" &&
+        typeof config.value !== "boolean" &&
+        config.value !== null
+      ) {
         if (typeof config.valueExpression !== "string") errors.push(`${label}: value ou valueExpression obrigatório`);
       }
       break;
@@ -97,10 +108,12 @@ function validateActionConfig(action: AutomationAction, errors: string[], label:
       if (typeof config.message !== "string" || config.message === "") errors.push(`${label}: message obrigatória`);
       break;
     case "send_webhook":
-      if (typeof config.url !== "string" || !/^https?:\/\//.test(config.url)) errors.push(`${label}: URL http(s) obrigatória`);
+      if (typeof config.url !== "string" || !/^https?:\/\//.test(config.url))
+        errors.push(`${label}: URL http(s) obrigatória`);
       break;
     case "open_url":
-      if (typeof config.url !== "string" || !/^(https?:\/\/|\/)/.test(config.url)) errors.push(`${label}: URL inválida`);
+      if (typeof config.url !== "string" || !/^(https?:\/\/|\/)/.test(config.url))
+        errors.push(`${label}: URL inválida`);
       break;
     case "add_comment":
       if (typeof config.text !== "string" || config.text === "") errors.push(`${label}: text obrigatório`);
@@ -117,7 +130,10 @@ function validateActionConfig(action: AutomationAction, errors: string[], label:
 }
 
 /** Interpolates `{{trigger.Field}}`, `{{now}}` and `{{action.result}}` templates. */
-export function interpolateTemplate(template: string, scope: { trigger?: Record<string, unknown>; now?: Date; variables?: Record<string, unknown> }): string {
+export function interpolateTemplate(
+  template: string,
+  scope: { trigger?: Record<string, unknown>; now?: Date; variables?: Record<string, unknown> },
+): string {
   return template.replace(/\{\{\s*([A-Za-z0-9_.]+)\s*\}\}/g, (_match, path: string) => {
     const segments = path.split(".");
     let current: unknown;
@@ -142,20 +158,34 @@ export function interpolateTemplate(template: string, scope: { trigger?: Record<
 }
 
 /** Evaluates the trigger condition (optional config.condition as formula-like object). */
-export function triggerMatches(definition: AutomationDefinition, event: { type: TriggerType; record?: Record<string, unknown>; previous?: Record<string, unknown>; changedProperty?: string }): boolean {
+export function triggerMatches(
+  definition: AutomationDefinition,
+  event: {
+    type: TriggerType;
+    record?: Record<string, unknown>;
+    previous?: Record<string, unknown>;
+    changedProperty?: string;
+  },
+): boolean {
   if (definition.enabled === false) return false;
   if (definition.trigger.type !== event.type) return false;
   const config = definition.trigger.config ?? {};
   if (definition.trigger.type === "record.property_changed" && typeof config.property === "string") {
     if (event.changedProperty !== config.property) return false;
-    if (event.previous && event.record && Object.is(event.previous[config.property], event.record[config.property])) return false;
+    if (event.previous && event.record && Object.is(event.previous[config.property], event.record[config.property]))
+      return false;
   }
   if (definition.trigger.type === "record.entered_date_window") {
     if (!event.record) return false;
     const property = typeof config.dateProperty === "string" ? config.dateProperty : null;
     if (property) {
       const raw = event.record[property];
-      const date = typeof raw === "string" ? Date.parse(raw) : typeof raw === "object" && raw !== null && "start" in raw ? Date.parse(String((raw as { start: unknown }).start)) : Number.NaN;
+      const date =
+        typeof raw === "string"
+          ? Date.parse(raw)
+          : typeof raw === "object" && raw !== null && "start" in raw
+            ? Date.parse(String((raw as { start: unknown }).start))
+            : Number.NaN;
       if (Number.isNaN(date)) return false;
       const daysBefore = typeof config.daysBefore === "number" ? config.daysBefore : 0;
       const target = date - daysBefore * 86_400_000;
@@ -186,7 +216,12 @@ export interface ExecutionDecision {
 /** Automations never trigger other automations recursively; buttons can start one chain. */
 export function decideAutomationExecution(
   definition: AutomationDefinition,
-  event: { type: TriggerType; record?: Record<string, unknown>; previous?: Record<string, unknown>; changedProperty?: string },
+  event: {
+    type: TriggerType;
+    record?: Record<string, unknown>;
+    previous?: Record<string, unknown>;
+    changedProperty?: string;
+  },
   state: ExecutionState,
 ): ExecutionDecision {
   if (definition.enabled === false) return { allowed: false, reason: "disabled" };
@@ -197,7 +232,17 @@ export function decideAutomationExecution(
 }
 
 export interface ButtonAction {
-  type: "insert_blocks" | "open_page" | "open_url" | "edit_properties" | "add_page" | "show_confirmation" | "run_automation" | "duplicate_page" | "archive_page" | "delete_page";
+  type:
+    | "insert_blocks"
+    | "open_page"
+    | "open_url"
+    | "edit_properties"
+    | "add_page"
+    | "show_confirmation"
+    | "run_automation"
+    | "duplicate_page"
+    | "archive_page"
+    | "delete_page";
   config: Record<string, unknown>;
 }
 
@@ -207,7 +252,10 @@ export function validateButtonActions(actions: readonly ButtonAction[]): string[
   if (actions.length > 10) errors.push("Botão excede 10 ações");
   actions.forEach((action, index) => {
     const label = `Ação ${index + 1}`;
-    if (action.type === "open_url" && (typeof action.config.url !== "string" || !/^(https?:\/\/|\/)/.test(action.config.url))) {
+    if (
+      action.type === "open_url" &&
+      (typeof action.config.url !== "string" || !/^(https?:\/\/|\/)/.test(action.config.url))
+    ) {
       errors.push(`${label}: URL inválida`);
     }
     if (action.type === "run_automation" && typeof action.config.automationId !== "string") {
@@ -231,7 +279,8 @@ export function validateReminder(input: ReminderInput): string[] {
   const errors: string[] = [];
   if (!input.title || input.title.trim() === "") errors.push("Lembrete exige título");
   if (Number.isNaN(Date.parse(input.remindAt))) errors.push("remindAt deve ser ISO 8601");
-  if (input.channel && !["in_app", "email", "push", "desktop"].includes(input.channel)) errors.push("Canal de lembrete inválido");
+  if (input.channel && !["in_app", "email", "push", "desktop"].includes(input.channel))
+    errors.push("Canal de lembrete inválido");
   return errors;
 }
 

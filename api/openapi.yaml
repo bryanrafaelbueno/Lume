@@ -1,0 +1,634 @@
+openapi: 3.1.0
+info:
+  title: Lume Workspace API
+  version: 1.0.0
+  description: |
+    API independente e compatível do Lume Workspace (edição open source, licença MIT, sem billing).
+    Autenticação por Bearer token (PAT, internal connection, service token, OAuth 2.1) e sessão por cookie para rotas /api.
+    Versões aceitas no header Notion-Version: 2026-12-01 (padrão), 2026-03-11, 2025-09-03.
+  license:
+    name: MIT
+servers:
+  - url: http://localhost:8787
+    description: Servidor local
+tags:
+  - name: Auth
+  - name: Pages
+  - name: Blocks
+  - name: Databases
+  - name: Views
+  - name: Comments
+  - name: Files
+  - name: Search
+  - name: OAuth
+  - name: Webhooks
+  - name: AI
+  - name: Admin
+  - name: MCP
+security:
+  - BearerAuth: []
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+    CookieAuth:
+      type: apiKey
+      in: cookie
+      name: lume_session
+  parameters:
+    NotionVersion:
+      name: Notion-Version
+      in: header
+      required: false
+      schema:
+        type: string
+        enum: [2025-09-03, 2026-03-11, 2026-12-01]
+        default: 2026-12-01
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 200
+    IfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: ETag obrigatório em PATCH /v1/pages, /v1/blocks e /v1/data_sources (412 divergente, 428 ausente).
+      schema:
+        type: string
+    PageSize:
+      name: page_size
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+    StartCursor:
+      name: start_cursor
+      in: query
+      schema:
+        type: string
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, detail, code, request_id]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code: { type: string }
+        request_id: { type: string }
+        errors: {}
+    RichText:
+      type: array
+      items:
+        type: object
+        required: [type, text, plain_text]
+        properties:
+          type: { type: string, const: text }
+          text:
+            type: object
+            properties:
+              content: { type: string }
+              link: { type: ["object", "null"] }
+          annotations:
+            type: object
+            properties:
+              bold: { type: boolean }
+              italic: { type: boolean }
+              underline: { type: boolean }
+              strikethrough: { type: boolean }
+              code: { type: boolean }
+              color: { type: string }
+          plain_text: { type: string }
+          href: { type: ["string", "null"] }
+    Page:
+      type: object
+      required: [object, id, properties]
+      properties:
+        object: { type: string, const: page }
+        id: { type: string }
+        created_time: { type: string, format: date-time }
+        last_edited_time: { type: string, format: date-time }
+        archived: { type: boolean }
+        in_trash: { type: boolean }
+        icon: { type: ["object", "null"] }
+        cover: { type: ["object", "null"] }
+        parent: { type: object }
+        properties: { type: object }
+        url: { type: string }
+        public_url: { type: ["string", "null"] }
+    Block:
+      type: object
+      required: [object, id, type]
+      properties:
+        object: { type: string, const: block }
+        id: { type: string }
+        type: { type: string }
+        archived: { type: boolean }
+        has_children: { type: boolean }
+        created_time: { type: string, format: date-time }
+        last_edited_time: { type: string, format: date-time }
+    Database:
+      type: object
+      properties:
+        object: { type: string, const: database }
+        id: { type: string }
+        title: { $ref: "#/components/schemas/RichText" }
+        data_sources:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              properties: { type: object }
+        parent: { type: object }
+    View:
+      type: object
+      properties:
+        object: { type: string, const: view }
+        id: { type: string }
+        database_id: { type: string }
+        data_source_id: { type: ["string", "null"] }
+        name: { type: string }
+        type: { type: string, enum: [table, board, gallery, list, calendar, timeline, chart, map, dashboard, form] }
+        configuration: { type: object }
+    Comment:
+      type: object
+      properties:
+        object: { type: string, const: comment }
+        id: { type: string }
+        parent: { type: object }
+        discussion_id: { type: string }
+        rich_text: { $ref: "#/components/schemas/RichText" }
+        created_by: { type: object }
+        created_time: { type: string, format: date-time }
+    ListResponse:
+      type: object
+      required: [object, results, has_more]
+      properties:
+        object: { type: string, const: list }
+        results: { type: array, items: {} }
+        next_cursor: { type: ["string", "null"] }
+        has_more: { type: boolean }
+        type: { type: string }
+    Filter:
+      type: object
+      description: Filtro estilo Notion ou AST Lume (and/or/not/property+operador).
+      additionalProperties: true
+    Sort:
+      type: object
+      properties:
+        property: { type: string }
+        direction: { type: string, enum: [ascending, descending] }
+    Error:
+      $ref: "#/components/schemas/Problem"
+x-lume-endpoints:
+  notifications: /api/workspaces/{wid}/notifications
+  teamspaces: /api/workspaces/{wid}/teamspaces
+  groups: /api/workspaces/{wid}/groups
+  automations: /api/workspaces/{wid}/automations
+  reminders: /api/workspaces/{wid}/reminders
+  templates: /api/templates
+  import: /api/workspaces/{wid}/import
+  export: /api/workspaces/{wid}/export
+  calendar: /api/workspaces/{wid}/calendar
+  clipper: /api/workspaces/{wid}/clipper/clip
+  ai: /api/workspaces/{wid}/ai/chat
+  admin: /api/workspaces/{wid}/admin/audit
+  mcp: /mcp
+  scim: /scim/v2/Users
+paths:
+  /healthz:
+    get:
+      security: []
+      summary: Health check
+      responses:
+        "200": { description: OK }
+  /readyz:
+    get:
+      security: []
+      summary: Readiness (consulta o banco)
+      responses:
+        "200": { description: Ready }
+  /v1/users/me:
+    get:
+      tags: [Auth]
+      summary: Usuário do token
+      parameters: [{ $ref: "#/components/parameters/NotionVersion" }]
+      responses:
+        "200": { description: Usuário }
+        "401": { description: Não autenticado, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+  /v1/users:
+    get:
+      tags: [Auth]
+      summary: Lista usuários do workspace (requer capability de user info)
+      parameters: [{ $ref: "#/components/parameters/NotionVersion" }, { $ref: "#/components/parameters/PageSize" }, { $ref: "#/components/parameters/StartCursor" }]
+      responses:
+        "200": { description: Lista, content: { application/json: { schema: { $ref: "#/components/schemas/ListResponse" } } } }
+  /v1/search:
+    post:
+      tags: [Search]
+      summary: Busca páginas e databases acessíveis por título
+      parameters: [{ $ref: "#/components/parameters/NotionVersion" }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                query: { type: string }
+                filter: { type: object, properties: { property: { type: string, const: object }, value: { type: string, enum: [page, database, data_source] } } }
+                sort: { type: object, properties: { property: { type: string }, direction: { type: string, enum: [ascending, descending] } } }
+                page_size: { type: integer, minimum: 1, maximum: 100 }
+                start_cursor: { type: ["string", "null"] }
+      responses:
+        "200": { description: Resultados, content: { application/json: { schema: { $ref: "#/components/schemas/ListResponse" } } } }
+  /v1/pages:
+    post:
+      tags: [Pages]
+      summary: Cria página ou registro
+      parameters: [{ $ref: "#/components/parameters/NotionVersion" }, { $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [parent]
+              properties:
+                parent:
+                  type: object
+                  properties:
+                    type: { type: string, enum: [workspace, page_id, database_id, data_source_id] }
+                    page_id: { type: string }
+                    database_id: { type: string }
+                    data_source_id: { type: string }
+                properties: { type: object }
+                children: { type: array, items: { type: object } }
+                icon: { type: ["object", "string"] }
+      responses:
+        "200": { description: Página criada, content: { application/json: { schema: { $ref: "#/components/schemas/Page" } } } }
+        "400": { description: Validação, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+  /v1/pages/{page_id}:
+    parameters:
+      - name: page_id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Pages]
+      summary: Lê página/registro (retorna ETag)
+      responses:
+        "200": { description: Página, content: { application/json: { schema: { $ref: "#/components/schemas/Page" } } } }
+        "404": { description: Não encontrado, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+    patch:
+      tags: [Pages]
+      summary: Atualiza página/registro (exige If-Match)
+      parameters: [{ $ref: "#/components/parameters/IfMatch" }, { $ref: "#/components/parameters/IdempotencyKey" }]
+      responses:
+        "200": { description: Atualizado, content: { application/json: { schema: { $ref: "#/components/schemas/Page" } } } }
+        "412": { description: ETag divergente, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "428": { description: If-Match obrigatório, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+    delete:
+      tags: [Pages]
+      summary: Move página para a lixeira
+      responses:
+        "200": { description: Arquivada, content: { application/json: { schema: { $ref: "#/components/schemas/Page" } } } }
+  /v1/pages/{page_id}/markdown:
+    parameters:
+      - name: page_id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Pages]
+      summary: Lê conteúdo em Markdown v2
+      responses:
+        "200": { description: Markdown, content: { application/json: { schema: { type: object, properties: { object: { type: string }, id: { type: string }, markdown: { type: string } } } } } }
+    patch:
+      tags: [Pages]
+      summary: Atualiza conteúdo via Markdown (replace_content, insert_content)
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [markdown]
+              properties:
+                markdown: { type: string }
+                type: { type: string, enum: [replace_content, insert_content, update_content] }
+      responses:
+        "200": { description: Markdown aplicado }
+  /v1/blocks/{block_id}:
+    parameters:
+      - name: block_id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Blocks]
+      summary: Lê bloco e filhos
+      responses:
+        "200": { description: Bloco, content: { application/json: { schema: { $ref: "#/components/schemas/Block" } } } }
+    patch:
+      tags: [Blocks]
+      summary: Atualiza bloco (exige If-Match)
+      parameters: [{ $ref: "#/components/parameters/IfMatch" }, { $ref: "#/components/parameters/IdempotencyKey" }]
+      responses:
+        "200": { description: Bloco atualizado, content: { application/json: { schema: { $ref: "#/components/schemas/Block" } } } }
+    delete:
+      tags: [Blocks]
+      summary: Arquiva bloco
+      responses:
+        "200": { description: Bloco arquivado }
+  /v1/blocks/{block_id}/children:
+    parameters:
+      - name: block_id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Blocks]
+      summary: Lista filhos do bloco ou da página
+      parameters: [{ $ref: "#/components/parameters/PageSize" }, { $ref: "#/components/parameters/StartCursor" }]
+      responses:
+        "200": { description: Lista de blocos, content: { application/json: { schema: { $ref: "#/components/schemas/ListResponse" } } } }
+    patch:
+      tags: [Blocks]
+      summary: Acrescenta blocos filhos
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      responses:
+        "200": { description: Blocos criados, content: { application/json: { schema: { $ref: "#/components/schemas/ListResponse" } } } }
+  /v1/databases:
+    post:
+      tags: [Databases]
+      summary: Cria database com data source e view padrão
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      responses:
+        "200": { description: Database, content: { application/json: { schema: { $ref: "#/components/schemas/Database" } } } }
+  /v1/databases/{database_id}:
+    parameters:
+      - name: database_id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Databases]
+      summary: Lê database e data sources
+      responses:
+        "200": { description: Database, content: { application/json: { schema: { $ref: "#/components/schemas/Database" } } } }
+    patch:
+      tags: [Databases]
+      summary: Atualiza título/descrição/arquivamento
+      responses:
+        "200": { description: Database atualizado, content: { application/json: { schema: { $ref: "#/components/schemas/Database" } } } }
+  /v1/data_sources:
+    post:
+      tags: [Databases]
+      summary: Cria data source adicional
+      responses:
+        "200": { description: Data source criado }
+  /v1/data_sources/{data_source_id}:
+    parameters:
+      - name: data_source_id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Databases]
+      summary: Lê schema do data source
+      responses:
+        "200": { description: Data source }
+    patch:
+      tags: [Databases]
+      summary: Atualiza título e propriedades
+      responses:
+        "200": { description: Data source atualizado }
+  /v1/data_sources/{data_source_id}/query:
+    parameters:
+      - name: data_source_id
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [Databases]
+      summary: Consulta registros com filtros, sorts e paginação por cursor (limite 10.000)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                filter: { $ref: "#/components/schemas/Filter" }
+                sorts: { type: array, items: { $ref: "#/components/schemas/Sort" } }
+                page_size: { type: integer, minimum: 1, maximum: 100 }
+                start_cursor: { type: ["string", "null"] }
+      responses:
+        "200": { description: Lista de páginas, content: { application/json: { schema: { $ref: "#/components/schemas/ListResponse" } } } }
+        "400": { description: Filtro inválido, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+  /v1/views:
+    post:
+      tags: [Views]
+      summary: Cria view
+      responses:
+        "200": { description: View criada, content: { application/json: { schema: { $ref: "#/components/schemas/View" } } } }
+  /v1/views/{view_id}:
+    parameters:
+      - name: view_id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Views]
+      summary: Lê view
+      responses:
+        "200": { description: View, content: { application/json: { schema: { $ref: "#/components/schemas/View" } } } }
+    patch:
+      tags: [Views]
+      summary: Atualiza nome/configuração
+      responses:
+        "200": { description: View atualizada, content: { application/json: { schema: { $ref: "#/components/schemas/View" } } } }
+  /v1/views/{view_id}/query:
+    parameters:
+      - name: view_id
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [Views]
+      summary: Executa query da view
+      responses:
+        "200": { description: Lista de páginas, content: { application/json: { schema: { $ref: "#/components/schemas/ListResponse" } } } }
+  /v1/comments:
+    get:
+      tags: [Comments]
+      summary: Lista comentários por page_id ou block_id
+      parameters:
+        - { name: page_id, in: query, schema: { type: string } }
+        - { name: block_id, in: query, schema: { type: string } }
+        - { $ref: "#/components/parameters/PageSize" }
+        - { $ref: "#/components/parameters/StartCursor" }
+      responses:
+        "200": { description: Lista de comentários, content: { application/json: { schema: { $ref: "#/components/schemas/ListResponse" } } } }
+    post:
+      tags: [Comments]
+      summary: Cria comentário (exige insert_comments)
+      responses:
+        "200": { description: Comentário criado, content: { application/json: { schema: { $ref: "#/components/schemas/Comment" } } } }
+  /v1/files:
+    post:
+      tags: [Files]
+      summary: Cria upload direto (até 20 MiB) com URL assinada
+      responses:
+        "200": { description: file_upload com upload_url }
+  /v1/files/{file_id}:
+    get:
+      tags: [Files]
+      summary: Metadados e URL de download assinada
+      parameters:
+        - { name: file_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: file_upload }
+  /api/files/{file_id}/upload:
+    put:
+      tags: [Files]
+      servers: [{ url: / }]
+      summary: Envia bytes para URL de upload assinada (não exige Bearer; assinatura na query)
+      parameters:
+        - { name: file_id, in: path, required: true, schema: { type: string } }
+        - { name: expires, in: query, required: true, schema: { type: integer } }
+        - { name: signature, in: query, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "204": { description: Upload concluído }
+  /api/files/{file_id}/content:
+    get:
+      tags: [Files]
+      summary: Download via URL assinada
+      security: []
+      parameters:
+        - { name: file_id, in: path, required: true, schema: { type: string } }
+        - { name: expires, in: query, required: true, schema: { type: integer } }
+        - { name: signature, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Conteúdo binário }
+  /v1/oauth/authorize:
+    get:
+      tags: [OAuth]
+      summary: Inicia autorização OAuth 2.1 com PKCE S256 (sessão do usuário)
+      security: [{ CookieAuth: [] }]
+      parameters:
+        - { name: client_id, in: query, required: true, schema: { type: string } }
+        - { name: redirect_uri, in: query, required: true, schema: { type: string, format: uri } }
+        - { name: response_type, in: query, required: true, schema: { type: string, const: code } }
+        - { name: code_challenge, in: query, required: true, schema: { type: string } }
+        - { name: code_challenge_method, in: query, required: true, schema: { type: string, const: S256 } }
+        - { name: scope, in: query, schema: { type: string } }
+        - { name: state, in: query, schema: { type: string } }
+      responses:
+        "302": { description: Redirect com code e state }
+  /v1/oauth/token:
+    post:
+      tags: [OAuth]
+      security: []
+      summary: Troca code+PKCE ou refresh_token por access_token
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [grant_type, client_id, client_secret]
+              properties:
+                grant_type: { type: string, enum: [authorization_code, refresh_token] }
+                client_id: { type: string }
+                client_secret: { type: string }
+                code: { type: string }
+                code_verifier: { type: string }
+                redirect_uri: { type: string }
+                refresh_token: { type: string }
+      responses:
+        "200": { description: Tokens emitidos }
+  /v1/oauth/introspect:
+    post:
+      tags: [OAuth]
+      security: []
+      summary: Introspecção de token
+      responses:
+        "200": { description: active/scope/sub/exp }
+  /v1/oauth/revoke:
+    post:
+      tags: [OAuth]
+      security: []
+      summary: Revogação de token
+      responses:
+        "200": { description: Revogado }
+  /mcp:
+    post:
+      tags: [MCP]
+      summary: Servidor MCP Streamable HTTP (JSON-RPC 2.0; initialize, tools/list, tools/call)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [jsonrpc, method]
+              properties:
+                jsonrpc: { type: string, const: "2.0" }
+                id: { type: ["string", "number", "null"] }
+                method: { type: string }
+                params: { type: object }
+      responses:
+        "200": { description: Resposta JSON-RPC }
+  /api/workspaces/{wid}/webhooks:
+    get:
+      tags: [Webhooks]
+      summary: Lista webhooks do workspace
+      responses:
+        "200": { description: Lista }
+    post:
+      tags: [Webhooks]
+      summary: Cria webhook (retorna secret uma única vez; HMAC sha256 de timestamp.rawBody; retries com backoff e DLQ)
+      responses:
+        "201": { description: Webhook criado }
+  /api/workspaces/{wid}/export:
+    get:
+      tags: [Pages]
+      summary: Exporta página/database/workspace em json, notion-export, html, markdown, pdf, csv
+      parameters:
+        - { name: format, in: query, schema: { type: string, enum: [json, notion-export, html, markdown, pdf, csv] } }
+        - { name: pageId, in: query, schema: { type: string } }
+        - { name: databaseId, in: query, schema: { type: string } }
+      responses:
+        "200": { description: Arquivo exportado }
+  /api/workspaces/{wid}/import:
+    post:
+      tags: [Pages]
+      summary: Importa markdown, html, csv, json portável ou ZIP (notion-export) com idempotência
+      responses:
+        "201": { description: Importação concluída }
+  /api/workspaces/{wid}/ai/chat:
+    post:
+      tags: [AI]
+      summary: Chat/Q&A com recuperação filtrada por ACL e citações
+      responses:
+        "200": { description: Resposta com citações }
+  /api/workspaces/{wid}/admin/audit:
+    get:
+      tags: [Admin]
+      summary: Lista audit logs encadeados por hash (owner/admin)
+      responses:
+        "200": { description: Eventos de auditoria }

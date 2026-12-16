@@ -1,13 +1,13 @@
-import { z } from "zod";
 import type { FastifyInstance } from "fastify";
 import type { WebSocket } from "ws";
+import { z } from "zod";
 import type { AppContext } from "../context";
 import { requirePageAccess, requirePageView } from "../lib/access";
 import { requireAuth, resolveAuth } from "../lib/auth";
-import type { RealtimeClient } from "../lib/realtime";
 import { errors } from "../lib/errors";
 import { createNotification, publishEvent, recordAudit } from "../lib/events";
 import { newId } from "../lib/ids";
+import type { RealtimeClient } from "../lib/realtime";
 import { getPageRow, listBlocksFlat, rebuildPageDerivedData, updateBlockRow } from "../services/pageService";
 
 export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): void {
@@ -44,15 +44,26 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       [pageId, page.workspace_id],
     );
     const commentIds = rows.rows.map((row) => row.id);
-    const reactions = commentIds.length > 0
-      ? await db.query<{ comment_id: string; emoji: string; user_id: string }>("SELECT comment_id, emoji, user_id FROM comment_reactions WHERE comment_id = ANY($1::text[])", [commentIds])
-      : { rows: [] };
-    const attachments = commentIds.length > 0
-      ? await db.query<{ comment_id: string; file_id: string; name: string; mime_type: string; size_bytes: string }>(
-          `SELECT ca.comment_id, ca.file_id, f.name, f.mime_type, f.size_bytes FROM comment_attachments ca JOIN files f ON f.id = ca.file_id WHERE ca.comment_id = ANY($1::text[])`,
-          [commentIds],
-        )
-      : { rows: [] };
+    const reactions =
+      commentIds.length > 0
+        ? await db.query<{ comment_id: string; emoji: string; user_id: string }>(
+            "SELECT comment_id, emoji, user_id FROM comment_reactions WHERE comment_id = ANY($1::text[])",
+            [commentIds],
+          )
+        : { rows: [] };
+    const attachments =
+      commentIds.length > 0
+        ? await db.query<{
+            comment_id: string;
+            file_id: string;
+            name: string;
+            mime_type: string;
+            size_bytes: string;
+          }>(
+            `SELECT ca.comment_id, ca.file_id, f.name, f.mime_type, f.size_bytes FROM comment_attachments ca JOIN files f ON f.id = ca.file_id WHERE ca.comment_id = ANY($1::text[])`,
+            [commentIds],
+          )
+        : { rows: [] };
     return {
       comments: rows.rows.map((row) => ({
         id: row.id,
@@ -73,7 +84,14 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
             acc[reaction.emoji] = [...(acc[reaction.emoji] ?? []), reaction.user_id];
             return acc;
           }, {}),
-        attachments: attachments.rows.filter((attachment) => attachment.comment_id === row.id).map((attachment) => ({ fileId: attachment.file_id, name: attachment.name, mimeType: attachment.mime_type, sizeBytes: Number(attachment.size_bytes) })),
+        attachments: attachments.rows
+          .filter((attachment) => attachment.comment_id === row.id)
+          .map((attachment) => ({
+            fileId: attachment.file_id,
+            name: attachment.name,
+            mimeType: attachment.mime_type,
+            sizeBytes: Number(attachment.size_bytes),
+          })),
       })),
     };
   });
@@ -82,7 +100,12 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
     const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
     const auth = requireAuth(request);
     const page = await getPageRow(db, pageId);
-    const access = await requirePageAccess(db, { workspaceId: page.workspace_id, auth, pageId, action: "comment" });
+    const access = await requirePageAccess(db, {
+      workspaceId: page.workspace_id,
+      auth,
+      pageId,
+      action: "comment",
+    });
     const input = z
       .object({
         content: z.string().trim().min(1).max(10_000),
@@ -93,19 +116,36 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       })
       .parse(request.body);
     if (input.parentId) {
-      const parent = await db.query<{ page_id: string }>("SELECT page_id FROM comments WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL", [input.parentId, page.workspace_id]);
+      const parent = await db.query<{ page_id: string }>(
+        "SELECT page_id FROM comments WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL",
+        [input.parentId, page.workspace_id],
+      );
       if (!parent.rows[0] || parent.rows[0].page_id !== pageId) throw errors.validation("Comentário pai inválido");
     }
     const commentId = newId("cmt");
     await db.transaction(async (tx) => {
       await tx.query(
         "INSERT INTO comments (id, workspace_id, page_id, block_id, parent_id, author_id, content) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-        [commentId, page.workspace_id, pageId, input.blockId ?? null, input.parentId ?? null, auth.userId, input.content],
+        [
+          commentId,
+          page.workspace_id,
+          pageId,
+          input.blockId ?? null,
+          input.parentId ?? null,
+          auth.userId,
+          input.content,
+        ],
       );
       for (const fileId of input.attachments ?? []) {
-        const file = await tx.query("SELECT 1 FROM files WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL", [fileId, page.workspace_id]);
+        const file = await tx.query("SELECT 1 FROM files WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL", [
+          fileId,
+          page.workspace_id,
+        ]);
         if (!file.rows[0]) throw errors.validation("Anexo inválido");
-        await tx.query("INSERT INTO comment_attachments (comment_id, file_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [commentId, fileId]);
+        await tx.query("INSERT INTO comment_attachments (comment_id, file_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [
+          commentId,
+          fileId,
+        ]);
       }
     });
     // Notify page creator, followers and mentioned users (excluding author).
@@ -114,27 +154,69 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
     const followers = await db.query<{ user_id: string }>("SELECT user_id FROM follows WHERE page_id = $1", [pageId]);
     for (const follower of followers.rows) if (follower.user_id !== auth.userId) recipients.add(follower.user_id);
     for (const mention of input.mentions ?? []) {
-      const user = await db.query<{ id: string }>("SELECT id FROM users WHERE id = $1 OR lower(email) = lower($2)", [mention, mention]);
+      const user = await db.query<{ id: string }>("SELECT id FROM users WHERE id = $1 OR lower(email) = lower($2)", [
+        mention,
+        mention,
+      ]);
       if (user.rows[0] && user.rows[0].id !== auth.userId) recipients.add(user.rows[0].id);
     }
     for (const userId of recipients) {
-      await createNotification(db, { workspaceId: page.workspace_id, userId, type: "comment", title: `Novo comentário em "${page.title || "Sem título"}"`, body: input.content.slice(0, 160), pageId });
+      await createNotification(db, {
+        workspaceId: page.workspace_id,
+        userId,
+        type: "comment",
+        title: `Novo comentário em "${page.title || "Sem título"}"`,
+        body: input.content.slice(0, 160),
+        pageId,
+      });
     }
-    await publishEvent(db, { workspaceId: page.workspace_id, type: "comment.created", aggregateType: "comment", aggregateId: commentId, payload: { id: commentId, pageId, blockId: input.blockId ?? null } });
+    await publishEvent(db, {
+      workspaceId: page.workspace_id,
+      type: "comment.created",
+      aggregateType: "comment",
+      aggregateId: commentId,
+      payload: { id: commentId, pageId, blockId: input.blockId ?? null },
+    });
     realtime.broadcastPage(pageId, { type: "comment.created", commentId, pageId });
     void access;
     reply.code(201);
-    return { comment: { id: commentId, pageId, content: input.content, blockId: input.blockId ?? null, parentId: input.parentId ?? null, resolved: false } };
+    return {
+      comment: {
+        id: commentId,
+        pageId,
+        content: input.content,
+        blockId: input.blockId ?? null,
+        parentId: input.parentId ?? null,
+        resolved: false,
+      },
+    };
   });
 
   app.patch("/api/comments/:commentId", async (request) => {
     const { commentId } = z.object({ commentId: z.string() }).parse(request.params);
     const auth = requireAuth(request);
-    const commentResult = await db.query<{ id: string; workspace_id: string; page_id: string; author_id: string | null; resolved: boolean }>("SELECT * FROM comments WHERE id = $1 AND deleted_at IS NULL", [commentId]);
+    const commentResult = await db.query<{
+      id: string;
+      workspace_id: string;
+      page_id: string;
+      author_id: string | null;
+      resolved: boolean;
+    }>("SELECT * FROM comments WHERE id = $1 AND deleted_at IS NULL", [commentId]);
     const comment = commentResult.rows[0];
     if (!comment) throw errors.notFound("Comentário não encontrado");
-    const access = await requirePageAccess(db, { workspaceId: comment.workspace_id, auth, pageId: comment.page_id, action: "comment" });
-    const input = z.object({ content: z.string().trim().min(1).max(10_000).optional(), resolve: z.boolean().optional(), reopen: z.boolean().optional() }).parse(request.body);
+    const access = await requirePageAccess(db, {
+      workspaceId: comment.workspace_id,
+      auth,
+      pageId: comment.page_id,
+      action: "comment",
+    });
+    const input = z
+      .object({
+        content: z.string().trim().min(1).max(10_000).optional(),
+        resolve: z.boolean().optional(),
+        reopen: z.boolean().optional(),
+      })
+      .parse(request.body);
     if (input.content !== undefined && comment.author_id !== auth.userId && access.level !== "full") {
       throw errors.forbidden("Somente o autor ou um editor com acesso total pode editar o comentário");
     }
@@ -147,22 +229,54 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
        WHERE id = $1`,
       [commentId, input.content ?? null, nextResolved, auth.userId],
     );
-    await publishEvent(db, { workspaceId: comment.workspace_id, type: "comment.updated", aggregateType: "comment", aggregateId: commentId, payload: { id: commentId, pageId: comment.page_id, resolved: nextResolved } });
-    realtime.broadcastPage(comment.page_id, { type: "comment.updated", commentId, pageId: comment.page_id, resolved: nextResolved });
+    await publishEvent(db, {
+      workspaceId: comment.workspace_id,
+      type: "comment.updated",
+      aggregateType: "comment",
+      aggregateId: commentId,
+      payload: { id: commentId, pageId: comment.page_id, resolved: nextResolved },
+    });
+    realtime.broadcastPage(comment.page_id, {
+      type: "comment.updated",
+      commentId,
+      pageId: comment.page_id,
+      resolved: nextResolved,
+    });
     return { ok: true, resolved: nextResolved };
   });
 
   app.delete("/api/comments/:commentId", async (request) => {
     const { commentId } = z.object({ commentId: z.string() }).parse(request.params);
     const auth = requireAuth(request);
-    const commentResult = await db.query<{ id: string; workspace_id: string; page_id: string; author_id: string | null }>("SELECT * FROM comments WHERE id = $1 AND deleted_at IS NULL", [commentId]);
+    const commentResult = await db.query<{
+      id: string;
+      workspace_id: string;
+      page_id: string;
+      author_id: string | null;
+    }>("SELECT * FROM comments WHERE id = $1 AND deleted_at IS NULL", [commentId]);
     const comment = commentResult.rows[0];
     if (!comment) throw errors.notFound("Comentário não encontrado");
-    const access = await requirePageAccess(db, { workspaceId: comment.workspace_id, auth, pageId: comment.page_id, action: "view" });
-    if (comment.author_id !== auth.userId && access.level !== "full") throw errors.forbidden("Somente o autor ou um owner da página pode excluir o comentário");
+    const access = await requirePageAccess(db, {
+      workspaceId: comment.workspace_id,
+      auth,
+      pageId: comment.page_id,
+      action: "view",
+    });
+    if (comment.author_id !== auth.userId && access.level !== "full")
+      throw errors.forbidden("Somente o autor ou um owner da página pode excluir o comentário");
     await db.query("UPDATE comments SET deleted_at = now(), updated_at = now() WHERE id = $1", [commentId]);
-    await publishEvent(db, { workspaceId: comment.workspace_id, type: "comment.deleted", aggregateType: "comment", aggregateId: commentId, payload: { id: commentId, pageId: comment.page_id } });
-    realtime.broadcastPage(comment.page_id, { type: "comment.deleted", commentId, pageId: comment.page_id });
+    await publishEvent(db, {
+      workspaceId: comment.workspace_id,
+      type: "comment.deleted",
+      aggregateType: "comment",
+      aggregateId: commentId,
+      payload: { id: commentId, pageId: comment.page_id },
+    });
+    realtime.broadcastPage(comment.page_id, {
+      type: "comment.deleted",
+      commentId,
+      pageId: comment.page_id,
+    });
     return { ok: true };
   });
 
@@ -170,12 +284,28 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
     const { commentId } = z.object({ commentId: z.string() }).parse(request.params);
     const auth = requireAuth(request);
     const input = z.object({ emoji: z.string().min(1).max(16) }).parse(request.body);
-    const commentResult = await db.query<{ workspace_id: string; page_id: string }>("SELECT workspace_id, page_id FROM comments WHERE id = $1 AND deleted_at IS NULL", [commentId]);
+    const commentResult = await db.query<{ workspace_id: string; page_id: string }>(
+      "SELECT workspace_id, page_id FROM comments WHERE id = $1 AND deleted_at IS NULL",
+      [commentId],
+    );
     const comment = commentResult.rows[0];
     if (!comment) throw errors.notFound("Comentário não encontrado");
-    await requirePageAccess(db, { workspaceId: comment.workspace_id, auth, pageId: comment.page_id, action: "comment" });
-    await db.query("INSERT INTO comment_reactions (comment_id, user_id, emoji) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING", [commentId, auth.userId, input.emoji]);
-    realtime.broadcastPage(comment.page_id, { type: "comment.reaction", commentId, emoji: input.emoji, userId: auth.userId });
+    await requirePageAccess(db, {
+      workspaceId: comment.workspace_id,
+      auth,
+      pageId: comment.page_id,
+      action: "comment",
+    });
+    await db.query(
+      "INSERT INTO comment_reactions (comment_id, user_id, emoji) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+      [commentId, auth.userId, input.emoji],
+    );
+    realtime.broadcastPage(comment.page_id, {
+      type: "comment.reaction",
+      commentId,
+      emoji: input.emoji,
+      userId: auth.userId,
+    });
     reply.code(201);
     return { ok: true };
   });
@@ -183,11 +313,23 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
   app.delete("/api/comments/:commentId/reactions/:emoji", async (request) => {
     const { commentId, emoji } = z.object({ commentId: z.string(), emoji: z.string() }).parse(request.params);
     const auth = requireAuth(request);
-    const commentResult = await db.query<{ workspace_id: string; page_id: string }>("SELECT workspace_id, page_id FROM comments WHERE id = $1 AND deleted_at IS NULL", [commentId]);
+    const commentResult = await db.query<{ workspace_id: string; page_id: string }>(
+      "SELECT workspace_id, page_id FROM comments WHERE id = $1 AND deleted_at IS NULL",
+      [commentId],
+    );
     const comment = commentResult.rows[0];
     if (!comment) throw errors.notFound("Comentário não encontrado");
-    await requirePageAccess(db, { workspaceId: comment.workspace_id, auth, pageId: comment.page_id, action: "view" });
-    await db.query("DELETE FROM comment_reactions WHERE comment_id = $1 AND user_id = $2 AND emoji = $3", [commentId, auth.userId, emoji]);
+    await requirePageAccess(db, {
+      workspaceId: comment.workspace_id,
+      auth,
+      pageId: comment.page_id,
+      action: "view",
+    });
+    await db.query("DELETE FROM comment_reactions WHERE comment_id = $1 AND user_id = $2 AND emoji = $3", [
+      commentId,
+      auth.userId,
+      emoji,
+    ]);
     return { ok: true };
   });
 
@@ -195,14 +337,29 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
     const { commentId } = z.object({ commentId: z.string() }).parse(request.params);
     const auth = requireAuth(request);
     const input = z.object({ fileId: z.string() }).parse(request.body);
-    const commentResult = await db.query<{ workspace_id: string; page_id: string; author_id: string | null }>("SELECT workspace_id, page_id, author_id FROM comments WHERE id = $1 AND deleted_at IS NULL", [commentId]);
+    const commentResult = await db.query<{
+      workspace_id: string;
+      page_id: string;
+      author_id: string | null;
+    }>("SELECT workspace_id, page_id, author_id FROM comments WHERE id = $1 AND deleted_at IS NULL", [commentId]);
     const comment = commentResult.rows[0];
     if (!comment) throw errors.notFound("Comentário não encontrado");
-    const access = await requirePageAccess(db, { workspaceId: comment.workspace_id, auth, pageId: comment.page_id, action: "comment" });
+    const access = await requirePageAccess(db, {
+      workspaceId: comment.workspace_id,
+      auth,
+      pageId: comment.page_id,
+      action: "comment",
+    });
     if (comment.author_id !== auth.userId && access.level !== "full") throw errors.forbidden();
-    const file = await db.query("SELECT 1 FROM files WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL", [input.fileId, comment.workspace_id]);
+    const file = await db.query("SELECT 1 FROM files WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL", [
+      input.fileId,
+      comment.workspace_id,
+    ]);
     if (!file.rows[0]) throw errors.notFound("Arquivo não encontrado");
-    await db.query("INSERT INTO comment_attachments (comment_id, file_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [commentId, input.fileId]);
+    await db.query("INSERT INTO comment_attachments (comment_id, file_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [
+      commentId,
+      input.fileId,
+    ]);
     reply.code(201);
     return { ok: true };
   });
@@ -215,54 +372,134 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
     const auth = requireAuth(request);
     const page = await getPageRow(db, pageId);
     await requirePageView(db, { workspaceId: page.workspace_id, auth, pageId });
-    const rows = await db.query<{ id: string; page_id: string; block_id: string | null; author_id: string | null; original: Record<string, unknown>; proposed: Record<string, unknown>; status: string; created_at: string; author_name: string | null }>(
+    const rows = await db.query<{
+      id: string;
+      page_id: string;
+      block_id: string | null;
+      author_id: string | null;
+      original: Record<string, unknown>;
+      proposed: Record<string, unknown>;
+      status: string;
+      created_at: string;
+      author_name: string | null;
+    }>(
       `SELECT s.*, u.name AS author_name FROM suggestions s LEFT JOIN users u ON u.id = s.author_id
        WHERE s.page_id = $1 AND s.workspace_id = $2 ORDER BY s.created_at DESC`,
       [pageId, page.workspace_id],
     );
-    return { suggestions: rows.rows.map((row) => ({ id: row.id, pageId: row.page_id, blockId: row.block_id, authorId: row.author_id, authorName: row.author_name, original: row.original, proposed: row.proposed, status: row.status, createdAt: row.created_at })) };
+    return {
+      suggestions: rows.rows.map((row) => ({
+        id: row.id,
+        pageId: row.page_id,
+        blockId: row.block_id,
+        authorId: row.author_id,
+        authorName: row.author_name,
+        original: row.original,
+        proposed: row.proposed,
+        status: row.status,
+        createdAt: row.created_at,
+      })),
+    };
   });
 
   app.post("/api/pages/:pageId/suggestions", async (request, reply) => {
     const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
     const auth = requireAuth(request);
     const page = await getPageRow(db, pageId);
-    await requirePageAccess(db, { workspaceId: page.workspace_id, auth, pageId, action: "comment" });
+    await requirePageAccess(db, {
+      workspaceId: page.workspace_id,
+      auth,
+      pageId,
+      action: "comment",
+    });
     const input = z
       .object({
         blockId: z.string().nullable().optional(),
-        proposed: z.object({ type: z.string().optional(), content: z.record(z.unknown()).optional(), richText: z.array(z.unknown()).optional() }),
+        proposed: z.object({
+          type: z.string().optional(),
+          content: z.record(z.unknown()).optional(),
+          richText: z.array(z.unknown()).optional(),
+        }),
       })
       .parse(request.body);
     let original: Record<string, unknown> = {};
     if (input.blockId) {
-      const block = await db.query<{ type: string; content: Record<string, unknown>; rich_text: unknown[]; page_id: string }>("SELECT type, content, rich_text, page_id FROM blocks WHERE id = $1 AND archived = false", [input.blockId]);
+      const block = await db.query<{
+        type: string;
+        content: Record<string, unknown>;
+        rich_text: unknown[];
+        page_id: string;
+      }>("SELECT type, content, rich_text, page_id FROM blocks WHERE id = $1 AND archived = false", [input.blockId]);
       if (!block.rows[0] || block.rows[0].page_id !== pageId) throw errors.validation("Bloco inválido para sugestão");
-      original = { type: block.rows[0].type, content: block.rows[0].content, richText: block.rows[0].rich_text };
+      original = {
+        type: block.rows[0].type,
+        content: block.rows[0].content,
+        richText: block.rows[0].rich_text,
+      };
     }
     const suggestionId = newId("sug");
     await db.query(
       "INSERT INTO suggestions (id, workspace_id, page_id, block_id, author_id, original, proposed) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)",
-      [suggestionId, page.workspace_id, pageId, input.blockId ?? null, auth.userId, JSON.stringify(original), JSON.stringify(input.proposed)],
+      [
+        suggestionId,
+        page.workspace_id,
+        pageId,
+        input.blockId ?? null,
+        auth.userId,
+        JSON.stringify(original),
+        JSON.stringify(input.proposed),
+      ],
     );
     realtime.broadcastPage(pageId, { type: "suggestion.created", suggestionId, pageId });
     reply.code(201);
-    return { suggestion: { id: suggestionId, pageId, blockId: input.blockId ?? null, status: "open" } };
+    return {
+      suggestion: { id: suggestionId, pageId, blockId: input.blockId ?? null, status: "open" },
+    };
   });
 
   app.post("/api/suggestions/:suggestionId/accept", async (request) => {
     const { suggestionId } = z.object({ suggestionId: z.string() }).parse(request.params);
     const auth = requireAuth(request);
-    const suggestionResult = await db.query<{ id: string; workspace_id: string; page_id: string; block_id: string | null; author_id: string | null; original: Record<string, unknown>; proposed: Record<string, unknown>; status: string }>("SELECT * FROM suggestions WHERE id = $1", [suggestionId]);
+    const suggestionResult = await db.query<{
+      id: string;
+      workspace_id: string;
+      page_id: string;
+      block_id: string | null;
+      author_id: string | null;
+      original: Record<string, unknown>;
+      proposed: Record<string, unknown>;
+      status: string;
+    }>("SELECT * FROM suggestions WHERE id = $1", [suggestionId]);
     const suggestion = suggestionResult.rows[0];
     if (!suggestion) throw errors.notFound("Sugestão não encontrada");
     if (suggestion.status !== "open") throw errors.conflict("Sugestão já foi revisada");
-    await requirePageAccess(db, { workspaceId: suggestion.workspace_id, auth, pageId: suggestion.page_id, action: "edit_content" });
+    await requirePageAccess(db, {
+      workspaceId: suggestion.workspace_id,
+      auth,
+      pageId: suggestion.page_id,
+      action: "edit_content",
+    });
     if (suggestion.block_id) {
-      const blockResult = await db.query<{ id: string; page_id: string; type: string; content: Record<string, unknown>; rich_text: never[]; archived: boolean; version: number; synced_from_block_id: string | null }>("SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false", [suggestion.block_id, suggestion.page_id]);
+      const blockResult = await db.query<{
+        id: string;
+        page_id: string;
+        type: string;
+        content: Record<string, unknown>;
+        rich_text: never[];
+        archived: boolean;
+        version: number;
+        synced_from_block_id: string | null;
+      }>("SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false", [
+        suggestion.block_id,
+        suggestion.page_id,
+      ]);
       const block = blockResult.rows[0];
       if (!block) throw errors.notFound("Bloco da sugestão não existe mais");
-      const proposed = suggestion.proposed as { type?: string; content?: Record<string, unknown>; richText?: never[] };
+      const proposed = suggestion.proposed as {
+        type?: string;
+        content?: Record<string, unknown>;
+        richText?: never[];
+      };
       const patch: { type?: string; content?: Record<string, unknown>; richText?: never[] } = {};
       if (proposed.type) patch.type = proposed.type;
       if (proposed.content) patch.content = proposed.content;
@@ -271,28 +508,73 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       const page = await getPageRow(db, suggestion.page_id);
       await rebuildPageDerivedData(db, page);
     }
-    await db.query("UPDATE suggestions SET status = 'accepted', reviewed_by = $2, reviewed_at = now() WHERE id = $1", [suggestionId, auth.userId]);
+    await db.query("UPDATE suggestions SET status = 'accepted', reviewed_by = $2, reviewed_at = now() WHERE id = $1", [
+      suggestionId,
+      auth.userId,
+    ]);
     if (suggestion.author_id && suggestion.author_id !== auth.userId) {
-      await createNotification(db, { workspaceId: suggestion.workspace_id, userId: suggestion.author_id, type: "suggestion", title: "Sua sugestão foi aceita", body: `Sugestão aceita na página.`, pageId: suggestion.page_id });
+      await createNotification(db, {
+        workspaceId: suggestion.workspace_id,
+        userId: suggestion.author_id,
+        type: "suggestion",
+        title: "Sua sugestão foi aceita",
+        body: `Sugestão aceita na página.`,
+        pageId: suggestion.page_id,
+      });
     }
-    realtime.broadcastPage(suggestion.page_id, { type: "suggestion.reviewed", suggestionId, status: "accepted" });
-    await recordAudit(db, { workspaceId: suggestion.workspace_id, actorId: auth.userId, action: "suggestion.accepted", resourceType: "suggestion", resourceId: suggestionId });
+    realtime.broadcastPage(suggestion.page_id, {
+      type: "suggestion.reviewed",
+      suggestionId,
+      status: "accepted",
+    });
+    await recordAudit(db, {
+      workspaceId: suggestion.workspace_id,
+      actorId: auth.userId,
+      action: "suggestion.accepted",
+      resourceType: "suggestion",
+      resourceId: suggestionId,
+    });
     return { ok: true, status: "accepted" };
   });
 
   app.post("/api/suggestions/:suggestionId/reject", async (request) => {
     const { suggestionId } = z.object({ suggestionId: z.string() }).parse(request.params);
     const auth = requireAuth(request);
-    const suggestionResult = await db.query<{ id: string; workspace_id: string; page_id: string; author_id: string | null; status: string }>("SELECT * FROM suggestions WHERE id = $1", [suggestionId]);
+    const suggestionResult = await db.query<{
+      id: string;
+      workspace_id: string;
+      page_id: string;
+      author_id: string | null;
+      status: string;
+    }>("SELECT * FROM suggestions WHERE id = $1", [suggestionId]);
     const suggestion = suggestionResult.rows[0];
     if (!suggestion) throw errors.notFound("Sugestão não encontrada");
     if (suggestion.status !== "open") throw errors.conflict("Sugestão já foi revisada");
-    await requirePageAccess(db, { workspaceId: suggestion.workspace_id, auth, pageId: suggestion.page_id, action: "edit_content" });
-    await db.query("UPDATE suggestions SET status = 'rejected', reviewed_by = $2, reviewed_at = now() WHERE id = $1", [suggestionId, auth.userId]);
+    await requirePageAccess(db, {
+      workspaceId: suggestion.workspace_id,
+      auth,
+      pageId: suggestion.page_id,
+      action: "edit_content",
+    });
+    await db.query("UPDATE suggestions SET status = 'rejected', reviewed_by = $2, reviewed_at = now() WHERE id = $1", [
+      suggestionId,
+      auth.userId,
+    ]);
     if (suggestion.author_id && suggestion.author_id !== auth.userId) {
-      await createNotification(db, { workspaceId: suggestion.workspace_id, userId: suggestion.author_id, type: "suggestion", title: "Sua sugestão foi rejeitada", body: "A sugestão não foi aplicada.", pageId: suggestion.page_id });
+      await createNotification(db, {
+        workspaceId: suggestion.workspace_id,
+        userId: suggestion.author_id,
+        type: "suggestion",
+        title: "Sua sugestão foi rejeitada",
+        body: "A sugestão não foi aplicada.",
+        pageId: suggestion.page_id,
+      });
     }
-    realtime.broadcastPage(suggestion.page_id, { type: "suggestion.reviewed", suggestionId, status: "rejected" });
+    realtime.broadcastPage(suggestion.page_id, {
+      type: "suggestion.reviewed",
+      suggestionId,
+      status: "rejected",
+    });
     return { ok: true, status: "rejected" };
   });
 
@@ -302,7 +584,12 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
   app.get("/api/workspaces/:wid/activity", async (request) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
-    const query = z.object({ pageId: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).parse(request.query);
+    const query = z
+      .object({
+        pageId: z.string().optional(),
+        limit: z.coerce.number().int().min(1).max(100).default(50),
+      })
+      .parse(request.query);
     const workspace = await db.query("SELECT 1 FROM workspaces WHERE id = $1 AND deleted_at IS NULL", [wid]);
     if (!workspace.rows[0]) throw errors.notFound("Workspace não encontrado");
     if (query.pageId) {
@@ -310,14 +597,34 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       if (page.workspace_id !== wid) throw errors.notFound("Página não encontrada");
       await requirePageView(db, { workspaceId: wid, auth, pageId: query.pageId });
     }
-    const rows = await db.query<{ id: string; action: string; resource_type: string; resource_id: string; actor_id: string | null; metadata: Record<string, unknown>; created_at: string; actor_name: string | null }>(
+    const rows = await db.query<{
+      id: string;
+      action: string;
+      resource_type: string;
+      resource_id: string;
+      actor_id: string | null;
+      metadata: Record<string, unknown>;
+      created_at: string;
+      actor_name: string | null;
+    }>(
       `SELECT a.id, a.action, a.resource_type, a.resource_id, a.actor_id, a.metadata, a.created_at, u.name AS actor_name
        FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_id
        WHERE a.workspace_id = $1 ${query.pageId ? "AND a.resource_id = $3" : ""}
        ORDER BY a.created_at DESC LIMIT $2`,
       query.pageId ? [wid, query.limit, query.pageId] : [wid, query.limit],
     );
-    return { activity: rows.rows.map((row) => ({ id: row.id, action: row.action, resourceType: row.resource_type, resourceId: row.resource_id, actorId: row.actor_id, actorName: row.actor_name, metadata: row.metadata, createdAt: row.created_at })) };
+    return {
+      activity: rows.rows.map((row) => ({
+        id: row.id,
+        action: row.action,
+        resourceType: row.resource_type,
+        resourceId: row.resource_id,
+        actorId: row.actor_id,
+        actorName: row.actor_name,
+        metadata: row.metadata,
+        createdAt: row.created_at,
+      })),
+    };
   });
 
   // -------------------------------------------------------------------------
@@ -340,19 +647,33 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       if (pageId) {
         const page = await getPageRow(db, pageId);
         workspaceId = page.workspace_id;
-        await requirePageAccess(db, { workspaceId: page.workspace_id, auth, pageId, action: "view" });
+        await requirePageAccess(db, {
+          workspaceId: page.workspace_id,
+          auth,
+          pageId,
+          action: "view",
+        });
       } else if (workspaceId) {
         if (auth.kind === "token" && auth.workspaceId && auth.workspaceId !== workspaceId) throw errors.notFound();
-        const member = await db.query("SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 AND status = 'active' AND (expires_at IS NULL OR expires_at > now())", [workspaceId, auth.userId]);
+        const member = await db.query(
+          "SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 AND status = 'active' AND (expires_at IS NULL OR expires_at > now())",
+          [workspaceId, auth.userId],
+        );
         if (!member.rows[0]) throw errors.notFound();
-        const pageRows = await db.query<{ id: string }>("SELECT id FROM pages WHERE workspace_id = $1 AND deleted_at IS NULL LIMIT 1", [workspaceId]);
+        const pageRows = await db.query<{ id: string }>(
+          "SELECT id FROM pages WHERE workspace_id = $1 AND deleted_at IS NULL LIMIT 1",
+          [workspaceId],
+        );
         pageId = pageRows.rows[0]?.id ?? `workspace:${workspaceId}`;
       }
     } catch {
       socket.close(4003, "forbidden");
       return;
     }
-    const userRow = await db.query<{ name: string; avatar_color: string }>("SELECT name, avatar_color FROM users WHERE id = $1", [auth.userId]);
+    const userRow = await db.query<{ name: string; avatar_color: string }>(
+      "SELECT name, avatar_color FROM users WHERE id = $1",
+      [auth.userId],
+    );
     const client: RealtimeClient = {
       socket,
       userId: auth.userId,
@@ -363,7 +684,14 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       alive: true,
     };
     realtime.join(client);
-    socket.send(JSON.stringify({ type: "hello", pageId: client.pageId, userId: client.userId, presence: realtime.presence(client.pageId) }));
+    socket.send(
+      JSON.stringify({
+        type: "hello",
+        pageId: client.pageId,
+        userId: client.userId,
+        presence: realtime.presence(client.pageId),
+      }),
+    );
     socket.on("message", (raw: Buffer | string) => {
       let message: Record<string, unknown>;
       try {
@@ -378,10 +706,16 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
           ...(typeof message.blockId === "string" ? { blockId: message.blockId } : {}),
           ...(typeof message.offset === "number" ? { offset: message.offset } : {}),
         };
-        realtime.broadcastPage(client.pageId, { type: "presence.update", presence: realtime.presence(client.pageId) });
+        realtime.broadcastPage(client.pageId, {
+          type: "presence.update",
+          presence: realtime.presence(client.pageId),
+        });
       } else if (message.type === "presence.selection") {
         client.cursor = typeof message.blockId === "string" ? { blockId: message.blockId } : undefined;
-        realtime.broadcastPage(client.pageId, { type: "presence.update", presence: realtime.presence(client.pageId) });
+        realtime.broadcastPage(client.pageId, {
+          type: "presence.update",
+          presence: realtime.presence(client.pageId),
+        });
       }
     });
     socket.on("close", () => realtime.leave(client));

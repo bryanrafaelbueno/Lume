@@ -1,6 +1,10 @@
 /** Minimal dependency-free PDF 1.4 generator for page/database exports (FUN-097). */
 function escapePdfText(text: string): string {
-  return text.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)").replace(/[^\x20-\x7E\xC0-\xFF]/g, "?");
+  return text
+    .replace(/\\/g, "\\\\")
+    .replace(/\(/g, "\\(")
+    .replace(/\)/g, "\\)")
+    .replace(/[^\x20-\x7E\xC0-\xFF]/g, "?");
 }
 
 function wrapLine(line: string, maxChars = 90): string[] {
@@ -9,7 +13,7 @@ function wrapLine(line: string, maxChars = 90): string[] {
   const lines: string[] = [];
   let current = "";
   for (const word of words) {
-    if ((current + " " + word).trim().length > maxChars) {
+    if (`${current} ${word}`.trim().length > maxChars) {
       if (current) lines.push(current);
       current = word.slice(0, maxChars);
     } else {
@@ -45,7 +49,9 @@ export function generatePdf(input: { title: string; lines: string[] }): Buffer {
         return `BT /F1 ${size} Tf 50 ${y} Td (${escaped}) Tj ET`;
       })
       .join("\n");
-    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + index * 2} 0 R >>`);
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + index * 2} 0 R >>`,
+    );
     objects.push(`<< /Length ${Buffer.byteLength(contentLines, "latin1")} >>\nstream\n${contentLines}\nendstream`);
   });
   let pdf = "%PDF-1.4\n";

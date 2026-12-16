@@ -1,0 +1,1250 @@
+{
+  "VFY-TC-001": {
+    "title": "Parser e precedência de fórmulas",
+    "priority": "P0",
+    "type": "unit",
+    "fun": "FUN-058, FUN-059, FUN-060",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-002": {
+    "title": "Limites de travessia de relações, profundidade e ciclos",
+    "priority": "P0",
+    "type": "unit",
+    "fun": "FUN-064, FUN-041",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-003": {
+    "title": "Fórmula somente leitura, tipagem e isolamento de erros",
+    "priority": "P1",
+    "type": "unit",
+    "fun": "FUN-041, FUN-063",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-004": {
+    "title": "Funções nativas, aliases e catálogo oficial de 88 funções",
+    "priority": "P1",
+    "type": "unit",
+    "fun": "FUN-061, FUN-062",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-005": {
+    "title": "Vazios, nulos, coerção e indexação de listas",
+    "priority": "P1",
+    "type": "unit",
+    "fun": "FUN-059, FUN-063",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-006": {
+    "title": "Rollups, agregações e semântica de datas/fusos",
+    "priority": "P1",
+    "type": "unit",
+    "fun": "FUN-040, FUN-052, FUN-018",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-007": {
+    "title": "Precedência de permissões, herança e unlink",
+    "priority": "P0",
+    "type": "unit",
+    "fun": "FUN-075, FUN-076",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-008": {
+    "title": "Teamspaces, grupos, guests e restricted members",
+    "priority": "P1",
+    "type": "unit",
+    "fun": "FUN-004, FUN-003, FUN-078, FUN-079…",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-009": {
+    "title": "Capabilities de conexão, PAT e escopos OAuth",
+    "priority": "P0",
+    "type": "unit",
+    "fun": "FUN-081, FUN-113, FUN-114, FUN-115…",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-010": {
+    "title": "AST de filtros, sorts, agrupamento e cálculos",
+    "priority": "P0",
+    "type": "unit",
+    "fun": "FUN-045, FUN-046, FUN-047",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-011": {
+    "title": "Validação de tipos de propriedade e valores de database",
+    "priority": "P1",
+    "type": "unit",
+    "fun": "FUN-036, FUN-037, FUN-038, FUN-039…",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-012": {
+    "title": "Relações bidirecionais, auto-relação, limites e rollups",
+    "priority": "P0",
+    "type": "unit",
+    "fun": "FUN-039, FUN-040",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-013": {
+    "title": "Modelo de blocos, rich text e containers",
+    "priority": "P0",
+    "type": "unit",
+    "fun": "FUN-016, FUN-017, FUN-019, FUN-020…",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-014": {
+    "title": "Ciclo de vida de página: criar, mover, duplicar, bloquear, lixeira e restaurar",
+    "priority": "P0",
+    "type": "unit",
+    "fun": "FUN-008, FUN-010, FUN-011, FUN-012…",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-015": {
+    "title": "Comentários, threads, menções, reações e sugestões",
+    "priority": "P1",
+    "type": "unit",
+    "fun": "FUN-067, FUN-068, FUN-018",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-016": {
+    "title": "Ranking, filtros e filtragem por ACL na busca",
+    "priority": "P0",
+    "type": "unit",
+    "fun": "FUN-073, FUN-074",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-017": {
+    "title": "Mapeamento e validação de importação/exportação",
+    "priority": "P1",
+    "type": "unit",
+    "fun": "FUN-096, FUN-097",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-018": {
+    "title": "Negociação de versão e normalização de erros da API",
+    "priority": "P1",
+    "type": "unit",
+    "fun": "FUN-112",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-019": {
+    "title": "Assinatura HMAC, timestamp e replay de webhooks",
+    "priority": "P0",
+    "type": "unit",
+    "fun": "FUN-116",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-020": {
+    "title": "Agentes, skills, ferramentas e créditos: validação de contratos",
+    "priority": "P1",
+    "type": "unit",
+    "fun": "FUN-103, FUN-104, FUN-105, FUN-107…",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-021": {
+    "title": "Automações, botões e lembretes: regras e prevenção de loops",
+    "priority": "P1",
+    "type": "unit",
+    "fun": "FUN-090, FUN-091, FUN-092",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-022": {
+    "title": "Validação de mídia, embeds, URLs e segurança de entrada",
+    "priority": "P1",
+    "type": "unit",
+    "fun": "FUN-028, FUN-029, FUN-117",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-023": {
+    "title": "Configuração e validação de views por tipo",
+    "priority": "P1",
+    "type": "unit",
+    "fun": "FUN-048, FUN-049, FUN-050, FUN-051…",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-024": {
+    "title": "Tokens, sessões, MFA e validação de autenticação",
+    "priority": "P0",
+    "type": "unit",
+    "fun": "FUN-007, FUN-113, FUN-114, FUN-089",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-025": {
+    "title": "DDL baseline, PKs, RLS forçada e FKs compostas por tenant",
+    "priority": "P0",
+    "type": "integration",
+    "fun": "—",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-026": {
+    "title": "Ordenação fracionária de blocos e rebalanceamento",
+    "priority": "P0",
+    "type": "integration",
+    "fun": "—",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-027": {
+    "title": "Leitura de página com 2.000 blocos, exclusão em cascata e movimentação atômica",
+    "priority": "P0",
+    "type": "integration",
+    "fun": "—",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-028": {
+    "title": "Synced blocks, child_page único e constraints de containers",
+    "priority": "P1",
+    "type": "integration",
+    "fun": "FUN-026, FUN-024, FUN-027, FUN-010…",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-029": {
+    "title": "Upload de arquivos: dedup, expiração, multipart, antivírus e URL assinada",
+    "priority": "P0",
+    "type": "integration",
+    "fun": "FUN-028, FUN-117",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-030": {
+    "title": "Limite concorrente de relação dual e recálculo de rollup",
+    "priority": "P0",
+    "type": "integration",
+    "fun": "FUN-039, FUN-040, FUN-041, FUN-064",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-031": {
+    "title": "Tradução segura de filtros, limite de 10.000 resultados e planos indexados",
+    "priority": "P0",
+    "type": "integration",
+    "fun": "FUN-045, FUN-046",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-032": {
+    "title": "Idempotência, outbox transacional e consumo exactly-once de efeitos",
+    "priority": "P0",
+    "type": "integration",
+    "fun": "—",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-033": {
+    "title": "Versionamento de página, snapshots, retenção, diff e restauração",
+    "priority": "P1",
+    "type": "integration",
+    "fun": "FUN-032, FUN-008",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-034": {
+    "title": "Busca indexada com ACL assíncrona, retomada de importação e round-trip de exportação",
+    "priority": "P1",
+    "type": "integration",
+    "fun": "FUN-073, FUN-074, FUN-096, FUN-097",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-035": {
+    "title": "Backup/PITR, migração expand-contract e consistência de réplica/cache",
+    "priority": "P1",
+    "type": "integration",
+    "fun": "—",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-036": {
+    "title": "CRUD de database/data source/registros e templates via API",
+    "priority": "P0",
+    "type": "integration",
+    "fun": "FUN-034, FUN-035, FUN-036, FUN-042…",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-037": {
+    "title": "Dispatcher de webhooks: retries, backoff, DLQ, rotação e replay",
+    "priority": "P0",
+    "type": "integration",
+    "fun": "FUN-116",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-038": {
+    "title": "Auditoria, SIEM, legal hold e relatórios administrativos",
+    "priority": "P1",
+    "type": "integration",
+    "fun": "FUN-082, FUN-083, FUN-086, FUN-087…",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-039": {
+    "title": "Markdown v2, Views API e jobs assíncronos de arquivos/IA",
+    "priority": "P1",
+    "type": "integration",
+    "fun": "FUN-117, FUN-118, FUN-119, FUN-103…",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-040": {
+    "title": "OAuth 2.1/PKCE, PAT, service tokens e revogação",
+    "priority": "P0",
+    "type": "integration",
+    "fun": "FUN-113, FUN-114, FUN-115",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-041": {
+    "title": "Serviços de domínio e projeções: eventos, cache de permissão e invalidação",
+    "priority": "P0",
+    "type": "integration",
+    "fun": "—",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-042": {
+    "title": "Integrações externas com provedores mockados (Slack, Google, GitHub, Microsoft, Calendar, MCP)",
+    "priority": "P1",
+    "type": "integration",
+    "fun": "FUN-125, FUN-126, FUN-127, FUN-128…",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-043": {
+    "title": "Onboarding: criar workspace, convidar membro e guest, papéis e switcher",
+    "priority": "P0",
+    "type": "e2e",
+    "fun": "FUN-001, FUN-002, FUN-003, FUN-004…",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-044": {
+    "title": "Criar página/subpágina, inserir blocos via slash, formatar e navegar por breadcrumb/TOC",
+    "priority": "P0",
+    "type": "e2e",
+    "fun": "FUN-010, FUN-011, FUN-016, FUN-017…",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-045": {
+    "title": "Manipulação de blocos: seleção, arraste, duplicar, transformar, colunas, synced block e tabela simples",
+    "priority": "P1",
+    "type": "e2e",
+    "fun": "FUN-024, FUN-025, FUN-026, FUN-027…",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-046": {
+    "title": "Metadados de página, bloqueio, duplicação, movimentação e lixeira/restauração",
+    "priority": "P0",
+    "type": "e2e",
+    "fun": "FUN-008, FUN-012, FUN-013, FUN-014…",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-047": {
+    "title": "Criar database inline/full-page, data sources, propriedades, registros, templates e sub-itens",
+    "priority": "P0",
+    "type": "e2e",
+    "fun": "FUN-034, FUN-035, FUN-036, FUN-037…",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-048": {
+    "title": "Relation, rollup e fórmula em database com travessia de relação",
+    "priority": "P0",
+    "type": "e2e",
+    "fun": "FUN-039, FUN-040, FUN-041, FUN-058…",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-049": {
+    "title": "Views: table, board, gallery, list, calendar, timeline, chart, map, dashboard e form",
+    "priority": "P1",
+    "type": "e2e",
+    "fun": "FUN-048, FUN-049, FUN-050, FUN-051…",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-050": {
+    "title": "Filtros, sorts, agrupamento, cálculos e linked databases",
+    "priority": "P1",
+    "type": "e2e",
+    "fun": "FUN-045, FUN-046, FUN-047, FUN-072",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-051": {
+    "title": "Compartilhamento: usuário, grupo, teamspace, link público e publicação de Site",
+    "priority": "P0",
+    "type": "e2e",
+    "fun": "FUN-075, FUN-076, FUN-077, FUN-079…",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-052": {
+    "title": "Colaboração em tempo real, presença, sugestões, comentários e edição offline",
+    "priority": "P0",
+    "type": "e2e",
+    "fun": "FUN-065, FUN-066, FUN-067, FUN-068…",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-053": {
+    "title": "Busca global, escopos, filtros, recentes e Command Search",
+    "priority": "P1",
+    "type": "e2e",
+    "fun": "FUN-033, FUN-073, FUN-074",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-054": {
+    "title": "Importação e exportação de formatos e round-trip de workspace",
+    "priority": "P1",
+    "type": "e2e",
+    "fun": "FUN-096, FUN-097",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-055": {
+    "title": "Histórico de versões, diff, restauração e lixeira/archived",
+    "priority": "P1",
+    "type": "e2e",
+    "fun": "FUN-008, FUN-032",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-056": {
+    "title": "Templates de página/database e Marketplace",
+    "priority": "P2",
+    "type": "e2e",
+    "fun": "FUN-042, FUN-098",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-057": {
+    "title": "Notificações, inbox, follows e lembretes",
+    "priority": "P1",
+    "type": "e2e",
+    "fun": "FUN-006, FUN-069, FUN-092",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-058": {
+    "title": "Automações, botões e formulários ponta a ponta",
+    "priority": "P1",
+    "type": "e2e",
+    "fun": "FUN-057, FUN-090, FUN-091",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-059": {
+    "title": "IA: escrita, chat/Q&A com citações, autofill e conectores (provedor mockado)",
+    "priority": "P1",
+    "type": "e2e",
+    "fun": "FUN-099, FUN-100, FUN-101, FUN-102…",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-060": {
+    "title": "Custom Agents, skills, Notion MCP, External Agents e controles de créditos",
+    "priority": "P1",
+    "type": "e2e",
+    "fun": "FUN-104, FUN-105, FUN-107, FUN-108…",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-061": {
+    "title": "Notetaker e Meeting Notes com consentimento, transcrição mockada e permissões",
+    "priority": "P2",
+    "type": "e2e",
+    "fun": "FUN-103, FUN-087, FUN-094",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-062": {
+    "title": "Enterprise admin: SSO/SAML, SCIM, domínio, audit log, retenção e legal hold",
+    "priority": "P1",
+    "type": "e2e",
+    "fun": "FUN-082, FUN-083, FUN-084, FUN-085…",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-063": {
+    "title": "Developer platform: API REST, OAuth, webhooks, upload, Markdown v2 e Views API",
+    "priority": "P1",
+    "type": "e2e",
+    "fun": "FUN-111, FUN-112, FUN-113, FUN-114…",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-064": {
+    "title": "Workers, Custom Blocks, CLI/SDK e sandbox de extensibilidade",
+    "priority": "P2",
+    "type": "e2e",
+    "fun": "FUN-121, FUN-122, FUN-124",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-065": {
+    "title": "Notion Calendar, Web Clipper, integrações e deep links",
+    "priority": "P2",
+    "type": "e2e",
+    "fun": "FUN-093, FUN-094, FUN-125, FUN-126…",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-066": {
+    "title": "Cross-platform: web/desktop/mobile, offline, localização, acessibilidade e troca de conta",
+    "priority": "P1",
+    "type": "e2e",
+    "fun": "FUN-007, FUN-033, FUN-070, FUN-130…",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-067": {
+    "title": "Design tokens, temas claro/escuro/alto contraste e contraste",
+    "priority": "P0",
+    "type": "visual-regression",
+    "fun": "—",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-068": {
+    "title": "Baseline visual dos componentes de formulário e ações (36 componentes)",
+    "priority": "P1",
+    "type": "visual-regression",
+    "fun": "—",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-069": {
+    "title": "Overlays e menus: layout, foco preso e estados de erro",
+    "priority": "P1",
+    "type": "visual-regression",
+    "fun": "—",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-070": {
+    "title": "Views de database: baseline desktop de table/board/gallery/list/calendar/timeline",
+    "priority": "P1",
+    "type": "visual-regression",
+    "fun": "FUN-048, FUN-049, FUN-050, FUN-051…",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-071": {
+    "title": "Shell, sidebar, topbar, editor de página/blocos e navegação",
+    "priority": "P0",
+    "type": "visual-regression",
+    "fun": "FUN-010, FUN-011, FUN-019",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-072": {
+    "title": "Matriz de 16 estados de UI e feedback de interação",
+    "priority": "P1",
+    "type": "visual-regression",
+    "fun": "—",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-073": {
+    "title": "Responsividade: breakpoints 0/480/768/1024/1280/1536 e adaptação mobile",
+    "priority": "P1",
+    "type": "visual-regression",
+    "fun": "FUN-130, FUN-132",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-074": {
+    "title": "Acessibilidade visual e de interação: foco, contraste, teclado, alvos e movimento",
+    "priority": "P0",
+    "type": "visual-regression",
+    "fun": "FUN-136, FUN-135",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-075": {
+    "title": "Interações do editor: slash menu, toolbar, seleção, drag handles e redimensionamento",
+    "priority": "P1",
+    "type": "visual-regression",
+    "fun": "FUN-016, FUN-017, FUN-024, FUN-031",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-076": {
+    "title": "Estados de página/rota: login, onboarding, home/inbox, settings, permissões, templates, IA, admin, lixeira e apresentação",
+    "priority": "P1",
+    "type": "visual-regression",
+    "fun": "FUN-006, FUN-033, FUN-073, FUN-077…",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-077": {
+    "title": "Navegação: sidebar, breadcrumbs, deep links, history, command palette e atalhos",
+    "priority": "P2",
+    "type": "visual-regression",
+    "fun": "FUN-011, FUN-033, FUN-073, FUN-134…",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-078": {
+    "title": "Auditoria de identidade visual própria e ausência de ativos proprietários",
+    "priority": "P0",
+    "type": "visual-regression",
+    "fun": "FUN-130, FUN-136",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-079": {
+    "title": "Web Vitals desktop em rotas principais",
+    "priority": "P0",
+    "type": "performance",
+    "fun": "—",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-080": {
+    "title": "Web Vitals mobile (4G, mid-tier)",
+    "priority": "P1",
+    "type": "performance",
+    "fun": "—",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-081": {
+    "title": "Interação do editor: digitação, scroll, slash menu e renderização de página longa",
+    "priority": "P0",
+    "type": "performance",
+    "fun": "—",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-082": {
+    "title": "Save latency, autosave e durabilidade sob falha/failover",
+    "priority": "P0",
+    "type": "performance",
+    "fun": "—",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-083": {
+    "title": "Latência e erro de leitura/escrita/listagem da API sob carga",
+    "priority": "P0",
+    "type": "performance",
+    "fun": "—",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-084": {
+    "title": "Queries de database em volume: filtros, sorts, grouping, paginação e limites",
+    "priority": "P0",
+    "type": "performance",
+    "fun": "—",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-085": {
+    "title": "Relations, rollups e fórmulas em views e em lote",
+    "priority": "P1",
+    "type": "performance",
+    "fun": "—",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-086": {
+    "title": "Busca: latência, Command Search e frescor do índice",
+    "priority": "P1",
+    "type": "performance",
+    "fun": "—",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-087": {
+    "title": "Colaboração em tempo real: propagação, convergência e sala quente",
+    "priority": "P0",
+    "type": "performance",
+    "fun": "—",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-088": {
+    "title": "Presença, reconexão, fila offline e storm de 10k clientes",
+    "priority": "P1",
+    "type": "performance",
+    "fun": "—",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-089": {
+    "title": "Upload e download de arquivos: direto, multi-part e CDN",
+    "priority": "P1",
+    "type": "performance",
+    "fun": "—",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-090": {
+    "title": "Importação, exportação e operações em lote",
+    "priority": "P1",
+    "type": "performance",
+    "fun": "—",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-091": {
+    "title": "Notificações e webhooks: latência, retries e sucesso em 24 h",
+    "priority": "P1",
+    "type": "performance",
+    "fun": "—",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-092": {
+    "title": "Operações de IA e automações: overhead, streaming e isolamento de falha",
+    "priority": "P1",
+    "type": "performance",
+    "fun": "—",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-093": {
+    "title": "Rate limits, 429/529, Retry-After e fairness entre tenants",
+    "priority": "P0",
+    "type": "performance",
+    "fun": "—",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-094": {
+    "title": "Envelope de recursos: CPU, memória, GC, rede, IOPS, pools e cache",
+    "priority": "P1",
+    "type": "performance",
+    "fun": "—",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-095": {
+    "title": "Escalabilidade horizontal, spike e autoscaling",
+    "priority": "P1",
+    "type": "performance",
+    "fun": "—",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-096": {
+    "title": "Soak 24 h, stress/backpressure, recuperação de DR e plano de capacidade",
+    "priority": "P1",
+    "type": "performance",
+    "fun": "—",
+    "status": "NOT VERIFIED",
+    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+  },
+  "VFY-TC-097": {
+    "title": "Política de senha, registro, MFA, sessão e recuperação de conta",
+    "priority": "P0",
+    "type": "security",
+    "fun": "—",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-098": {
+    "title": "Credential stuffing, brute force, rate limits e anti-enumeração",
+    "priority": "P0",
+    "type": "security",
+    "fun": "—",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-099": {
+    "title": "SSO/SAML, OIDC, SCIM, domínio e recuperação de admin (break-glass)",
+    "priority": "P1",
+    "type": "security",
+    "fun": "FUN-084, FUN-085, FUN-089",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-100": {
+    "title": "RBAC de workspace, teamspaces, níveis de conteúdo, herança e precedência",
+    "priority": "P0",
+    "type": "security",
+    "fun": "FUN-005, FUN-004, FUN-075, FUN-076…",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-101": {
+    "title": "Guests, public links, Sites e publicação: exposição controlada",
+    "priority": "P0",
+    "type": "security",
+    "fun": "FUN-003, FUN-078, FUN-077",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-102": {
+    "title": "IDOR/BOLA/BFLA e capabilities: varredura de endpoints e recursos",
+    "priority": "P0",
+    "type": "security",
+    "fun": "FUN-081, FUN-115",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-103": {
+    "title": "Isolamento multi-tenant CT-01..CT-14 e canary scan",
+    "priority": "P0",
+    "type": "security",
+    "fun": "—",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-104": {
+    "title": "Uploads e arquivos: validação, malware, path traversal, URL assinada e XSS de arquivo",
+    "priority": "P0",
+    "type": "security",
+    "fun": "FUN-028, FUN-117",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-105": {
+    "title": "XSS, CSP, CSRF, clickjacking e sanitização de HTML/Markdown",
+    "priority": "P0",
+    "type": "security",
+    "fun": "—",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-106": {
+    "title": "SSRF, open redirect, injeção, deserialização e sandbox de fórmulas",
+    "priority": "P0",
+    "type": "security",
+    "fun": "FUN-029, FUN-041, FUN-122",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-107": {
+    "title": "API: autenticação, schema, idempotência, mass assignment, CORS e rate limits",
+    "priority": "P0",
+    "type": "security",
+    "fun": "FUN-111, FUN-112, FUN-113, FUN-115",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-108": {
+    "title": "OAuth 2.1/PKCE, consentimento, redirect, refresh e service tokens",
+    "priority": "P0",
+    "type": "security",
+    "fun": "FUN-114, FUN-115",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-109": {
+    "title": "Webhooks: HMAC, replay, SSRF, retries/DLQ e segurança de payload",
+    "priority": "P1",
+    "type": "security",
+    "fun": "FUN-116",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-110": {
+    "title": "Realtime: autorização por operação, revogação, CSWSH, flood e offline replay",
+    "priority": "P0",
+    "type": "security",
+    "fun": "FUN-065, FUN-066, FUN-071, FUN-072",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-111": {
+    "title": "IA: prompt injection direta/indireta e permission-aware retrieval",
+    "priority": "P0",
+    "type": "security",
+    "fun": "FUN-100, FUN-101, FUN-104, FUN-106…",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-112": {
+    "title": "Agentes: grants explícitos, confirmação humana, créditos, DLP e saída de IA",
+    "priority": "P1",
+    "type": "security",
+    "fun": "FUN-104, FUN-105, FUN-108, FUN-109…",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-113": {
+    "title": "Workers, Custom Blocks e supply chain: isolamento, segredos e integridade de build",
+    "priority": "P1",
+    "type": "security",
+    "fun": "FUN-121, FUN-122, FUN-124",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-114": {
+    "title": "Auditoria, legal hold, residência de dados, KMS, DPO/LGPD e resposta a incidentes",
+    "priority": "P1",
+    "type": "security",
+    "fun": "FUN-082, FUN-086, FUN-087, FUN-088…",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-115": {
+    "title": "Edição offline, fila persistente e reconexão sem perda/duplicidade",
+    "priority": "P0",
+    "type": "reliability",
+    "fun": "FUN-070, FUN-071",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-116": {
+    "title": "Queda de conexão durante edição, presença e sessão colaborativa",
+    "priority": "P0",
+    "type": "reliability",
+    "fun": "FUN-065, FUN-066, FUN-071, FUN-063",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-117": {
+    "title": "Degradação graciosa com subsistemas não críticos fora",
+    "priority": "P1",
+    "type": "reliability",
+    "fun": "FUN-052, FUN-069, FUN-073, FUN-099…",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-118": {
+    "title": "Timeouts, retries, circuit breaker, backpressure e Retry-After",
+    "priority": "P1",
+    "type": "reliability",
+    "fun": "—",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-119": {
+    "title": "Backup, PITR e restauração de amostra com verificação de integridade",
+    "priority": "P0",
+    "type": "reliability",
+    "fun": "FUN-008, FUN-032",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-120": {
+    "title": "Failover e failback regional, fencing e split-brain",
+    "priority": "P0",
+    "type": "reliability",
+    "fun": "—",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-121": {
+    "title": "Filas, DLQ, poison messages e reentrega de webhooks/notificações",
+    "priority": "P1",
+    "type": "reliability",
+    "fun": "FUN-090, FUN-116",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-122": {
+    "title": "Caos multi-falha e recuperação de desastre combinada",
+    "priority": "P1",
+    "type": "reliability",
+    "fun": "—",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-123": {
+    "title": "Noisy neighbor: quotas, rate limits e isolamento de pool entre tenants",
+    "priority": "P1",
+    "type": "reliability",
+    "fun": "FUN-009, FUN-090",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-124": {
+    "title": "Durabilidade de edições confirmadas em falhas e restauração transacional",
+    "priority": "P0",
+    "type": "reliability",
+    "fun": "FUN-071",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-125": {
+    "title": "Exclusão, retenção, restauração e legal hold sob falha de job",
+    "priority": "P1",
+    "type": "reliability",
+    "fun": "FUN-008, FUN-032, FUN-086, FUN-087",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-126": {
+    "title": "Observabilidade, alertas de burn rate, redaction e integridade de auditoria",
+    "priority": "P1",
+    "type": "reliability",
+    "fun": "—",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-127": {
+    "title": "Schema, chaves, RLS e integridade referencial entre tenants e entidades",
+    "priority": "P0",
+    "type": "data-integrity",
+    "fun": "—",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-128": {
+    "title": "Ordenação fracionária, árvore de blocos, lixeira e restauração com IDs preservados",
+    "priority": "P0",
+    "type": "data-integrity",
+    "fun": "—",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-129": {
+    "title": "Containers, synced blocks, tabela simples e relação página↔bloco child_page",
+    "priority": "P1",
+    "type": "data-integrity",
+    "fun": "FUN-024, FUN-025, FUN-026, FUN-027",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-130": {
+    "title": "File objects: deduplicação, ciclo de vida, retenção e integridade de blob",
+    "priority": "P1",
+    "type": "data-integrity",
+    "fun": "—",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-131": {
+    "title": "Propriedades dinâmicas, relations, rollups e fórmulas: consistência e recálculo",
+    "priority": "P0",
+    "type": "data-integrity",
+    "fun": "FUN-039, FUN-040, FUN-041, FUN-064",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-132": {
+    "title": "Tradução de queries, índices, planos e limites de paginação/resultados",
+    "priority": "P0",
+    "type": "data-integrity",
+    "fun": "FUN-045, FUN-046, FUN-047",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-133": {
+    "title": "Transações, idempotência, sagas e outbox: consistência em falhas",
+    "priority": "P0",
+    "type": "data-integrity",
+    "fun": "—",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-134": {
+    "title": "Versionamento, histórico, snapshots, retenção e restauração",
+    "priority": "P1",
+    "type": "data-integrity",
+    "fun": "FUN-032",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-135": {
+    "title": "Busca e projeções: ACL, frescor, retomada e consistência eventual",
+    "priority": "P1",
+    "type": "data-integrity",
+    "fun": "FUN-073, FUN-074",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-136": {
+    "title": "Backup/PITR, migração de schema, import/export e consistência entre réplicas",
+    "priority": "P1",
+    "type": "data-integrity",
+    "fun": "—",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-137": {
+    "title": "Edição concorrente no mesmo bloco: convergência e ordem de operações",
+    "priority": "P0",
+    "type": "collaboration",
+    "fun": "FUN-065, FUN-071",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-138": {
+    "title": "Múltiplos editores, presença e cursores com 25 clientes simultâneos",
+    "priority": "P0",
+    "type": "collaboration",
+    "fun": "FUN-065, FUN-066, FUN-072",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-139": {
+    "title": "Edições concorrentes em database: células, propriedades e estrutura",
+    "priority": "P0",
+    "type": "collaboration",
+    "fun": "FUN-072, FUN-039, FUN-045",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-140": {
+    "title": "Operações offline fora de ordem, conflitos e reconciliação",
+    "priority": "P1",
+    "type": "collaboration",
+    "fun": "FUN-070, FUN-071",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-141": {
+    "title": "Revogação de permissão em sessão ativa: kick, denies e leitura pós-revogação",
+    "priority": "P0",
+    "type": "collaboration",
+    "fun": "FUN-075, FUN-076, FUN-078",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-142": {
+    "title": "Sugestões concorrentes e aceite/rejeição por múltiplos revisores",
+    "priority": "P1",
+    "type": "collaboration",
+    "fun": "FUN-068, FUN-065",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-143": {
+    "title": "Comentários, threads e reações em tempo real com concorrência",
+    "priority": "P1",
+    "type": "collaboration",
+    "fun": "FUN-067, FUN-006",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-144": {
+    "title": "Sincronização entre clientes web, desktop e mobile com o mesmo workspace",
+    "priority": "P1",
+    "type": "collaboration",
+    "fun": "FUN-070, FUN-071, FUN-072, FUN-130…",
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+  },
+  "VFY-TC-145": {
+    "title": "Validação do artefato OpenAPI 3.1 e cobertura de operações",
+    "priority": "P0",
+    "type": "conformance",
+    "fun": "—",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-146": {
+    "title": "Objetos e operações da API pública: mapeamento e subconjunto compatível",
+    "priority": "P1",
+    "type": "conformance",
+    "fun": "FUN-111, FUN-036, FUN-037, FUN-038…",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-147": {
+    "title": "Paginação por cursor, limites de page_size e erros de cursor",
+    "priority": "P1",
+    "type": "conformance",
+    "fun": "FUN-111",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-148": {
+    "title": "Filters, sorts e query de data source: AST, operadores e limite de 10.000",
+    "priority": "P1",
+    "type": "conformance",
+    "fun": "FUN-045, FUN-046",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-149": {
+    "title": "Catálogo de erros, RFC 9457, status HTTP e request_id",
+    "priority": "P1",
+    "type": "conformance",
+    "fun": "—",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-150": {
+    "title": "Idempotência, ETag/If-Match, 412/428 e concorrência otimista",
+    "priority": "P0",
+    "type": "conformance",
+    "fun": "FUN-111, FUN-036, FUN-039",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-151": {
+    "title": "Matriz de autenticação, escopos, capabilities e tenant da API",
+    "priority": "P0",
+    "type": "conformance",
+    "fun": "FUN-081, FUN-111, FUN-113, FUN-115",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-152": {
+    "title": "OAuth público: authorize/token/introspect/revoke e compatibilidade",
+    "priority": "P1",
+    "type": "conformance",
+    "fun": "FUN-114",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-153": {
+    "title": "Webhooks API: assinaturas, envelopes, eventos, verificação e replay",
+    "priority": "P1",
+    "type": "conformance",
+    "fun": "FUN-116",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-154": {
+    "title": "Realtime API: WebSocket/SSE, canais, resume, presença e reconexão",
+    "priority": "P1",
+    "type": "conformance",
+    "fun": "FUN-065, FUN-066, FUN-071, FUN-072",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-155": {
+    "title": "Versionamento da API: 2025-09-03, 2026-03-11, 2026-12-01 e headers inválidos",
+    "priority": "P1",
+    "type": "conformance",
+    "fun": "FUN-112",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  },
+  "VFY-TC-156": {
+    "title": "Markdown v2, Files API, Views API, jobs assíncronos e SDK/CLI",
+    "priority": "P1",
+    "type": "conformance",
+    "fun": "FUN-117, FUN-118, FUN-119, FUN-120…",
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+  }
+}

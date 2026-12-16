@@ -174,6 +174,10 @@ export function shouldRetry(attempt: number, policy: RetryPolicy = DEFAULT_RETRY
   return attempt < policy.maxAttempts;
 }
 
-export function nextAttemptAt(attempt: number, from: Date = new Date(), policy: RetryPolicy = DEFAULT_RETRY_POLICY): string {
+export function nextAttemptAt(
+  attempt: number,
+  from: Date = new Date(),
+  policy: RetryPolicy = DEFAULT_RETRY_POLICY,
+): string {
   return new Date(from.getTime() + retryDelayMs(attempt, policy)).toISOString();
 }

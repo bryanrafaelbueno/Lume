@@ -1,0 +1,15 @@
+FROM node:22-alpine AS base
+RUN corepack enable && apk add --no-cache curl
+WORKDIR /app
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
+COPY packages ./packages
+COPY apps/server/package.json ./apps/server/package.json
+COPY apps/server/src ./apps/server/src
+COPY apps/server/tsconfig.json ./apps/server/tsconfig.json
+COPY infra ./infra
+COPY api ./api
+RUN pnpm install --frozen-lockfile --allow-build=esbuild
+ENV NODE_ENV=production PORT=8787 HOST=0.0.0.0
+EXPOSE 8787
+HEALTHCHECK --interval=15s --timeout=5s CMD curl -fsS http://localhost:8787/healthz || exit 1
+CMD ["sh", "-c", "cd apps/server && ../../node_modules/.bin/tsx src/db/migrate-cli.ts && ../../node_modules/.bin/tsx src/index.ts"]

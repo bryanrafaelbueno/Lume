@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { buildApp, type BuiltApp } from "../src/app";
+import { type BuiltApp, buildApp } from "../src/app";
 
 interface Session {
   cookie: string;
@@ -10,7 +10,11 @@ interface Session {
 let built: BuiltApp;
 
 async function register(email: string, name: string, password = "SenhaForte123"): Promise<Session> {
-  const response = await built.app.inject({ method: "POST", url: "/api/auth/register", payload: { email, name, password } });
+  const response = await built.app.inject({
+    method: "POST",
+    url: "/api/auth/register",
+    payload: { email, name, password },
+  });
   expect(response.statusCode, response.body).toBe(201);
   const body = response.json() as { csrfToken: string; user: { id: string } };
   const setCookie = response.headers["set-cookie"];
@@ -23,7 +27,12 @@ function authHeaders(session: Session, extra: Record<string, string> = {}): Reco
 }
 
 async function createWorkspace(session: Session, name = "Workspace Teste") {
-  const response = await built.app.inject({ method: "POST", url: "/api/workspaces", headers: authHeaders(session), payload: { name } });
+  const response = await built.app.inject({
+    method: "POST",
+    url: "/api/workspaces",
+    headers: authHeaders(session),
+    payload: { name },
+  });
   expect(response.statusCode, response.body).toBe(201);
   return (response.json() as { workspace: { id: string; slug: string } }).workspace;
 }
@@ -37,20 +46,37 @@ afterAll(async () => {
 
 describe("API — autenticação, workspace, convites e isolamento (VFY-TC-024, 043, 100, 103)", () => {
   it("registra, cria workspace, lista e aplica política de senha e CSRF", async () => {
-    const weak = await built.app.inject({ method: "POST", url: "/api/auth/register", payload: { email: "weak@example.com", name: "W", password: "123" } });
+    const weak = await built.app.inject({
+      method: "POST",
+      url: "/api/auth/register",
+      payload: { email: "weak@example.com", name: "W", password: "123" },
+    });
     expect(weak.statusCode).toBe(400);
     const owner = await register("owner@example.com", "Owner");
     const workspace = await createWorkspace(owner);
     expect(workspace.slug).toBe("workspace-teste");
-    const list = await built.app.inject({ method: "GET", url: "/api/workspaces", headers: { cookie: owner.cookie } });
+    const list = await built.app.inject({
+      method: "GET",
+      url: "/api/workspaces",
+      headers: { cookie: owner.cookie },
+    });
     expect(list.statusCode).toBe(200);
     expect((list.json() as { workspaces: unknown[] }).workspaces).toHaveLength(1);
     // CSRF missing on mutation with session cookie.
-    const noCsrf = await built.app.inject({ method: "POST", url: "/api/workspaces", headers: { cookie: owner.cookie }, payload: { name: "Sem CSRF" } });
+    const noCsrf = await built.app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      headers: { cookie: owner.cookie },
+      payload: { name: "Sem CSRF" },
+    });
     expect(noCsrf.statusCode).toBe(403);
     expect((noCsrf.json() as { code: string }).code).toBe("csrf_invalid");
     // Wrong password returns 401 generic message.
-    const badLogin = await built.app.inject({ method: "POST", url: "/api/auth/login", payload: { email: "owner@example.com", password: "Errada12345" } });
+    const badLogin = await built.app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { email: "owner@example.com", password: "Errada12345" },
+    });
     expect(badLogin.statusCode).toBe(401);
     expect((badLogin.json() as { detail: string }).detail).toBe("Credenciais inválidas");
   });
@@ -60,33 +86,74 @@ describe("API — autenticação, workspace, convites e isolamento (VFY-TC-024, 
     const workspace = await createWorkspace(owner, "Workspace Convites");
     const member = await register("member@example.com", "Member");
     const guest = await register("guest@example.com", "Guest");
-    const page = await built.app.inject({ method: "POST", url: `/api/workspaces/${workspace.id}/pages`, headers: authHeaders(owner), payload: { title: "Página secreta" } });
+    const page = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/pages`,
+      headers: authHeaders(owner),
+      payload: { title: "Página secreta" },
+    });
     expect(page.statusCode, page.body).toBe(201);
     const pageId = (page.json() as { page: { id: string } }).page.id;
 
-    const inviteMember = await built.app.inject({ method: "POST", url: `/api/workspaces/${workspace.id}/invitations`, headers: authHeaders(owner), payload: { email: "member@example.com", role: "member" } });
+    const inviteMember = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/invitations`,
+      headers: authHeaders(owner),
+      payload: { email: "member@example.com", role: "member" },
+    });
     expect(inviteMember.statusCode, inviteMember.body).toBe(201);
     const memberToken = (inviteMember.json() as { inviteToken: string }).inviteToken;
-    const acceptMember = await built.app.inject({ method: "POST", url: `/api/invitations/${memberToken}/accept`, headers: authHeaders(member) });
+    const acceptMember = await built.app.inject({
+      method: "POST",
+      url: `/api/invitations/${memberToken}/accept`,
+      headers: authHeaders(member),
+    });
     expect(acceptMember.statusCode, acceptMember.body).toBe(200);
 
-    const inviteGuest = await built.app.inject({ method: "POST", url: `/api/workspaces/${workspace.id}/invitations`, headers: authHeaders(owner), payload: { email: "guest@example.com", role: "guest", pageId, level: "view" } });
+    const inviteGuest = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/invitations`,
+      headers: authHeaders(owner),
+      payload: { email: "guest@example.com", role: "guest", pageId, level: "view" },
+    });
     expect(inviteGuest.statusCode, inviteGuest.body).toBe(201);
     const guestToken = (inviteGuest.json() as { inviteToken: string }).inviteToken;
-    const acceptGuest = await built.app.inject({ method: "POST", url: `/api/invitations/${guestToken}/accept`, headers: authHeaders(guest) });
+    const acceptGuest = await built.app.inject({
+      method: "POST",
+      url: `/api/invitations/${guestToken}/accept`,
+      headers: authHeaders(guest),
+    });
     expect(acceptGuest.statusCode, acceptGuest.body).toBe(200);
 
-    const guestPage = await built.app.inject({ method: "GET", url: `/api/pages/${pageId}`, headers: { cookie: guest.cookie } });
+    const guestPage = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageId}`,
+      headers: { cookie: guest.cookie },
+    });
     expect(guestPage.statusCode, guestPage.body).toBe(200);
     expect((guestPage.json() as { page: { accessLevel: string } }).page.accessLevel).toBe("view");
     // Guest only lists the page explicitly shared and cannot edit or create pages.
-    const listing = await built.app.inject({ method: "GET", url: `/api/workspaces/${workspace.id}/pages`, headers: { cookie: guest.cookie } });
+    const listing = await built.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspace.id}/pages`,
+      headers: { cookie: guest.cookie },
+    });
     expect(listing.statusCode).toBe(200);
     const listedPages = (listing.json() as { pages: Array<{ id: string }> }).pages;
     expect(listedPages.map((p) => p.id)).toEqual([pageId]);
-    const edit = await built.app.inject({ method: "PATCH", url: `/api/pages/${pageId}`, headers: authHeaders(guest), payload: { title: "Hack" } });
+    const edit = await built.app.inject({
+      method: "PATCH",
+      url: `/api/pages/${pageId}`,
+      headers: authHeaders(guest),
+      payload: { title: "Hack" },
+    });
     expect(edit.statusCode).toBe(403);
-    const guestPageCreation = await built.app.inject({ method: "POST", url: `/api/workspaces/${workspace.id}/pages`, headers: authHeaders(guest), payload: { title: "Nova" } });
+    const guestPageCreation = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/pages`,
+      headers: authHeaders(guest),
+      payload: { title: "Nova" },
+    });
     expect(guestPageCreation.statusCode).toBe(403);
   });
 
@@ -95,19 +162,45 @@ describe("API — autenticação, workspace, convites e isolamento (VFY-TC-024, 
     const ownerB = await register("ownerB@example.com", "Owner B");
     const wsA = await createWorkspace(ownerA, "Tenant A");
     const wsB = await createWorkspace(ownerB, "Tenant B");
-    const pageA = await built.app.inject({ method: "POST", url: `/api/workspaces/${wsA.id}/pages`, headers: authHeaders(ownerA), payload: { title: "Privada A" } });
+    const pageA = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${wsA.id}/pages`,
+      headers: authHeaders(ownerA),
+      payload: { title: "Privada A" },
+    });
     const pageAId = (pageA.json() as { page: { id: string } }).page.id;
-    const leak = await built.app.inject({ method: "GET", url: `/api/pages/${pageAId}`, headers: { cookie: ownerB.cookie } });
+    const leak = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageAId}`,
+      headers: { cookie: ownerB.cookie },
+    });
     expect(leak.statusCode).toBe(404);
-    const list = await built.app.inject({ method: "GET", url: `/api/workspaces/${wsA.id}/pages`, headers: { cookie: ownerB.cookie } });
+    const list = await built.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${wsA.id}/pages`,
+      headers: { cookie: ownerB.cookie },
+    });
     expect(list.statusCode).toBe(404);
-    const ws = await built.app.inject({ method: "GET", url: `/api/workspaces/${wsB.id}`, headers: { cookie: ownerB.cookie } });
+    const ws = await built.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${wsB.id}`,
+      headers: { cookie: ownerB.cookie },
+    });
     expect(ws.statusCode).toBe(200);
     // Token issued by A cannot read B.
-    const tokenRes = await built.app.inject({ method: "POST", url: "/api/tokens", headers: authHeaders(ownerA), payload: { name: "t", workspaceId: wsA.id, capabilities: ["read_content"] } });
+    const tokenRes = await built.app.inject({
+      method: "POST",
+      url: "/api/tokens",
+      headers: authHeaders(ownerA),
+      payload: { name: "t", workspaceId: wsA.id, capabilities: ["read_content"] },
+    });
     expect(tokenRes.statusCode, tokenRes.body).toBe(201);
     const token = (tokenRes.json() as { token: string }).token;
-    const cross = await built.app.inject({ method: "GET", url: `/api/workspaces/${wsB.id}/pages`, headers: { authorization: `Bearer ${token}` } });
+    const cross = await built.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${wsB.id}/pages`,
+      headers: { authorization: `Bearer ${token}` },
+    });
     expect(cross.statusCode).toBe(404);
   });
 });
@@ -120,35 +213,86 @@ describe("API — páginas, blocos, versões, lixeira e compartilhamento (VFY-TC
   beforeAll(async () => {
     session = await register("pages@example.com", "Pages User");
     workspaceId = (await createWorkspace(session, "Workspace Páginas")).id;
-    const page = await built.app.inject({ method: "POST", url: `/api/workspaces/${workspaceId}/pages`, headers: authHeaders(session), payload: { title: "Minha página", icon: "📄", text: "Olá mundo" } });
+    const page = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/pages`,
+      headers: authHeaders(session),
+      payload: { title: "Minha página", icon: "📄", text: "Olá mundo" },
+    });
     expect(page.statusCode, page.body).toBe(201);
     pageId = (page.json() as { page: { id: string } }).page.id;
   });
 
   it("lê página, cria/edita/move/reordena blocos e valida conteúdo", async () => {
-    const read = await built.app.inject({ method: "GET", url: `/api/pages/${pageId}`, headers: { cookie: session.cookie } });
+    const read = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageId}`,
+      headers: { cookie: session.cookie },
+    });
     expect(read.statusCode, read.body).toBe(200);
-    const body = read.json() as { page: { title: string; accessLevel: string; breadcrumbs: unknown[] }; blocks: Array<{ id: string; type: string }> };
+    const body = read.json() as {
+      page: { title: string; accessLevel: string; breadcrumbs: unknown[] };
+      blocks: Array<{ id: string; type: string }>;
+    };
     expect(body.page.accessLevel).toBe("full");
     expect(body.blocks[0]?.type).toBe("paragraph");
 
-    const heading = await built.app.inject({ method: "POST", url: `/api/pages/${pageId}/blocks`, headers: authHeaders(session), payload: { type: "heading_2", richText: [{ text: "Seção" }] } });
+    const heading = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/blocks`,
+      headers: authHeaders(session),
+      payload: { type: "heading_2", richText: [{ text: "Seção" }] },
+    });
     expect(heading.statusCode, heading.body).toBe(201);
     const headingId = (heading.json() as { block: { id: string } }).block.id;
-    const todo = await built.app.inject({ method: "POST", url: `/api/pages/${pageId}/blocks`, headers: authHeaders(session), payload: { type: "to_do", text: "Fazer", afterBlockId: body.blocks[0]!.id } });
+    const todo = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/blocks`,
+      headers: authHeaders(session),
+      payload: { type: "to_do", text: "Fazer", afterBlockId: body.blocks[0]!.id },
+    });
     expect(todo.statusCode, todo.body).toBe(201);
     const todoId = (todo.json() as { block: { id: string } }).block.id;
-    const bad = await built.app.inject({ method: "POST", url: `/api/pages/${pageId}/blocks`, headers: authHeaders(session), payload: { type: "image", content: { url: "javascript:alert(1)" } } });
+    const bad = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/blocks`,
+      headers: authHeaders(session),
+      payload: { type: "image", content: { url: "javascript:alert(1)" } },
+    });
     expect(bad.statusCode).toBe(400);
-    const patch = await built.app.inject({ method: "PATCH", url: `/api/blocks/${todoId}`, headers: authHeaders(session), payload: { content: { checked: true } } });
+    const patch = await built.app.inject({
+      method: "PATCH",
+      url: `/api/blocks/${todoId}`,
+      headers: authHeaders(session),
+      payload: { content: { checked: true } },
+    });
     expect(patch.statusCode, patch.body).toBe(200);
-    const turned = await built.app.inject({ method: "POST", url: `/api/blocks/${headingId}/turn-into`, headers: authHeaders(session), payload: { type: "heading_1" } });
+    const turned = await built.app.inject({
+      method: "POST",
+      url: `/api/blocks/${headingId}/turn-into`,
+      headers: authHeaders(session),
+      payload: { type: "heading_1" },
+    });
     expect(turned.statusCode).toBe(200);
-    const reorder = await built.app.inject({ method: "POST", url: `/api/pages/${pageId}/blocks/reorder`, headers: authHeaders(session), payload: { orderedIds: [todoId, headingId] } });
+    const reorder = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/blocks/reorder`,
+      headers: authHeaders(session),
+      payload: { orderedIds: [todoId, headingId] },
+    });
     expect(reorder.statusCode).toBe(200);
-    const synced = await built.app.inject({ method: "POST", url: `/api/pages/${pageId}/blocks`, headers: authHeaders(session), payload: { type: "synced_block", syncedFromBlockId: todoId } });
+    const synced = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/blocks`,
+      headers: authHeaders(session),
+      payload: { type: "synced_block", syncedFromBlockId: todoId },
+    });
     expect(synced.statusCode, synced.body).toBe(201);
-    const deleteBlock = await built.app.inject({ method: "DELETE", url: `/api/blocks/${todoId}`, headers: authHeaders(session) });
+    const deleteBlock = await built.app.inject({
+      method: "DELETE",
+      url: `/api/blocks/${todoId}`,
+      headers: authHeaders(session),
+    });
     expect(deleteBlock.statusCode).toBe(200);
   });
 
@@ -158,7 +302,10 @@ describe("API — páginas, blocos, versões, lixeira e compartilhamento (VFY-TC
       method: "POST",
       url: `/api/pages/${pageId}/blocks/batch`,
       headers: authHeaders(session),
-      payload: { clientId: "client-1", ops: [{ opId, kind: "insert", type: "paragraph", richText: [{ text: "Offline edit" }] }] },
+      payload: {
+        clientId: "client-1",
+        ops: [{ opId, kind: "insert", type: "paragraph", richText: [{ text: "Offline edit" }] }],
+      },
     });
     expect(batch.statusCode, batch.body).toBe(200);
     const body = batch.json() as { applied: string[]; blocks: unknown[] };
@@ -167,7 +314,10 @@ describe("API — páginas, blocos, versões, lixeira e compartilhamento (VFY-TC
       method: "POST",
       url: `/api/pages/${pageId}/blocks/batch`,
       headers: authHeaders(session),
-      payload: { clientId: "client-1", ops: [{ opId, kind: "insert", type: "paragraph", richText: [{ text: "Offline edit" }] }] },
+      payload: {
+        clientId: "client-1",
+        ops: [{ opId, kind: "insert", type: "paragraph", richText: [{ text: "Offline edit" }] }],
+      },
     });
     expect(replay.statusCode).toBe(200);
     expect((replay.json() as { applied: string[] }).applied).toEqual([]);
@@ -175,72 +325,172 @@ describe("API — páginas, blocos, versões, lixeira e compartilhamento (VFY-TC
   });
 
   it("versiona, compara diff e restaura versão", async () => {
-    const versions = await built.app.inject({ method: "GET", url: `/api/pages/${pageId}/versions`, headers: { cookie: session.cookie } });
+    const versions = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageId}/versions`,
+      headers: { cookie: session.cookie },
+    });
     expect(versions.statusCode).toBe(200);
     const list = (versions.json() as { versions: Array<{ id: string; version: number }> }).versions;
     expect(list.length).toBeGreaterThan(0);
-    const created = await built.app.inject({ method: "POST", url: `/api/pages/${pageId}/versions`, headers: authHeaders(session), payload: { label: "marco" } });
+    const created = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/versions`,
+      headers: authHeaders(session),
+      payload: { label: "marco" },
+    });
     expect(created.statusCode).toBe(201);
     const versionId = (created.json() as { version: number }).version;
-    const versionsAfter = await built.app.inject({ method: "GET", url: `/api/pages/${pageId}/versions`, headers: { cookie: session.cookie } });
-    const version = (versionsAfter.json() as { versions: Array<{ id: string; version: number }> }).versions.find((item) => item.version === versionId)!;
-    await built.app.inject({ method: "PATCH", url: `/api/pages/${pageId}`, headers: authHeaders(session), payload: { title: "Título alterado" } });
-    const diff = await built.app.inject({ method: "GET", url: `/api/pages/${pageId}/versions/${version.id}/diff`, headers: { cookie: session.cookie } });
+    const versionsAfter = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageId}/versions`,
+      headers: { cookie: session.cookie },
+    });
+    const version = (versionsAfter.json() as { versions: Array<{ id: string; version: number }> }).versions.find(
+      (item) => item.version === versionId,
+    )!;
+    await built.app.inject({
+      method: "PATCH",
+      url: `/api/pages/${pageId}`,
+      headers: authHeaders(session),
+      payload: { title: "Título alterado" },
+    });
+    const diff = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageId}/versions/${version.id}/diff`,
+      headers: { cookie: session.cookie },
+    });
     expect(diff.statusCode, diff.body).toBe(200);
-    const restore = await built.app.inject({ method: "POST", url: `/api/pages/${pageId}/versions/${version.id}/restore`, headers: authHeaders(session) });
+    const restore = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/versions/${version.id}/restore`,
+      headers: authHeaders(session),
+    });
     expect(restore.statusCode, restore.body).toBe(200);
     expect((restore.json() as { page: { title: string } }).page.title).toBe("Minha página");
   });
 
   it("duplica, bloqueia edição, move para lixeira, restaura e exclui permanentemente", async () => {
-    const duplicate = await built.app.inject({ method: "POST", url: `/api/pages/${pageId}/duplicate`, headers: authHeaders(session), payload: { includeChildren: false } });
+    const duplicate = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/duplicate`,
+      headers: authHeaders(session),
+      payload: { includeChildren: false },
+    });
     expect(duplicate.statusCode, duplicate.body).toBe(201);
     const copyId = (duplicate.json() as { page: { id: string } }).page.id;
     expect(copyId).not.toBe(pageId);
 
-    const lock = await built.app.inject({ method: "POST", url: `/api/pages/${pageId}/lock`, headers: authHeaders(session) });
+    const lock = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/lock`,
+      headers: authHeaders(session),
+    });
     expect(lock.statusCode).toBe(200);
-    const unlocked = await built.app.inject({ method: "POST", url: `/api/pages/${pageId}/unlock`, headers: authHeaders(session) });
+    const unlocked = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/unlock`,
+      headers: authHeaders(session),
+    });
     expect(unlocked.statusCode).toBe(200);
 
-    const move = await built.app.inject({ method: "POST", url: `/api/pages/${copyId}/move`, headers: authHeaders(session), payload: { parentType: "page", parentId: pageId } });
+    const move = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${copyId}/move`,
+      headers: authHeaders(session),
+      payload: { parentType: "page", parentId: pageId },
+    });
     expect(move.statusCode, move.body).toBe(200);
-    const readMoved = await built.app.inject({ method: "GET", url: `/api/pages/${copyId}`, headers: { cookie: session.cookie } });
+    const readMoved = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${copyId}`,
+      headers: { cookie: session.cookie },
+    });
     expect((readMoved.json() as { page: { breadcrumbs: unknown[] } }).page.breadcrumbs).toHaveLength(2);
 
-    const remove = await built.app.inject({ method: "DELETE", url: `/api/pages/${copyId}`, headers: authHeaders(session) });
+    const remove = await built.app.inject({
+      method: "DELETE",
+      url: `/api/pages/${copyId}`,
+      headers: authHeaders(session),
+    });
     expect(remove.statusCode).toBe(200);
-    const trash = await built.app.inject({ method: "GET", url: `/api/workspaces/${workspaceId}/trash`, headers: { cookie: session.cookie } });
+    const trash = await built.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/trash`,
+      headers: { cookie: session.cookie },
+    });
     expect((trash.json() as { pages: Array<{ id: string }> }).pages.map((p) => p.id)).toContain(copyId);
-    const restore = await built.app.inject({ method: "POST", url: `/api/pages/${copyId}/restore`, headers: authHeaders(session) });
+    const restore = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${copyId}/restore`,
+      headers: authHeaders(session),
+    });
     expect(restore.statusCode, restore.body).toBe(200);
-    await built.app.inject({ method: "DELETE", url: `/api/pages/${copyId}`, headers: authHeaders(session) });
-    const permanent = await built.app.inject({ method: "DELETE", url: `/api/pages/${copyId}/permanent`, headers: authHeaders(session) });
+    await built.app.inject({
+      method: "DELETE",
+      url: `/api/pages/${copyId}`,
+      headers: authHeaders(session),
+    });
+    const permanent = await built.app.inject({
+      method: "DELETE",
+      url: `/api/pages/${copyId}/permanent`,
+      headers: authHeaders(session),
+    });
     expect(permanent.statusCode, permanent.body).toBe(200);
   });
 
   it("compartilha via grupo e link público com expiração, e bloqueia token sem capability", async () => {
-    const group = await built.app.inject({ method: "POST", url: `/api/workspaces/${workspaceId}/groups`, headers: authHeaders(session), payload: { name: "Editores", memberIds: [session.userId] } });
+    const group = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/groups`,
+      headers: authHeaders(session),
+      payload: { name: "Editores", memberIds: [session.userId] },
+    });
     expect(group.statusCode, group.body).toBe(201);
     const groupId = (group.json() as { group: { id: string } }).group.id;
     const share = await built.app.inject({
       method: "PUT",
       url: `/api/pages/${pageId}/access`,
       headers: authHeaders(session),
-      payload: { generalAccess: "public", publicLevel: "view", entries: [{ principalKind: "group", principalId: groupId, level: "edit" }] },
+      payload: {
+        generalAccess: "public",
+        publicLevel: "view",
+        entries: [{ principalKind: "group", principalId: groupId, level: "edit" }],
+      },
     });
     expect(share.statusCode, share.body).toBe(200);
     const publicSlug = (share.json() as { generalAccess: { slug: string } }).generalAccess.slug;
-    const publicRead = await built.app.inject({ method: "GET", url: `/api/public/pages/${publicSlug}` });
+    const publicRead = await built.app.inject({
+      method: "GET",
+      url: `/api/public/pages/${publicSlug}`,
+    });
     expect(publicRead.statusCode, publicRead.body).toBe(200);
     expect((publicRead.json() as { page: { title: string } }).page.title).toBe("Minha página");
-    const publicWrite = await built.app.inject({ method: "PATCH", url: `/api/pages/${pageId}`, payload: { title: "x" } });
+    const publicWrite = await built.app.inject({
+      method: "PATCH",
+      url: `/api/pages/${pageId}`,
+      payload: { title: "x" },
+    });
     expect(publicWrite.statusCode).toBe(401);
-    const tokenRes = await built.app.inject({ method: "POST", url: "/api/tokens", headers: authHeaders(session), payload: { name: "readonly", workspaceId, capabilities: ["read_content"] } });
+    const tokenRes = await built.app.inject({
+      method: "POST",
+      url: "/api/tokens",
+      headers: authHeaders(session),
+      payload: { name: "readonly", workspaceId, capabilities: ["read_content"] },
+    });
     const token = (tokenRes.json() as { token: string }).token;
-    const tokenRead = await built.app.inject({ method: "GET", url: `/api/pages/${pageId}`, headers: { authorization: `Bearer ${token}` } });
+    const tokenRead = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageId}`,
+      headers: { authorization: `Bearer ${token}` },
+    });
     expect(tokenRead.statusCode, tokenRead.body).toBe(200);
-    const tokenWrite = await built.app.inject({ method: "PATCH", url: `/api/pages/${pageId}`, headers: { authorization: `Bearer ${token}` }, payload: { title: "não pode" } });
+    const tokenWrite = await built.app.inject({
+      method: "PATCH",
+      url: `/api/pages/${pageId}`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { title: "não pode" },
+    });
     expect(tokenWrite.statusCode).toBe(403);
   });
 });
@@ -248,7 +498,13 @@ describe("API — páginas, blocos, versões, lixeira e compartilhamento (VFY-TC
 describe("API — databases, relações, rollup, fórmulas, views e forms (VFY-TC-031/036/048/049/050/057)", () => {
   let session: Session;
   let workspaceId: string;
-  let projectsDb: { database: { id: string; pageId: string }; dataSources: Array<{ id: string; properties: Array<{ id: string; name: string; type: string }> }> };
+  let projectsDb: {
+    database: { id: string; pageId: string };
+    dataSources: Array<{
+      id: string;
+      properties: Array<{ id: string; name: string; type: string }>;
+    }>;
+  };
   let tasksDsId: string;
   let projectDsId: string;
 
@@ -259,7 +515,14 @@ describe("API — databases, relações, rollup, fórmulas, views e forms (VFY-T
       method: "POST",
       url: `/api/workspaces/${workspaceId}/databases`,
       headers: authHeaders(session),
-      payload: { name: "Projetos", properties: [{ name: "Name", type: "title" }, { name: "Budget", type: "number" }, { name: "Status", type: "status" }] },
+      payload: {
+        name: "Projetos",
+        properties: [
+          { name: "Name", type: "title" },
+          { name: "Budget", type: "number" },
+          { name: "Status", type: "status" },
+        ],
+      },
     });
     expect(created.statusCode, created.body).toBe(201);
     projectsDb = (created.json() as { database: typeof projectsDb }).database;
@@ -267,56 +530,126 @@ describe("API — databases, relações, rollup, fórmulas, views e forms (VFY-T
   });
 
   it("cria data source, propriedades, relação dual, rollup, fórmula e views", async () => {
-    const tasksDb = await built.app.inject({ method: "POST", url: `/api/databases/${projectsDb.database.id}/data-sources`, headers: authHeaders(session), payload: { name: "Tarefas", properties: [{ name: "Name", type: "title" }, { name: "Estimate", type: "number" }] } });
+    const tasksDb = await built.app.inject({
+      method: "POST",
+      url: `/api/databases/${projectsDb.database.id}/data-sources`,
+      headers: authHeaders(session),
+      payload: {
+        name: "Tarefas",
+        properties: [
+          { name: "Name", type: "title" },
+          { name: "Estimate", type: "number" },
+        ],
+      },
+    });
     expect(tasksDb.statusCode, tasksDb.body).toBe(201);
     tasksDsId = (tasksDb.json() as { dataSource: { id: string } }).dataSource.id;
     const rel = await built.app.inject({
       method: "POST",
       url: `/api/data-sources/${projectDsId}/properties`,
       headers: authHeaders(session),
-      payload: { name: "Tasks", type: "relation", config: { dataSourceId: tasksDsId, type: "dual_property", relationName: "Project", maxItems: 5 } },
+      payload: {
+        name: "Tasks",
+        type: "relation",
+        config: {
+          dataSourceId: tasksDsId,
+          type: "dual_property",
+          relationName: "Project",
+          maxItems: 5,
+        },
+      },
     });
     expect(rel.statusCode, rel.body).toBe(201);
     const rollup = await built.app.inject({
       method: "POST",
       url: `/api/data-sources/${projectDsId}/properties`,
       headers: authHeaders(session),
-      payload: { name: "Total Estimate", type: "rollup", config: { relationPropertyId: "Tasks", targetPropertyId: "Estimate", function: "sum" } },
+      payload: {
+        name: "Total Estimate",
+        type: "rollup",
+        config: { relationPropertyId: "Tasks", targetPropertyId: "Estimate", function: "sum" },
+      },
     });
     expect(rollup.statusCode, rollup.body).toBe(201);
     const formula = await built.app.inject({
       method: "POST",
       url: `/api/data-sources/${projectDsId}/properties`,
       headers: authHeaders(session),
-      payload: { name: "Budget x2", type: "formula", config: { expression: 'prop("Budget") * 2 + prop("Total Estimate")' } },
+      payload: {
+        name: "Budget x2",
+        type: "formula",
+        config: { expression: 'prop("Budget") * 2 + prop("Total Estimate")' },
+      },
     });
     expect(formula.statusCode, formula.body).toBe(201);
-    const badFormula = await built.app.inject({ method: "POST", url: `/api/data-sources/${projectDsId}/properties`, headers: authHeaders(session), payload: { name: "Bad", type: "formula", config: { expression: "1 +" } } });
+    const badFormula = await built.app.inject({
+      method: "POST",
+      url: `/api/data-sources/${projectDsId}/properties`,
+      headers: authHeaders(session),
+      payload: { name: "Bad", type: "formula", config: { expression: "1 +" } },
+    });
     expect(badFormula.statusCode).toBe(400);
     // Reverse property created automatically on tasks data source.
-    const bundle = await built.app.inject({ method: "GET", url: `/api/databases/${projectsDb.database.id}`, headers: { cookie: session.cookie } });
-    const tasksSource = (bundle.json() as { database: { dataSources: Array<{ id: string; properties: Array<{ name: string; type: string }> }> } }).database.dataSources.find((ds) => ds.id === tasksDsId)!;
-    expect(tasksSource.properties.some((property) => property.name === "Project" && property.type === "relation")).toBe(true);
+    const bundle = await built.app.inject({
+      method: "GET",
+      url: `/api/databases/${projectsDb.database.id}`,
+      headers: { cookie: session.cookie },
+    });
+    const tasksSource = (
+      bundle.json() as {
+        database: {
+          dataSources: Array<{ id: string; properties: Array<{ name: string; type: string }> }>;
+        };
+      }
+    ).database.dataSources.find((ds) => ds.id === tasksDsId)!;
+    expect(tasksSource.properties.some((property) => property.name === "Project" && property.type === "relation")).toBe(
+      true,
+    );
 
     for (const type of ["board", "gallery", "list", "calendar", "timeline", "chart", "map", "form"] as const) {
-      const view = await built.app.inject({ method: "POST", url: `/api/databases/${projectsDb.database.id}/views`, headers: authHeaders(session), payload: { type, name: `View ${type}`, dataSourceId: projectDsId } });
+      const view = await built.app.inject({
+        method: "POST",
+        url: `/api/databases/${projectsDb.database.id}/views`,
+        headers: authHeaders(session),
+        payload: { type, name: `View ${type}`, dataSourceId: projectDsId },
+      });
       // Missing required config properties for some types returns 400; create with defaults for supported ones.
-      if (["board", "calendar", "timeline", "chart", "map"].includes(type)) expect([400, 201]).toContain(view.statusCode);
+      if (["board", "calendar", "timeline", "chart", "map"].includes(type))
+        expect([400, 201]).toContain(view.statusCode);
       else expect(view.statusCode, view.body).toBe(201);
     }
   });
 
   it("cria registros, sincroniza relação dual, calcula rollup/fórmula e consulta views", async () => {
-    const project = await built.app.inject({ method: "POST", url: `/api/data-sources/${projectDsId}/records`, headers: authHeaders(session), payload: { properties: { Name: "Apollo", Budget: 1000, Status: "Ativo" } } });
+    const project = await built.app.inject({
+      method: "POST",
+      url: `/api/data-sources/${projectDsId}/records`,
+      headers: authHeaders(session),
+      payload: { properties: { Name: "Apollo", Budget: 1000, Status: "Ativo" } },
+    });
     expect(project.statusCode, project.body).toBe(201);
     const projectId = (project.json() as { record: { id: string } }).record.id;
-    const task1 = await built.app.inject({ method: "POST", url: `/api/data-sources/${tasksDsId}/records`, headers: authHeaders(session), payload: { properties: { Name: "Design", Estimate: 50, Project: [projectId] } } });
+    const task1 = await built.app.inject({
+      method: "POST",
+      url: `/api/data-sources/${tasksDsId}/records`,
+      headers: authHeaders(session),
+      payload: { properties: { Name: "Design", Estimate: 50, Project: [projectId] } },
+    });
     expect(task1.statusCode, task1.body).toBe(201);
     const taskId = (task1.json() as { record: { id: string } }).record.id;
-    const task2 = await built.app.inject({ method: "POST", url: `/api/data-sources/${tasksDsId}/records`, headers: authHeaders(session), payload: { properties: { Name: "Build", Estimate: 70, Project: [projectId] } } });
+    const task2 = await built.app.inject({
+      method: "POST",
+      url: `/api/data-sources/${tasksDsId}/records`,
+      headers: authHeaders(session),
+      payload: { properties: { Name: "Build", Estimate: 70, Project: [projectId] } },
+    });
     expect(task2.statusCode, task2.body).toBe(201);
 
-    const projectRead = await built.app.inject({ method: "GET", url: `/api/records/${projectId}`, headers: { cookie: session.cookie } });
+    const projectRead = await built.app.inject({
+      method: "GET",
+      url: `/api/records/${projectId}`,
+      headers: { cookie: session.cookie },
+    });
     expect(projectRead.statusCode, projectRead.body).toBe(200);
     const props = (projectRead.json() as { properties: Record<string, unknown> }).properties;
     expect(props["Total Estimate"]).toBe(120);
@@ -324,42 +657,118 @@ describe("API — databases, relações, rollup, fórmulas, views e forms (VFY-T
     expect(Array.isArray(props.Tasks) && (props.Tasks as unknown[]).length === 2).toBe(true);
 
     // Update task estimate to trigger recompute; attempt writing formula returns 400.
-    const taskPatch = await built.app.inject({ method: "PATCH", url: `/api/records/${taskId}`, headers: authHeaders(session), payload: { properties: { Estimate: 100 } } });
+    const taskPatch = await built.app.inject({
+      method: "PATCH",
+      url: `/api/records/${taskId}`,
+      headers: authHeaders(session),
+      payload: { properties: { Estimate: 100 } },
+    });
     expect(taskPatch.statusCode, taskPatch.body).toBe(200);
-    const projectRead2 = await built.app.inject({ method: "GET", url: `/api/records/${projectId}`, headers: { cookie: session.cookie } });
+    const projectRead2 = await built.app.inject({
+      method: "GET",
+      url: `/api/records/${projectId}`,
+      headers: { cookie: session.cookie },
+    });
     expect((projectRead2.json() as { properties: Record<string, unknown> }).properties["Total Estimate"]).toBe(170);
-    const formulaWrite = await built.app.inject({ method: "PATCH", url: `/api/records/${projectId}`, headers: authHeaders(session), payload: { properties: { "Budget x2": 1 } } });
+    const formulaWrite = await built.app.inject({
+      method: "PATCH",
+      url: `/api/records/${projectId}`,
+      headers: authHeaders(session),
+      payload: { properties: { "Budget x2": 1 } },
+    });
     expect(formulaWrite.statusCode).toBe(400);
 
     // Query default table view with filter/sort/pagination.
-    const bundle = await built.app.inject({ method: "GET", url: `/api/databases/${projectsDb.database.id}`, headers: { cookie: session.cookie } });
-    const views = (bundle.json() as { database: { views: Array<{ id: string; dataSourceId: string; type: string; name: string }> } }).database.views;
+    const bundle = await built.app.inject({
+      method: "GET",
+      url: `/api/databases/${projectsDb.database.id}`,
+      headers: { cookie: session.cookie },
+    });
+    const views = (
+      bundle.json() as {
+        database: {
+          views: Array<{ id: string; dataSourceId: string; type: string; name: string }>;
+        };
+      }
+    ).database.views;
     const tableView = views.find((view) => view.type === "table" && view.dataSourceId === projectDsId)!;
-    const patchView = await built.app.inject({ method: "PATCH", url: `/api/views/${tableView.id}`, headers: authHeaders(session), payload: { config: { sorts: [{ property: "Budget", direction: "descending" }], filters: { property: "Status", equals: "Ativo" }, calculations: { Budget: "sum" } } } });
+    const patchView = await built.app.inject({
+      method: "PATCH",
+      url: `/api/views/${tableView.id}`,
+      headers: authHeaders(session),
+      payload: {
+        config: {
+          sorts: [{ property: "Budget", direction: "descending" }],
+          filters: { property: "Status", equals: "Ativo" },
+          calculations: { Budget: "sum" },
+        },
+      },
+    });
     expect(patchView.statusCode, patchView.body).toBe(200);
-    const query = await built.app.inject({ method: "GET", url: `/api/views/${tableView.id}/query?limit=1`, headers: { cookie: session.cookie } });
+    const query = await built.app.inject({
+      method: "GET",
+      url: `/api/views/${tableView.id}/query?limit=1`,
+      headers: { cookie: session.cookie },
+    });
     expect(query.statusCode, query.body).toBe(200);
-    const queryBody = query.json() as { records: Array<{ id: string }>; total: number; calculations: Record<string, number>; nextCursor: string | null };
+    const queryBody = query.json() as {
+      records: Array<{ id: string }>;
+      total: number;
+      calculations: Record<string, number>;
+      nextCursor: string | null;
+    };
     expect(queryBody.total).toBe(1);
     expect(queryBody.records[0]?.id).toBe(projectId);
     expect(queryBody.calculations.Budget).toBe(1000);
 
     // Templates and sub-items / dependencies.
-    const template = await built.app.inject({ method: "POST", url: `/api/data-sources/${projectDsId}/templates`, headers: authHeaders(session), payload: { name: "Projeto padrão", properties: { Budget: 500, Status: "Planejado" } } });
+    const template = await built.app.inject({
+      method: "POST",
+      url: `/api/data-sources/${projectDsId}/templates`,
+      headers: authHeaders(session),
+      payload: { name: "Projeto padrão", properties: { Budget: 500, Status: "Planejado" } },
+    });
     expect(template.statusCode, template.body).toBe(201);
     const templateId = (template.json() as { template: { id: string } }).template.id;
-    const fromTemplate = await built.app.inject({ method: "POST", url: `/api/data-sources/${projectDsId}/records`, headers: authHeaders(session), payload: { properties: { Name: "Gemini" }, templateId } });
+    const fromTemplate = await built.app.inject({
+      method: "POST",
+      url: `/api/data-sources/${projectDsId}/records`,
+      headers: authHeaders(session),
+      payload: { properties: { Name: "Gemini" }, templateId },
+    });
     expect(fromTemplate.statusCode, fromTemplate.body).toBe(201);
-    expect((fromTemplate.json() as { record: { properties: Record<string, unknown> } }).record.properties.Budget).toBe(500);
-    const subitem = await built.app.inject({ method: "POST", url: `/api/data-sources/${projectDsId}/records`, headers: authHeaders(session), payload: { properties: { Name: "Subprojeto" }, parentRecordId: projectId } });
+    expect((fromTemplate.json() as { record: { properties: Record<string, unknown> } }).record.properties.Budget).toBe(
+      500,
+    );
+    const subitem = await built.app.inject({
+      method: "POST",
+      url: `/api/data-sources/${projectDsId}/records`,
+      headers: authHeaders(session),
+      payload: { properties: { Name: "Subprojeto" }, parentRecordId: projectId },
+    });
     expect(subitem.statusCode).toBe(201);
-    const dependency = await built.app.inject({ method: "POST", url: `/api/records/${projectId}/dependencies`, headers: authHeaders(session), payload: { dependsOnRecordId: taskId } });
+    const dependency = await built.app.inject({
+      method: "POST",
+      url: `/api/records/${projectId}/dependencies`,
+      headers: authHeaders(session),
+      payload: { dependsOnRecordId: taskId },
+    });
     expect(dependency.statusCode, dependency.body).toBe(201);
     // Cross-data-source dependency allowed by our model; test cycle prevention with same DS records.
     const project2 = (fromTemplate.json() as { record: { id: string } }).record.id;
-    const dep = await built.app.inject({ method: "POST", url: `/api/records/${project2}/dependencies`, headers: authHeaders(session), payload: { dependsOnRecordId: projectId } });
+    const dep = await built.app.inject({
+      method: "POST",
+      url: `/api/records/${project2}/dependencies`,
+      headers: authHeaders(session),
+      payload: { dependsOnRecordId: projectId },
+    });
     expect(dep.statusCode).toBe(201);
-    const cycle = await built.app.inject({ method: "POST", url: `/api/records/${projectId}/dependencies`, headers: authHeaders(session), payload: { dependsOnRecordId: project2 } });
+    const cycle = await built.app.inject({
+      method: "POST",
+      url: `/api/records/${projectId}/dependencies`,
+      headers: authHeaders(session),
+      payload: { dependsOnRecordId: project2 },
+    });
     expect(cycle.statusCode).toBe(400);
   });
 
@@ -368,17 +777,46 @@ describe("API — databases, relações, rollup, fórmulas, views e forms (VFY-T
       method: "POST",
       url: `/api/databases/${projectsDb.database.id}/views`,
       headers: authHeaders(session),
-      payload: { type: "form", name: "Form Projetos", dataSourceId: projectDsId, config: { form: { fields: ["Name", "Budget"], public: true, submitLabel: "Criar", successMessage: "Obrigado!" } } },
+      payload: {
+        type: "form",
+        name: "Form Projetos",
+        dataSourceId: projectDsId,
+        config: {
+          form: {
+            fields: ["Name", "Budget"],
+            public: true,
+            submitLabel: "Criar",
+            successMessage: "Obrigado!",
+          },
+        },
+      },
     });
     expect(form.statusCode, form.body).toBe(201);
     const formId = (form.json() as { view: { id: string } }).view.id;
-    const publicForm = await built.app.inject({ method: "GET", url: `/api/public/forms/${formId}` });
+    const publicForm = await built.app.inject({
+      method: "GET",
+      url: `/api/public/forms/${formId}`,
+    });
     expect(publicForm.statusCode, publicForm.body).toBe(200);
-    expect((publicForm.json() as { form: { fields: Array<{ name: string }> } }).form.fields.map((field) => field.name)).toEqual(["Name", "Budget"]);
-    const submit = await built.app.inject({ method: "POST", url: `/api/public/forms/${formId}/submit`, payload: { data: { Name: "Via Form", Budget: 250, Status: "Ignorado" } } });
+    expect(
+      (publicForm.json() as { form: { fields: Array<{ name: string }> } }).form.fields.map((field) => field.name),
+    ).toEqual(["Name", "Budget"]);
+    const submit = await built.app.inject({
+      method: "POST",
+      url: `/api/public/forms/${formId}/submit`,
+      payload: { data: { Name: "Via Form", Budget: 250, Status: "Ignorado" } },
+    });
     expect(submit.statusCode, submit.body).toBe(201);
     expect((submit.json() as { message: string }).message).toBe("Obrigado!");
-    const query = await built.app.inject({ method: "GET", url: `/api/views/${formId}/query`, headers: { cookie: session.cookie } });
-    expect((query.json() as { records: Array<{ rawProperties: Record<string, unknown> }> }).records.some((r) => r.rawProperties.Name === "Via Form" && r.rawProperties.Status === undefined)).toBe(true);
+    const query = await built.app.inject({
+      method: "GET",
+      url: `/api/views/${formId}/query`,
+      headers: { cookie: session.cookie },
+    });
+    expect(
+      (query.json() as { records: Array<{ rawProperties: Record<string, unknown> }> }).records.some(
+        (r) => r.rawProperties.Name === "Via Form" && r.rawProperties.Status === undefined,
+      ),
+    ).toBe(true);
   });
 });

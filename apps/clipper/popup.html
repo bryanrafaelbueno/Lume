@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Lume Web Clipper</title>
+<style>body{font-family:system-ui,sans-serif;width:340px;margin:0;padding:14px;background:#fff;color:#191c21}label{display:block;font-size:12px;font-weight:600;margin:8px 0 3px}input,textarea,select{width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #7c8390;border-radius:6px;font:inherit;font-size:13px}button{margin-top:10px;width:100%;padding:8px;border:0;border-radius:6px;background:#2352d8;color:#fff;font-weight:700;cursor:pointer}button:disabled{opacity:.6}.small{font-size:11px;color:#5f6775}#status{margin-top:10px;font-size:12px;white-space:pre-wrap}</style></head>
+<body>
+  <strong>✂️ Lume Web Clipper</strong>
+  <div class="small">Open source · salva no seu workspace Lume</div>
+  <label for="baseUrl">URL do Lume</label><input id="baseUrl" value="http://localhost:8787" />
+  <label for="token">Token PAT (capability insert_content)</label><input id="token" type="password" placeholder="lume_pat_…" />
+  <label for="workspaceId">Workspace ID</label><input id="workspaceId" placeholder="ws_…" />
+  <label for="mode">Conteúdo</label><select id="mode"><option value="page">Página completa</option><option value="selection">Seleção atual</option><option value="url">Somente link (bookmark)</option></select>
+  <label for="title">Título</label><input id="title" />
+  <button id="save" type="button">Salvar no Lume</button>
+  <div id="status" role="status"></div>
+  <script src="popup.js"></script>
+</body></html>

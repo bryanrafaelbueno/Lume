@@ -11,6 +11,7 @@ import {
   parseCsv,
   parseInlineMarkdown,
   rebalancePositions,
+  type SearchDocument,
   searchDocuments,
   searchSlashCommands,
   toCsv,
@@ -21,7 +22,6 @@ import {
   validatePortableExport,
   validateReminder,
   validateViewConfig,
-  type SearchDocument,
 } from "../src";
 import {
   buildWebhookEnvelope,
@@ -30,8 +30,8 @@ import {
   shouldRetry,
   signWebhookPayload,
   validateWebhookUrl,
-  verifyWebhookSignature,
   verifyWebhookSignature as verifyWebhook,
+  verifyWebhookSignature,
 } from "../src/webhooks";
 
 describe("Blocos — VFY-TC-013 modelo, rich text, containers e slash", () => {
@@ -170,7 +170,9 @@ describe("Import/Export — VFY-TC-017 mapeamento e validação", () => {
   });
 
   it("converts HTML and validates portable export payloads", () => {
-    const blocks = htmlToBlocks("<h2>Olá</h2><p>Texto <strong>forte</strong></p><script>alert(1)</script><script>evil()</script>");
+    const blocks = htmlToBlocks(
+      "<h2>Olá</h2><p>Texto <strong>forte</strong></p><script>alert(1)</script><script>evil()</script>",
+    );
     expect(blocks[0]?.type).toBe("heading_2");
     expect(blocks[1]?.type).toBe("paragraph");
     expect(JSON.stringify(blocks)).not.toContain("evil");
@@ -179,34 +181,106 @@ describe("Import/Export — VFY-TC-017 mapeamento e validação", () => {
       version: 1,
       exportedAt: new Date().toISOString(),
       workspace: { id: "w1", name: "W" },
-      pages: [{ id: "p1", title: "T", parentId: null, blocks: [{ type: "paragraph", richText: [{ text: "ok" }], content: {} }] }],
+      pages: [
+        {
+          id: "p1",
+          title: "T",
+          parentId: null,
+          blocks: [{ type: "paragraph", richText: [{ text: "ok" }], content: {} }],
+        },
+      ],
     };
     expect(validatePortableExport(valid)).toEqual([]);
-    const invalid = { ...valid, format: "other", pages: [{ id: "p1", title: "T", parentId: null, blocks: [{ type: "paragraph", richText: [{ text: "x", link: { url: "javascript:alert(1)" } }], content: {} }] }] };
+    const invalid = {
+      ...valid,
+      format: "other",
+      pages: [
+        {
+          id: "p1",
+          title: "T",
+          parentId: null,
+          blocks: [
+            {
+              type: "paragraph",
+              richText: [{ text: "x", link: { url: "javascript:alert(1)" } }],
+              content: {},
+            },
+          ],
+        },
+      ],
+    };
     expect(validatePortableExport(invalid).length).toBeGreaterThanOrEqual(2);
   });
 });
 
 describe("Busca — VFY-TC-016 ranking, filtros, escopos e ACL", () => {
   const docs: SearchDocument[] = [
-    { id: "p1", type: "page", workspaceId: "w1", title: "Roadmap 2026", content: "Planejamento de produto e entregas", accessible: true, updatedAt: new Date().toISOString() },
-    { id: "p2", type: "page", workspaceId: "w1", title: "Notas de reunião", content: "Roadmap discutido com o time", accessible: true },
-    { id: "p3", type: "page", workspaceId: "w1", title: "Roadmap secreto", content: "Salários e roadmap", accessible: false },
-    { id: "d1", type: "database", workspaceId: "w1", title: "Roadmap DB", content: "Tarefas", accessible: true },
-    { id: "c1", type: "comment", workspaceId: "w1", title: "Comentário", content: "Ver roadmap", accessible: true },
+    {
+      id: "p1",
+      type: "page",
+      workspaceId: "w1",
+      title: "Roadmap 2026",
+      content: "Planejamento de produto e entregas",
+      accessible: true,
+      updatedAt: new Date().toISOString(),
+    },
+    {
+      id: "p2",
+      type: "page",
+      workspaceId: "w1",
+      title: "Notas de reunião",
+      content: "Roadmap discutido com o time",
+      accessible: true,
+    },
+    {
+      id: "p3",
+      type: "page",
+      workspaceId: "w1",
+      title: "Roadmap secreto",
+      content: "Salários e roadmap",
+      accessible: false,
+    },
+    {
+      id: "d1",
+      type: "database",
+      workspaceId: "w1",
+      title: "Roadmap DB",
+      content: "Tarefas",
+      accessible: true,
+    },
+    {
+      id: "c1",
+      type: "comment",
+      workspaceId: "w1",
+      title: "Comentário",
+      content: "Ver roadmap",
+      accessible: true,
+    },
   ];
 
   it("ranks title matches above content matches and excludes inaccessible docs", () => {
     const response = searchDocuments(docs, { text: "roadmap" });
     expect(response.results.map((hit) => hit.document.id)).not.toContain("p3");
     expect(response.results[0]?.document.id).toBe("p1");
-    expect(response.results.findIndex((hit) => hit.document.id === "d1")).toBeLessThan(response.results.findIndex((hit) => hit.document.id === "c1"));
+    expect(response.results.findIndex((hit) => hit.document.id === "d1")).toBeLessThan(
+      response.results.findIndex((hit) => hit.document.id === "c1"),
+    );
   });
 
   it("filters by type, scope and paginates with cursor", () => {
-    expect(searchDocuments(docs, { text: "roadmap", types: ["database"] }).results.map((hit) => hit.document.id)).toEqual(["d1"]);
-    expect(searchDocuments(docs, { text: "", scope: "recent", recentIds: ["c1", "p1"] }).results.map((hit) => hit.document.id)).toEqual(["c1", "p1"]);
-    expect(searchDocuments(docs, { text: "", scope: "favorites", favoriteIds: ["p2"] }).results.map((hit) => hit.document.id)).toEqual(["p2"]);
+    expect(
+      searchDocuments(docs, { text: "roadmap", types: ["database"] }).results.map((hit) => hit.document.id),
+    ).toEqual(["d1"]);
+    expect(
+      searchDocuments(docs, { text: "", scope: "recent", recentIds: ["c1", "p1"] }).results.map(
+        (hit) => hit.document.id,
+      ),
+    ).toEqual(["c1", "p1"]);
+    expect(
+      searchDocuments(docs, { text: "", scope: "favorites", favoriteIds: ["p2"] }).results.map(
+        (hit) => hit.document.id,
+      ),
+    ).toEqual(["p2"]);
     const page = searchDocuments(docs, { text: "roadmap", limit: 1 });
     expect(page.results).toHaveLength(1);
     expect(page.nextCursor).toBeTruthy();
@@ -218,25 +292,65 @@ describe("Busca — VFY-TC-016 ranking, filtros, escopos e ACL", () => {
 
 describe("Webhooks — VFY-TC-019 assinatura HMAC, timestamp e replay", () => {
   const secret = "whsec_test_secret";
-  const body = JSON.stringify(buildWebhookEnvelope({ id: "evt_1", type: "page.created", workspaceId: "w1", data: { id: "p1" } }));
+  const body = JSON.stringify(
+    buildWebhookEnvelope({
+      id: "evt_1",
+      type: "page.created",
+      workspaceId: "w1",
+      data: { id: "p1" },
+    }),
+  );
   const timestamp = "1700000000";
   const signature = signWebhookPayload(secret, timestamp, body);
 
   it("accepts a valid signature within tolerance and rejects tampering", () => {
-    const headers = { "x-lume-signature": signature, "x-lume-timestamp": timestamp, "x-lume-delivery": "evt_1" };
-    expect(verifyWebhookSignature(headers, body, secret, { now: 1_700_000_000_000, seenDeliveryIds: new Set() }).valid).toBe(true);
-    expect(verifyWebhookSignature(headers, `${body} `, secret, { now: 1_700_000_000_000 }).reason).toBe("invalid_signature");
-    expect(verifyWebhookSignature({ ...headers, "x-lume-timestamp": "1700000001" }, body, secret, { now: 1_700_000_000_000 }).reason).toBe("invalid_signature");
+    const headers = {
+      "x-lume-signature": signature,
+      "x-lume-timestamp": timestamp,
+      "x-lume-delivery": "evt_1",
+    };
+    expect(
+      verifyWebhookSignature(headers, body, secret, {
+        now: 1_700_000_000_000,
+        seenDeliveryIds: new Set(),
+      }).valid,
+    ).toBe(true);
+    expect(verifyWebhookSignature(headers, `${body} `, secret, { now: 1_700_000_000_000 }).reason).toBe(
+      "invalid_signature",
+    );
+    expect(
+      verifyWebhookSignature({ ...headers, "x-lume-timestamp": "1700000001" }, body, secret, {
+        now: 1_700_000_000_000,
+      }).reason,
+    ).toBe("invalid_signature");
     expect(verifyWebhookSignature({}, body, secret).reason).toBe("missing_headers");
   });
 
   it("enforces replay tolerance and delivery deduplication", () => {
-    const oldHeaders = { "x-lume-signature": signWebhookPayload(secret, "1600000000", body), "x-lume-timestamp": "1600000000" };
-    expect(verifyWebhookSignature(oldHeaders, body, secret, { now: 1_700_000_000_000 }).reason).toBe("timestamp_out_of_tolerance");
+    const oldHeaders = {
+      "x-lume-signature": signWebhookPayload(secret, "1600000000", body),
+      "x-lume-timestamp": "1600000000",
+    };
+    expect(verifyWebhookSignature(oldHeaders, body, secret, { now: 1_700_000_000_000 }).reason).toBe(
+      "timestamp_out_of_tolerance",
+    );
     const seen = new Set<string>();
-    const headers = { ...{ "x-lume-signature": signature, "x-lume-timestamp": timestamp }, "x-lume-delivery": "evt_1" };
-    expect(verifyWebhookSignature(headers, body, secret, { now: 1_700_000_000_000, seenDeliveryIds: seen }).valid).toBe(true);
-    expect(verifyWebhookSignature(headers, body, secret, { now: 1_700_000_000_000, seenDeliveryIds: seen }).reason).toBe("replay");
+    const headers = {
+      ...{ "x-lume-signature": signature, "x-lume-timestamp": timestamp },
+      "x-lume-delivery": "evt_1",
+    };
+    expect(
+      verifyWebhookSignature(headers, body, secret, {
+        now: 1_700_000_000_000,
+        seenDeliveryIds: seen,
+      }).valid,
+    ).toBe(true);
+    expect(
+      verifyWebhookSignature(headers, body, secret, {
+        now: 1_700_000_000_000,
+        seenDeliveryIds: seen,
+      }).reason,
+    ).toBe("replay");
   });
 
   it("blocks private webhook destinations and computes retry backoff/DLQ", () => {
@@ -261,7 +375,10 @@ describe("Automações — VFY-TC-021 regras e prevenção de loops", () => {
     name: "Notificar status",
     trigger: { type: "record.property_changed" as const, config: { property: "Status" } },
     actions: [
-      { type: "send_notification" as const, config: { message: "Status mudou para {{trigger.Status}}" } },
+      {
+        type: "send_notification" as const,
+        config: { message: "Status mudou para {{trigger.Status}}" },
+      },
       { type: "edit_property" as const, config: { property: "Notified", value: true } },
     ],
   };
@@ -281,15 +398,52 @@ describe("Automações — VFY-TC-021 regras e prevenção de loops", () => {
   });
 
   it("interpolates templates and prevents recursive loops and quota overflow", () => {
-    expect(interpolateTemplate("Status mudou para {{trigger.Status}}", { trigger: { Status: "Done" } })).toBe("Status mudou para Done");
+    expect(interpolateTemplate("Status mudou para {{trigger.Status}}", { trigger: { Status: "Done" } })).toBe(
+      "Status mudou para Done",
+    );
     expect(interpolateTemplate("{{missing}}", {})).toBe("");
     expect(interpolateTemplate("{{now}}", { now: new Date("2026-01-01T00:00:00Z") })).toBe("2026-01-01T00:00:00.000Z");
-    const event = { type: "record.property_changed" as const, record: { Status: "Done" }, previous: { Status: "Todo" }, changedProperty: "Status" };
-    expect(decideAutomationExecution(automation, event, { chainDepth: 0, runsInWindow: 0, maxRunsPerWindow: 100 })).toEqual({ allowed: true });
-    expect(decideAutomationExecution(automation, event, { chainDepth: 3, runsInWindow: 0, maxRunsPerWindow: 100 }).reason).toBe("loop");
-    expect(decideAutomationExecution(automation, event, { chainDepth: 0, runsInWindow: 100, maxRunsPerWindow: 100 }).reason).toBe("quota");
-    expect(decideAutomationExecution({ ...automation, enabled: false }, event, { chainDepth: 0, runsInWindow: 0, maxRunsPerWindow: 100 }).reason).toBe("disabled");
-    expect(decideAutomationExecution(automation, { ...event, changedProperty: "Other" }, { chainDepth: 0, runsInWindow: 0, maxRunsPerWindow: 100 }).reason).toBe("no_match");
+    const event = {
+      type: "record.property_changed" as const,
+      record: { Status: "Done" },
+      previous: { Status: "Todo" },
+      changedProperty: "Status",
+    };
+    expect(
+      decideAutomationExecution(automation, event, {
+        chainDepth: 0,
+        runsInWindow: 0,
+        maxRunsPerWindow: 100,
+      }),
+    ).toEqual({ allowed: true });
+    expect(
+      decideAutomationExecution(automation, event, {
+        chainDepth: 3,
+        runsInWindow: 0,
+        maxRunsPerWindow: 100,
+      }).reason,
+    ).toBe("loop");
+    expect(
+      decideAutomationExecution(automation, event, {
+        chainDepth: 0,
+        runsInWindow: 100,
+        maxRunsPerWindow: 100,
+      }).reason,
+    ).toBe("quota");
+    expect(
+      decideAutomationExecution({ ...automation, enabled: false }, event, {
+        chainDepth: 0,
+        runsInWindow: 0,
+        maxRunsPerWindow: 100,
+      }).reason,
+    ).toBe("disabled");
+    expect(
+      decideAutomationExecution(
+        automation,
+        { ...event, changedProperty: "Other" },
+        { chainDepth: 0, runsInWindow: 0, maxRunsPerWindow: 100 },
+      ).reason,
+    ).toBe("no_match");
   });
 
   it("validates reminders and expands recurrence", () => {

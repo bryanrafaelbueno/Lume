@@ -16,15 +16,18 @@ try {
 let workerTimer: NodeJS.Timeout | null = null;
 if (process.env.LUME_WORKER_ENABLED !== "0") {
   let running = false;
-  workerTimer = setInterval(() => {
-    if (running) return;
-    running = true;
-    runJobTick(built.ctx)
-      .catch((error) => built.app.log.error({ err: error }, "job_tick_failed"))
-      .finally(() => {
-        running = false;
-      });
-  }, Number(process.env.LUME_WORKER_INTERVAL_MS ?? 5000));
+  workerTimer = setInterval(
+    () => {
+      if (running) return;
+      running = true;
+      runJobTick(built.ctx)
+        .catch((error) => built.app.log.error({ err: error }, "job_tick_failed"))
+        .finally(() => {
+          running = false;
+        });
+    },
+    Number(process.env.LUME_WORKER_INTERVAL_MS ?? 5000),
+  );
   workerTimer.unref?.();
 }
 

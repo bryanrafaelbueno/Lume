@@ -4,9 +4,11 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.29.0",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "build": "pnpm -r --if-present build",
+    "build": "pnpm --filter @lume/web build && pnpm --filter @lume/server --filter @lume/core --filter @lume/sdk --filter @lume/cli --filter @lume/clipper --filter @lume/mobile build",
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "biome check .",
     "format": "biome format --write .",
@@ -26,6 +28,7 @@
     "@types/node": "^24.0.0",
     "tsx": "^4.20.0",
     "typescript": "^5.8.0",
-    "vitest": "^3.2.0"
+    "vitest": "^3.2.0",
+    "yaml": "^2.6.0"
   }
 }

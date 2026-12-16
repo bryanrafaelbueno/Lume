@@ -1,5 +1,5 @@
 import { expandRecurringReminder } from "@lume/core";
-import { shouldRetry, nextAttemptAt, signWebhookPayload, validateWebhookUrl } from "@lume/core/webhooks";
+import { nextAttemptAt, shouldRetry, signWebhookPayload, validateWebhookUrl } from "@lume/core/webhooks";
 import type { AppContext } from "../context";
 import { createNotification } from "../lib/events";
 import { newId } from "../lib/ids";
@@ -23,14 +23,28 @@ export interface JobTickResult {
  * due reminders, queued jobs, expired upload sessions and retention policies.
  * Invoked periodically by the server and directly by tests for determinism.
  */
-export async function runJobTick(ctx: AppContext, options: { fetchImpl?: typeof fetch; now?: Date } = {}): Promise<JobTickResult> {
+export async function runJobTick(
+  ctx: AppContext,
+  options: { fetchImpl?: typeof fetch; now?: Date } = {},
+): Promise<JobTickResult> {
   const { db, config } = ctx;
   const fetchImpl = options.fetchImpl ?? fetch;
   const now = options.now ?? new Date();
-  const result: JobTickResult = { processedOutbox: 0, webhooksDelivered: 0, webhooksFailed: 0, webhooksDlq: 0, remindersSent: 0, jobsProcessed: 0, uploadsExpired: 0, retentionWorkspaces: 0 };
+  const result: JobTickResult = {
+    processedOutbox: 0,
+    webhooksDelivered: 0,
+    webhooksFailed: 0,
+    webhooksDlq: 0,
+    remindersSent: 0,
+    jobsProcessed: 0,
+    uploadsExpired: 0,
+    retentionWorkspaces: 0,
+  };
 
   // 1. Outbox events: mark delivered to internal consumers (search index already updated synchronously).
-  const outbox = await db.query<{ id: string }>("UPDATE outbox_events SET status = 'processed', processed_at = now(), attempts = attempts + 1 WHERE id IN (SELECT id FROM outbox_events WHERE status = 'pending' AND available_at <= now() ORDER BY created_at ASC LIMIT 100) RETURNING id");
+  const outbox = await db.query<{ id: string }>(
+    "UPDATE outbox_events SET status = 'processed', processed_at = now(), attempts = attempts + 1 WHERE id IN (SELECT id FROM outbox_events WHERE status = 'pending' AND available_at <= now() ORDER BY created_at ASC LIMIT 100) RETURNING id",
+  );
   result.processedOutbox = outbox.rowCount;
 
   // 2. Webhook deliveries.
@@ -104,7 +118,15 @@ export async function runJobTick(ctx: AppContext, options: { fetchImpl?: typeof 
       const retry = shouldRetry(attemptNumber);
       await db.query(
         "UPDATE webhook_deliveries SET status = $2, attempts = $3, last_status_code = $4, last_error = $5, response_body = $6, next_attempt_at = $7 WHERE id = $1",
-        [delivery.id, retry ? "pending" : "dlq", attemptNumber, statusCode, errorMessage, responseBody, retry ? nextAttemptAt(attemptNumber, now) : null],
+        [
+          delivery.id,
+          retry ? "pending" : "dlq",
+          attemptNumber,
+          statusCode,
+          errorMessage,
+          responseBody,
+          retry ? nextAttemptAt(attemptNumber, now) : null,
+        ],
       );
       if (retry) result.webhooksFailed += 1;
       else result.webhooksDlq += 1;
@@ -112,13 +134,30 @@ export async function runJobTick(ctx: AppContext, options: { fetchImpl?: typeof 
   }
 
   // 3. Due reminders -> notifications; recurring reminders schedule next occurrence.
-  const dueReminders = await db.query<{ id: string; workspace_id: string; user_id: string | null; page_id: string | null; record_id: string | null; title: string; remind_at: string; channel: string; recurrence: string | null; timezone: string }>(
-    "SELECT * FROM reminders WHERE sent_at IS NULL AND remind_at <= $1 ORDER BY remind_at ASC LIMIT 50",
-    [now.toISOString()],
-  );
+  const dueReminders = await db.query<{
+    id: string;
+    workspace_id: string;
+    user_id: string | null;
+    page_id: string | null;
+    record_id: string | null;
+    title: string;
+    remind_at: string;
+    channel: string;
+    recurrence: string | null;
+    timezone: string;
+  }>("SELECT * FROM reminders WHERE sent_at IS NULL AND remind_at <= $1 ORDER BY remind_at ASC LIMIT 50", [
+    now.toISOString(),
+  ]);
   for (const reminder of dueReminders.rows) {
     if (reminder.user_id) {
-      await createNotification(db, { workspaceId: reminder.workspace_id, userId: reminder.user_id, type: "reminder", title: `Lembrete: ${reminder.title}`, body: `Agendado para ${new Date(reminder.remind_at).toISOString()}`, pageId: reminder.page_id });
+      await createNotification(db, {
+        workspaceId: reminder.workspace_id,
+        userId: reminder.user_id,
+        type: "reminder",
+        title: `Lembrete: ${reminder.title}`,
+        body: `Agendado para ${new Date(reminder.remind_at).toISOString()}`,
+        pageId: reminder.page_id,
+      });
     }
     await db.query("UPDATE reminders SET sent_at = now() WHERE id = $1", [reminder.id]);
     result.remindersSent += 1;
@@ -126,17 +165,36 @@ export async function runJobTick(ctx: AppContext, options: { fetchImpl?: typeof 
       const nextAt = expandRecurringReminder(reminder.remind_at, reminder.recurrence, 2)[1]!;
       await db.query(
         "INSERT INTO reminders (id, workspace_id, page_id, record_id, user_id, title, remind_at, timezone, channel, recurrence) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
-        [newId("rem"), reminder.workspace_id, reminder.page_id, reminder.record_id, reminder.user_id, reminder.title, nextAt, reminder.timezone, reminder.channel, reminder.recurrence],
+        [
+          newId("rem"),
+          reminder.workspace_id,
+          reminder.page_id,
+          reminder.record_id,
+          reminder.user_id,
+          reminder.title,
+          nextAt,
+          reminder.timezone,
+          reminder.channel,
+          reminder.recurrence,
+        ],
       );
     }
   }
 
   // 4. Queued background jobs.
-  const jobs = await db.query<{ id: string; workspace_id: string | null; type: string; payload: Record<string, unknown> }>(
+  const jobs = await db.query<{
+    id: string;
+    workspace_id: string | null;
+    type: string;
+    payload: Record<string, unknown>;
+  }>(
     "SELECT id, workspace_id, type, payload FROM jobs WHERE status = 'queued' AND available_at <= now() ORDER BY created_at ASC LIMIT 20",
   );
   for (const job of jobs.rows) {
-    await db.query("UPDATE jobs SET status = 'running', attempts = attempts + 1, locked_at = now(), updated_at = now() WHERE id = $1", [job.id]);
+    await db.query(
+      "UPDATE jobs SET status = 'running', attempts = attempts + 1, locked_at = now(), updated_at = now() WHERE id = $1",
+      [job.id],
+    );
     try {
       let jobResult: Record<string, unknown> = {};
       if (job.type === "search.reindex" && job.workspace_id) {
@@ -146,9 +204,15 @@ export async function runJobTick(ctx: AppContext, options: { fetchImpl?: typeof 
       } else {
         throw new Error(`Tipo de job não suportado: ${job.type}`);
       }
-      await db.query("UPDATE jobs SET status = 'done', result = $2::jsonb, updated_at = now() WHERE id = $1", [job.id, JSON.stringify(jobResult)]);
+      await db.query("UPDATE jobs SET status = 'done', result = $2::jsonb, updated_at = now() WHERE id = $1", [
+        job.id,
+        JSON.stringify(jobResult),
+      ]);
     } catch (error) {
-      await db.query("UPDATE jobs SET status = 'failed', error = $2, updated_at = now() WHERE id = $1", [job.id, error instanceof Error ? error.message : "Erro desconhecido"]);
+      await db.query("UPDATE jobs SET status = 'failed', error = $2, updated_at = now() WHERE id = $1", [
+        job.id,
+        error instanceof Error ? error.message : "Erro desconhecido",
+      ]);
     }
     result.jobsProcessed += 1;
   }
@@ -158,7 +222,9 @@ export async function runJobTick(ctx: AppContext, options: { fetchImpl?: typeof 
     "UPDATE upload_sessions SET status = 'expired' WHERE status = 'pending' AND expires_at < now() RETURNING file_id",
   );
   for (const row of expiredUploads.rows) {
-    await db.query("UPDATE files SET status = 'deleted', deleted_at = now() WHERE id = $1 AND status = 'pending'", [row.file_id]);
+    await db.query("UPDATE files SET status = 'deleted', deleted_at = now() WHERE id = $1 AND status = 'pending'", [
+      row.file_id,
+    ]);
   }
   await db.query("UPDATE upload_sessions SET status = 'expired' WHERE status = 'pending' AND expires_at < now()");
   result.uploadsExpired = expiredUploads.rowCount;

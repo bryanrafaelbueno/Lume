@@ -133,7 +133,11 @@ export function effectiveAccess(input: EffectiveAccessInput): EffectiveAccess {
     }
     const link = activePublicLink(input.publicLinks ?? [], resource.id, now);
     if (!link) return { level: "none", sources: [], denied: false };
-    return { level: link.level, sources: [{ level: link.level, source: "public_link", resourceId: resource.id }], denied: false };
+    return {
+      level: link.level,
+      sources: [{ level: link.level, source: "public_link", resourceId: resource.id }],
+      denied: false,
+    };
   }
 
   if (principal.connectionId) {
@@ -197,8 +201,17 @@ export function effectiveAccess(input: EffectiveAccessInput): EffectiveAccess {
             if (memberLevel !== "none") {
               sources.push({ level: memberLevel, source: "teamspace", resourceId: resource.id });
             }
-          } else if (teamspace.defaultWorkspaceAccess && canUseWorkspaceGrant(principal) && !principalIsRestricted(principal) && !principal.isGuest) {
-            sources.push({ level: teamspace.defaultWorkspaceAccess, source: "teamspace", resourceId: resource.id });
+          } else if (
+            teamspace.defaultWorkspaceAccess &&
+            canUseWorkspaceGrant(principal) &&
+            !principalIsRestricted(principal) &&
+            !principal.isGuest
+          ) {
+            sources.push({
+              level: teamspace.defaultWorkspaceAccess,
+              source: "teamspace",
+              resourceId: resource.id,
+            });
           }
         }
       }
@@ -231,10 +244,7 @@ export function effectiveAccess(input: EffectiveAccessInput): EffectiveAccess {
   return finalize(sources, input, resource);
 }
 
-function effectiveAccessWithoutRules(
-  input: EffectiveAccessInput,
-  database: ResourceNode,
-): EffectiveAccess {
+function effectiveAccessWithoutRules(input: EffectiveAccessInput, database: ResourceNode): EffectiveAccess {
   return effectiveAccess({
     ...input,
     resource: database,
@@ -278,7 +288,11 @@ function canUseWorkspaceGrant(principal: Principal): boolean {
   return !principal.isGuest && principal.role !== "guest";
 }
 
-function isUnlinkedAt(resource: ResourceNode, ancestor: ResourceNode, resources: ReadonlyMap<string, ResourceNode>): boolean {
+function isUnlinkedAt(
+  resource: ResourceNode,
+  ancestor: ResourceNode,
+  resources: ReadonlyMap<string, ResourceNode>,
+): boolean {
   // If an intermediate node is unlinked from parent, grants above it do not propagate.
   let cursor: ResourceNode | undefined = resource;
   while (cursor && cursor.id !== ancestor.id) {
@@ -330,7 +344,12 @@ function connectionAccess(
   const sources: EffectiveAccess["sources"] = [];
   for (const node of lineage(resource, resources)) {
     for (const entry of acl) {
-      if (entry.principalKind === "connection" && entry.principalId === connectionId && entry.resourceId === node.id && !entry.denied) {
+      if (
+        entry.principalKind === "connection" &&
+        entry.principalId === connectionId &&
+        entry.resourceId === node.id &&
+        !entry.denied
+      ) {
         level = maxAccess(level, entry.level);
         sources.push({ level: entry.level, source: "connection", resourceId: node.id });
       }
@@ -342,7 +361,11 @@ function connectionAccess(
 /** Custom agents have their own ACL and never inherit from their creator (FUN-PERM-116). */
 function agentAccess(agentId: string, resourceId: string, acl: readonly AclEntry[]): EffectiveAccess {
   const matching = acl.filter(
-    (entry) => entry.principalKind === "agent" && entry.principalId === agentId && entry.resourceId === resourceId && !entry.denied,
+    (entry) =>
+      entry.principalKind === "agent" &&
+      entry.principalId === agentId &&
+      entry.resourceId === resourceId &&
+      !entry.denied,
   );
   let level: AccessLevel = "none";
   const sources: EffectiveAccess["sources"] = [];
@@ -461,9 +484,6 @@ export function hasCapability(capabilities: readonly Capability[], required: Cap
   if (capabilities.includes(required)) return true;
   if (required === "read_user_info_without_email") {
     return capabilities.includes("read_user_info_with_email");
-  }
-  if (required === "update_content" && capabilities.includes("read_content") && false) {
-    return false;
   }
   return false;
 }

@@ -16,7 +16,12 @@ export interface RealtimeHubLike {
   leave(client: RealtimeClient): void;
   broadcastPage(pageId: string, message: unknown): void;
   broadcastWorkspace(workspaceId: string, message: unknown): void;
-  presence(pageId: string): Array<{ userId: string; name: string; color: string; cursor?: { blockId?: string; offset?: number } }>;
+  presence(pageId: string): Array<{
+    userId: string;
+    name: string;
+    color: string;
+    cursor?: { blockId?: string; offset?: number };
+  }>;
   kickPage(pageId: string): void;
   kickWorkspaceMember(workspaceId: string, userId: string): void;
 }
@@ -33,7 +38,10 @@ export class RealtimeHub implements RealtimeHubLike {
     }
     set.add(client);
     this.workspaces.add(client);
-    this.broadcastPage(client.pageId, { type: "presence.update", presence: this.presence(client.pageId) });
+    this.broadcastPage(client.pageId, {
+      type: "presence.update",
+      presence: this.presence(client.pageId),
+    });
   }
 
   leave(client: RealtimeClient): void {
@@ -43,13 +51,29 @@ export class RealtimeHub implements RealtimeHubLike {
       if (set.size === 0) this.pages.delete(client.pageId);
     }
     this.workspaces.delete(client);
-    this.broadcastPage(client.pageId, { type: "presence.update", presence: this.presence(client.pageId) });
+    this.broadcastPage(client.pageId, {
+      type: "presence.update",
+      presence: this.presence(client.pageId),
+    });
   }
 
-  presence(pageId: string): Array<{ userId: string; name: string; color: string; cursor?: { blockId?: string; offset?: number } }> {
+  presence(pageId: string): Array<{
+    userId: string;
+    name: string;
+    color: string;
+    cursor?: { blockId?: string; offset?: number };
+  }> {
     const set = this.pages.get(pageId);
     if (!set) return [];
-    const seen = new Map<string, { userId: string; name: string; color: string; cursor?: { blockId?: string; offset?: number } }>();
+    const seen = new Map<
+      string,
+      {
+        userId: string;
+        name: string;
+        color: string;
+        cursor?: { blockId?: string; offset?: number };
+      }
+    >();
     for (const client of set) {
       seen.set(client.userId, {
         userId: client.userId,

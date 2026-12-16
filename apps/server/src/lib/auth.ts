@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import type { FastifyRequest } from "fastify";
 import type { Capability } from "@lume/core";
+import type { FastifyRequest } from "fastify";
 import type { DbClient } from "../db/client";
 import { AppError, errors } from "./errors";
 import { newId, newToken, normalizeEmail, nowIso, sha256 } from "./ids";
@@ -44,14 +44,7 @@ export interface UserRow {
   mfa_secret: string | null;
 }
 
-const COMMON_PASSWORDS = new Set([
-  "password123",
-  "1234567890",
-  "qwerty12345",
-  "senha12345",
-  "admin12345",
-  "lume12345",
-]);
+const COMMON_PASSWORDS = new Set(["password123", "1234567890", "qwerty12345", "senha12345", "admin12345", "lume12345"]);
 
 export function validatePasswordPolicy(password: string): string | null {
   if (password.length < 10) return "A senha deve ter ao menos 10 caracteres";
@@ -144,7 +137,12 @@ export async function resolveAuth(db: DbClient, request: FastifyRequest): Promis
   );
   const session = sessionRow.rows[0];
   if (!session) return null;
-  return { kind: "session", userId: session.user_id, sessionId: session.id, csrfToken: session.csrf_token };
+  return {
+    kind: "session",
+    userId: session.user_id,
+    sessionId: session.id,
+    csrfToken: session.csrf_token,
+  };
 }
 
 interface TokenRow {
@@ -174,7 +172,7 @@ export function requireUserId(request: FastifyRequest): string {
 
 export function assertCsrf(request: FastifyRequest): void {
   const auth = request.auth;
-  if (!auth || auth.kind !== "session") return;
+  if (auth?.kind !== "session") return;
   if (["GET", "HEAD", "OPTIONS"].includes(request.method)) return;
   const header = request.headers["x-csrf-token"];
   const candidate = Array.isArray(header) ? header[0] : header;
@@ -185,7 +183,14 @@ export function assertCsrf(request: FastifyRequest): void {
 
 export async function createApiToken(
   db: DbClient,
-  input: { userId: string; workspaceId: string | null; name: string; kind: TokenAuth["tokenKind"] & ("pat" | "internal" | "service" | "mcp"); capabilities: Capability[]; expiresAt?: string | null },
+  input: {
+    userId: string;
+    workspaceId: string | null;
+    name: string;
+    kind: TokenAuth["tokenKind"] & ("pat" | "internal" | "service" | "mcp");
+    capabilities: Capability[];
+    expiresAt?: string | null;
+  },
 ): Promise<{ id: string; token: string; prefix: string }> {
   const id = newId("tok");
   const token = newToken(`lume_${input.kind}`, 32);
@@ -193,7 +198,17 @@ export async function createApiToken(
   await db.query(
     `INSERT INTO api_tokens (id, user_id, workspace_id, name, kind, token_prefix, token_hash, capabilities, expires_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)`,
-    [id, input.userId, input.workspaceId, input.name, input.kind, prefix, sha256(token), JSON.stringify(input.capabilities), input.expiresAt ?? null],
+    [
+      id,
+      input.userId,
+      input.workspaceId,
+      input.name,
+      input.kind,
+      prefix,
+      sha256(token),
+      JSON.stringify(input.capabilities),
+      input.expiresAt ?? null,
+    ],
   );
   return { id, token, prefix };
 }
@@ -265,7 +280,11 @@ export function generateTotp(secret: string, timestampMs = Date.now(), stepSecon
   counterBuffer.writeBigUInt64BE(BigInt(counter));
   const hmac = createHmac("sha1", base32Decode(secret)).update(counterBuffer).digest();
   const offset = hmac[hmac.length - 1]! & 0x0f;
-  const code = ((hmac[offset]! & 0x7f) << 24) | ((hmac[offset + 1]! & 0xff) << 16) | ((hmac[offset + 2]! & 0xff) << 8) | (hmac[offset + 3]! & 0xff);
+  const code =
+    ((hmac[offset]! & 0x7f) << 24) |
+    ((hmac[offset + 1]! & 0xff) << 16) |
+    ((hmac[offset + 2]! & 0xff) << 8) |
+    (hmac[offset + 3]! & 0xff);
   return String(code % 10 ** digits).padStart(digits, "0");
 }
 
@@ -281,7 +300,10 @@ export function verifyTotp(secret: string, code: string, timestampMs = Date.now(
 export class SlidingWindowLimiter {
   private readonly buckets = new Map<string, number[]>();
 
-  constructor(private readonly limit: number, private readonly windowMs: number) {}
+  constructor(
+    private readonly limit: number,
+    private readonly windowMs: number,
+  ) {}
 
   consume(key: string, now = Date.now()): { allowed: boolean; remaining: number; retryAfterSeconds: number } {
     const windowStart = now - this.windowMs;

@@ -5,17 +5,16 @@ import {
   calculateColumn,
   computeDataSourceRecords,
   computeRollup,
+  type DataSourceData,
   defaultViewConfig,
   groupRecords,
   matchesFilter,
+  type PropertyDefinition,
+  type RecordData,
   validateFilterAst,
   validatePropertyValue,
   validateRecordProperties,
   validateViewConfig,
-  type DataSourceData,
-  type DatabaseSchema,
-  type PropertyDefinition,
-  type RecordData,
 } from "../src";
 
 const properties: PropertyDefinition[] = [
@@ -29,21 +28,76 @@ const properties: PropertyDefinition[] = [
   { id: "p-url", name: "URL", type: "url" },
   { id: "p-phone", name: "Phone", type: "phone" },
   { id: "p-select", name: "Priority", type: "select" },
-  { id: "p-formula", name: "Double", type: "formula", config: { expression: 'prop("Points") * 2' } },
+  {
+    id: "p-formula",
+    name: "Double",
+    type: "formula",
+    config: { expression: 'prop("Points") * 2' },
+  },
 ];
 
 const records: RecordData[] = [
-  { id: "r1", properties: { Name: "Alpha", Status: "Done", Tags: ["Finance"], Points: 10, Due: "2026-01-10", Done: true } },
-  { id: "r2", properties: { Name: "Beta", Status: "In progress", Tags: ["Ops"], Points: 20, Due: "2026-01-05", Done: false } },
-  { id: "r3", properties: { Name: "Gamma", Status: "Done", Tags: ["Finance", "Ops"], Points: 30, Due: "2026-02-01", Done: true } },
-  { id: "r4", properties: { Name: "Delta", Status: "Blocked", Tags: [], Points: null, Due: null, Done: false } },
+  {
+    id: "r1",
+    properties: {
+      Name: "Alpha",
+      Status: "Done",
+      Tags: ["Finance"],
+      Points: 10,
+      Due: "2026-01-10",
+      Done: true,
+    },
+  },
+  {
+    id: "r2",
+    properties: {
+      Name: "Beta",
+      Status: "In progress",
+      Tags: ["Ops"],
+      Points: 20,
+      Due: "2026-01-05",
+      Done: false,
+    },
+  },
+  {
+    id: "r3",
+    properties: {
+      Name: "Gamma",
+      Status: "Done",
+      Tags: ["Finance", "Ops"],
+      Points: 30,
+      Due: "2026-02-01",
+      Done: true,
+    },
+  },
+  {
+    id: "r4",
+    properties: {
+      Name: "Delta",
+      Status: "Blocked",
+      Tags: [],
+      Points: null,
+      Due: null,
+      Done: false,
+    },
+  },
 ];
 
 describe("Databases — VFY-TC-010 filtros, sorts, agrupamento e cálculos", () => {
   it("evaluates compound AND/OR/NOT filters", () => {
-    const filter = { and: [{ property: "Status", equals: "Done" }, { property: "Points", greater_than: 15 }] };
+    const filter = {
+      and: [
+        { property: "Status", equals: "Done" },
+        { property: "Points", greater_than: 15 },
+      ],
+    };
     expect(applyFilters(records, filter, properties).map((record) => record.id)).toEqual(["r3"]);
-    const orFilter = { or: [{ property: "Tags", contains: "Ops" }, { property: "Done", equals: true }] };
+    const orFilter = {
+      or: [
+        { property: "Tags", contains: "Ops" },
+        { property: "Done", equals: true },
+      ],
+    };
     expect(applyFilters(records, orFilter, properties).map((record) => record.id)).toEqual(["r1", "r2", "r3"]);
     const notFilter = { not: { property: "Status", equals: "Done" } };
     expect(applyFilters(records, notFilter, properties).map((record) => record.id)).toEqual(["r2", "r4"]);
@@ -61,7 +115,9 @@ describe("Databases — VFY-TC-010 filtros, sorts, agrupamento e cálculos", () 
     expect(validateFilterAst({ property: "Status", equals: "Done" }, properties)).toBeNull();
     expect(validateFilterAst({ property: "Nope", equals: 1 }, properties)).toContain("inexistente");
     expect(validateFilterAst({ and: "x" }, properties)).toContain("lista");
-    expect(validateFilterAst(JSON.parse('{"property":"Status","__proto__":{"x":1}}'), properties)).toContain("proibida");
+    expect(validateFilterAst(JSON.parse('{"property":"Status","__proto__":{"x":1}}'), properties)).toContain(
+      "proibida",
+    );
   });
 
   it("sorts ascending/descending with nulls last and multiple tie-breakers", () => {
@@ -73,7 +129,10 @@ describe("Databases — VFY-TC-010 filtros, sorts, agrupamento e cálculos", () 
         { id: "b", properties: { Name: "A", Status: "Done" } },
         { id: "c", properties: { Name: "C", Status: "Done" } },
       ],
-      [{ property: "Status", direction: "ascending" }, { property: "Name", direction: "ascending" }],
+      [
+        { property: "Status", direction: "ascending" },
+        { property: "Name", direction: "ascending" },
+      ],
       properties,
     );
     expect(tied.map((record) => record.id)).toEqual(["b", "a", "c"]);
@@ -100,7 +159,12 @@ describe("Databases — VFY-TC-010 filtros, sorts, agrupamento e cálculos", () 
 });
 
 describe("Databases — VFY-TC-011 validação de tipos de propriedade", () => {
-  const prop = (type: PropertyDefinition["type"], config?: Record<string, unknown>): PropertyDefinition => ({ id: `p-${type}`, name: type, type, config });
+  const prop = (type: PropertyDefinition["type"], config?: Record<string, unknown>): PropertyDefinition => ({
+    id: `p-${type}`,
+    name: type,
+    type,
+    config,
+  });
 
   it("validates scalar property types and rejects unsafe input", () => {
     expect(validatePropertyValue(prop("title"), "Hello").ok).toBe(true);
@@ -110,8 +174,14 @@ describe("Databases — VFY-TC-011 validação de tipos de propriedade", () => {
     expect(validatePropertyValue(prop("number"), Number.POSITIVE_INFINITY).ok).toBe(false);
     expect(validatePropertyValue(prop("checkbox"), true).ok).toBe(true);
     expect(validatePropertyValue(prop("checkbox"), "true").ok).toBe(false);
-    expect(validatePropertyValue(prop("select"), { name: "High" })).toEqual({ ok: true, value: "High" });
-    expect(validatePropertyValue(prop("multi_select"), ["A", { name: "B" }])).toEqual({ ok: true, value: ["A", "B"] });
+    expect(validatePropertyValue(prop("select"), { name: "High" })).toEqual({
+      ok: true,
+      value: "High",
+    });
+    expect(validatePropertyValue(prop("multi_select"), ["A", { name: "B" }])).toEqual({
+      ok: true,
+      value: ["A", "B"],
+    });
     expect(validatePropertyValue(prop("email"), "bad").ok).toBe(false);
     expect(validatePropertyValue(prop("email"), "a@b.co").ok).toBe(true);
     expect(validatePropertyValue(prop("url"), "javascript:alert(1)").ok).toBe(false);
@@ -132,11 +202,17 @@ describe("Databases — VFY-TC-011 validação de tipos de propriedade", () => {
   });
 
   it("validates record payloads and reports field errors", () => {
-    const result = validateRecordProperties([{ id: "p1", name: "Name", type: "title" }, { id: "p2", name: "Count", type: "number" }], {
-      Name: "Ok",
-      Count: "nope",
-      Extra: 1,
-    });
+    const result = validateRecordProperties(
+      [
+        { id: "p1", name: "Name", type: "title" },
+        { id: "p2", name: "Count", type: "number" },
+      ],
+      {
+        Name: "Ok",
+        Count: "nope",
+        Extra: 1,
+      },
+    );
     expect(result.ok).toBe(false);
     expect(result.errors.Count).toBeDefined();
     expect(result.errors.Extra).toContain("desconhecida");
@@ -147,15 +223,40 @@ describe("Databases — VFY-TC-012 relações bidirecionais, auto-relação e ro
   const projectProps: PropertyDefinition[] = [
     { id: "name", name: "Name", type: "title" },
     { id: "budget", name: "Budget", type: "number" },
-    { id: "tasks", name: "Tasks", type: "relation", config: { dataSourceId: "tasks", type: "dual_property", syncedPropertyId: "project" } },
-    { id: "totalBudget", name: "Total Budget", type: "rollup", config: { relationPropertyId: "Tasks", targetPropertyId: "Estimate", function: "sum" } },
-    { id: "formula", name: "Budget x2", type: "formula", config: { expression: 'prop("Total Budget") * 2' } },
+    {
+      id: "tasks",
+      name: "Tasks",
+      type: "relation",
+      config: { dataSourceId: "tasks", type: "dual_property", syncedPropertyId: "project" },
+    },
+    {
+      id: "totalBudget",
+      name: "Total Budget",
+      type: "rollup",
+      config: { relationPropertyId: "Tasks", targetPropertyId: "Estimate", function: "sum" },
+    },
+    {
+      id: "formula",
+      name: "Budget x2",
+      type: "formula",
+      config: { expression: 'prop("Total Budget") * 2' },
+    },
   ];
   const taskProps: PropertyDefinition[] = [
     { id: "name", name: "Name", type: "title" },
     { id: "estimate", name: "Estimate", type: "number" },
-    { id: "project", name: "Project", type: "relation", config: { dataSourceId: "projects", type: "dual_property", syncedPropertyId: "tasks" } },
-    { id: "projectBudget", name: "Project Budget", type: "formula", config: { expression: 'prop("Project").first().prop("Budget")' } },
+    {
+      id: "project",
+      name: "Project",
+      type: "relation",
+      config: { dataSourceId: "projects", type: "dual_property", syncedPropertyId: "tasks" },
+    },
+    {
+      id: "projectBudget",
+      name: "Project Budget",
+      type: "formula",
+      config: { expression: 'prop("Project").first().prop("Budget")' },
+    },
   ];
   const dataSources = new Map<string, DataSourceData>([
     [
@@ -187,11 +288,15 @@ describe("Databases — VFY-TC-012 relações bidirecionais, auto-relação e ro
   ]);
 
   it("computes relations as page values, rollups and formulas", () => {
-    const result = computeDataSourceRecords("projects", dataSources, { now: new Date("2026-01-01T00:00:00Z") });
+    const result = computeDataSourceRecords("projects", dataSources, {
+      now: new Date("2026-01-01T00:00:00Z"),
+    });
     expect(result.rendered.get("pr1")?.["Total Budget"]).toBe(120);
     expect(result.rendered.get("pr1")?.["Budget x2"]).toBe(240);
     expect(result.rendered.get("pr2")?.["Total Budget"]).toBe(0);
-    const tasks = computeDataSourceRecords("tasks", dataSources, { now: new Date("2026-01-01T00:00:00Z") });
+    const tasks = computeDataSourceRecords("tasks", dataSources, {
+      now: new Date("2026-01-01T00:00:00Z"),
+    });
     expect(tasks.rendered.get("t1")?.["Project Budget"]).toBe(1000);
     expect(tasks.errors.size).toBe(0);
   });
@@ -217,7 +322,10 @@ describe("Databases — VFY-TC-012 relações bidirecionais, auto-relação e ro
     const dates = ["2026-01-01", "2026-03-01"];
     expect(computeRollup("earliest_date", dates)).toBe("2026-01-01T00:00:00.000Z");
     expect(computeRollup("latest_date", dates)).toBe("2026-03-01T00:00:00.000Z");
-    expect(computeRollup("date_range", dates)).toEqual({ start: "2026-01-01T00:00:00.000Z", end: "2026-03-01T00:00:00.000Z" });
+    expect(computeRollup("date_range", dates)).toEqual({
+      start: "2026-01-01T00:00:00.000Z",
+      end: "2026-03-01T00:00:00.000Z",
+    });
   });
 
   it("isolates formula errors per record and detects formula cycles", () => {
@@ -226,7 +334,16 @@ describe("Databases — VFY-TC-012 relações bidirecionais, auto-relação e ro
       { id: "p2", name: "B", type: "formula", config: { expression: 'prop("A") + 1' } },
     ];
     const cyclic = new Map<string, DataSourceData>([
-      ["ds", { id: "ds", databaseId: "db", name: "Cyclic", properties: cyclicProps, records: [{ id: "r1", properties: {} }] }],
+      [
+        "ds",
+        {
+          id: "ds",
+          databaseId: "db",
+          name: "Cyclic",
+          properties: cyclicProps,
+          records: [{ id: "r1", properties: {} }],
+        },
+      ],
     ]);
     const result = computeDataSourceRecords("ds", cyclic);
     expect(result.errors.get("r1")?.some((error) => error.code === "E_CYCLE")).toBe(true);
@@ -267,12 +384,26 @@ describe("Databases — VFY-TC-023 configuração e validação de views", () =>
   });
 
   it("rejects invalid view requirements", () => {
-    expect(validateViewConfig({ type: "board" }, viewProps)).toContain("Agrupamento do board é obrigatória para view board");
-    expect(validateViewConfig({ type: "calendar", dateProperty: "Name" }, viewProps).some((error) => error.includes("tipo"))).toBe(true);
-    expect(validateViewConfig({ type: "map", placeProperty: "Due" }, viewProps).some((error) => error.includes("place"))).toBe(true);
-    expect(validateViewConfig({ type: "chart", chartType: "bar" }, viewProps)).toContain("xAxis é obrigatório para gráficos");
-    expect(validateViewConfig({ type: "form", form: { fields: ["Missing"] } }, viewProps).some((error) => error.includes("inexistente"))).toBe(true);
-    expect(validateViewConfig({ type: "dashboard", widgets: [] }, viewProps)).toContain("Dashboard exige ao menos um widget");
+    expect(validateViewConfig({ type: "board" }, viewProps)).toContain(
+      "Agrupamento do board é obrigatória para view board",
+    );
+    expect(
+      validateViewConfig({ type: "calendar", dateProperty: "Name" }, viewProps).some((error) => error.includes("tipo")),
+    ).toBe(true);
+    expect(
+      validateViewConfig({ type: "map", placeProperty: "Due" }, viewProps).some((error) => error.includes("place")),
+    ).toBe(true);
+    expect(validateViewConfig({ type: "chart", chartType: "bar" }, viewProps)).toContain(
+      "xAxis é obrigatório para gráficos",
+    );
+    expect(
+      validateViewConfig({ type: "form", form: { fields: ["Missing"] } }, viewProps).some((error) =>
+        error.includes("inexistente"),
+      ),
+    ).toBe(true);
+    expect(validateViewConfig({ type: "dashboard", widgets: [] }, viewProps)).toContain(
+      "Dashboard exige ao menos um widget",
+    );
     expect(validateViewConfig({ type: "unknown" as never }, viewProps)[0]).toContain("Tipo de view inválido");
   });
 });

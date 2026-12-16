@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  type AclEntry,
   canPerform,
   canWorkspaceAction,
   capabilitiesAllow,
@@ -7,7 +8,6 @@ import {
   guestLimitForPlan,
   hasCapability,
   normalizeCapabilities,
-  type AclEntry,
   type Principal,
   type ResourceNode,
   type TeamspaceInfo,
@@ -30,8 +30,20 @@ describe("Permissões — VFY-TC-007 precedência, herança, unlink e broadest w
   const child = node("child", { parentId: "parent", createdBy: "owner" });
   const resources = map(parent, child);
   const acl: AclEntry[] = [
-    { resourceType: "page", resourceId: "parent", principalKind: "group", principalId: "g1", level: "view" },
-    { resourceType: "page", resourceId: "child", principalKind: "user", principalId: "u1", level: "edit" },
+    {
+      resourceType: "page",
+      resourceId: "parent",
+      principalKind: "group",
+      principalId: "g1",
+      level: "view",
+    },
+    {
+      resourceType: "page",
+      resourceId: "child",
+      principalKind: "user",
+      principalId: "u1",
+      level: "edit",
+    },
   ];
 
   it("inherits parent grants and combines with direct grants using broadest wins", () => {
@@ -41,37 +53,89 @@ describe("Permissões — VFY-TC-007 precedência, herança, unlink e broadest w
   });
 
   it("stops inheritance when the child is unlinked from parent", () => {
-    const unlinked = node("child", { parentId: "parent", createdBy: "owner", unlinkedFromParent: true });
-    const result = effectiveAccess({ principal: member, resource: unlinked, resources: map(parent, unlinked), acl });
+    const unlinked = node("child", {
+      parentId: "parent",
+      createdBy: "owner",
+      unlinkedFromParent: true,
+    });
+    const result = effectiveAccess({
+      principal: member,
+      resource: unlinked,
+      resources: map(parent, unlinked),
+      acl,
+    });
     expect(result.level).toBe("edit");
     const withoutDirect: AclEntry[] = [acl[0]!];
-    expect(effectiveAccess({ principal: member, resource: unlinked, resources: map(parent, unlinked), acl: withoutDirect }).level).toBe("none");
+    expect(
+      effectiveAccess({
+        principal: member,
+        resource: unlinked,
+        resources: map(parent, unlinked),
+        acl: withoutDirect,
+      }).level,
+    ).toBe("none");
   });
 
   it("propagates grants through intermediate nodes unless an intermediate is unlinked", () => {
-    const middle = node("middle", { parentId: "parent", createdBy: "owner", unlinkedFromParent: true });
+    const middle = node("middle", {
+      parentId: "parent",
+      createdBy: "owner",
+      unlinkedFromParent: true,
+    });
     const leaf = node("leaf", { parentId: "middle", createdBy: "owner" });
-    const result = effectiveAccess({ principal: member, resource: leaf, resources: map(parent, middle, leaf), acl: [acl[0]!] });
+    const result = effectiveAccess({
+      principal: member,
+      resource: leaf,
+      resources: map(parent, middle, leaf),
+      acl: [acl[0]!],
+    });
     expect(result.level).toBe("none");
   });
 
   it("grants creator full access and applies private-section override to inherited grants", () => {
-    const result = effectiveAccess({ principal: member, resource: child, resources, acl: [], });
+    const result = effectiveAccess({ principal: member, resource: child, resources, acl: [] });
     expect(result.level).toBe("none");
-    const own = effectiveAccess({ principal: { ...member, userId: "owner" }, resource: child, resources, acl: [] });
+    const own = effectiveAccess({
+      principal: { ...member, userId: "owner" },
+      resource: child,
+      resources,
+      acl: [],
+    });
     expect(own.level).toBe("full");
-    const privatePage = node("priv", { parentId: "parent", createdBy: "owner", inPrivateSection: true });
-    const privateAccess = effectiveAccess({ principal: member, resource: privatePage, resources: map(parent, privatePage), acl: [acl[0]!] });
+    const privatePage = node("priv", {
+      parentId: "parent",
+      createdBy: "owner",
+      inPrivateSection: true,
+    });
+    const privateAccess = effectiveAccess({
+      principal: member,
+      resource: privatePage,
+      resources: map(parent, privatePage),
+      acl: [acl[0]!],
+    });
     expect(privateAccess.level).toBe("none");
   });
 
   it("applies optional explicit deny when enabled and honors break-glass", () => {
     const denyAcl: AclEntry[] = [
       ...acl,
-      { resourceType: "page", resourceId: "child", principalKind: "user", principalId: "u1", level: "none", denied: true },
+      {
+        resourceType: "page",
+        resourceId: "child",
+        principalKind: "user",
+        principalId: "u1",
+        level: "none",
+        denied: true,
+      },
     ];
     expect(effectiveAccess({ principal: member, resource: child, resources, acl: denyAcl }).level).toBe("edit");
-    const denied = effectiveAccess({ principal: member, resource: child, resources, acl: denyAcl, workspaceSettings: { denyOverrides: true } });
+    const denied = effectiveAccess({
+      principal: member,
+      resource: child,
+      resources,
+      acl: denyAcl,
+      workspaceSettings: { denyOverrides: true },
+    });
     expect(denied).toMatchObject({ level: "none", denied: true });
     const breakGlass = effectiveAccess({
       principal: member,
@@ -97,7 +161,12 @@ describe("Permissões — VFY-TC-007 precedência, herança, unlink e broadest w
 });
 
 describe("Permissões — VFY-TC-008 teamspaces, grupos, guests e restricted members", () => {
-  const teamspace: TeamspaceInfo = { id: "ts1", isDefault: true, defaultLevel: "view", members: { u4: "member" } };
+  const teamspace: TeamspaceInfo = {
+    id: "ts1",
+    isDefault: true,
+    defaultLevel: "view",
+    members: { u4: "member" },
+  };
   const teamspaces = new Map([["ts1", teamspace]]);
 
   it("gives teamspace owners full access and members the default level", () => {
@@ -122,24 +191,64 @@ describe("Permissões — VFY-TC-008 teamspaces, grupos, guests e restricted mem
 
   it("gives default teamspace access to members but not restricted members or guests", () => {
     const page = node("p1", { teamspaceId: "ts1", createdBy: "owner" });
-    expect(effectiveAccess({ principal: member, resource: page, resources: map(page), acl: [], teamspaces }).level).toBe("view");
-    expect(effectiveAccess({ principal: restricted, resource: page, resources: map(page), acl: [], teamspaces }).level).toBe("none");
-    expect(effectiveAccess({ principal: guest, resource: page, resources: map(page), acl: [], teamspaces }).level).toBe("none");
+    expect(
+      effectiveAccess({
+        principal: member,
+        resource: page,
+        resources: map(page),
+        acl: [],
+        teamspaces,
+      }).level,
+    ).toBe("view");
+    expect(
+      effectiveAccess({
+        principal: restricted,
+        resource: page,
+        resources: map(page),
+        acl: [],
+        teamspaces,
+      }).level,
+    ).toBe("none");
+    expect(
+      effectiveAccess({
+        principal: guest,
+        resource: page,
+        resources: map(page),
+        acl: [],
+        teamspaces,
+      }).level,
+    ).toBe("none");
   });
 
   it("never grants workspace-wide access to guests or restricted members", () => {
     const page = node("p1", { generalAccess: "workspace" });
     expect(effectiveAccess({ principal: member, resource: page, resources: map(page), acl: [] }).level).toBe("view");
-    expect(effectiveAccess({ principal: restricted, resource: page, resources: map(page), acl: [] }).level).toBe("none");
+    expect(effectiveAccess({ principal: restricted, resource: page, resources: map(page), acl: [] }).level).toBe(
+      "none",
+    );
     expect(effectiveAccess({ principal: guest, resource: page, resources: map(page), acl: [] }).level).toBe("none");
   });
 
   it("caps guest access at edit and blocks guests when disabled", () => {
     const page = node("p1", { createdBy: "owner" });
-    const acl: AclEntry[] = [{ resourceType: "page", resourceId: "p1", principalKind: "user", principalId: "u2", level: "full" }];
+    const acl: AclEntry[] = [
+      {
+        resourceType: "page",
+        resourceId: "p1",
+        principalKind: "user",
+        principalId: "u2",
+        level: "full",
+      },
+    ];
     expect(effectiveAccess({ principal: guest, resource: page, resources: map(page), acl }).level).toBe("edit");
     expect(
-      effectiveAccess({ principal: guest, resource: page, resources: map(page), acl, workspaceSettings: { disableGuests: true } }).level,
+      effectiveAccess({
+        principal: guest,
+        resource: page,
+        resources: map(page),
+        acl,
+        workspaceSettings: { disableGuests: true },
+      }).level,
     ).toBe("none");
   });
 
@@ -158,9 +267,25 @@ describe("Permissões — VFY-TC-008 teamspaces, grupos, guests e restricted mem
     const database = node("db1", { type: "database", createdBy: "owner" });
     const record = node("rec1", { type: "record", databaseId: "db1", createdBy: "owner" });
     const resources = map(database, record);
-    const acl: AclEntry[] = [{ resourceType: "record", resourceId: "rec1", principalKind: "user", principalId: "u1", level: "view" }];
+    const acl: AclEntry[] = [
+      {
+        resourceType: "record",
+        resourceId: "rec1",
+        principalKind: "user",
+        principalId: "u1",
+        level: "view",
+      },
+    ];
     expect(effectiveAccess({ principal: member, resource: record, resources, acl }).level).toBe("view");
-    const inherited: AclEntry[] = [{ resourceType: "database", resourceId: "db1", principalKind: "user", principalId: "u1", level: "edit" }];
+    const inherited: AclEntry[] = [
+      {
+        resourceType: "database",
+        resourceId: "db1",
+        principalKind: "user",
+        principalId: "u1",
+        level: "edit",
+      },
+    ];
     expect(effectiveAccess({ principal: member, resource: record, resources, acl: inherited }).level).toBe("edit");
   });
 });
@@ -181,22 +306,59 @@ describe("Permissões — VFY-TC-009 capabilities de conexão, PAT e OAuth", () 
     const child = node("p2", { parentId: "p1", createdBy: "owner" });
     const resources = map(parent, child);
     const acl: AclEntry[] = [
-      { resourceType: "page", resourceId: "p1", principalKind: "connection", principalId: "conn1", level: "edit" },
+      {
+        resourceType: "page",
+        resourceId: "p1",
+        principalKind: "connection",
+        principalId: "conn1",
+        level: "edit",
+      },
     ];
     const principal: Principal = { role: "member", groupIds: [], connectionId: "conn1" };
     expect(effectiveAccess({ principal, resource: child, resources, acl }).level).toBe("edit");
     const unrelated = node("p3", { createdBy: "owner" });
-    expect(effectiveAccess({ principal, resource: unrelated, resources: map(parent, child, unrelated), acl }).level).toBe("none");
+    expect(
+      effectiveAccess({
+        principal,
+        resource: unrelated,
+        resources: map(parent, child, unrelated),
+        acl,
+      }).level,
+    ).toBe("none");
   });
 
   it("does not let a custom agent inherit creator permissions", () => {
     const page = node("p1", { createdBy: "owner" });
     const resources = map(page);
-    const acl: AclEntry[] = [{ resourceType: "page", resourceId: "p1", principalKind: "user", principalId: "owner", level: "full" }];
-    const agentPrincipal: Principal = { role: "member", groupIds: [], agentId: "agent1", userId: "owner" };
+    const acl: AclEntry[] = [
+      {
+        resourceType: "page",
+        resourceId: "p1",
+        principalKind: "user",
+        principalId: "owner",
+        level: "full",
+      },
+    ];
+    const agentPrincipal: Principal = {
+      role: "member",
+      groupIds: [],
+      agentId: "agent1",
+      userId: "owner",
+    };
     expect(effectiveAccess({ principal: agentPrincipal, resource: page, resources, acl }).level).toBe("none");
-    const withAgentGrant: AclEntry[] = [...acl, { resourceType: "page", resourceId: "p1", principalKind: "agent", principalId: "agent1", level: "view" }];
-    expect(effectiveAccess({ principal: agentPrincipal, resource: page, resources, acl: withAgentGrant }).level).toBe("view");
+    const withAgentGrant: AclEntry[] = [
+      ...acl,
+      {
+        resourceType: "page",
+        resourceId: "p1",
+        principalKind: "agent",
+        principalId: "agent1",
+        level: "view",
+      },
+    ];
+    expect(effectiveAccess({ principal: agentPrincipal, resource: page, resources, acl: withAgentGrant }).level).toBe(
+      "view",
+    );
   });
 
   it("enforces public link expiry and revocation", () => {
@@ -204,13 +366,31 @@ describe("Permissões — VFY-TC-009 capabilities de conexão, PAT e OAuth", () 
     const publicPrincipal: Principal = { role: "guest", groupIds: [], isPublic: true };
     const future = new Date(Date.now() + 60_000).toISOString();
     expect(
-      effectiveAccess({ principal: publicPrincipal, resource: page, resources: map(page), acl: [], publicLinks: [{ resourceId: "p1", level: "view", expiresAt: future }] }).level,
+      effectiveAccess({
+        principal: publicPrincipal,
+        resource: page,
+        resources: map(page),
+        acl: [],
+        publicLinks: [{ resourceId: "p1", level: "view", expiresAt: future }],
+      }).level,
     ).toBe("view");
     expect(
-      effectiveAccess({ principal: publicPrincipal, resource: page, resources: map(page), acl: [], publicLinks: [{ resourceId: "p1", level: "view", expiresAt: "2000-01-01T00:00:00Z" }] }).level,
+      effectiveAccess({
+        principal: publicPrincipal,
+        resource: page,
+        resources: map(page),
+        acl: [],
+        publicLinks: [{ resourceId: "p1", level: "view", expiresAt: "2000-01-01T00:00:00Z" }],
+      }).level,
     ).toBe("none");
     expect(
-      effectiveAccess({ principal: publicPrincipal, resource: page, resources: map(page), acl: [], publicLinks: [{ resourceId: "p1", level: "view", revoked: true }] }).level,
+      effectiveAccess({
+        principal: publicPrincipal,
+        resource: page,
+        resources: map(page),
+        acl: [],
+        publicLinks: [{ resourceId: "p1", level: "view", revoked: true }],
+      }).level,
     ).toBe("none");
   });
 });

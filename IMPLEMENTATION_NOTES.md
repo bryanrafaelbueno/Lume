@@ -1,0 +1,29 @@
+# Notas de implementação, decisões e lacunas
+
+## Decisões de produto
+- **Open source sem billing (ADR-0001, solicitado pelo usuário):** `FUN-009` adaptado para edição única `community` (preço 0, todos os recursos); removidos checkout/assinaturas/faturas/créditos pagos e templates pagos. `GET /api/workspaces/:wid/entitlements` informa a edição. `FUN-109` mantém contadores informativos de uso de IA sem paywall.
+- **FUN-095** (cliente standalone de e-mail): `NOT APPLICABLE` (DEF-013). Conector Gmail condicional existe em `ai_connectors` e no fluxo de IA (`FUN-106`/`FUN-099`).
+
+## Arquitetura/implementação
+- **Banco:** `pg` para `DATABASE_URL=postgres://...`; PGlite (PostgreSQL 17.5 WASM) embutido como padrão local/teste (ADR-0002). RLS criada para todas as tabelas com `workspace_id` (61 políticas), exceto `templates` que tem política própria para templates públicos. Em PGlite (superuser) a RLS não é imposta pelo SGBD; isolamento garantido por `workspace_id` em todas as consultas e testes cross-tenant; em PostgreSQL real com papel não-superuser as políticas valem.
+- **Formula Engine (ADR-0004):** o texto do blueprint cita “88 funções”, mas as tabelas §7.1–7.5 listam 90 nomes; todos os 90 + 12 extensões propostas foram implementados. `fromTimestamp` descarta segundos/ms conforme §4. `replaceAll("Notion 123","\\d","")` produz `"Notion "` (espaço residual inerente à regex do exemplo oficial); teste ajustado para o resultado logicamente correto.
+- **Colaboração (ADR-0003):** batch idempotente + LWW por bloco + broadcast WS; não é CRDT caractere a caractere. Presença/cursores e revogação (close 4003) implementados.
+- **Jobs (ADR-0005):** processamento in-process via `runJobTick` (outbox, webhooks com retry/backoff/DLQ, lembretes, reindexação, retenção, expiração de uploads). Redis/OpenSearch/Redpanda presentes no Compose como perfis opcionais; adaptador de busca padrão é o índice interno PostgreSQL.
+- **Armazenamento:** local disk ou S3-compatible com SigV4 (`lib/storage.ts`); URLs de download/upload assinadas com HMAC e expiração.
+- **IA:** provedor `stub` determinístico local; OpenAI/Anthropic/Ollama via env com fallback para stub em falha (registrado em log fora de teste). Sem paywall/créditos.
+- **SAML:** verificação de asserção assinada com `xml-crypto` (RSA-SHA256, c14n exclusivo) e IdP de teste efêmero (chave em memória) disponível apenas fora de produção; certificado real do IdP é configurado pelo admin.
+- **SCIM 2.0:** `/scim/v2/Users`, `/Groups`, `/ServiceProviderConfig`, `/Schemas`, `/ResourceTypes` com Bearer token hash e desprovisionamento revogando sessões.
+- **Webhooks:** segredo criptografado em repouso (AES-256-GCM com chave derivada de `LUME_SIGNING_SECRET`); HMAC `sha256=hex(HMAC_SHA256(secret, timestamp.rawBody))`; tolerância 300 s; bloqueio SSRF (localhost/faixas privadas/metadata) com opt-in explícito `LUME_ALLOW_PRIVATE_WEBHOOKS=1` para testes.
+- **Auditoria:** encadeamento `prev_hash`/`event_hash` com JSON canônico; endpoint de verificação recalcula a cadeia.
+- **Token de workspace:** preHandler rejeita tokens vinculados a workspace quando a rota solicita outro workspace; `requirePageAccess` valida `token.workspaceId === page.workspace_id`.
+
+## Lacunas/UNVERIFIED do blueprint
+- Semântica fina de mensagens de erro/exibição de fórmulas, conflitos offline e UI de automações/agentes são `PROPOSED`/`UNVERIFIED` no blueprint; adotadas decisões próprias documentadas nos ADRs/testes.
+- Certificações (SOC 2/ISO 27001) não são alegadas; postura de compliance é factual.
+- Limites de planos/IA foram substituídos por decisão do usuário (sem billing).
+- `features` de planos no core foram colapsadas em `COMMUNITY_LIMITS`; `guestLimitForPlan` retorna infinito (sem cota comercial).
+
+## Testes e evidências
+- `pnpm test`: 99/99 em 7 arquivos (core 71 + API 11 + plataforma 11 + segurança 6).
+- Evidências em `evidence/onda-5/v1.0.0-candidate/`.
+- Cobertura explícita de VFY-TC: 50/156 (25/70 P0); ver `docs/traceability.md` e `docs/CONFORMANCE_REPORT.md` para o mapa honesto.

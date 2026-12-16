@@ -50,7 +50,12 @@ export function tokenizeSearch(text: string): string[] {
 }
 
 /** Ranks a document: title exact/prefix matches dominate; content matches add relevance. */
-export function rankDocument(document: SearchDocument, normalizedText: string, tokens: readonly string[], favorite = false): number {
+export function rankDocument(
+  document: SearchDocument,
+  normalizedText: string,
+  tokens: readonly string[],
+  favorite = false,
+): number {
   const title = normalizeSearchText(document.title);
   const content = normalizeSearchText(document.content);
   let score = 0;
@@ -109,7 +114,15 @@ export function searchDocuments(documents: readonly SearchDocument[], query: Sea
     const ordered = [...(query.recentIds ?? [])]
       .map((id) => candidates.find((document) => document.id === id))
       .filter((document): document is SearchDocument => Boolean(document));
-    return paginate(ordered.map((document) => ({ document, score: 1, snippet: buildSnippet(document.content, tokens) })), query.limit, query.cursor);
+    return paginate(
+      ordered.map((document) => ({
+        document,
+        score: 1,
+        snippet: buildSnippet(document.content, tokens),
+      })),
+      query.limit,
+      query.cursor,
+    );
   }
 
   if (query.scope === "favorites") {
@@ -131,9 +144,13 @@ export function searchDocuments(documents: readonly SearchDocument[], query: Sea
     }
     const score = rankDocument(document, normalizedText, tokens, favorites.has(document.id));
     if (score <= 0) continue;
-    // Explicit query with no matching text should not return unrelated recents.
-    if (normalizedText.length > 0 && !normalizeSearchText(document.title).includes(normalizedText) && !normalizeSearchText(document.content).includes(normalizedText) && tokens.some((token) => !normalizeSearchText(`${document.title} ${document.content}`).includes(token))) {
-      continue;
+    // Explicit query with no matching text should not return unrelated documents;
+    // partial token matches are allowed (e.g. natural-language questions).
+    if (normalizedText.length > 0) {
+      const combined = normalizeSearchText(`${document.title} ${document.content}`);
+      const phraseMatch = combined.includes(normalizedText);
+      const anyTokenMatch = tokens.some((token) => combined.includes(token));
+      if (!phraseMatch && !anyTokenMatch) continue;
     }
     hits.push({ document, score, snippet: buildSnippet(document.content, tokens) });
   }
@@ -141,7 +158,11 @@ export function searchDocuments(documents: readonly SearchDocument[], query: Sea
   return paginate(hits, query.limit, query.cursor);
 }
 
-function paginate(hits: SearchHit[], limitRaw: number | undefined, cursorRaw: string | null | undefined): SearchResponse {
+function paginate(
+  hits: SearchHit[],
+  limitRaw: number | undefined,
+  cursorRaw: string | null | undefined,
+): SearchResponse {
   const limit = Math.min(Math.max(1, Math.trunc(limitRaw ?? 20)), 100);
   let offset = 0;
   if (cursorRaw) {
@@ -155,13 +176,15 @@ function paginate(hits: SearchHit[], limitRaw: number | undefined, cursorRaw: st
   return { results: page, total: hits.length, nextCursor };
 }
 
-
 function encodeCursor(value: string): string {
   const base64 = btoa(value);
   return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
 function decodeCursor(value: string): string {
-  const padded = value.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(value.length / 4) * 4, "=");
+  const padded = value
+    .replace(/-/g, "+")
+    .replace(/_/g, "/")
+    .padEnd(Math.ceil(value.length / 4) * 4, "=");
   return atob(padded);
 }

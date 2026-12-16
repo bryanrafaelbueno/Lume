@@ -39,7 +39,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     nodeEnv,
     port: Number(process.env.PORT ?? 8787),
     host: process.env.HOST ?? "0.0.0.0",
-    databaseUrl: process.env.DATABASE_URL && process.env.DATABASE_URL.startsWith("postgres") ? process.env.DATABASE_URL : null,
+    databaseUrl: process.env.DATABASE_URL?.startsWith("postgres") ? process.env.DATABASE_URL : null,
     dataDir,
     publicUrl: process.env.LUME_PUBLIC_URL ?? "http://localhost:8787",
     webOrigin: process.env.LUME_WEB_ORIGIN ?? "http://localhost:5173",

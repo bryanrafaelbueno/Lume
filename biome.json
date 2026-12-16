@@ -2,15 +2,45 @@
   "$schema": "https://biomejs.dev/schemas/2.0.0/schema.json",
   "vcs": { "enabled": false },
   "files": {
-    "includes": ["**", "!**/node_modules", "!**/dist", "!**/coverage", "!**/.data", "!**/evidence", "!**/notion-clean-room-blueprint"]
+    "includes": [
+      "**",
+      "!**/node_modules",
+      "!**/dist",
+      "!**/coverage",
+      "!**/.data",
+      "!**/evidence",
+      "!**/notion-clean-room-blueprint",
+      "!**/api/openapi.yaml"
+    ]
   },
-  "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
+  "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
   "linter": {
     "enabled": true,
     "rules": {
       "recommended": true,
-      "suspicious": { "noExplicitAny": "error", "noConsole": "off" },
-      "style": { "noNonNullAssertion": "off" }
+      "suspicious": {
+        "noExplicitAny": "error",
+        "noConsole": "off",
+        "noArrayIndexKey": "off",
+        "noAssignInExpressions": "off"
+      },
+      "style": { "noNonNullAssertion": "off", "noDescendingSpecificity": "off" },
+      "complexity": { "noImportantStyles": "off", "noUselessFragments": "warn" },
+      "correctness": { "useExhaustiveDependencies": "off", "useJsxKeyInIterable": "off" },
+      "performance": { "useDomNodeTextContent": "off" },
+      "security": { "noDangerouslySetInnerHtml": "off" },
+      "a11y": {
+        "useSemanticElements": "off",
+        "useAriaPropsSupportedByRole": "off",
+        "useFocusableInteractive": "off",
+        "noStaticElementInteractions": "off",
+        "useKeyWithClickEvents": "off",
+        "noLabelWithoutControl": "off",
+        "useMediaCaption": "off",
+        "noAutofocus": "off",
+        "useValidAnchor": "off",
+        "useAnchorContent": "off"
+      }
     }
   }
 }

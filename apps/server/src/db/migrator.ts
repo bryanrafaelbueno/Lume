@@ -39,7 +39,9 @@ export async function runMigrations(db: DbClient, migrationsDir: string): Promis
 
 /** Reverts the latest applied migration using its `.down.sql` companion (reversibility requirement). */
 export async function rollbackLatestMigration(db: DbClient, migrationsDir: string): Promise<string | null> {
-  const existing = await db.query<{ version: string }>("SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1");
+  const existing = await db.query<{ version: string }>(
+    "SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1",
+  );
   const version = existing.rows[0]?.version;
   if (!version) return null;
   const downFile = path.join(migrationsDir, version.replace(/\.sql$/, ".down.sql"));

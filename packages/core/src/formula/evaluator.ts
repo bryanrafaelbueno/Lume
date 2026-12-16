@@ -1,34 +1,34 @@
 import {
-  BUILTIN_FUNCTIONS,
-  LAZY_FUNCTIONS,
   addDate,
+  BUILTIN_FUNCTIONS,
   dateBetween,
   expectBoolean,
   expectDate,
   expectList,
   expectNumber,
   expectString,
+  type FunctionRuntime,
   formatValue,
-  isFormulaValueEqual,
   isEmptyValue,
+  isFormulaValueEqual,
+  LAZY_FUNCTIONS,
   parseDateString,
   zonedTimeToUtc,
-  type FunctionRuntime,
 } from "./functions";
-import { parseFormula, type AstNode } from "./parser";
+import { type AstNode, parseFormula } from "./parser";
 import {
   DEFAULT_MAX_DATA_SOURCES,
   DEFAULT_MAX_DEPTH,
   DEFAULT_MAX_RELATION_HOPS,
-  FormulaError,
-  type EvaluationContext,
   type EvaluateResult,
+  type EvaluationContext,
+  FormulaError,
   type FormulaValue,
-  type PageValue,
   isDateRangeValue,
   isPageValue,
   isPersonValue,
   normalizeUnknownValue,
+  type PageValue,
 } from "./types";
 
 interface SharedRuntimeState {
@@ -262,7 +262,8 @@ function evaluateBinary(node: Extract<AstNode, { type: "Binary" }>, runtime: Run
     }
     case "^": {
       const result = expectNumber(left) ** expectNumber(right);
-      if (!Number.isFinite(result)) throw new FormulaError("E_MATH", "Potência resultou em valor inválido", node.position);
+      if (!Number.isFinite(result))
+        throw new FormulaError("E_MATH", "Potência resultou em valor inválido", node.position);
       return result;
     }
     case "==":

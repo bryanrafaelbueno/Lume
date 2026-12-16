@@ -1,12 +1,12 @@
 import {
-  canPerform,
-  canWorkspaceAction,
-  effectiveAccess,
-  hasCapability,
   type AccessLevel,
   type AclEntry,
   type Capability,
   type ContentAction,
+  canPerform,
+  canWorkspaceAction,
+  effectiveAccess,
+  hasCapability,
   type PublicLink,
   type ResourceNode,
   type TeamspaceInfo,
@@ -80,18 +80,26 @@ export interface AccessResult {
 }
 
 export async function getWorkspace(db: DbClient, workspaceId: string): Promise<WorkspaceRow> {
-  const result = await db.query<WorkspaceRow>("SELECT * FROM workspaces WHERE id = $1 AND deleted_at IS NULL", [workspaceId]);
+  const result = await db.query<WorkspaceRow>("SELECT * FROM workspaces WHERE id = $1 AND deleted_at IS NULL", [
+    workspaceId,
+  ]);
   const workspace = result.rows[0];
   if (!workspace) throw errors.notFound("Workspace não encontrado");
   return workspace;
 }
 
 export async function getWorkspaceForSlug(db: DbClient, slug: string): Promise<WorkspaceRow | null> {
-  const result = await db.query<WorkspaceRow>("SELECT * FROM workspaces WHERE slug = $1 AND deleted_at IS NULL", [slug]);
+  const result = await db.query<WorkspaceRow>("SELECT * FROM workspaces WHERE slug = $1 AND deleted_at IS NULL", [
+    slug,
+  ]);
   return result.rows[0] ?? null;
 }
 
-export async function getMembership(db: DbClient, workspaceId: string, userId: string | null | undefined): Promise<MembershipRow | null> {
+export async function getMembership(
+  db: DbClient,
+  workspaceId: string,
+  userId: string | null | undefined,
+): Promise<MembershipRow | null> {
   if (!userId) return null;
   const result = await db.query<MembershipRow>(
     `SELECT * FROM workspace_members
@@ -102,7 +110,10 @@ export async function getMembership(db: DbClient, workspaceId: string, userId: s
   return result.rows[0] ?? null;
 }
 
-export async function listWorkspacesForUser(db: DbClient, userId: string): Promise<Array<WorkspaceRow & { role: WorkspaceRole }>> {
+export async function listWorkspacesForUser(
+  db: DbClient,
+  userId: string,
+): Promise<Array<WorkspaceRow & { role: WorkspaceRole }>> {
   const result = await db.query<WorkspaceRow & { role: WorkspaceRole }>(
     `SELECT w.*, wm.role FROM workspaces w
      JOIN workspace_members wm ON wm.workspace_id = w.id
@@ -120,14 +131,22 @@ export function assertWorkspaceAction(role: WorkspaceRole, action: WorkspaceActi
   }
 }
 
-export async function requireWorkspaceMember(db: DbClient, workspaceId: string, userId: string): Promise<{ workspace: WorkspaceRow; membership: MembershipRow }> {
+export async function requireWorkspaceMember(
+  db: DbClient,
+  workspaceId: string,
+  userId: string,
+): Promise<{ workspace: WorkspaceRow; membership: MembershipRow }> {
   const workspace = await getWorkspace(db, workspaceId);
   const membership = await getMembership(db, workspaceId, userId);
   if (!membership) throw errors.notFound("Workspace não encontrado");
   return { workspace, membership };
 }
 
-export async function buildPrincipal(db: DbClient, workspaceId: string, userId: string | null): Promise<{
+export async function buildPrincipal(
+  db: DbClient,
+  workspaceId: string,
+  userId: string | null,
+): Promise<{
   principal: {
     userId?: string;
     role: WorkspaceRole;
@@ -139,7 +158,16 @@ export async function buildPrincipal(db: DbClient, workspaceId: string, userId: 
   membership: MembershipRow | null;
 }> {
   if (!userId) {
-    return { principal: { role: "guest", groupIds: [], teamspaceRoles: {}, isGuest: true, isRestricted: false }, membership: null };
+    return {
+      principal: {
+        role: "guest",
+        groupIds: [],
+        teamspaceRoles: {},
+        isGuest: true,
+        isRestricted: false,
+      },
+      membership: null,
+    };
   }
   const membership = await getMembership(db, workspaceId, userId);
   const role: WorkspaceRole = membership?.role ?? "guest";
@@ -174,7 +202,10 @@ async function loadLineage(db: DbClient, workspaceId: string, page: PageRow): Pr
   let cursor = page;
   while (cursor.parent_id) {
     if (cursor.parent_type === "page") {
-      const parentResult = await db.query<PageRow>("SELECT * FROM pages WHERE id = $1 AND workspace_id = $2", [cursor.parent_id, workspaceId]);
+      const parentResult = await db.query<PageRow>("SELECT * FROM pages WHERE id = $1 AND workspace_id = $2", [
+        cursor.parent_id,
+        workspaceId,
+      ]);
       const parent = parentResult.rows[0];
       if (!parent || seen.has(parent.id)) break;
       // Unlink stops inheritance at the child, handled by node flag on child.
@@ -184,10 +215,16 @@ async function loadLineage(db: DbClient, workspaceId: string, page: PageRow): Pr
       continue;
     }
     if (cursor.parent_type === "database") {
-      const dbResult = await db.query<{ page_id: string | null }>("SELECT page_id FROM databases WHERE id = $1 AND workspace_id = $2", [cursor.parent_id, workspaceId]);
+      const dbResult = await db.query<{ page_id: string | null }>(
+        "SELECT page_id FROM databases WHERE id = $1 AND workspace_id = $2",
+        [cursor.parent_id, workspaceId],
+      );
       const pageId = dbResult.rows[0]?.page_id;
       if (!pageId || seen.has(pageId)) break;
-      const parentResult = await db.query<PageRow>("SELECT * FROM pages WHERE id = $1 AND workspace_id = $2", [pageId, workspaceId]);
+      const parentResult = await db.query<PageRow>("SELECT * FROM pages WHERE id = $1 AND workspace_id = $2", [
+        pageId,
+        workspaceId,
+      ]);
       const parent = parentResult.rows[0];
       if (!parent) break;
       seen.add(parent.id);
@@ -196,13 +233,22 @@ async function loadLineage(db: DbClient, workspaceId: string, page: PageRow): Pr
       continue;
     }
     if (cursor.parent_type === "data_source") {
-      const dsResult = await db.query<{ database_id: string }>("SELECT database_id FROM data_sources WHERE id = $1 AND workspace_id = $2", [cursor.parent_id, workspaceId]);
+      const dsResult = await db.query<{ database_id: string }>(
+        "SELECT database_id FROM data_sources WHERE id = $1 AND workspace_id = $2",
+        [cursor.parent_id, workspaceId],
+      );
       const dbId = dsResult.rows[0]?.database_id;
       if (!dbId) break;
-      const dbResult = await db.query<{ page_id: string | null }>("SELECT page_id FROM databases WHERE id = $1 AND workspace_id = $2", [dbId, workspaceId]);
+      const dbResult = await db.query<{ page_id: string | null }>(
+        "SELECT page_id FROM databases WHERE id = $1 AND workspace_id = $2",
+        [dbId, workspaceId],
+      );
       const pageId = dbResult.rows[0]?.page_id;
       if (!pageId || seen.has(pageId)) break;
-      const parentResult = await db.query<PageRow>("SELECT * FROM pages WHERE id = $1 AND workspace_id = $2", [pageId, workspaceId]);
+      const parentResult = await db.query<PageRow>("SELECT * FROM pages WHERE id = $1 AND workspace_id = $2", [
+        pageId,
+        workspaceId,
+      ]);
       const parent = parentResult.rows[0];
       if (!parent) break;
       seen.add(parent.id);
@@ -238,7 +284,10 @@ async function evaluateForPrincipal(
   lineage: PageRow[],
   principal: Awaited<ReturnType<typeof buildPrincipal>>["principal"],
   options: { includePageRules?: boolean } = {},
-): Promise<{ level: AccessLevel; sources: Array<{ level: AccessLevel; source: string; resourceId: string }> }> {
+): Promise<{
+  level: AccessLevel;
+  sources: Array<{ level: AccessLevel; source: string; resourceId: string }>;
+}> {
   const lineageIds = lineage.map((item) => item.id);
   const aclRows = await db.query<{
     resource_id: string;
@@ -265,22 +314,38 @@ async function evaluateForPrincipal(
   const teamspaceIds = [...new Set(lineage.map((item) => item.teamspace_id).filter((id): id is string => Boolean(id)))];
   const teamspaces = new Map<string, TeamspaceInfo>();
   if (teamspaceIds.length > 0) {
-    const teamRows = await db.query<{ id: string; is_default: boolean; default_level: AccessLevel }>(
+    const teamRows = await db.query<{
+      id: string;
+      is_default: boolean;
+      default_level: AccessLevel;
+    }>(
       "SELECT id, is_default, default_level FROM teams WHERE workspace_id = $1 AND id = ANY($2::text[]) AND archived_at IS NULL",
       [workspace.id, teamspaceIds],
     );
     for (const team of teamRows.rows) {
-      const members = await db.query<{ user_id: string; role: "owner" | "member" }>("SELECT user_id, role FROM team_members WHERE team_id = $1", [team.id]);
+      const members = await db.query<{ user_id: string; role: "owner" | "member" }>(
+        "SELECT user_id, role FROM team_members WHERE team_id = $1",
+        [team.id],
+      );
       const map: Record<string, "owner" | "member"> = {};
       for (const member of members.rows) map[member.user_id] = member.role;
-      teamspaces.set(team.id, { id: team.id, isDefault: team.is_default, defaultLevel: team.default_level, members: map });
+      teamspaces.set(team.id, {
+        id: team.id,
+        isDefault: team.is_default,
+        defaultLevel: team.default_level,
+        members: map,
+      });
     }
   }
 
   const publicLinks: PublicLink[] = [];
   for (const item of lineage) {
     if (item.general_access === "public" && item.public_slug) {
-      publicLinks.push({ resourceId: item.id, level: item.public_level, expiresAt: item.public_expires_at });
+      publicLinks.push({
+        resourceId: item.id,
+        level: item.public_level,
+        expiresAt: item.public_expires_at,
+      });
     }
   }
 
@@ -321,10 +386,19 @@ async function evaluateForPrincipal(
       denyOverrides: workspace.settings.denyOverrides === true,
       disableGuests: workspace.settings.disableGuests === true,
       disablePublicLinks: workspace.settings.disablePublicLinks === true,
-      breakGlassUserIds: Array.isArray(workspace.settings.breakGlassUserIds) ? (workspace.settings.breakGlassUserIds as string[]) : [],
+      breakGlassUserIds: Array.isArray(workspace.settings.breakGlassUserIds)
+        ? (workspace.settings.breakGlassUserIds as string[])
+        : [],
     },
   });
-  return { level: result.level, sources: result.sources.map((source) => ({ level: source.level, source: source.source, resourceId: source.resourceId })) };
+  return {
+    level: result.level,
+    sources: result.sources.map((source) => ({
+      level: source.level,
+      source: source.source,
+      resourceId: source.resourceId,
+    })),
+  };
 }
 
 export async function resolvePageAccess(
@@ -332,7 +406,10 @@ export async function resolvePageAccess(
   input: { workspaceId: string; auth: AuthContext; pageId: string; publicRequest?: boolean },
 ): Promise<AccessResult | null> {
   const workspace = await getWorkspace(db, input.workspaceId);
-  const pageResult = await db.query<PageRow>("SELECT * FROM pages WHERE id = $1 AND workspace_id = $2", [input.pageId, workspace.id]);
+  const pageResult = await db.query<PageRow>("SELECT * FROM pages WHERE id = $1 AND workspace_id = $2", [
+    input.pageId,
+    workspace.id,
+  ]);
   const page = pageResult.rows[0];
   if (!page) return null;
   const auth = input.auth;
@@ -340,7 +417,13 @@ export async function resolvePageAccess(
 
   const isPublic = input.publicRequest === true || !auth;
   if (isPublic) {
-    const publicPrincipal = { role: "guest" as WorkspaceRole, groupIds: [], teamspaceRoles: {}, isGuest: false, isRestricted: false };
+    const publicPrincipal = {
+      role: "guest" as WorkspaceRole,
+      groupIds: [],
+      teamspaceRoles: {},
+      isGuest: false,
+      isRestricted: false,
+    };
     // Skip guest restrictions for anonymous public link visitors; core still enforces public link expiry.
     const evaluated = await evaluateForAnonymous(db, workspace, page, publicPrincipal);
     if (evaluated.level === "none") return null;
@@ -410,7 +493,10 @@ async function evaluateForAnonymous(
   page: PageRow,
   basePrincipal: Awaited<ReturnType<typeof buildPrincipal>>["principal"],
   preloadedLineage?: PageRow[],
-): Promise<{ level: AccessLevel; sources: Array<{ level: AccessLevel; source: string; resourceId: string }> }> {
+): Promise<{
+  level: AccessLevel;
+  sources: Array<{ level: AccessLevel; source: string; resourceId: string }>;
+}> {
   const lineage = preloadedLineage ?? (await loadLineage(db, workspace.id, page));
   const publicPrincipal = {
     ...basePrincipal,
@@ -422,7 +508,11 @@ async function evaluateForAnonymous(
   };
   const publicLinks: PublicLink[] = lineage
     .filter((item) => item.general_access === "public" && item.public_slug)
-    .map((item) => ({ resourceId: item.id, level: item.public_level, expiresAt: item.public_expires_at }));
+    .map((item) => ({
+      resourceId: item.id,
+      level: item.public_level,
+      expiresAt: item.public_expires_at,
+    }));
   if (publicLinks.length === 0) return { level: "none", sources: [] };
   // Public evaluation uses the core directly with the public link attached to the root page.
   const resources = new Map<string, ResourceNode>();
@@ -435,7 +525,14 @@ async function evaluateForAnonymous(
     publicLinks: publicLinks.map((link) => (link.resourceId === page.id ? link : { ...link, resourceId: page.id })),
     workspaceSettings: { disablePublicLinks: workspace.settings.disablePublicLinks === true },
   });
-  return { level: result.level, sources: result.sources.map((source) => ({ level: source.level, source: source.source, resourceId: source.resourceId })) };
+  return {
+    level: result.level,
+    sources: result.sources.map((source) => ({
+      level: source.level,
+      source: source.source,
+      resourceId: source.resourceId,
+    })),
+  };
 }
 
 function capabilityForAction(action: ContentAction): Capability {
@@ -464,7 +561,13 @@ function capabilityForAction(action: ContentAction): Capability {
 
 export async function requirePageAccess(
   db: DbClient,
-  input: { workspaceId: string; auth: AuthContext; pageId: string; action: ContentAction; publicRequest?: boolean },
+  input: {
+    workspaceId: string;
+    auth: AuthContext;
+    pageId: string;
+    action: ContentAction;
+    publicRequest?: boolean;
+  },
 ): Promise<AccessResult> {
   const access = await resolvePageAccess(db, input);
   if (!access) throw errors.notFound("Página não encontrada");
@@ -473,7 +576,11 @@ export async function requirePageAccess(
     if (!hasCapability(input.auth.capabilities, required)) {
       throw errors.forbidden(`Token sem capability necessária: ${required}`);
     }
-    if (input.action === "comment" && !hasCapability(input.auth.capabilities, "insert_comments") && access.level === "comment") {
+    if (
+      input.action === "comment" &&
+      !hasCapability(input.auth.capabilities, "insert_comments") &&
+      access.level === "comment"
+    ) {
       throw errors.forbidden("Token sem capability insert_comments");
     }
   }
@@ -515,20 +622,43 @@ export async function buildWorkspaceAccessMap(
   if (auth.kind === "token" && auth.workspaceId && auth.workspaceId !== workspace.id) {
     throw errors.notFound("Workspace não encontrado");
   }
-  const pageRows = await db.query<PageRow>("SELECT * FROM pages WHERE workspace_id = $1 AND deleted_at IS NULL ORDER BY position ASC, created_at ASC", [workspace.id]);
+  const pageRows = await db.query<PageRow>(
+    "SELECT * FROM pages WHERE workspace_id = $1 AND deleted_at IS NULL ORDER BY position ASC, created_at ASC",
+    [workspace.id],
+  );
   const pages = pageRows.rows;
   const pagesById = new Map(pages.map((page) => [page.id, page]));
-  const databases = await db.query<{ id: string; page_id: string | null }>("SELECT id, page_id FROM databases WHERE workspace_id = $1", [workspace.id]);
+  const databases = await db.query<{ id: string; page_id: string | null }>(
+    "SELECT id, page_id FROM databases WHERE workspace_id = $1",
+    [workspace.id],
+  );
   const databasePage = new Map(databases.rows.map((row) => [row.id, row.page_id]));
-  const dataSources = await db.query<{ id: string; database_id: string }>("SELECT id, database_id FROM data_sources WHERE workspace_id = $1", [workspace.id]);
+  const dataSources = await db.query<{ id: string; database_id: string }>(
+    "SELECT id, database_id FROM data_sources WHERE workspace_id = $1",
+    [workspace.id],
+  );
   const dataSourcePage = new Map(dataSources.rows.map((row) => [row.id, databasePage.get(row.database_id) ?? null]));
 
   const built = await buildPrincipal(db, workspace.id, auth.userId);
   const membership = built.membership;
   if (!membership) {
-    return { workspace, membership: null, role: "guest", userId: auth.userId, capabilities: null, pages: [], levels: new Map() };
+    return {
+      workspace,
+      membership: null,
+      role: "guest",
+      userId: auth.userId,
+      capabilities: null,
+      pages: [],
+      levels: new Map(),
+    };
   }
-  const aclRows = await db.query<{ resource_id: string; principal_kind: AclEntry["principalKind"]; principal_id: string; level: AccessLevel; denied: boolean }>(
+  const aclRows = await db.query<{
+    resource_id: string;
+    principal_kind: AclEntry["principalKind"];
+    principal_id: string;
+    level: AccessLevel;
+    denied: boolean;
+  }>(
     "SELECT resource_id, principal_kind, principal_id, level, denied FROM acl WHERE workspace_id = $1 AND resource_type = 'page'",
     [workspace.id],
   );
@@ -544,7 +674,11 @@ export async function buildWorkspaceAccessMap(
     "SELECT id, is_default, default_level FROM teams WHERE workspace_id = $1 AND archived_at IS NULL",
     [workspace.id],
   );
-  const teamMembers = await db.query<{ team_id: string; user_id: string; role: "owner" | "member" }>(
+  const teamMembers = await db.query<{
+    team_id: string;
+    user_id: string;
+    role: "owner" | "member";
+  }>(
     "SELECT tm.team_id, tm.user_id, tm.role FROM team_members tm JOIN teams t ON t.id = tm.team_id WHERE t.workspace_id = $1",
     [workspace.id],
   );
@@ -554,12 +688,21 @@ export async function buildWorkspaceAccessMap(
     for (const member of teamMembers.rows) {
       if (member.team_id === team.id) members[member.user_id] = member.role;
     }
-    teamspaces.set(team.id, { id: team.id, isDefault: team.is_default, defaultLevel: team.default_level, members });
+    teamspaces.set(team.id, {
+      id: team.id,
+      isDefault: team.is_default,
+      defaultLevel: team.default_level,
+      members,
+    });
   }
   const resources = new Map<string, ResourceNode>();
   for (const page of pages) resources.set(page.id, toResourceNode(page));
 
-  const records = await db.query<{ page_id: string | null; data_source_id: string; properties: Record<string, unknown> }>(
+  const records = await db.query<{
+    page_id: string | null;
+    data_source_id: string;
+    properties: Record<string, unknown>;
+  }>(
     "SELECT page_id, data_source_id, properties FROM records WHERE workspace_id = $1 AND deleted_at IS NULL AND page_id IS NOT NULL",
     [workspace.id],
   );
@@ -576,7 +719,11 @@ export async function buildWorkspaceAccessMap(
         const raw = record.properties[rule.property_id];
         const ids = Array.isArray(raw) ? raw : typeof raw === "string" ? [raw] : [];
         if (ids.includes(built.principal.userId)) {
-          pageLevelRules.push({ resourceId: record.page_id, userId: built.principal.userId, level: rule.level });
+          pageLevelRules.push({
+            resourceId: record.page_id,
+            userId: built.principal.userId,
+            level: rule.level,
+          });
         }
       }
     }
@@ -584,7 +731,11 @@ export async function buildWorkspaceAccessMap(
 
   const publicLinks: PublicLink[] = pages
     .filter((page) => page.general_access === "public" && page.public_slug)
-    .map((page) => ({ resourceId: page.id, level: page.public_level, expiresAt: page.public_expires_at }));
+    .map((page) => ({
+      resourceId: page.id,
+      level: page.public_level,
+      expiresAt: page.public_expires_at,
+    }));
 
   const levels = new Map<string, AccessLevel>();
   for (const page of pages) {
@@ -606,8 +757,7 @@ export async function buildWorkspaceAccessMap(
       parent = parentPage.parent_id;
       parentType = parentPage.parent_type;
     }
-    const notSecuredToken =
-      auth.kind === "token" && !hasCapability(auth.capabilities, "read_content");
+    const notSecuredToken = auth.kind === "token" && !hasCapability(auth.capabilities, "read_content");
     if (notSecuredToken) {
       levels.set(page.id, "none");
       continue;
@@ -625,7 +775,9 @@ export async function buildWorkspaceAccessMap(
         denyOverrides: workspace.settings.denyOverrides === true,
         disableGuests: workspace.settings.disableGuests === true,
         disablePublicLinks: workspace.settings.disablePublicLinks === true,
-        breakGlassUserIds: Array.isArray(workspace.settings.breakGlassUserIds) ? (workspace.settings.breakGlassUserIds as string[]) : [],
+        breakGlassUserIds: Array.isArray(workspace.settings.breakGlassUserIds)
+          ? (workspace.settings.breakGlassUserIds as string[])
+          : [],
       },
     });
     levels.set(page.id, result.level);
