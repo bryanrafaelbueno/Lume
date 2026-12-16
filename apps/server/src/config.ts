@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -14,17 +15,25 @@ export interface AppConfig {
   aiApiKey: string | null;
   aiBaseUrl: string | null;
   aiModel: string;
-  paymentProvider: "sandbox" | "stripe";
-  paymentApiKey: string | null;
   mailProvider: "sandbox" | "smtp";
   logLevel: string;
   migrationsDir: string;
+  storageDriver: "local" | "s3";
+  uploadsDir: string;
+  signingSecret: string;
+  s3Endpoint: string | null;
+  s3Bucket: string | null;
+  s3AccessKey: string | null;
+  s3SecretKey: string | null;
+  s3Region: string;
+  allowPrivateWebhooks: boolean;
 }
 
 export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   const nodeEnv = (process.env.NODE_ENV ?? "development") as AppConfig["nodeEnv"];
   const cwd = process.cwd();
   const dataDir = process.env.LUME_DATA_DIR ?? path.resolve(cwd, ".data");
+  const signingSecret = process.env.LUME_SIGNING_SECRET ?? randomBytes(32).toString("hex");
   const defaultMigrations = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../infra/migrations");
   return {
     nodeEnv,
@@ -39,11 +48,18 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     aiApiKey: process.env.LUME_AI_API_KEY ?? null,
     aiBaseUrl: process.env.LUME_AI_BASE_URL ?? null,
     aiModel: process.env.LUME_AI_MODEL ?? "lume-stub-1",
-    paymentProvider: (process.env.LUME_PAYMENT_PROVIDER ?? "sandbox") as AppConfig["paymentProvider"],
-    paymentApiKey: process.env.LUME_PAYMENT_API_KEY ?? null,
     mailProvider: (process.env.LUME_MAIL_PROVIDER ?? "sandbox") as AppConfig["mailProvider"],
     logLevel: process.env.LUME_LOG_LEVEL ?? "info",
     migrationsDir: process.env.LUME_MIGRATIONS_DIR ?? defaultMigrations,
+    storageDriver: (process.env.LUME_STORAGE_DRIVER ?? "local") as AppConfig["storageDriver"],
+    uploadsDir: process.env.LUME_UPLOADS_DIR ?? path.join(dataDir, "uploads"),
+    signingSecret,
+    s3Endpoint: process.env.LUME_S3_ENDPOINT ?? null,
+    s3Bucket: process.env.LUME_S3_BUCKET ?? null,
+    s3AccessKey: process.env.LUME_S3_ACCESS_KEY ?? null,
+    s3SecretKey: process.env.LUME_S3_SECRET_KEY ?? null,
+    s3Region: process.env.LUME_S3_REGION ?? "us-east-1",
+    allowPrivateWebhooks: process.env.LUME_ALLOW_PRIVATE_WEBHOOKS === "1",
     ...overrides,
   };
 }

@@ -1,8 +1,42 @@
 import type { WebhookEventType } from "@lume/core/webhooks";
 import { buildWebhookEnvelope } from "@lume/core/webhooks";
 import type { DbClient } from "../db/client";
-import { newId } from "./ids";
+import { newId, sha256 } from "./ids";
 
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map((item) => stableStringify(item)).join(",")}]`;
+  const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${stableStringify(item)}`).join(",")}}`;
+}
+
+export function auditEventHash(input: {
+  prevHash: string | null;
+  workspaceId: string | null;
+  actorId: string | null;
+  actorType: string;
+  action: string;
+  resourceType: string;
+  resourceId: string;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+}): string {
+  return sha256(
+    stableStringify({
+      prevHash: input.prevHash ?? "genesis",
+      workspaceId: input.workspaceId,
+      actorId: input.actorId,
+      actorType: input.actorType,
+      action: input.action,
+      resourceType: input.resourceType,
+      resourceId: input.resourceId,
+      metadata: input.metadata,
+      createdAt: input.createdAt,
+    }),
+  );
+}
+
+/** Appends an audit event linked to the previous event hash (tamper-evident chain, VFY-TC-126). */
 export async function recordAudit(
   db: DbClient,
   input: {
@@ -17,9 +51,28 @@ export async function recordAudit(
     userAgent?: string | null;
   },
 ): Promise<void> {
+  const createdAt = new Date().toISOString();
+  const previous = input.workspaceId
+    ? await db.query<{ event_hash: string | null }>(
+        "SELECT event_hash FROM audit_logs WHERE workspace_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1",
+        [input.workspaceId],
+      )
+    : { rows: [] };
+  const prevHash = previous.rows[0]?.event_hash ?? null;
+  const base = {
+    workspaceId: input.workspaceId,
+    actorId: input.actorId ?? null,
+    actorType: input.actorType ?? "user",
+    action: input.action,
+    resourceType: input.resourceType ?? "",
+    resourceId: input.resourceId ?? "",
+    metadata: input.metadata ?? {},
+    createdAt,
+  };
+  const eventHash = auditEventHash({ ...base, prevHash });
   await db.query(
-    `INSERT INTO audit_logs (id, workspace_id, actor_id, actor_type, action, resource_type, resource_id, metadata, ip, user_agent)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10)`,
+    `INSERT INTO audit_logs (id, workspace_id, actor_id, actor_type, action, resource_type, resource_id, metadata, ip, user_agent, prev_hash, event_hash, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, $13::timestamptz)`,
     [
       newId("aud"),
       input.workspaceId,
@@ -31,6 +84,9 @@ export async function recordAudit(
       JSON.stringify(input.metadata ?? {}),
       input.ip ?? null,
       input.userAgent ?? null,
+      prevHash,
+      eventHash,
+      createdAt,
     ],
   );
 }

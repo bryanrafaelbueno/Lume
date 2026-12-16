@@ -12,6 +12,8 @@ export interface RealtimeClient {
 }
 
 export interface RealtimeHubLike {
+  join(client: RealtimeClient): void;
+  leave(client: RealtimeClient): void;
   broadcastPage(pageId: string, message: unknown): void;
   broadcastWorkspace(workspaceId: string, message: unknown): void;
   presence(pageId: string): Array<{ userId: string; name: string; color: string; cursor?: { blockId?: string; offset?: number } }>;

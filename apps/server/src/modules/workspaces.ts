@@ -445,6 +445,7 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
       );
     });
     await recordAudit(db, { workspaceId: wid, actorId: userId, action: "workspace.member_removed", resourceType: "user", resourceId: memberId });
+    ctx.realtime.kickWorkspaceMember(wid, memberId);
     return { ok: true };
   });
 

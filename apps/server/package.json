@@ -24,7 +24,8 @@
     "pg": "^8.14.0",
     "zod": "^3.24.0",
     "ws": "^8.18.0",
-    "@fastify/static": "^8.0.0"
+    "@fastify/static": "^8.0.0",
+    "xml-crypto": "^6.1.0"
   },
   "devDependencies": {
     "@types/pg": "^8.11.0",

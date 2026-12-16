@@ -1,6 +1,10 @@
-/** Versioned plan limits, credits and feature gates (FUN-009, FUN-109, PER-AC-016). */
+/**
+ * Open-source edition: single free tier with every feature enabled.
+ * Billing/paid plans/credit paywalls were explicitly removed by product decision
+ * (ADR-0001). Limits below are technical safety limits, not commercial quotas.
+ */
 
-export type PlanId = "free" | "plus" | "business" | "enterprise";
+export type PlanId = "free" | "plus" | "business" | "enterprise" | "community";
 
 export interface PlanLimits {
   id: PlanId;
@@ -13,7 +17,7 @@ export interface PlanLimits {
   trashRetentionDays: number;
   guestLimit: number | null;
   automationRunsPerMonth: number | null;
-  aiCreditsPerMemberMonth: number;
+  aiCreditsPerMemberMonth: number | null;
   teamspaces: boolean;
   publicSites: boolean;
   customDomain: boolean;
@@ -25,114 +29,84 @@ export interface PlanLimits {
   features: readonly string[];
 }
 
-export const PLANS_VERSION = "2026-12-16";
+export const PLANS_VERSION = "2026-12-16-open-source-1";
+
+export const OPEN_SOURCE_FEATURES: readonly string[] = [
+  "pages",
+  "blocks",
+  "databases",
+  "all_views",
+  "comments",
+  "search",
+  "teamspaces",
+  "public_sites",
+  "forms",
+  "automations",
+  "saml_sso",
+  "scim",
+  "custom_domain",
+  "audit_log",
+  "siem",
+  "legal_hold",
+  "retention_policies",
+  "analytics",
+  "private_teamspaces",
+  "page_level_access",
+  "advanced_audit",
+  "sso_enforced",
+  "ai",
+  "agents",
+  "api",
+  "integrations",
+  "templates",
+];
 
 const MiB = 1024 * 1024;
 const GiB = 1024 * MiB;
 
-export const PLANS: Record<PlanId, PlanLimits> = {
-  free: {
-    id: "free",
-    name: "Free",
-    priceMonthlyUsd: 0,
-    blockLimit: 1000,
-    maxUploadBytes: 5 * MiB,
-    multipartUploadLimitBytes: 5 * MiB,
-    historyRetentionDays: 7,
-    trashRetentionDays: 30,
-    guestLimit: 10,
-    automationRunsPerMonth: 100,
-    aiCreditsPerMemberMonth: 20,
-    teamspaces: false,
-    publicSites: false,
-    customDomain: false,
-    samlSso: false,
-    scim: false,
-    auditLogRetentionDays: 7,
-    legalHold: false,
-    apiRateLimitPerMinute: 600,
-    features: ["pages", "blocks", "databases", "basic_views", "comments", "search"],
-  },
-  plus: {
-    id: "plus",
-    name: "Plus",
-    priceMonthlyUsd: 12,
-    blockLimit: null,
-    maxUploadBytes: 5 * GiB,
-    multipartUploadLimitBytes: 5 * GiB,
-    historyRetentionDays: 30,
-    trashRetentionDays: 30,
-    guestLimit: 100,
-    automationRunsPerMonth: 10_000,
-    aiCreditsPerMemberMonth: 100,
-    teamspaces: true,
-    publicSites: true,
-    customDomain: false,
-    samlSso: false,
-    scim: false,
-    auditLogRetentionDays: 30,
-    legalHold: false,
-    apiRateLimitPerMinute: 600,
-    features: ["pages", "blocks", "databases", "all_views", "comments", "search", "teamspaces", "public_sites", "forms", "automations"],
-  },
-  business: {
-    id: "business",
-    name: "Business",
-    priceMonthlyUsd: 24,
-    blockLimit: null,
-    maxUploadBytes: 5 * GiB,
-    multipartUploadLimitBytes: 5 * GiB,
-    historyRetentionDays: 90,
-    trashRetentionDays: 30,
-    guestLimit: 250,
-    automationRunsPerMonth: 100_000,
-    aiCreditsPerMemberMonth: 500,
-    teamspaces: true,
-    publicSites: true,
-    customDomain: true,
-    samlSso: true,
-    scim: false,
-    auditLogRetentionDays: 90,
-    legalHold: false,
-    apiRateLimitPerMinute: 600,
-    features: ["pages", "blocks", "databases", "all_views", "comments", "search", "teamspaces", "public_sites", "forms", "automations", "saml_sso", "custom_domain", "page_level_access", "private_teamspaces"],
-  },
-  enterprise: {
-    id: "enterprise",
-    name: "Enterprise",
-    priceMonthlyUsd: null,
-    blockLimit: null,
-    maxUploadBytes: 5 * GiB,
-    multipartUploadLimitBytes: 5 * GiB,
-    historyRetentionDays: 365,
-    trashRetentionDays: 90,
-    guestLimit: null,
-    automationRunsPerMonth: null,
-    aiCreditsPerMemberMonth: 2000,
-    teamspaces: true,
-    publicSites: true,
-    customDomain: true,
-    samlSso: true,
-    scim: true,
-    auditLogRetentionDays: 365,
-    legalHold: true,
-    apiRateLimitPerMinute: 1800,
-    features: ["pages", "blocks", "databases", "all_views", "comments", "search", "teamspaces", "public_sites", "forms", "automations", "saml_sso", "scim", "custom_domain", "audit_log", "siem", "legal_hold", "retention_policies", "analytics", "private_teamspaces", "page_level_access", "advanced_audit", "sso_enforced"],
-  },
+export const COMMUNITY_LIMITS: PlanLimits = {
+  id: "community",
+  name: "Lume Open Source",
+  priceMonthlyUsd: 0,
+  blockLimit: null,
+  maxUploadBytes: 5 * GiB,
+  multipartUploadLimitBytes: 5 * GiB,
+  historyRetentionDays: 3650,
+  trashRetentionDays: 365,
+  guestLimit: null,
+  automationRunsPerMonth: null,
+  aiCreditsPerMemberMonth: null,
+  teamspaces: true,
+  publicSites: true,
+  customDomain: true,
+  samlSso: true,
+  scim: true,
+  auditLogRetentionDays: 3650,
+  legalHold: true,
+  apiRateLimitPerMinute: 1200,
+  features: OPEN_SOURCE_FEATURES,
+};
+
+export const PLANS: Record<string, PlanLimits> = {
+  community: COMMUNITY_LIMITS,
+  free: { ...COMMUNITY_LIMITS, id: "free" },
+  plus: { ...COMMUNITY_LIMITS, id: "plus" },
+  business: { ...COMMUNITY_LIMITS, id: "business" },
+  enterprise: { ...COMMUNITY_LIMITS, id: "enterprise" },
 };
 
 export function getPlanLimits(plan: string | null | undefined): PlanLimits {
-  if (plan && plan in PLANS) return PLANS[plan as PlanId];
-  return PLANS.free;
+  if (plan && plan in PLANS) return PLANS[plan]!;
+  return COMMUNITY_LIMITS;
 }
 
-export function canUpgrade(from: PlanId, to: PlanId): boolean {
-  const order: PlanId[] = ["free", "plus", "business", "enterprise"];
-  return order.indexOf(to) > order.indexOf(from);
+/** Kept for API compatibility; upgrades are meaningless in the open-source edition. */
+export function canUpgrade(_from: PlanId, _to: PlanId): boolean {
+  return false;
 }
 
-export function planHasFeature(plan: string | null | undefined, feature: string): boolean {
-  return getPlanLimits(plan).features.includes(feature);
+export function planHasFeature(_plan: string | null | undefined, feature: string): boolean {
+  return OPEN_SOURCE_FEATURES.includes(feature);
 }
 
 export interface UsageSnapshot {
@@ -145,24 +119,12 @@ export interface UsageSnapshot {
 }
 
 export function checkPlanLimits(usage: UsageSnapshot): Array<{ limit: string; allowed: boolean; message?: string }> {
-  const limits = getPlanLimits(usage.plan);
-  const checks: Array<{ limit: string; allowed: boolean; message?: string }> = [];
-  checks.push(
-    limits.blockLimit === null || usage.blocks <= limits.blockLimit
-      ? { limit: "blocks", allowed: true }
-      : { limit: "blocks", allowed: false, message: `Limite de ${limits.blockLimit} blocos do plano ${limits.name} atingido` },
-  );
-  checks.push(
-    limits.guestLimit === null || usage.guests <= limits.guestLimit
-      ? { limit: "guests", allowed: true }
-      : { limit: "guests", allowed: false, message: `Limite de ${limits.guestLimit} guests do plano ${limits.name} atingido` },
-  );
-  checks.push(
-    limits.automationRunsPerMonth === null || usage.automationRunsThisMonth <= limits.automationRunsPerMonth
-      ? { limit: "automation_runs", allowed: true }
-      : { limit: "automation_runs", allowed: false, message: "Cota mensal de automações atingida" },
-  );
-  return checks;
+  void usage;
+  return [
+    { limit: "blocks", allowed: true },
+    { limit: "guests", allowed: true },
+    { limit: "automation_runs", allowed: true },
+  ];
 }
 
 export interface CreditEntry {
@@ -174,18 +136,13 @@ export interface CreditEntry {
   createdAt: string;
 }
 
-export interface CreditBalance {
-  balance: number;
-  entries: CreditEntry[];
-}
-
+/** Usage counters are informational only; there is no paywall or credit consumption. */
 export function computeCreditBalance(entries: readonly CreditEntry[]): number {
   return entries.reduce((total, entry) => total + entry.amount, 0);
 }
 
-export function canConsumeCredits(entries: readonly CreditEntry[], amount: number): boolean {
-  if (!Number.isFinite(amount) || amount <= 0) return false;
-  return computeCreditBalance(entries) >= amount;
+export function canConsumeCredits(_entries: readonly CreditEntry[], _amount: number): boolean {
+  return true;
 }
 
 export type FeatureFlag =

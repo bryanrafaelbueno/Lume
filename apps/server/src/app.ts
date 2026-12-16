@@ -4,6 +4,7 @@ import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
 import multipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
+import websocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
 import { ZodError } from "zod";
 import { loadConfig, type AppConfig } from "./config";
@@ -19,6 +20,15 @@ import { registerWorkspaceRoutes } from "./modules/workspaces";
 import { registerPageRoutes } from "./modules/pages";
 import { registerDatabaseRoutes } from "./modules/databases";
 import { registerDeveloperRoutes } from "./modules/developer";
+import { registerCollabRoutes } from "./modules/collab";
+import { registerFileRoutes } from "./modules/files";
+import { registerSearchRoutes } from "./modules/search";
+import { registerAutomationRoutes } from "./modules/automations";
+import { registerProductivityRoutes } from "./modules/productivity";
+import { registerAdminRoutes } from "./modules/admin";
+import { registerAiRoutes } from "./modules/ai";
+import { registerPublicApiRoutes } from "./modules/publicApi";
+import { registerIntegrationRoutes } from "./modules/integrations";
 
 export interface BuildAppOptions {
   config?: Partial<AppConfig>;
@@ -57,6 +67,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
     exposedHeaders: ["x-request-id", "etag", "retry-after"],
   });
   await app.register(multipart, { limits: { fileSize: 25 * 1024 * 1024, files: 1 } });
+  await app.register(websocket);
+  app.addContentTypeParser("*", { parseAs: "buffer" }, (_request, body, done) => {
+    done(null, body);
+  });
 
   // Security headers + request correlation + metrics.
   app.addHook("onRequest", async (request, reply) => {
@@ -81,7 +95,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   // Note: public webhook/OAuth endpoints still go through resolveAuth (no auth required).
   app.addHook("preHandler", async (request) => {
     if (request.method === "OPTIONS") return;
-    if (request.url.startsWith("/api/public/") || request.url.startsWith("/v1/oauth/") || request.url.startsWith("/healthz") || request.url.startsWith("/readyz") || request.url.startsWith("/metrics") || request.url.startsWith("/openapi")) return;
+    if (
+      request.url.startsWith("/api/public/") ||
+      request.url.startsWith("/api/auth/sso/") ||
+      request.url.startsWith("/api/auth/saml/") ||
+      request.url.startsWith("/scim/v2/") ||
+      request.url.startsWith("/healthz") ||
+      request.url.startsWith("/readyz") ||
+      request.url.startsWith("/metrics") ||
+      request.url.startsWith("/openapi")
+    ) return;
     request.auth = await resolveAuth(db, request);
     if (!request.url.startsWith("/api/auth/login") && !request.url.startsWith("/api/auth/register") && !request.url.startsWith("/api/auth/password/")) {
       assertCsrf(request);
@@ -105,6 +128,15 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   registerPageRoutes(app, ctx);
   registerDatabaseRoutes(app, ctx);
   registerDeveloperRoutes(app, ctx);
+  registerCollabRoutes(app, ctx);
+  registerFileRoutes(app, ctx);
+  registerSearchRoutes(app, ctx);
+  registerAutomationRoutes(app, ctx);
+  registerProductivityRoutes(app, ctx);
+  registerAdminRoutes(app, ctx);
+  registerAiRoutes(app, ctx);
+  registerPublicApiRoutes(app, ctx);
+  registerIntegrationRoutes(app, ctx);
 
   // Static web app (production build) when present.
   const webDist = process.env.LUME_WEB_DIST ?? path.resolve(process.cwd(), "../web/dist");

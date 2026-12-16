@@ -1,0 +1,797 @@
+import { createHash } from "node:crypto";
+import {
+  blocksToHtml,
+  blocksToMarkdown,
+  computeCreditBalance,
+  escapeHtml,
+  getPlanLimits,
+  htmlToBlocks,
+  markdownToBlocks,
+  parseCsv,
+  toCsv,
+  validatePortableExport,
+  type ParsedBlock,
+  type PortableExport,
+  type PropertyDefinition,
+} from "@lume/core";
+import { unzipSync, zipSync, strFromU8, strToU8 } from "fflate";
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import type { AppContext } from "../context";
+import {
+  assertWorkspaceAction,
+  buildWorkspaceAccessMap,
+  requirePageAccess,
+  requirePageView,
+  requireWorkspaceMember,
+} from "../lib/access";
+import { requireAuth, requireUserId } from "../lib/auth";
+import { errors } from "../lib/errors";
+import { publishEvent, recordAudit, upsertSearchDocument } from "../lib/events";
+import { newId, slugify } from "../lib/ids";
+import {
+  buildBlockTree,
+  createPage,
+  getPageRow,
+  listBlocksFlat,
+  rebuildPageDerivedData,
+  snapshotPage,
+  validateBlockPayload,
+  type BlockRow,
+} from "../services/pageService";
+import {
+  buildDataSourcesMap,
+  listRecords,
+  loadDataSource,
+  loadDatabaseBundle,
+  queryDataSource,
+  queryView,
+} from "../services/databaseService";
+import { createDatabaseInternal, createRecordInternal } from "./databases";
+import { generatePdf } from "../services/pdf";
+
+function blocksAsParsed(rows: readonly BlockRow[]): ParsedBlock[] {
+  return rows.map((row) => ({
+    type: row.type as ParsedBlock["type"],
+    richText: row.rich_text,
+    content: row.content ?? {},
+  }));
+}
+
+function portablePage(page: { id: string; title: string; parent_id: string | null; icon: string | null; archived_at?: string | null; in_trash?: boolean; trashed_at?: string | null }, blocks: ParsedBlock[]) {
+  return {
+    id: page.id,
+    title: page.title,
+    parentId: page.parent_id,
+    icon: page.icon,
+    archivedAt: page.in_trash ? page.trashed_at ?? new Date().toISOString() : null,
+    blocks,
+  };
+}
+
+export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext): void {
+  const { db } = ctx;
+
+  // -------------------------------------------------------------------------
+  // Templates & Marketplace (FUN-098, FUN-042)
+  // -------------------------------------------------------------------------
+  app.get("/api/templates", async (request) => {
+    const auth = requireAuth(request);
+    const query = z.object({ category: z.string().optional(), search: z.string().optional(), scope: z.enum(["all", "workspace", "public"]).default("all") }).parse(request.query);
+    const workspaceIds = (await db.query<{ workspace_id: string }>("SELECT workspace_id FROM workspace_members WHERE user_id = $1 AND status = 'active'", [auth.userId])).rows.map((row) => row.workspace_id);
+    const rows = await db.query<{ id: string; workspace_id: string | null; title: string; description: string; category: string; icon: string; payload: Record<string, unknown>; is_public: boolean; is_paid: boolean; price_cents: number; author_id: string | null; installs: number; created_at: string; author_name: string | null }>(
+      `SELECT t.*, u.name AS author_name FROM templates t LEFT JOIN users u ON u.id = t.author_id
+       WHERE (t.is_public = true OR t.workspace_id = ANY($1::text[]))
+       ${query.category ? "AND t.category = $2" : ""}
+       ORDER BY t.installs DESC, t.created_at DESC LIMIT 200`,
+      query.category ? [workspaceIds, query.category] : [workspaceIds],
+    );
+    const search = query.search?.trim().toLowerCase();
+    return {
+      templates: rows.rows
+        .filter((row) => (query.scope === "public" ? row.is_public : query.scope === "workspace" ? row.workspace_id !== null : true))
+        .filter((row) => !search || row.title.toLowerCase().includes(search) || row.description.toLowerCase().includes(search) || row.category.toLowerCase().includes(search))
+        .map((row) => ({ id: row.id, workspaceId: row.workspace_id, title: row.title, description: row.description, category: row.category, icon: row.icon, isPublic: row.is_public, isPaid: row.is_paid, priceCents: row.price_cents, authorId: row.author_id, authorName: row.author_name, installs: row.installs, createdAt: row.created_at, blockCount: Array.isArray(row.payload.blocks) ? row.payload.blocks.length : 0 })),
+    };
+  });
+
+  app.get("/api/templates/:templateId", async (request) => {
+    const { templateId } = z.object({ templateId: z.string() }).parse(request.params);
+    requireAuth(request);
+    const row = await db.query<{ id: string; workspace_id: string | null; title: string; description: string; category: string; icon: string; payload: Record<string, unknown>; is_public: boolean; is_paid: boolean; price_cents: number; installs: number }>("SELECT * FROM templates WHERE id = $1", [templateId]);
+    if (!row.rows[0]) throw errors.notFound("Template não encontrado");
+    return { template: { id: row.rows[0].id, title: row.rows[0].title, description: row.rows[0].description, category: row.rows[0].category, icon: row.rows[0].icon, payload: row.rows[0].payload, isPublic: row.rows[0].is_public, isPaid: row.rows[0].is_paid, priceCents: row.rows[0].price_cents, installs: row.rows[0].installs } };
+  });
+
+  app.post("/api/workspaces/:wid/templates", async (request, reply) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const { membership } = await requireWorkspaceMember(db, wid, auth.userId);
+    if (membership.role === "guest" || membership.role === "restricted") throw errors.forbidden();
+    const input = z
+      .object({
+        title: z.string().trim().min(1).max(140),
+        description: z.string().max(1000).default(""),
+        category: z.string().trim().min(1).max(60).default("geral"),
+        icon: z.string().max(8).default("📄"),
+        payload: z.object({ blocks: z.array(z.record(z.unknown())).optional(), subpages: z.array(z.record(z.unknown())).optional(), database: z.record(z.unknown()).optional() }).default({ blocks: [] }),
+        isPublic: z.boolean().default(false),
+        isPaid: z.boolean().default(false),
+        priceCents: z.number().int().min(0).max(1_000_000).default(0),
+      })
+      .parse(request.body);
+    // Open-source marketplace (ADR-0001): all templates are free; paid flags are not supported.
+    if (input.isPaid) throw errors.validation("Marketplace pago não é suportado na edição open source; publique templates gratuitos");
+    if (input.payload.blocks) {
+      for (const block of input.payload.blocks) {
+        const errorsList = validateBlockPayload({
+          type: String(block.type ?? ""),
+          content: (block.content as Record<string, unknown> | undefined) ?? {},
+          richText: (block.richText as never) ?? [],
+        });
+        void errorsList;
+      }
+    }
+    const id = newId("tpl");
+    await db.query(
+      `INSERT INTO templates (id, workspace_id, title, description, category, icon, payload, is_public, is_paid, price_cents, author_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11)`,
+      [id, input.isPublic ? null : wid, input.title, input.description, input.category, input.icon, JSON.stringify(input.payload), input.isPublic, input.isPaid, input.priceCents, auth.userId],
+    );
+    await recordAudit(db, { workspaceId: wid, actorId: auth.userId, action: "template.created", resourceType: "template", resourceId: id, metadata: { title: input.title, isPublic: input.isPublic } });
+    reply.code(201);
+    return { template: { id, ...input } };
+  });
+
+  app.post("/api/templates/:templateId/install", async (request, reply) => {
+    const { templateId } = z.object({ templateId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const input = z.object({ workspaceId: z.string(), parentPageId: z.string().nullable().optional() }).parse(request.body);
+    const membership = await requireWorkspaceMember(db, input.workspaceId, auth.userId);
+    if (membership.membership.role === "guest" || membership.membership.role === "restricted") throw errors.forbidden();
+    const row = await db.query<{ id: string; workspace_id: string | null; title: string; icon: string; payload: Record<string, unknown>; is_public: boolean; is_paid: boolean }>("SELECT * FROM templates WHERE id = $1", [templateId]);
+    const template = row.rows[0];
+    if (!template) throw errors.notFound("Template não encontrado");
+    if (template.workspace_id && template.workspace_id !== input.workspaceId) throw errors.notFound("Template não encontrado");
+    if (!template.is_public && template.workspace_id !== input.workspaceId) throw errors.notFound("Template não encontrado");
+    if (input.parentPageId) await requirePageAccess(db, { workspaceId: input.workspaceId, auth, pageId: input.parentPageId, action: "edit_content" });
+    const payload = template.payload as { blocks?: Array<{ type: string; content?: Record<string, unknown>; richText?: unknown[] }>; subpages?: Array<{ title: string; blocks?: Array<{ type: string; content?: Record<string, unknown>; richText?: unknown[] }>; children?: unknown[] }>; database?: { name: string; properties?: Array<{ name: string; type: string; config?: Record<string, unknown> }>; records?: Array<{ properties: Record<string, unknown> }> } };
+
+    const createdPages: string[] = [];
+    const createFromTemplateBlocks = async (parentPageId: string | null, title: string, blocks?: Array<{ type: string; content?: Record<string, unknown>; richText?: unknown[] }>): Promise<string> => {
+      const parsedBlocks = (blocks ?? []).map((block) => ({ type: block.type, content: block.content ?? {}, richText: (block.richText ?? []) as never }));
+      for (const block of parsedBlocks) validateBlockPayload(block);
+      const page = await db.transaction(async (tx) => {
+        const created = await createPage(tx, {
+          workspaceId: input.workspaceId,
+          parentType: parentPageId ? "page" : "workspace",
+          parentId: parentPageId,
+          title,
+          icon: template.icon,
+          createdBy: auth.userId,
+          ...(parsedBlocks.length > 0 ? { blocks: parsedBlocks } : {}),
+        });
+        return created;
+      });
+      createdPages.push(page.id);
+      return page.id;
+    };
+    if (payload.database) {
+      const createdDb = await createDatabaseInternal(ctx, {
+        workspaceId: input.workspaceId,
+        name: payload.database.name ?? template.title,
+        parentPageId: input.parentPageId ?? null,
+        createdBy: auth.userId,
+        ...(payload.database.properties ? { properties: payload.database.properties } : {}),
+      });
+      for (const record of payload.database.records ?? []) {
+        const ds = createdDb.dataSources[0]!;
+        await createRecordInternal(ctx, { workspaceId: input.workspaceId, dataSourceId: ds.id, properties: record.properties ?? {}, createdBy: auth.userId, actorId: auth.userId });
+      }
+      for (const pageId of createdPages) await rebuildPageDerivedData(db, await getPageRow(db, pageId));
+      await db.query("UPDATE templates SET installs = installs + 1 WHERE id = $1", [templateId]);
+      reply.code(201);
+      return { ok: true, pageIds: createdPages, databaseId: createdDb.database.id };
+    }
+    const rootId = await createFromTemplateBlocks(input.parentPageId ?? null, template.title, payload.blocks);
+    const createSubpages = async (parentId: string, subpages: Array<{ title: string; blocks?: Array<{ type: string; content?: Record<string, unknown>; richText?: unknown[] }>; children?: unknown[] }>): Promise<void> => {
+      for (const sub of subpages) {
+        const childId = await createFromTemplateBlocks(parentId, sub.title, sub.blocks);
+        const children = Array.isArray(sub.children) ? (sub.children as Array<{ title: string; blocks?: Array<{ type: string; content?: Record<string, unknown>; richText?: unknown[] }> }>) : [];
+        if (children.length > 0) await createSubpages(childId, children);
+      }
+    };
+    if (payload.subpages) await createSubpages(rootId, payload.subpages);
+    for (const pageId of createdPages) await rebuildPageDerivedData(db, await getPageRow(db, pageId));
+    await db.query("UPDATE templates SET installs = installs + 1 WHERE id = $1", [templateId]);
+    await recordAudit(db, { workspaceId: input.workspaceId, actorId: auth.userId, action: "template.installed", resourceType: "template", resourceId: templateId, metadata: { pages: createdPages.length } });
+    reply.code(201);
+    return { ok: true, pageIds: createdPages, pageId: rootId };
+  });
+
+  app.delete("/api/templates/:templateId", async (request) => {
+    const { templateId } = z.object({ templateId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const row = await db.query<{ author_id: string | null; workspace_id: string | null }>("SELECT author_id, workspace_id FROM templates WHERE id = $1", [templateId]);
+    if (!row.rows[0]) throw errors.notFound("Template não encontrado");
+    const isAuthor = row.rows[0].author_id === auth.userId;
+    let isOwner = false;
+    if (row.rows[0].workspace_id) {
+      const member = await db.query<{ role: string }>("SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2", [row.rows[0].workspace_id, auth.userId]);
+      isOwner = member.rows[0]?.role === "owner";
+    }
+    if (!isAuthor && !isOwner) throw errors.forbidden();
+    await db.query("DELETE FROM templates WHERE id = $1", [templateId]);
+    return { ok: true };
+  });
+
+  // -------------------------------------------------------------------------
+  // Import (FUN-096)
+  // -------------------------------------------------------------------------
+  app.post("/api/workspaces/:wid/import", async (request, reply) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const { workspace, membership } = await requireWorkspaceMember(db, wid, auth.userId);
+    if (membership.role === "guest" || membership.role === "restricted") throw errors.forbidden();
+    const input = z
+      .object({
+        format: z.enum(["markdown", "html", "csv", "json", "notion-export", "zip"]),
+        content: z.string().max(20 * 1024 * 1024).optional(),
+        base64: z.string().max(28 * 1024 * 1024).optional(),
+        filename: z.string().max(200).optional(),
+        title: z.string().max(200).optional(),
+        parentPageId: z.string().nullable().optional(),
+        dataSourceId: z.string().optional(),
+        idempotencyKey: z.string().max(120).optional(),
+      })
+      .parse(request.body);
+    const rawContent = input.content ?? (input.base64 ? Buffer.from(input.base64, "base64").toString("utf8") : undefined);
+    if (!rawContent && !input.base64) throw errors.validation("Conteúdo de importação ausente");
+    const fingerprint = createHash("sha256").update(`${input.format}:${input.content ?? input.base64 ?? ""}`).digest("hex");
+    if (input.idempotencyKey) {
+      const previous = await db.query<{ id: string; result: Record<string, unknown> | null }>("SELECT id, result FROM jobs WHERE workspace_id = $1 AND type = 'import' AND status = 'done' AND payload->>'idempotencyKey' = $2 LIMIT 1", [wid, input.idempotencyKey]);
+      if (previous.rows[0]) return { ...(previous.rows[0].result ?? {}), idempotentReplay: true, jobId: previous.rows[0].id };
+    }
+    if (input.parentPageId) await requirePageAccess(db, { workspaceId: wid, auth, pageId: input.parentPageId, action: "edit_content" });
+    const jobId = newId("imp");
+    const createdPageIds: string[] = [];
+    let createdDatabaseId: string | null = null;
+    let importedRecords = 0;
+    let importedBlocks = 0;
+
+    const createPageFromParsed = async (parentId: string | null, title: string, parsed: ParsedBlock[]): Promise<string> => {
+      for (const block of parsed) validateBlockPayload({ type: block.type, content: block.content, richText: block.richText });
+      const page = await db.transaction(async (tx) =>
+        createPage(tx, {
+          workspaceId: wid,
+          parentType: parentId ? "page" : "workspace",
+          parentId,
+          title,
+          icon: "📥",
+          createdBy: auth.userId,
+          ...(parsed.length > 0 ? { blocks: parsed.map((block) => ({ type: block.type, content: block.content, richText: block.richText ?? [] })) } : {}),
+        }),
+      );
+      createdPageIds.push(page.id);
+      importedBlocks += parsed.length;
+      return page.id;
+    };
+
+    if (input.format === "markdown" || input.format === "html") {
+      const parsed = input.format === "markdown" ? markdownToBlocks(rawContent!) : htmlToBlocks(rawContent!);
+      const title = input.title ?? input.filename?.replace(/\.(md|html?)$/i, "") ?? "Importado";
+      await createPageFromParsed(input.parentPageId ?? null, title, parsed);
+    } else if (input.format === "json") {
+      let payload: unknown;
+      try {
+        payload = JSON.parse(rawContent!);
+      } catch {
+        throw errors.validation("JSON inválido");
+      }
+      const errorsList = validatePortableExport(payload);
+      if (errorsList.length > 0) throw errors.validation("Export portável inválido", errorsList);
+      const data = payload as PortableExport;
+      const idMap = new Map<string, string>();
+      const pending = [...data.pages];
+      let guard = 0;
+      while (pending.length > 0 && guard < 1000) {
+        guard += 1;
+        const next: typeof pending = [];
+        for (const page of pending) {
+          const parentExists = page.parentId ? idMap.get(page.parentId) : input.parentPageId ?? null;
+          if (page.parentId && !parentExists && data.pages.some((item) => item.id === page.parentId)) {
+            next.push(page);
+            continue;
+          }
+          const newIdPage = await createPageFromParsed(parentExists ?? null, page.title || "Sem título", page.blocks);
+          idMap.set(page.id, newIdPage);
+        }
+        pending.length = 0;
+        pending.push(...next);
+      }
+      for (const database of data.databases ?? []) {
+        const created = await createDatabaseInternal(ctx, {
+          workspaceId: wid,
+          name: String((database as { name?: string }).name ?? "Banco importado"),
+          parentPageId: idMap.get((database as { pageId?: string }).pageId ?? "") ?? input.parentPageId ?? null,
+          createdBy: auth.userId,
+          ...(Array.isArray((database as { properties?: unknown[] }).properties) ? { properties: (database as { properties: Array<{ name: string; type: string; config?: Record<string, unknown> }> }).properties } : {}),
+        });
+        createdDatabaseId = created.database.id;
+        for (const record of ((database as { records?: Array<{ properties?: Record<string, unknown> }> }).records ?? [])) {
+          const ds = created.dataSources[0]!;
+          await createRecordInternal(ctx, { workspaceId: wid, dataSourceId: ds.id, properties: record.properties ?? {}, createdBy: auth.userId, actorId: auth.userId }).catch(() => null);
+          importedRecords += 1;
+        }
+      }
+    } else if (input.format === "csv") {
+      const parsed = parseCsv(rawContent!);
+      if (parsed.headers.length === 0) throw errors.validation("CSV vazio");
+      if (input.dataSourceId) {
+        const { dataSource, database, properties } = await loadDataSource(db, input.dataSourceId, wid);
+        if (input.parentPageId) await requirePageAccess(db, { workspaceId: wid, auth, pageId: database.page_id ?? "", action: "edit_content" });
+        for (const row of parsed.rows.slice(0, 5000)) {
+          const props: Record<string, unknown> = {};
+          for (const property of properties) {
+            const raw = row[property.name];
+            if (raw === undefined) continue;
+            if (property.type === "number") props[property.name] = raw === "" ? null : Number(raw);
+            else if (property.type === "checkbox") props[property.name] = /^(true|1|sim|yes)$/i.test(raw);
+            else if (property.type === "multi_select") props[property.name] = raw === "" ? [] : raw.split(/[;|]/).map((item) => item.trim()).filter(Boolean);
+            else if (property.type === "relation") props[property.name] = raw === "" ? [] : raw.split(/[;|]/).map((item) => item.trim()).filter(Boolean);
+            else if (["title", "rich_text", "select", "status", "date", "url", "email", "phone"].includes(property.type)) props[property.name] = raw;
+          }
+          await createRecordInternal(ctx, { workspaceId: wid, dataSourceId: dataSource.id, properties: props, createdBy: auth.userId, actorId: auth.userId });
+          importedRecords += 1;
+        }
+      } else {
+        const sample = parsed.rows[0] ?? {};
+        const properties = parsed.headers.map((header, index) => {
+          const values = parsed.rows.slice(0, 50).map((row) => row[header] ?? "").filter((value) => value !== "");
+          const allNumbers = values.length > 0 && values.every((value) => !Number.isNaN(Number(value)));
+          const allBooleans = values.length > 0 && values.every((value) => /^(true|false|sim|não|nao|0|1)$/i.test(value));
+          return { name: header, type: index === 0 ? "title" : allNumbers ? "number" : allBooleans ? "checkbox" : "rich_text" };
+        });
+        void sample;
+        const created = await createDatabaseInternal(ctx, {
+          workspaceId: wid,
+          name: input.title ?? input.filename?.replace(/\.csv$/i, "") ?? "Importação CSV",
+          parentPageId: input.parentPageId ?? null,
+          createdBy: auth.userId,
+          properties,
+        });
+        createdDatabaseId = created.database.id;
+        const ds = created.dataSources[0]!;
+        for (const row of parsed.rows.slice(0, 5000)) {
+          const props: Record<string, unknown> = {};
+          for (const property of properties) {
+            const raw = row[property.name];
+            if (raw === undefined) continue;
+            if (property.type === "number") props[property.name] = raw === "" ? null : Number(raw);
+            else if (property.type === "checkbox") props[property.name] = /^(true|1|sim|yes)$/i.test(raw);
+            else props[property.name] = raw;
+          }
+          await createRecordInternal(ctx, { workspaceId: wid, dataSourceId: ds.id, properties: props, createdBy: auth.userId, actorId: auth.userId });
+          importedRecords += 1;
+        }
+      }
+    } else {
+      // notion-export / zip: archive with Markdown/HTML/CSV files.
+      let files: Record<string, Uint8Array>;
+      try {
+        files = unzipSync(new Uint8Array(Buffer.from(input.base64 ?? "", "base64")));
+      } catch {
+        throw errors.validation("Arquivo ZIP inválido");
+      }
+      const names = Object.keys(files);
+      for (const name of names) {
+        if (name.includes("..") || name.startsWith("/")) throw errors.validation("Caminho inválido no arquivo ZIP");
+      }
+      for (const name of names.sort()) {
+        if (name.endsWith("/")) continue;
+        const data = files[name]!;
+        if (data.length > 5 * 1024 * 1024) continue;
+        const text = strFromU8(data);
+        if (/\.(md|markdown)$/i.test(name)) {
+          const title = name.split("/").pop()!.replace(/\.(md|markdown)$/i, "");
+          const pageId = await createPageFromParsed(input.parentPageId ?? null, title, markdownToBlocks(text));
+          void pageId;
+        } else if (/\.html?$/i.test(name)) {
+          const title = name.split("/").pop()!.replace(/\.html?$/i, "");
+          await createPageFromParsed(input.parentPageId ?? null, title, htmlToBlocks(text));
+        } else if (/\.csv$/i.test(name)) {
+          const parsed = parseCsv(text);
+          if (parsed.headers.length === 0) continue;
+          const title = name.split("/").pop()!.replace(/\.csv$/i, "");
+          const properties = parsed.headers.map((header, index) => ({ name: header, type: index === 0 ? "title" : "rich_text" }));
+          const created = await createDatabaseInternal(ctx, { workspaceId: wid, name: title, parentPageId: input.parentPageId ?? null, createdBy: auth.userId, properties });
+          createdDatabaseId = created.database.id;
+          const ds = created.dataSources[0]!;
+          for (const row of parsed.rows.slice(0, 5000)) {
+            await createRecordInternal(ctx, { workspaceId: wid, dataSourceId: ds.id, properties: row, createdBy: auth.userId, actorId: auth.userId }).catch(() => null);
+            importedRecords += 1;
+          }
+        }
+      }
+      if (createdPageIds.length === 0 && !createdDatabaseId) throw errors.validation("ZIP não contém arquivos suportados (Markdown, HTML ou CSV)");
+    }
+    for (const pageId of createdPageIds) await rebuildPageDerivedData(db, await getPageRow(db, pageId));
+    const result = { ok: true, jobId, fingerprint, pageIds: createdPageIds, databaseId: createdDatabaseId, recordsImported: importedRecords, blocksImported: importedBlocks };
+    await db.query(
+      "INSERT INTO jobs (id, workspace_id, type, payload, status, result, updated_at) VALUES ($1, $2, 'import', $3::jsonb, 'done', $4::jsonb, now())",
+      [jobId, wid, JSON.stringify({ format: input.format, filename: input.filename, idempotencyKey: input.idempotencyKey ?? null, requestedBy: auth.userId }), JSON.stringify(result)],
+    );
+    await publishEvent(db, { workspaceId: wid, type: "import.completed", aggregateType: "job", aggregateId: jobId, payload: { jobId, format: input.format, pages: createdPageIds.length, records: importedRecords } });
+    await recordAudit(db, { workspaceId: wid, actorId: auth.userId, action: "import.completed", resourceType: "job", resourceId: jobId, metadata: { format: input.format, pages: createdPageIds.length, records: importedRecords, workspace: workspace.id, membership: membership.role } });
+    reply.code(201);
+    return result;
+  });
+
+  // -------------------------------------------------------------------------
+  // Export (FUN-097)
+  // -------------------------------------------------------------------------
+  app.get("/api/workspaces/:wid/export", async (request, reply) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const { workspace, membership } = await requireWorkspaceMember(db, wid, auth.userId);
+    const query = z
+      .object({
+        format: z.enum(["html", "markdown", "csv", "pdf", "json", "notion-export"]).default("json"),
+        pageId: z.string().optional(),
+        databaseId: z.string().optional(),
+        dataSourceId: z.string().optional(),
+      })
+      .parse(request.query);
+
+    if (query.databaseId || query.dataSourceId) {
+      const dsId = query.dataSourceId ?? (await loadDatabaseBundle(db, query.databaseId!, wid)).dataSources[0]?.id;
+      if (!dsId) throw errors.notFound("Database não encontrado");
+      const { database, properties } = await loadDataSource(db, dsId, wid);
+      if (!database.page_id) throw errors.notFound("Database sem página");
+      await requirePageView(db, { workspaceId: wid, auth, pageId: database.page_id });
+      const result = await queryDataSource(db, { workspaceId: wid, dataSourceId: dsId, limit: 100 });
+      const rows = result.records.map((record) => record.properties);
+      if (query.format === "csv") {
+        reply.header("content-type", "text/csv; charset=utf-8");
+        reply.header("content-disposition", `attachment; filename="${slugify(database.name)}.csv"`);
+        return reply.send(toCsv(rows, properties.map((property) => property.name)));
+      }
+      if (query.format === "json") {
+        reply.header("content-disposition", `attachment; filename="${slugify(database.name)}.json"`);
+        return { database: { id: database.id, name: database.name }, properties, records: result.records };
+      }
+      throw errors.validation("Formato não suportado para database; use csv ou json");
+    }
+
+    const pageId = query.pageId;
+    if (pageId) {
+      const page = await getPageRow(db, pageId, wid);
+      await requirePageView(db, { workspaceId: wid, auth, pageId });
+      const rows = await listBlocksFlat(db, pageId);
+      const blocks = blocksAsParsed(rows);
+      if (query.format === "markdown") {
+        reply.header("content-type", "text/markdown; charset=utf-8");
+        reply.header("content-disposition", `attachment; filename="${slugify(page.title || "pagina")}.md"`);
+        return reply.send(`# ${page.title}\n\n${blocksToMarkdown(blocks)}`);
+      }
+      if (query.format === "html") {
+        reply.header("content-type", "text/html; charset=utf-8");
+        return reply.send(renderHtmlDocument(page.title, blocksToHtml(blocks)));
+      }
+      if (query.format === "pdf") {
+        const lines = rows.flatMap((row) => {
+          const text = (row.rich_text ?? []).map((span) => span.text).join("") || String(row.content.code ?? row.content.expression ?? "");
+          return text ? [text] : [];
+        });
+        const pdf = generatePdf({ title: page.title || "Sem título", lines });
+        reply.header("content-type", "application/pdf");
+        reply.header("content-disposition", `attachment; filename="${slugify(page.title || "pagina")}.pdf"`);
+        return reply.send(pdf);
+      }
+      if (query.format === "json") {
+        const exportData: PortableExport = {
+          format: "lume-portable-export",
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          workspace: { id: wid, name: workspace.name },
+          pages: [portablePage(page, blocks)],
+        };
+        reply.header("content-disposition", `attachment; filename="${slugify(page.title || "pagina")}.json"`);
+        return exportData;
+      }
+      if (query.format === "notion-export") {
+        const zip = zipSync({ [`${slugify(page.title || "pagina")}.md`]: strToU8(`# ${page.title}\n\n${blocksToMarkdown(blocks)}`) });
+        reply.header("content-type", "application/zip");
+        reply.header("content-disposition", `attachment; filename="${slugify(page.title || "pagina")}-export.zip"`);
+        return reply.send(Buffer.from(zip));
+      }
+    }
+
+    // Workspace export requires owner (blueprint FUN-097 / permission matrix).
+    assertWorkspaceAction(membership.role, "export_workspace");
+    const map = await buildWorkspaceAccessMap(db, { workspaceId: wid, auth });
+    const pages = map.pages.filter((page) => !page.in_trash);
+    const portablePages: PortableExport["pages"] = [];
+    const files: Record<string, Uint8Array> = {};
+    const manifestPages: Array<{ id: string; title: string; parentId: string | null; file: string }> = [];
+    for (const page of pages) {
+      const rows = await listBlocksFlat(db, page.id);
+      const blocks = blocksAsParsed(rows);
+      portablePages.push(portablePage(page, blocks));
+      const markdown = `# ${page.title}\n\n${blocksToMarkdown(blocks)}`;
+      const filename = `${slugify(page.title || "sem-titulo")}-${page.id.slice(-6)}.md`;
+      files[`pages/${filename}`] = strToU8(markdown);
+      manifestPages.push({ id: page.id, title: page.title, parentId: page.parent_id, file: `pages/${filename}` });
+    }
+    const databases = await db.query<{ id: string; name: string; page_id: string | null }>("SELECT id, name, page_id FROM databases WHERE workspace_id = $1 AND archived_at IS NULL", [wid]);
+    const portableDatabases = [];
+    for (const database of databases.rows) {
+      const bundle = await loadDatabaseBundle(db, database.id, wid);
+      const ds = bundle.dataSources[0];
+      if (!ds) continue;
+      const records = await listRecords(db, ds.id);
+      const props = ds.properties as unknown as PropertyDefinition[];
+      const csv = toCsv(records.map((record) => record.properties), props.map((property) => property.name));
+      files[`databases/${slugify(database.name)}.csv`] = strToU8(csv);
+      portableDatabases.push({ id: database.id, name: database.name, properties: ds.properties, records: records.map((record) => ({ id: record.id, properties: record.properties })) });
+    }
+    const exportData: PortableExport = {
+      format: "lume-portable-export",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      workspace: { id: wid, name: workspace.name },
+      pages: portablePages,
+      ...(portableDatabases.length > 0 ? { databases: portableDatabases } : {}),
+    };
+    const jobId = newId("exp");
+    const result = { format: query.format, pages: portablePages.length, databases: portableDatabases.length };
+    await db.query(
+      "INSERT INTO jobs (id, workspace_id, type, payload, status, result, updated_at) VALUES ($1, $2, 'export', $3::jsonb, 'done', $4::jsonb, now())",
+      [jobId, wid, JSON.stringify({ format: query.format, requestedBy: auth.userId }), JSON.stringify(result)],
+    );
+    await publishEvent(db, { workspaceId: wid, type: "export.completed", aggregateType: "job", aggregateId: jobId, payload: { jobId, ...result } });
+    await recordAudit(db, { workspaceId: wid, actorId: auth.userId, action: "export.completed", resourceType: "workspace", resourceId: wid, metadata: result });
+    if (query.format === "json") {
+      reply.header("content-disposition", `attachment; filename="${slugify(workspace.name)}-export.json"`);
+      return exportData;
+    }
+    if (query.format === "notion-export") {
+      files["manifest.json"] = strToU8(JSON.stringify({ workspace: workspace.name, exportedAt: exportData.exportedAt, pages: manifestPages, databases: portableDatabases.map((database) => ({ id: database.id, name: database.name, file: `databases/${slugify(database.name)}.csv` })) }, null, 2));
+      const zip = zipSync(files);
+      reply.header("content-type", "application/zip");
+      reply.header("content-disposition", `attachment; filename="${slugify(workspace.name)}-export.zip"`);
+      return reply.send(Buffer.from(zip));
+    }
+    if (query.format === "html") {
+      const sections = portablePages.map((page) => `<section><h1>${escapeHtml(page.title)}</h1>${blocksToHtml(page.blocks)}</section>`).join("\n");
+      reply.header("content-type", "text/html; charset=utf-8");
+      return reply.send(renderHtmlDocument(workspace.name, sections));
+    }
+    if (query.format === "markdown") {
+      const markdown = portablePages.map((page) => `# ${page.title}\n\n${blocksToMarkdown(page.blocks)}`).join("\n\n---\n\n");
+      reply.header("content-type", "text/markdown; charset=utf-8");
+      return reply.send(markdown);
+    }
+    if (query.format === "pdf") {
+      const lines = portablePages.flatMap((page) => [page.title, ...page.blocks.map((block) => (block.richText ?? []).map((span) => span.text).join("") || String(block.content.code ?? block.content.expression ?? ""))]).filter(Boolean);
+      const pdf = generatePdf({ title: workspace.name, lines });
+      reply.header("content-type", "application/pdf");
+      return reply.send(pdf);
+    }
+    throw errors.validation("Formato de export inválido para o escopo solicitado");
+  });
+
+  // -------------------------------------------------------------------------
+  // Calendar (FUN-094, FUN-126)
+  // -------------------------------------------------------------------------
+  app.get("/api/workspaces/:wid/calendar", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const map = await buildWorkspaceAccessMap(db, { workspaceId: wid, auth });
+    if (!map.membership) throw errors.notFound("Workspace não encontrado");
+    const query = z.object({ from: z.string().optional(), to: z.string().optional() }).parse(request.query);
+    const from = query.from ? new Date(query.from) : new Date(Date.now() - 30 * 86_400_000);
+    const to = query.to ? new Date(query.to) : new Date(Date.now() + 60 * 86_400_000);
+    const events = await db.query<{ id: string; title: string; description: string; start_at: string; end_at: string; all_day: boolean; timezone: string; location: string | null; page_id: string | null; provider: string }>(
+      `SELECT id, title, description, start_at, end_at, all_day, timezone, location, page_id, provider
+       FROM calendar_events WHERE workspace_id = $1 AND start_at < $3 AND end_at > $2 ORDER BY start_at ASC`,
+      [wid, from.toISOString(), to.toISOString()],
+    );
+    const items: Array<{ id: string; source: string; title: string; startAt: string; endAt: string; pageId: string | null; databaseId: string; recordId: string }> = [];
+    const databases = await db.query<{ id: string; page_id: string | null }>("SELECT id, page_id FROM databases WHERE workspace_id = $1 AND archived_at IS NULL", [wid]);
+    for (const database of databases.rows) {
+      if (!database.page_id || (map.levels.get(database.page_id) ?? "none") === "none") continue;
+      const bundle = await loadDatabaseBundle(db, database.id, wid);
+      for (const ds of bundle.dataSources) {
+        const dateProps = ds.properties.filter((property) => property.type === "date");
+        if (dateProps.length === 0) continue;
+        const result = await queryDataSource(db, { workspaceId: wid, dataSourceId: ds.id, limit: 100 });
+        for (const record of result.records) {
+          for (const property of dateProps) {
+            const raw = record.properties[property.name];
+            if (!raw) continue;
+            const start = typeof raw === "string" ? raw : typeof raw === "object" && raw !== null && "start" in raw ? String((raw as { start: unknown }).start) : null;
+            const end = typeof raw === "object" && raw !== null && "end" in raw && (raw as { end?: unknown }).end ? String((raw as { end: unknown }).end) : start;
+            if (!start || Number.isNaN(Date.parse(start))) continue;
+            const startDate = new Date(start);
+            const endDate = new Date(end ?? start);
+            if (startDate < from || startDate > to) continue;
+            const titleProp = ds.properties.find((prop) => prop.type === "title")?.name;
+            items.push({
+              id: `${record.id}:${property.id}`,
+              source: `database:${database.id}`,
+              title: String(titleProp ? record.properties[titleProp] ?? "Registro" : "Registro"),
+              startAt: startDate.toISOString(),
+              endAt: endDate.toISOString(),
+              pageId: record.pageId,
+              databaseId: database.id,
+              recordId: record.id,
+            });
+          }
+        }
+      }
+    }
+    return {
+      from: from.toISOString(),
+      to: to.toISOString(),
+      events: events.rows.map((event) => ({ id: event.id, title: event.title, description: event.description, startAt: event.start_at, endAt: event.end_at, allDay: event.all_day, timezone: event.timezone, location: event.location, pageId: event.page_id, provider: event.provider })),
+      items,
+      connections: (await db.query<{ provider: string; status: string; name: string }>("SELECT provider, status, name FROM integration_connections WHERE workspace_id = $1 AND provider IN ('google_calendar','microsoft_calendar')", [wid])).rows,
+    };
+  });
+
+  app.post("/api/workspaces/:wid/calendar/events", async (request, reply) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const { membership } = await requireWorkspaceMember(db, wid, auth.userId);
+    if (membership.role === "guest") throw errors.forbidden();
+    const input = z
+      .object({
+        title: z.string().trim().min(1).max(200),
+        description: z.string().max(5000).default(""),
+        startAt: z.string().datetime(),
+        endAt: z.string().datetime(),
+        allDay: z.boolean().default(false),
+        timezone: z.string().default("UTC"),
+        location: z.string().max(200).optional(),
+        pageId: z.string().nullable().optional(),
+      })
+      .parse(request.body);
+    if (new Date(input.endAt).getTime() < new Date(input.startAt).getTime()) throw errors.validation("endAt deve ser posterior a startAt");
+    const id = newId("cal");
+    await db.query(
+      "INSERT INTO calendar_events (id, workspace_id, title, description, start_at, end_at, all_day, timezone, location, page_id, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+      [id, wid, input.title, input.description, input.startAt, input.endAt, input.allDay, input.timezone, input.location ?? null, input.pageId ?? null, auth.userId],
+    );
+    reply.code(201);
+    return { event: { id, ...input } };
+  });
+
+  app.patch("/api/calendar/events/:eventId", async (request) => {
+    const { eventId } = z.object({ eventId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const existing = await db.query<{ workspace_id: string; created_by: string | null }>("SELECT workspace_id, created_by FROM calendar_events WHERE id = $1", [eventId]);
+    if (!existing.rows[0]) throw errors.notFound("Evento não encontrado");
+    const { membership } = await requireWorkspaceMember(db, existing.rows[0].workspace_id, auth.userId);
+    if (existing.rows[0].created_by !== auth.userId && !["owner", "admin"].includes(membership.role)) throw errors.forbidden();
+    const input = z
+      .object({
+        title: z.string().trim().min(1).max(200).optional(),
+        description: z.string().max(5000).optional(),
+        startAt: z.string().datetime().optional(),
+        endAt: z.string().datetime().optional(),
+        location: z.string().max(200).nullable().optional(),
+      })
+      .parse(request.body);
+    await db.query(
+      "UPDATE calendar_events SET title = COALESCE($2, title), description = COALESCE($3, description), start_at = COALESCE($4::timestamptz, start_at), end_at = COALESCE($5::timestamptz, end_at), location = CASE WHEN $6::boolean THEN $7 ELSE location END, updated_at = now() WHERE id = $1",
+      [eventId, input.title ?? null, input.description ?? null, input.startAt ?? null, input.endAt ?? null, input.location !== undefined, input.location ?? null],
+    );
+    return { ok: true };
+  });
+
+  app.delete("/api/calendar/events/:eventId", async (request) => {
+    const { eventId } = z.object({ eventId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const existing = await db.query<{ workspace_id: string; created_by: string | null }>("SELECT workspace_id, created_by FROM calendar_events WHERE id = $1", [eventId]);
+    if (!existing.rows[0]) throw errors.notFound("Evento não encontrado");
+    const { membership } = await requireWorkspaceMember(db, existing.rows[0].workspace_id, auth.userId);
+    if (existing.rows[0].created_by !== auth.userId && !["owner", "admin"].includes(membership.role)) throw errors.forbidden();
+    await db.query("DELETE FROM calendar_events WHERE id = $1", [eventId]);
+    return { ok: true };
+  });
+
+  app.get("/api/workspaces/:wid/calendar.ics", async (request, reply) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    await requireWorkspaceMember(db, wid, auth.userId);
+    const events = await db.query<{ id: string; title: string; description: string; start_at: string; end_at: string }>("SELECT id, title, description, start_at, end_at FROM calendar_events WHERE workspace_id = $1 ORDER BY start_at", [wid]);
+    const formatIcs = (iso: string) => new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+    const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Lume Workspace//Calendar//PT-BR", ...events.rows.flatMap((event) => [
+      "BEGIN:VEVENT",
+      `UID:${event.id}@lume.local`,
+      `DTSTAMP:${formatIcs(new Date().toISOString())}`,
+      `DTSTART:${formatIcs(event.start_at)}`,
+      `DTEND:${formatIcs(event.end_at)}`,
+      `SUMMARY:${event.title.replace(/[\r\n,;]/g, " ")}`,
+      `DESCRIPTION:${event.description.replace(/[\r\n]/g, " ").replace(/[,;]/g, " ")}`,
+      "END:VEVENT",
+    ]), "END:VCALENDAR"].join("\r\n");
+    reply.header("content-type", "text/calendar; charset=utf-8");
+    reply.header("content-disposition", `attachment; filename="lume-${wid}.ics"`);
+    return reply.send(ics);
+  });
+
+  // -------------------------------------------------------------------------
+  // Web Clipper endpoint (FUN-093)
+  // -------------------------------------------------------------------------
+  app.post("/api/workspaces/:wid/clipper/clip", async (request, reply) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const { membership } = await requireWorkspaceMember(db, wid, auth.userId);
+    if (membership.role === "guest" || membership.role === "restricted") throw errors.forbidden();
+    const input = z
+      .object({
+        url: z.string().url().max(2000),
+        title: z.string().trim().min(1).max(300),
+        content: z.string().max(500_000).optional(),
+        html: z.string().max(500_000).optional(),
+        selection: z.string().max(50_000).optional(),
+        parentPageId: z.string().nullable().optional(),
+      })
+      .parse(request.body);
+    if (!/^https?:\/\//i.test(input.url)) throw errors.validation("URL do Clipper deve usar http(s)");
+    if (input.parentPageId) await requirePageAccess(db, { workspaceId: wid, auth, pageId: input.parentPageId, action: "edit_content" });
+    const blocks: ParsedBlock[] = [
+      { type: "bookmark", content: { url: input.url, title: input.title } },
+      ...markdownToBlocks(input.selection ? `> ${input.selection.split("\n").join("\n> ")}` : input.content ?? ""),
+      ...(input.html ? htmlToBlocks(input.html) : []),
+    ];
+    for (const block of blocks) validateBlockPayload({ type: block.type, content: block.content, richText: block.richText });
+    const page = await db.transaction(async (tx) =>
+      createPage(tx, {
+        workspaceId: wid,
+        parentType: input.parentPageId ? "page" : "workspace",
+        parentId: input.parentPageId ?? null,
+        title: input.title,
+        icon: "✂️",
+        createdBy: auth.userId,
+        blocks: blocks.map((block) => ({ type: block.type, content: block.content, richText: block.richText ?? [] })),
+      }),
+    );
+    await db.query("INSERT INTO web_clips (id, workspace_id, url, title, page_id, created_by) VALUES ($1, $2, $3, $4, $5, $6)", [newId("clp"), wid, input.url, input.title, page.id, auth.userId]);
+    await rebuildPageDerivedData(db, page);
+    reply.code(201);
+    return { ok: true, pageId: page.id, url: input.url, blocks: blocks.length };
+  });
+
+  // -------------------------------------------------------------------------
+  // Open-source entitlements (ADR-0001: no billing, no paid plans, no credit paywall)
+  // -------------------------------------------------------------------------
+  app.get("/api/workspaces/:wid/entitlements", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    await requireWorkspaceMember(db, wid, auth.userId);
+    return {
+      edition: "open-source",
+      plan: "community",
+      price: 0,
+      allFeaturesEnabled: true,
+      limits: { ...getPlanLimits("community"), aiCreditsPerMemberMonth: null, automationRunsPerMonth: null, blockLimit: null },
+      license: "MIT",
+      message: "Edição open source: todos os recursos são gratuitos e ilimitados; não há cobrança, assinatura ou créditos pagos.",
+    };
+  });
+
+  void upsertSearchDocument;
+  void snapshotPage;
+  void buildDataSourcesMap;
+  void buildBlockTree;
+}
+
+function renderHtmlDocument(title: string, body: string): string {
+  return `<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title>
+<style>body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;max-width:860px;margin:32px auto;padding:0 24px;line-height:1.6;color:#191C21;background:#fff}h1,h2,h3{line-height:1.25}pre{background:#ECECE7;padding:12px;border-radius:8px;overflow:auto}blockquote{border-left:3px solid #CFD0CA;margin:0;padding-left:16px;color:#434B59}aside.callout{background:#E8F0FF;border:1px solid #9DBEEA;padding:12px 16px;border-radius:8px}code{background:#ECECE7;padding:1px 4px;border-radius:4px}img{max-width:100%}</style></head>
+<body><article>${body}</article></body></html>`;
+}

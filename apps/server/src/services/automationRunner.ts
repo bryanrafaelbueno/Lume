@@ -169,9 +169,8 @@ export async function runAutomationsForEvent(
     [event.workspaceId],
   );
   const summaries: AutomationRunSummary[] = [];
-  const planRow = await db.query<{ plan: string }>("SELECT plan FROM workspaces WHERE id = $1", [event.workspaceId]);
-  const plan = planRow.rows[0]?.plan ?? "free";
-  const planRunLimit = plan === "free" ? 100 : plan === "plus" ? 10_000 : plan === "business" ? 100_000 : Number.MAX_SAFE_INTEGER;
+  // Open-source edition has no commercial automation quota; only per-automation limits and loop guards apply.
+  const planRunLimit = Number.MAX_SAFE_INTEGER;
   const usage = await db.query<{ count: string }>("SELECT count(*)::text AS count FROM automation_runs WHERE workspace_id = $1 AND started_at > now() - interval '24 hours'", [event.workspaceId]);
   let runsInWindow = Number(usage.rows[0]?.count ?? 0);
 

@@ -1,4 +1,4 @@
-import { computeCreditBalance, searchDocuments, type SearchDocument } from "@lume/core";
+import { searchDocuments, type SearchDocument } from "@lume/core";
 import type { AppConfig } from "../config";
 import type { DbClient } from "../db/client";
 import type { AuthContext } from "../lib/auth";
@@ -46,32 +46,13 @@ export interface AiCompletionResult {
   redacted: boolean;
 }
 
-export async function ensureInitialCredits(db: DbClient, workspaceId: string, plan: string): Promise<void> {
-  const exists = await db.query("SELECT 1 FROM ai_credits WHERE workspace_id = $1 AND reason = 'initial_grant' LIMIT 1", [workspaceId]);
-  if (exists.rows[0]) return;
-  const grantByPlan: Record<string, number> = { free: 100, plus: 500, business: 2500, enterprise: 10000 };
-  const amount = grantByPlan[plan] ?? 100;
-  await db.query(
-    "INSERT INTO ai_credits (id, workspace_id, user_id, amount, reason) VALUES ($1, $2, NULL, $3, 'initial_grant')",
-    [newId("crd"), workspaceId, amount],
+/** Open-source edition: AI usage is unlimited and free; no credit ledger or paywall (ADR-0001). */
+export async function getAiUsageSummary(db: DbClient, workspaceId: string): Promise<{ requests: number; units: number }> {
+  const row = await db.query<{ requests: string; units: string | null }>(
+    "SELECT count(*)::text AS requests, COALESCE(sum(credits_used), 0)::text AS units FROM ai_sessions WHERE workspace_id = $1",
+    [workspaceId],
   );
-}
-
-export async function getCreditBalance(db: DbClient, workspaceId: string): Promise<number> {
-  const rows = await db.query<{ amount: number }>("SELECT amount FROM ai_credits WHERE workspace_id = $1", [workspaceId]);
-  return computeCreditBalance(rows.rows.map((row, index) => ({ id: String(index), workspaceId, userId: null, amount: Number(row.amount), reason: "", createdAt: "" })));
-}
-
-export async function consumeCredits(db: DbClient, input: { workspaceId: string; userId: string | null; agentId?: string | null; amount: number; reason: string; sessionId?: string | null }): Promise<number> {
-  const balance = await getCreditBalance(db, input.workspaceId);
-  if (balance < input.amount) {
-    throw new AppError(402, "insufficient_credits", "Créditos de IA insuficientes para esta operação");
-  }
-  await db.query(
-    "INSERT INTO ai_credits (id, workspace_id, user_id, agent_id, amount, reason, session_id) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-    [newId("crd"), input.workspaceId, input.userId, input.agentId ?? null, -input.amount, input.reason, input.sessionId ?? null],
-  );
-  return balance - input.amount;
+  return { requests: Number(row.rows[0]?.requests ?? 0), units: Number(row.rows[0]?.units ?? 0) };
 }
 
 export function redactSensitiveText(text: string): { text: string; redacted: boolean } {
@@ -234,8 +215,6 @@ export async function generateAiCompletion(
   const policyRow = await db.query<{ settings: Record<string, unknown> }>("SELECT settings FROM ai_policies WHERE workspace_id = $1", [input.workspaceId]);
   const policy = { ...(policyRow.rows[0]?.settings ?? {}), ...(options.workspaceSettings ?? {}) };
   if (policy.enabled === false) throw errors.forbidden("Recursos de IA desabilitados neste workspace");
-  const workspacePlanRow = await db.query<{ plan: string }>("SELECT plan FROM workspaces WHERE id = $1", [input.workspaceId]);
-  await ensureInitialCredits(db, input.workspaceId, workspacePlanRow.rows[0]?.plan ?? "free");
   const cost = AI_ACTION_COST[input.action];
   const context = (input.context ?? []).slice(0, 8);
   const rawContext = context.map((item) => `<source title="${item.title.replace(/[<>"]/g, "")}">\n${item.content.slice(0, 2500)}\n</source>`).join("\n\n");
@@ -248,15 +227,7 @@ export async function generateAiCompletion(
   // Provider call is made before debiting so failures never charge credits.
   const external = await callExternalProvider(config, input, systemPrompt, userPrompt);
   const text = external !== null && external.trim() !== "" ? external : stubCompletion({ ...input, context, prompt: redaction.redacted ? redaction.text.split("\n\n<context>")[0] ?? input.prompt : input.prompt });
-  const creditsUsed = cost;
-  const balanceLeft = await consumeCredits(db, {
-    workspaceId: input.workspaceId,
-    userId: input.userId,
-    agentId: input.agentId ?? null,
-    amount: creditsUsed,
-    reason: `ai:${input.action}`,
-  });
-  void balanceLeft;
+  const creditsUsed = 0;
   return {
     text,
     provider: external !== null ? config.aiProvider : "stub",

@@ -479,6 +479,7 @@ export function normalizeCapabilities(capabilities: readonly Capability[]): Capa
   return [...set];
 }
 
-export function guestLimitForPlan(plan: "free" | "plus" | "business" | "enterprise"): number {
-  return plan === "free" ? 10 : Number.POSITIVE_INFINITY;
+/** Open-source edition: no commercial guest quota (ADR-0001). */
+export function guestLimitForPlan(_plan: "free" | "plus" | "business" | "enterprise"): number {
+  return Number.POSITIVE_INFINITY;
 }

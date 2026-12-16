@@ -152,7 +152,7 @@ async function requireRecordPageAccess(
   };
 }
 
-async function createDatabaseInternal(
+export async function createDatabaseInternal(
   ctx: AppContext,
   input: { workspaceId: string; name: string; parentPageId?: string | null; teamspaceId?: string | null; createdBy: string; properties?: Array<{ name: string; type: string; config?: Record<string, unknown> }>; dataSourceName?: string },
 ): Promise<DatabaseBundle> {
@@ -214,7 +214,7 @@ async function createDatabaseInternal(
   });
 }
 
-async function createRecordInternal(
+export async function createRecordInternal(
   ctx: AppContext,
   input: {
     workspaceId: string;

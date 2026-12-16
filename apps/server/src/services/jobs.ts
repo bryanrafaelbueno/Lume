@@ -1,0 +1,174 @@
+import { expandRecurringReminder } from "@lume/core";
+import { shouldRetry, nextAttemptAt, signWebhookPayload, validateWebhookUrl } from "@lume/core/webhooks";
+import type { AppContext } from "../context";
+import { createNotification } from "../lib/events";
+import { newId } from "../lib/ids";
+import { decryptSecret } from "../lib/secrets";
+import { applyRetentionPolicies } from "../modules/admin";
+import { rebuildSearchIndex } from "../modules/search";
+
+export interface JobTickResult {
+  processedOutbox: number;
+  webhooksDelivered: number;
+  webhooksFailed: number;
+  webhooksDlq: number;
+  remindersSent: number;
+  jobsProcessed: number;
+  uploadsExpired: number;
+  retentionWorkspaces: number;
+}
+
+/**
+ * Processes one batch of background work: outbox events, webhook deliveries (with retry/backoff/DLQ),
+ * due reminders, queued jobs, expired upload sessions and retention policies.
+ * Invoked periodically by the server and directly by tests for determinism.
+ */
+export async function runJobTick(ctx: AppContext, options: { fetchImpl?: typeof fetch; now?: Date } = {}): Promise<JobTickResult> {
+  const { db, config } = ctx;
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const now = options.now ?? new Date();
+  const result: JobTickResult = { processedOutbox: 0, webhooksDelivered: 0, webhooksFailed: 0, webhooksDlq: 0, remindersSent: 0, jobsProcessed: 0, uploadsExpired: 0, retentionWorkspaces: 0 };
+
+  // 1. Outbox events: mark delivered to internal consumers (search index already updated synchronously).
+  const outbox = await db.query<{ id: string }>("UPDATE outbox_events SET status = 'processed', processed_at = now(), attempts = attempts + 1 WHERE id IN (SELECT id FROM outbox_events WHERE status = 'pending' AND available_at <= now() ORDER BY created_at ASC LIMIT 100) RETURNING id");
+  result.processedOutbox = outbox.rowCount;
+
+  // 2. Webhook deliveries.
+  const deliveries = await db.query<{
+    id: string;
+    workspace_id: string;
+    webhook_id: string;
+    event_id: string;
+    event_type: string;
+    payload: unknown;
+    attempts: number;
+    url: string;
+    secret: string;
+    active: boolean;
+  }>(
+    `SELECT d.id, d.workspace_id, d.webhook_id, d.event_id, d.event_type, d.payload, d.attempts, w.url, w.secret, w.active
+     FROM webhook_deliveries d JOIN webhooks w ON w.id = d.webhook_id
+     WHERE d.status = 'pending' AND (d.next_attempt_at IS NULL OR d.next_attempt_at <= $1)
+     ORDER BY d.created_at ASC LIMIT 25`,
+    [now.toISOString()],
+  );
+  for (const delivery of deliveries.rows) {
+    const attemptNumber = delivery.attempts + 1;
+    const rawBody = JSON.stringify(delivery.payload);
+    const timestamp = Math.floor(now.getTime() / 1000);
+    let statusCode: number | null = null;
+    let errorMessage: string | null = null;
+    let responseBody: string | null = null;
+    const urlError = validateWebhookUrl(delivery.url);
+    if (urlError && !config.allowPrivateWebhooks) {
+      errorMessage = urlError;
+    } else if (!delivery.active) {
+      errorMessage = "Webhook inativo";
+    } else {
+      try {
+        let secret = delivery.secret;
+        try {
+          secret = decryptSecret(config.signingSecret, delivery.secret);
+        } catch {
+          // Legacy/plain secret fallback is only used if decryption fails.
+        }
+        const signature = signWebhookPayload(secret, timestamp, rawBody);
+        const response = await fetchImpl(delivery.url, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "user-agent": "Lume-Webhooks/1.0",
+            "x-lume-signature": signature,
+            "x-lume-timestamp": String(timestamp),
+            "x-lume-delivery": delivery.event_id,
+            "x-lume-event": delivery.event_type,
+          },
+          body: rawBody,
+          signal: AbortSignal.timeout(5_000),
+        });
+        statusCode = response.status;
+        responseBody = (await response.text()).slice(0, 2000);
+        if (!response.ok) errorMessage = `HTTP ${response.status}`;
+      } catch (error) {
+        errorMessage = error instanceof Error ? error.message : "Erro de rede";
+      }
+    }
+    if (statusCode !== null && statusCode >= 200 && statusCode < 300) {
+      await db.query(
+        "UPDATE webhook_deliveries SET status = 'delivered', attempts = $2, delivered_at = now(), last_status_code = $3, last_error = NULL, response_body = $4 WHERE id = $1",
+        [delivery.id, attemptNumber, statusCode, responseBody],
+      );
+      await db.query("UPDATE webhooks SET last_triggered_at = now() WHERE id = $1", [delivery.webhook_id]);
+      result.webhooksDelivered += 1;
+    } else {
+      const retry = shouldRetry(attemptNumber);
+      await db.query(
+        "UPDATE webhook_deliveries SET status = $2, attempts = $3, last_status_code = $4, last_error = $5, response_body = $6, next_attempt_at = $7 WHERE id = $1",
+        [delivery.id, retry ? "pending" : "dlq", attemptNumber, statusCode, errorMessage, responseBody, retry ? nextAttemptAt(attemptNumber, now) : null],
+      );
+      if (retry) result.webhooksFailed += 1;
+      else result.webhooksDlq += 1;
+    }
+  }
+
+  // 3. Due reminders -> notifications; recurring reminders schedule next occurrence.
+  const dueReminders = await db.query<{ id: string; workspace_id: string; user_id: string | null; page_id: string | null; record_id: string | null; title: string; remind_at: string; channel: string; recurrence: string | null; timezone: string }>(
+    "SELECT * FROM reminders WHERE sent_at IS NULL AND remind_at <= $1 ORDER BY remind_at ASC LIMIT 50",
+    [now.toISOString()],
+  );
+  for (const reminder of dueReminders.rows) {
+    if (reminder.user_id) {
+      await createNotification(db, { workspaceId: reminder.workspace_id, userId: reminder.user_id, type: "reminder", title: `Lembrete: ${reminder.title}`, body: `Agendado para ${new Date(reminder.remind_at).toISOString()}`, pageId: reminder.page_id });
+    }
+    await db.query("UPDATE reminders SET sent_at = now() WHERE id = $1", [reminder.id]);
+    result.remindersSent += 1;
+    if (reminder.recurrence === "daily" || reminder.recurrence === "weekly" || reminder.recurrence === "monthly") {
+      const nextAt = expandRecurringReminder(reminder.remind_at, reminder.recurrence, 2)[1]!;
+      await db.query(
+        "INSERT INTO reminders (id, workspace_id, page_id, record_id, user_id, title, remind_at, timezone, channel, recurrence) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+        [newId("rem"), reminder.workspace_id, reminder.page_id, reminder.record_id, reminder.user_id, reminder.title, nextAt, reminder.timezone, reminder.channel, reminder.recurrence],
+      );
+    }
+  }
+
+  // 4. Queued background jobs.
+  const jobs = await db.query<{ id: string; workspace_id: string | null; type: string; payload: Record<string, unknown> }>(
+    "SELECT id, workspace_id, type, payload FROM jobs WHERE status = 'queued' AND available_at <= now() ORDER BY created_at ASC LIMIT 20",
+  );
+  for (const job of jobs.rows) {
+    await db.query("UPDATE jobs SET status = 'running', attempts = attempts + 1, locked_at = now(), updated_at = now() WHERE id = $1", [job.id]);
+    try {
+      let jobResult: Record<string, unknown> = {};
+      if (job.type === "search.reindex" && job.workspace_id) {
+        jobResult = await rebuildSearchIndex(db, job.workspace_id);
+      } else if (job.type === "retention.run" && job.workspace_id) {
+        jobResult = await applyRetentionPolicies(db, job.workspace_id);
+      } else {
+        throw new Error(`Tipo de job não suportado: ${job.type}`);
+      }
+      await db.query("UPDATE jobs SET status = 'done', result = $2::jsonb, updated_at = now() WHERE id = $1", [job.id, JSON.stringify(jobResult)]);
+    } catch (error) {
+      await db.query("UPDATE jobs SET status = 'failed', error = $2, updated_at = now() WHERE id = $1", [job.id, error instanceof Error ? error.message : "Erro desconhecido"]);
+    }
+    result.jobsProcessed += 1;
+  }
+
+  // 5. Expire abandoned upload sessions and pending files older than 1 hour.
+  const expiredUploads = await db.query(
+    "UPDATE upload_sessions SET status = 'expired' WHERE status = 'pending' AND expires_at < now() RETURNING file_id",
+  );
+  for (const row of expiredUploads.rows) {
+    await db.query("UPDATE files SET status = 'deleted', deleted_at = now() WHERE id = $1 AND status = 'pending'", [row.file_id]);
+  }
+  await db.query("UPDATE upload_sessions SET status = 'expired' WHERE status = 'pending' AND expires_at < now()");
+  result.uploadsExpired = expiredUploads.rowCount;
+
+  // 6. Retention policies for workspaces with active policies.
+  const policies = await db.query<{ workspace_id: string }>("SELECT workspace_id FROM retention_policies LIMIT 50");
+  for (const policy of policies.rows) {
+    await applyRetentionPolicies(db, policy.workspace_id).catch(() => null);
+    result.retentionWorkspaces += 1;
+  }
+
+  return result;
+}

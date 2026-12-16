@@ -149,7 +149,8 @@ describe("Permissões — VFY-TC-008 teamspaces, grupos, guests e restricted mem
     expect(canWorkspaceAction("admin", "manage_members")).toBe(true);
     expect(canWorkspaceAction("member", "manage_members")).toBe(false);
     expect(canWorkspaceAction("guest", "manage_integrations")).toBe(false);
-    expect(guestLimitForPlan("free")).toBe(10);
+    // Edição open source (ADR-0001): sem cota comercial de guests.
+    expect(guestLimitForPlan("free")).toBe(Number.POSITIVE_INFINITY);
     expect(guestLimitForPlan("plus")).toBe(Number.POSITIVE_INFINITY);
   });
 
