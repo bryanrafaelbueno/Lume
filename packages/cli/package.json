@@ -1,0 +1,12 @@
+{
+  "name": "@lume/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": { "lume": "./src/cli.ts" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": { "@lume/sdk": "workspace:*" }
+}

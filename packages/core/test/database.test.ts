@@ -1,0 +1,278 @@
+import { describe, expect, it } from "vitest";
+import {
+  applyFilters,
+  applySorts,
+  calculateColumn,
+  computeDataSourceRecords,
+  computeRollup,
+  defaultViewConfig,
+  groupRecords,
+  matchesFilter,
+  validateFilterAst,
+  validatePropertyValue,
+  validateRecordProperties,
+  validateViewConfig,
+  type DataSourceData,
+  type DatabaseSchema,
+  type PropertyDefinition,
+  type RecordData,
+} from "../src";
+
+const properties: PropertyDefinition[] = [
+  { id: "p-title", name: "Name", type: "title" },
+  { id: "p-status", name: "Status", type: "status" },
+  { id: "p-tags", name: "Tags", type: "multi_select" },
+  { id: "p-number", name: "Points", type: "number" },
+  { id: "p-date", name: "Due", type: "date" },
+  { id: "p-check", name: "Done", type: "checkbox" },
+  { id: "p-email", name: "Email", type: "email" },
+  { id: "p-url", name: "URL", type: "url" },
+  { id: "p-phone", name: "Phone", type: "phone" },
+  { id: "p-select", name: "Priority", type: "select" },
+  { id: "p-formula", name: "Double", type: "formula", config: { expression: 'prop("Points") * 2' } },
+];
+
+const records: RecordData[] = [
+  { id: "r1", properties: { Name: "Alpha", Status: "Done", Tags: ["Finance"], Points: 10, Due: "2026-01-10", Done: true } },
+  { id: "r2", properties: { Name: "Beta", Status: "In progress", Tags: ["Ops"], Points: 20, Due: "2026-01-05", Done: false } },
+  { id: "r3", properties: { Name: "Gamma", Status: "Done", Tags: ["Finance", "Ops"], Points: 30, Due: "2026-02-01", Done: true } },
+  { id: "r4", properties: { Name: "Delta", Status: "Blocked", Tags: [], Points: null, Due: null, Done: false } },
+];
+
+describe("Databases — VFY-TC-010 filtros, sorts, agrupamento e cálculos", () => {
+  it("evaluates compound AND/OR/NOT filters", () => {
+    const filter = { and: [{ property: "Status", equals: "Done" }, { property: "Points", greater_than: 15 }] };
+    expect(applyFilters(records, filter, properties).map((record) => record.id)).toEqual(["r3"]);
+    const orFilter = { or: [{ property: "Tags", contains: "Ops" }, { property: "Done", equals: true }] };
+    expect(applyFilters(records, orFilter, properties).map((record) => record.id)).toEqual(["r1", "r2", "r3"]);
+    const notFilter = { not: { property: "Status", equals: "Done" } };
+    expect(applyFilters(records, notFilter, properties).map((record) => record.id)).toEqual(["r2", "r4"]);
+  });
+
+  it("supports empty, date and text operators", () => {
+    expect(matchesFilter({ property: "Points", is_empty: true }, records[3]!, properties)).toBe(true);
+    expect(matchesFilter({ property: "Due", before: "2026-01-08" }, records[1]!, properties)).toBe(true);
+    expect(matchesFilter({ property: "Name", starts_with: "al" }, records[0]!, properties)).toBe(true);
+    expect(matchesFilter({ property: "Status", does_not_equal: "Done" }, records[1]!, properties)).toBe(true);
+    expect(matchesFilter({ property: "Tags", does_not_contain: "Finance" }, records[1]!, properties)).toBe(true);
+  });
+
+  it("validates filter AST and rejects unknown properties and prototype keys", () => {
+    expect(validateFilterAst({ property: "Status", equals: "Done" }, properties)).toBeNull();
+    expect(validateFilterAst({ property: "Nope", equals: 1 }, properties)).toContain("inexistente");
+    expect(validateFilterAst({ and: "x" }, properties)).toContain("lista");
+    expect(validateFilterAst(JSON.parse('{"property":"Status","__proto__":{"x":1}}'), properties)).toContain("proibida");
+  });
+
+  it("sorts ascending/descending with nulls last and multiple tie-breakers", () => {
+    const sorted = applySorts(records, [{ property: "Points", direction: "descending" }], properties);
+    expect(sorted.map((record) => record.id)).toEqual(["r3", "r2", "r1", "r4"]);
+    const tied = applySorts(
+      [
+        { id: "a", properties: { Name: "B", Status: "Done" } },
+        { id: "b", properties: { Name: "A", Status: "Done" } },
+        { id: "c", properties: { Name: "C", Status: "Done" } },
+      ],
+      [{ property: "Status", direction: "ascending" }, { property: "Name", direction: "ascending" }],
+      properties,
+    );
+    expect(tied.map((record) => record.id)).toEqual(["b", "a", "c"]);
+  });
+
+  it("groups records and calculates column summaries", () => {
+    const groups = groupRecords(records, "Status", properties);
+    expect(groups.map((group) => [group.label, group.records.length])).toEqual([
+      ["Blocked", 1],
+      ["Done", 2],
+      ["In progress", 1],
+    ]);
+    expect(calculateColumn(records, "Points", "sum", properties)).toBe(60);
+    expect(calculateColumn(records, "Points", "average", properties)).toBe(20);
+    expect(calculateColumn(records, "Points", "count", properties)).toBe(4);
+    expect(calculateColumn(records, "Points", "count_values", properties)).toBe(3);
+    expect(calculateColumn(records, "Done", "checked", properties)).toBe(2);
+    expect(calculateColumn(records, "Done", "percent_checked", properties)).toBe(0.5);
+    expect(calculateColumn(records, "Points", "earliest_date", properties)).toBeNull();
+    expect(calculateColumn(records, "Due", "earliest_date", properties)).toBe("2026-01-05T00:00:00.000Z");
+    const emptyGroups = groupRecords(records, null, properties);
+    expect(emptyGroups).toHaveLength(1);
+  });
+});
+
+describe("Databases — VFY-TC-011 validação de tipos de propriedade", () => {
+  const prop = (type: PropertyDefinition["type"], config?: Record<string, unknown>): PropertyDefinition => ({ id: `p-${type}`, name: type, type, config });
+
+  it("validates scalar property types and rejects unsafe input", () => {
+    expect(validatePropertyValue(prop("title"), "Hello").ok).toBe(true);
+    expect(validatePropertyValue(prop("title"), 42).ok).toBe(false);
+    expect(validatePropertyValue(prop("number"), "12.5")).toEqual({ ok: true, value: 12.5 });
+    expect(validatePropertyValue(prop("number"), "abc").ok).toBe(false);
+    expect(validatePropertyValue(prop("number"), Number.POSITIVE_INFINITY).ok).toBe(false);
+    expect(validatePropertyValue(prop("checkbox"), true).ok).toBe(true);
+    expect(validatePropertyValue(prop("checkbox"), "true").ok).toBe(false);
+    expect(validatePropertyValue(prop("select"), { name: "High" })).toEqual({ ok: true, value: "High" });
+    expect(validatePropertyValue(prop("multi_select"), ["A", { name: "B" }])).toEqual({ ok: true, value: ["A", "B"] });
+    expect(validatePropertyValue(prop("email"), "bad").ok).toBe(false);
+    expect(validatePropertyValue(prop("email"), "a@b.co").ok).toBe(true);
+    expect(validatePropertyValue(prop("url"), "javascript:alert(1)").ok).toBe(false);
+    expect(validatePropertyValue(prop("url"), "https://example.com").ok).toBe(true);
+    expect(validatePropertyValue(prop("phone"), "+55 44 99999-0000").ok).toBe(true);
+    expect(validatePropertyValue(prop("date"), "2026-02-30").ok).toBe(true);
+    expect(validatePropertyValue(prop("date"), "not-a-date").ok).toBe(false);
+    expect(validatePropertyValue(prop("date"), { start: "2026-01-01", end: "2026-01-05" }).ok).toBe(true);
+  });
+
+  it("enforces read-only computed properties and relation constraints", () => {
+    expect(validatePropertyValue(prop("formula"), 10).ok).toBe(false);
+    expect(validatePropertyValue(prop("created_time"), "x").ok).toBe(false);
+    expect(validatePropertyValue(prop("relation", { type: "single_property" }), ["a", "b"]).ok).toBe(false);
+    expect(validatePropertyValue(prop("relation", { maxItems: 1 }), ["a"]).ok).toBe(true);
+    expect(validatePropertyValue(prop("place"), { lat: 95, lng: 0 }).ok).toBe(false);
+    expect(validatePropertyValue(prop("place"), { lat: -25.4, lng: -49.2 }).ok).toBe(true);
+  });
+
+  it("validates record payloads and reports field errors", () => {
+    const result = validateRecordProperties([{ id: "p1", name: "Name", type: "title" }, { id: "p2", name: "Count", type: "number" }], {
+      Name: "Ok",
+      Count: "nope",
+      Extra: 1,
+    });
+    expect(result.ok).toBe(false);
+    expect(result.errors.Count).toBeDefined();
+    expect(result.errors.Extra).toContain("desconhecida");
+  });
+});
+
+describe("Databases — VFY-TC-012 relações bidirecionais, auto-relação e rollups", () => {
+  const projectProps: PropertyDefinition[] = [
+    { id: "name", name: "Name", type: "title" },
+    { id: "budget", name: "Budget", type: "number" },
+    { id: "tasks", name: "Tasks", type: "relation", config: { dataSourceId: "tasks", type: "dual_property", syncedPropertyId: "project" } },
+    { id: "totalBudget", name: "Total Budget", type: "rollup", config: { relationPropertyId: "Tasks", targetPropertyId: "Estimate", function: "sum" } },
+    { id: "formula", name: "Budget x2", type: "formula", config: { expression: 'prop("Total Budget") * 2' } },
+  ];
+  const taskProps: PropertyDefinition[] = [
+    { id: "name", name: "Name", type: "title" },
+    { id: "estimate", name: "Estimate", type: "number" },
+    { id: "project", name: "Project", type: "relation", config: { dataSourceId: "projects", type: "dual_property", syncedPropertyId: "tasks" } },
+    { id: "projectBudget", name: "Project Budget", type: "formula", config: { expression: 'prop("Project").first().prop("Budget")' } },
+  ];
+  const dataSources = new Map<string, DataSourceData>([
+    [
+      "projects",
+      {
+        id: "projects",
+        databaseId: "db",
+        name: "Projects",
+        properties: projectProps,
+        records: [
+          { id: "pr1", properties: { Name: "Apollo", Budget: 1000, Tasks: ["t1", "t2"] } },
+          { id: "pr2", properties: { Name: "Gemini", Budget: 500, Tasks: [] } },
+        ],
+      },
+    ],
+    [
+      "tasks",
+      {
+        id: "tasks",
+        databaseId: "db",
+        name: "Tasks",
+        properties: taskProps,
+        records: [
+          { id: "t1", properties: { Name: "Design", Estimate: 50, Project: ["pr1"] } },
+          { id: "t2", properties: { Name: "Build", Estimate: 70, Project: ["pr1"] } },
+        ],
+      },
+    ],
+  ]);
+
+  it("computes relations as page values, rollups and formulas", () => {
+    const result = computeDataSourceRecords("projects", dataSources, { now: new Date("2026-01-01T00:00:00Z") });
+    expect(result.rendered.get("pr1")?.["Total Budget"]).toBe(120);
+    expect(result.rendered.get("pr1")?.["Budget x2"]).toBe(240);
+    expect(result.rendered.get("pr2")?.["Total Budget"]).toBe(0);
+    const tasks = computeDataSourceRecords("tasks", dataSources, { now: new Date("2026-01-01T00:00:00Z") });
+    expect(tasks.rendered.get("t1")?.["Project Budget"]).toBe(1000);
+    expect(tasks.errors.size).toBe(0);
+  });
+
+  it("implements rollup aggregation catalogue", () => {
+    const values = [10, 20, 20, null];
+    expect(computeRollup("count", values)).toBe(4);
+    expect(computeRollup("count_values", values)).toBe(3);
+    expect(computeRollup("empty", values)).toBe(1);
+    expect(computeRollup("not_empty", values)).toBe(3);
+    expect(computeRollup("unique", values)).toBe(2);
+    expect(computeRollup("sum", values)).toBe(50);
+    expect(computeRollup("average", values)).toBe(50 / 3);
+    expect(computeRollup("median", values)).toBe(20);
+    expect(computeRollup("min", values)).toBe(10);
+    expect(computeRollup("max", values)).toBe(20);
+    expect(computeRollup("range", values)).toBe(10);
+    expect(computeRollup("percent_empty", values)).toBe(0.25);
+    expect(computeRollup("show_unique", values)).toEqual(["10", "20"]);
+    expect(computeRollup("checked", [true, false, true])).toBe(2);
+    expect(computeRollup("percent_checked", [true, false])).toBe(0.5);
+    expect(computeRollup("show_original", [1, 2])).toEqual([1, 2]);
+    const dates = ["2026-01-01", "2026-03-01"];
+    expect(computeRollup("earliest_date", dates)).toBe("2026-01-01T00:00:00.000Z");
+    expect(computeRollup("latest_date", dates)).toBe("2026-03-01T00:00:00.000Z");
+    expect(computeRollup("date_range", dates)).toEqual({ start: "2026-01-01T00:00:00.000Z", end: "2026-03-01T00:00:00.000Z" });
+  });
+
+  it("isolates formula errors per record and detects formula cycles", () => {
+    const cyclicProps: PropertyDefinition[] = [
+      { id: "p1", name: "A", type: "formula", config: { expression: 'prop("B") + 1' } },
+      { id: "p2", name: "B", type: "formula", config: { expression: 'prop("A") + 1' } },
+    ];
+    const cyclic = new Map<string, DataSourceData>([
+      ["ds", { id: "ds", databaseId: "db", name: "Cyclic", properties: cyclicProps, records: [{ id: "r1", properties: {} }] }],
+    ]);
+    const result = computeDataSourceRecords("ds", cyclic);
+    expect(result.errors.get("r1")?.some((error) => error.code === "E_CYCLE")).toBe(true);
+    const broken = new Map<string, DataSourceData>([
+      [
+        "ds",
+        {
+          id: "ds",
+          databaseId: "db",
+          name: "Broken",
+          properties: [
+            { id: "p1", name: "Good", type: "formula", config: { expression: "1 + 1" } },
+            { id: "p2", name: "Bad", type: "formula", config: { expression: "1 / 0" } },
+          ],
+          records: [{ id: "r1", properties: {} }],
+        },
+      ],
+    ]);
+    const brokenResult = computeDataSourceRecords("ds", broken);
+    expect(brokenResult.rendered.get("r1")?.Good).toBe(2);
+    expect(brokenResult.errors.get("r1")?.some((error) => error.code === "E_MATH")).toBe(true);
+  });
+});
+
+describe("Databases — VFY-TC-023 configuração e validação de views", () => {
+  const viewProps: PropertyDefinition[] = [
+    { id: "n", name: "Name", type: "title" },
+    { id: "s", name: "Status", type: "status" },
+    { id: "d", name: "Due", type: "date" },
+    { id: "p", name: "Place", type: "place" },
+  ];
+
+  it("generates valid defaults for every view type", () => {
+    for (const type of ["table", "board", "gallery", "list", "calendar", "timeline", "chart", "map", "form"] as const) {
+      const config = defaultViewConfig(type, viewProps);
+      expect(validateViewConfig(config, viewProps), type).toEqual([]);
+    }
+  });
+
+  it("rejects invalid view requirements", () => {
+    expect(validateViewConfig({ type: "board" }, viewProps)).toContain("Agrupamento do board é obrigatória para view board");
+    expect(validateViewConfig({ type: "calendar", dateProperty: "Name" }, viewProps).some((error) => error.includes("tipo"))).toBe(true);
+    expect(validateViewConfig({ type: "map", placeProperty: "Due" }, viewProps).some((error) => error.includes("place"))).toBe(true);
+    expect(validateViewConfig({ type: "chart", chartType: "bar" }, viewProps)).toContain("xAxis é obrigatório para gráficos");
+    expect(validateViewConfig({ type: "form", form: { fields: ["Missing"] } }, viewProps).some((error) => error.includes("inexistente"))).toBe(true);
+    expect(validateViewConfig({ type: "dashboard", widgets: [] }, viewProps)).toContain("Dashboard exige ao menos um widget");
+    expect(validateViewConfig({ type: "unknown" as never }, viewProps)[0]).toContain("Tipo de view inválido");
+  });
+});
