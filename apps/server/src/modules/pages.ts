@@ -1,0 +1,1207 @@
+import {
+  canPerform,
+  generateFractionalIndex,
+  rebalancePositions,
+  type BlockType,
+  type RichTextSpan,
+} from "@lume/core";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { z } from "zod";
+import type { AppContext } from "../context";
+import {
+  buildWorkspaceAccessMap,
+  requirePageAccess,
+  requirePageView,
+  type AccessResult,
+  type PageRow,
+} from "../lib/access";
+import { requireAuth, requireUserId } from "../lib/auth";
+import { errors } from "../lib/errors";
+import { publishEvent, recordAudit, removeSearchDocument, upsertSearchDocument } from "../lib/events";
+import { newId } from "../lib/ids";
+import {
+  buildBlockTree,
+  duplicatePageTree,
+  getPageRow,
+  listBlocksFlat,
+  maybeSnapshotPage,
+  nextPositionInSet,
+  rebuildPageDerivedData,
+  snapshotPage,
+  updateBlockRow,
+  validateBlockPayload,
+  validateRichText,
+  type BlockNode,
+  type BlockRow,
+} from "../services/pageService";
+
+function pageJson(page: PageRow) {
+  return {
+    id: page.id,
+    workspaceId: page.workspace_id,
+    parentType: page.parent_type,
+    parentId: page.parent_id,
+    title: page.title,
+    icon: page.icon,
+    cover: page.cover,
+    layout: page.layout ?? {},
+    isLocked: page.is_locked,
+    isArchived: page.is_archived,
+    inTrash: page.in_trash,
+    trashedAt: page.trashed_at,
+    position: page.position,
+    teamspaceId: page.teamspace_id,
+    createdBy: page.created_by,
+    updatedBy: page.updated_by,
+    createdAt: page.created_at,
+    updatedAt: page.updated_at,
+    generalAccess: page.general_access,
+    publicSlug: page.public_slug,
+    publicLevel: page.public_level,
+    publicExpiresAt: page.public_expires_at,
+    unlinkedFromParent: page.unlinked_from_parent,
+    unlinkedFromTeamspace: page.unlinked_from_teamspace,
+    inPrivateSection: page.in_private_section,
+    isTemplate: page.is_template,
+  };
+}
+
+function blockJson(block: BlockRow | BlockNode): Record<string, unknown> {
+  return {
+    id: block.id,
+    pageId: block.page_id,
+    parentId: block.parent_id,
+    type: block.type,
+    content: block.content,
+    richText: block.rich_text,
+    position: block.position,
+    version: block.version,
+    syncedFromBlockId: block.synced_from_block_id,
+    createdAt: block.created_at,
+    updatedAt: block.updated_at,
+    ...(("children" in block && Array.isArray(block.children)) ? { children: block.children.map((child) => blockJson(child)) } : {}),
+  };
+}
+
+export async function getBreadcrumbs(db: AppContext["db"], page: PageRow): Promise<Array<{ id: string; title: string; type: string }>> {
+  const trail: Array<{ id: string; title: string; type: string }> = [];
+  let cursor: PageRow | undefined = page;
+  const seen = new Set<string>();
+  while (cursor && !seen.has(cursor.id) && trail.length < 20) {
+    seen.add(cursor.id);
+    trail.unshift({ id: cursor.id, title: cursor.title || "Sem título", type: cursor.parent_type === "database" || cursor.parent_type === "data_source" ? "database" : "page" });
+    if (!cursor.parent_id) break;
+    if (cursor.parent_type === "page") {
+      const result: { rows: PageRow[] } = await db.query<PageRow>("SELECT * FROM pages WHERE id = $1 AND workspace_id = $2", [cursor.parent_id, cursor.workspace_id]);
+      cursor = result.rows[0];
+    } else if (cursor.parent_type === "database") {
+      const dbRow = await db.query<{ page_id: string | null }>("SELECT page_id FROM databases WHERE id = $1 AND workspace_id = $2", [cursor.parent_id, cursor.workspace_id]);
+      const pageId = dbRow.rows[0]?.page_id;
+      if (!pageId) break;
+      const result = await db.query<PageRow>("SELECT * FROM pages WHERE id = $1 AND workspace_id = $2", [pageId, cursor.workspace_id]);
+      cursor = result.rows[0];
+    } else if (cursor.parent_type === "data_source") {
+      const ds = await db.query<{ database_id: string }>("SELECT database_id FROM data_sources WHERE id = $1 AND workspace_id = $2", [cursor.parent_id, cursor.workspace_id]);
+      const dbId = ds.rows[0]?.database_id;
+      if (!dbId) break;
+      const dbRow = await db.query<{ page_id: string | null }>("SELECT page_id FROM databases WHERE id = $1 AND workspace_id = $2", [dbId, cursor.workspace_id]);
+      const pageId = dbRow.rows[0]?.page_id;
+      if (!pageId) break;
+      const result = await db.query<PageRow>("SELECT * FROM pages WHERE id = $1 AND workspace_id = $2", [pageId, cursor.workspace_id]);
+      cursor = result.rows[0];
+    } else {
+      break;
+    }
+  }
+  return trail;
+}
+
+async function requireEditUnlocked(db: AppContext["db"], request: FastifyRequest, pageId: string, action: "edit_content" | "move" | "share" | "restore" | "delete_permanently" = "edit_content"): Promise<AccessResult> {
+  const auth = requireAuth(request);
+  if (auth.kind === "token" && !auth.workspaceId) throw errors.forbidden("Token precisa estar vinculado a um workspace");
+  const page = await getPageRow(db, pageId);
+  const access = await requirePageAccess(db, { workspaceId: page.workspace_id, auth, pageId, action });
+  if (access.page.is_locked && access.level !== "full") {
+    throw errors.forbidden("Página bloqueada para edição");
+  }
+  return access;
+}
+
+function parseRichTextFromContent(body: Record<string, unknown>): RichTextSpan[] {
+  if (typeof body.text === "string" && body.richText === undefined) return body.text === "" ? [] : [{ text: body.text }];
+  return validateRichText(body.richText);
+}
+
+export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void {
+  const { db, realtime } = ctx;
+
+  // -------------------------------------------------------------------------
+  // Listing & creation
+  // -------------------------------------------------------------------------
+  app.get("/api/workspaces/:wid/pages", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const map = await buildWorkspaceAccessMap(db, { workspaceId: wid, auth });
+    if (!map.membership) throw errors.notFound("Workspace não encontrado");
+    const query = z.object({ trashed: z.coerce.boolean().optional(), parentId: z.string().optional(), type: z.string().optional() }).parse(request.query);
+    const favorites = await db.query<{ page_id: string }>("SELECT page_id FROM favorites WHERE user_id = $1", [auth.userId]);
+    const favoriteSet = new Set(favorites.rows.map((row) => row.page_id));
+    const pages = [];
+    for (const page of map.pages) {
+      const level = map.levels.get(page.id) ?? "none";
+      if (level === "none") continue;
+      if (query.trashed === true ? !page.in_trash : page.in_trash) continue;
+      if (query.parentId && page.parent_id !== query.parentId) continue;
+      if (query.type && page.parent_type !== query.type) continue;
+      pages.push({ ...pageJson(page), accessLevel: level, isFavorite: favoriteSet.has(page.id) });
+    }
+    return { pages };
+  });
+
+  app.get("/api/workspaces/:wid/trash", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const map = await buildWorkspaceAccessMap(db, { workspaceId: wid, auth });
+    if (!map.membership) throw errors.notFound("Workspace não encontrado");
+    const pages = map.pages
+      .filter((page) => page.in_trash && (map.levels.get(page.id) ?? "none") !== "none")
+      .map((page) => ({ ...pageJson(page), accessLevel: map.levels.get(page.id) }));
+    return { pages };
+  });
+
+  app.post("/api/workspaces/:wid/pages", async (request, reply) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const input = z
+      .object({
+        title: z.string().max(300).default(""),
+        parentType: z.enum(["workspace", "page", "database", "data_source"]).default("workspace"),
+        parentId: z.string().nullable().optional(),
+        icon: z.string().max(16).nullable().optional(),
+        cover: z.string().nullable().optional(),
+        teamspaceId: z.string().nullable().optional(),
+        layout: z.record(z.unknown()).optional(),
+        content: z.array(z.object({ type: z.string(), content: z.record(z.unknown()).optional(), richText: z.array(z.unknown()).optional() })).optional(),
+        text: z.string().optional(),
+      })
+      .parse(request.body);
+
+    let teamspaceId = input.teamspaceId ?? null;
+    if (input.parentType === "page" && input.parentId) {
+      const parentAccess = await requirePageAccess(db, { workspaceId: wid, auth, pageId: input.parentId, action: "edit_content" });
+      if (parentAccess.page.is_locked && parentAccess.level !== "full") throw errors.forbidden("Página pai bloqueada");
+      teamspaceId = teamspaceId ?? parentAccess.page.teamspace_id;
+    } else if (input.parentType === "workspace") {
+      const map = await buildWorkspaceAccessMap(db, { workspaceId: wid, auth });
+      if (!map.membership) throw errors.notFound("Workspace não encontrado");
+      if (map.role === "guest" || map.role === "restricted") throw errors.forbidden("Seu papel não permite criar páginas na raiz do workspace");
+      if (map.workspace.settings.allowPrivatePages === false && !map.workspace.created_by) throw errors.forbidden();
+    } else {
+      throw errors.validation("Use a API de databases para criar registros em data sources");
+    }
+    if (teamspaceId) {
+      const team = await db.query("SELECT id FROM teams WHERE id = $1 AND workspace_id = $2 AND archived_at IS NULL", [teamspaceId, wid]);
+      if (!team.rows[0]) throw errors.validation("Teamspace inválido");
+    }
+
+    let blocks = input.content?.map((block) => ({
+      type: block.type,
+      content: block.content ?? {},
+      richText: validateRichText(block.richText),
+    }));
+    if (!blocks && input.text) blocks = [{ type: "paragraph", content: {}, richText: [{ text: input.text }] }];
+
+    const page = await db.transaction(async (tx) => {
+      const created = await (await import("../services/pageService")).createPage(tx, {
+        workspaceId: wid,
+        parentType: input.parentType,
+        parentId: input.parentId ?? null,
+        title: input.title,
+        icon: input.icon ?? null,
+        cover: input.cover ?? null,
+        layout: input.layout ?? {},
+        teamspaceId,
+        createdBy: auth.userId,
+        ...(blocks ? { blocks } : {}),
+      });
+      await snapshotPage(tx, created, auth.userId, "created");
+      return created;
+    });
+    await rebuildPageDerivedData(db, page);
+    await recordAudit(db, { workspaceId: wid, actorId: auth.userId, action: "page.created", resourceType: "page", resourceId: page.id, metadata: { title: page.title, parentId: page.parent_id } });
+    await publishEvent(db, { workspaceId: wid, type: "page.created", aggregateType: "page", aggregateId: page.id, payload: { id: page.id, title: page.title, parentId: page.parent_id } });
+    realtime.broadcastWorkspace(wid, { type: "page.created", pageId: page.id });
+    reply.code(201);
+    return { page: { ...pageJson(page), accessLevel: "full" } };
+  });
+
+  // -------------------------------------------------------------------------
+  // Single page read/update/delete/restore/move/duplicate
+  // -------------------------------------------------------------------------
+  app.get("/api/pages/:pageId", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const page = await getPageRow(db, pageId);
+    const access = await requirePageView(db, { workspaceId: page.workspace_id, auth, pageId });
+    const rows = await listBlocksFlat(db, pageId, false);
+    // Resolve synced instances to their source content for display.
+    const flat = await Promise.all(
+      rows.map(async (row) => {
+        if (row.synced_from_block_id) {
+          const source = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1", [row.synced_from_block_id]);
+          if (source.rows[0]) return { ...row, content: source.rows[0].content, rich_text: source.rows[0].rich_text };
+        }
+        return row;
+      }),
+    );
+    const breadcrumbs = await getBreadcrumbs(db, page);
+    let favorite = false;
+    let following = false;
+    if (auth.userId) {
+      const fav = await db.query("SELECT 1 FROM favorites WHERE user_id = $1 AND page_id = $2", [auth.userId, pageId]);
+      favorite = Boolean(fav.rows[0]);
+      const follow = await db.query("SELECT 1 FROM follows WHERE user_id = $1 AND page_id = $2", [auth.userId, pageId]);
+      following = Boolean(follow.rows[0]);
+      await db.query(
+        `INSERT INTO recent_items (user_id, workspace_id, page_id, accessed_at) VALUES ($1, $2, $3, now())
+         ON CONFLICT (user_id, workspace_id, page_id) DO UPDATE SET accessed_at = now()`,
+        [auth.userId, page.workspace_id, pageId],
+      );
+    }
+    const backlinks = await db.query<{ count: string }>("SELECT count(*)::text AS count FROM page_links WHERE target_page_id = $1", [pageId]);
+    const children = await db.query<{ count: string }>("SELECT count(*)::text AS count FROM pages WHERE parent_id = $1 AND parent_type = 'page' AND deleted_at IS NULL AND in_trash = false", [pageId]);
+    return {
+      page: { ...pageJson(page), accessLevel: access.level, isFavorite: favorite, following, breadcrumbs },
+      blocks: buildBlockTree(flat).map((node) => blockJson(node)),
+      backlinksCount: Number(backlinks.rows[0]?.count ?? 0),
+      childrenCount: Number(children.rows[0]?.count ?? 0),
+      capabilities: {
+        canEdit: canPerform(access.level, "edit_content") && (!page.is_locked || access.level === "full"),
+        canComment: canPerform(access.level, "comment"),
+        canShare: canPerform(access.level, "share"),
+        canRestore: canPerform(access.level, "restore"),
+      },
+    };
+  });
+
+  app.patch("/api/pages/:pageId", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const access = await requireEditUnlocked(db, request, pageId);
+    const input = z
+      .object({
+        title: z.string().max(300).optional(),
+        icon: z.string().max(16).nullable().optional(),
+        cover: z.string().nullable().optional(),
+        layout: z.record(z.unknown()).optional(),
+        isArchived: z.boolean().optional(),
+      })
+      .parse(request.body);
+    if (input.icon && /^https?:/.test(input.icon)) {
+      // icons may be emoji or short text; remote URLs are not accepted here.
+      throw errors.validation("Ícone deve ser emoji ou texto curto");
+    }
+    const before = await snapshotPage(db, access.page, access.userId, "pre-update");
+    const updated = await db.query<PageRow>(
+      `UPDATE pages SET title = COALESCE($2, title), icon = CASE WHEN $3::boolean THEN $4 ELSE icon END,
+         cover = CASE WHEN $5::boolean THEN $6 ELSE cover END, layout = COALESCE($7::jsonb, layout),
+         is_archived = COALESCE($8, is_archived), archived_at = CASE WHEN $8 = true THEN now() WHEN $8 = false THEN NULL ELSE archived_at END,
+         updated_by = $9, updated_at = now()
+       WHERE id = $1 RETURNING *`,
+      [
+        pageId,
+        input.title !== undefined ? input.title.slice(0, 300) : null,
+        input.icon !== undefined,
+        input.icon ?? null,
+        input.cover !== undefined,
+        input.cover ?? null,
+        input.layout !== undefined ? JSON.stringify(input.layout) : null,
+        input.isArchived ?? null,
+        access.userId,
+      ],
+    );
+    const page = updated.rows[0]!;
+    await rebuildPageDerivedData(db, page);
+    if (input.title !== undefined) {
+      const pageAccess = await requirePageAccess(db, { workspaceId: page.workspace_id, auth: request.auth!, pageId, action: "view" });
+      if (!canPerform(pageAccess.level, "edit_content") && pageAccess.level !== "full") {
+        // no-op guard already enforced above
+      }
+    }
+    await recordAudit(db, { workspaceId: page.workspace_id, actorId: access.userId, action: "page.updated", resourceType: "page", resourceId: pageId, metadata: { fields: Object.keys(input), snapshot: before } });
+    await publishEvent(db, { workspaceId: page.workspace_id, type: "page.updated", aggregateType: "page", aggregateId: pageId, payload: { id: pageId, title: page.title } });
+    realtime.broadcastPage(pageId, { type: "page.updated", pageId, title: page.title, icon: page.icon, cover: page.cover, updatedAt: page.updated_at });
+    return { page: { ...pageJson(page), accessLevel: access.level } };
+  });
+
+  app.delete("/api/pages/:pageId", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const access = await requireEditUnlocked(db, request, pageId);
+    await db.query("UPDATE pages SET in_trash = true, trashed_at = now(), updated_by = $2, updated_at = now() WHERE id = $1", [pageId, access.userId]);
+    await removeSearchDocument(db, access.workspace.id, "page", pageId);
+    await recordAudit(db, { workspaceId: access.workspace.id, actorId: access.userId, action: "page.trashed", resourceType: "page", resourceId: pageId });
+    await publishEvent(db, { workspaceId: access.workspace.id, type: "page.deleted", aggregateType: "page", aggregateId: pageId, payload: { id: pageId } });
+    realtime.broadcastWorkspace(access.workspace.id, { type: "page.trashed", pageId });
+    return { ok: true };
+  });
+
+  app.delete("/api/pages/:pageId/permanent", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const access = await requireEditUnlocked(db, request, pageId, "delete_permanently");
+    const hold = await db.query<{ id: string }>(
+      "SELECT id FROM legal_holds WHERE workspace_id = $1 AND status = 'active' AND (resource_id IS NULL OR resource_id = $2 OR resource_type = 'workspace') LIMIT 1",
+      [access.workspace.id, pageId],
+    );
+    if (hold.rows[0]) throw errors.forbidden("Página sob legal hold ativo não pode ser excluída permanentemente");
+    await db.query("DELETE FROM pages WHERE id = $1 AND workspace_id = $2", [pageId, access.workspace.id]);
+    await removeSearchDocument(db, access.workspace.id, "page", pageId);
+    await recordAudit(db, { workspaceId: access.workspace.id, actorId: access.userId, action: "page.deleted_permanently", resourceType: "page", resourceId: pageId });
+    return { ok: true };
+  });
+
+  app.post("/api/pages/:pageId/restore", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const access = await requireEditUnlocked(db, request, pageId, "restore");
+    let parentId = access.page.parent_id;
+    let parentType = access.page.parent_type;
+    if (parentType === "page" && parentId) {
+      const parent = await db.query<{ in_trash: boolean; deleted_at: string | null }>("SELECT in_trash, deleted_at FROM pages WHERE id = $1 AND workspace_id = $2", [parentId, access.workspace.id]);
+      if (!parent.rows[0] || parent.rows[0].in_trash || parent.rows[0].deleted_at) {
+        parentType = "workspace";
+        parentId = null;
+      }
+    }
+    if (parentType === "workspace") {
+      const map = await buildWorkspaceAccessMap(db, { workspaceId: access.workspace.id, auth: request.auth! });
+      if (map.role === "guest" || map.role === "restricted") {
+        parentType = access.page.parent_type;
+        parentId = access.page.parent_id;
+      }
+    }
+    const updated = await db.query<PageRow>(
+      "UPDATE pages SET in_trash = false, trashed_at = NULL, parent_type = $2, parent_id = $3, updated_by = $4, updated_at = now() WHERE id = $1 RETURNING *",
+      [pageId, parentType, parentId, access.userId],
+    );
+    await rebuildPageDerivedData(db, updated.rows[0]!);
+    await recordAudit(db, { workspaceId: access.workspace.id, actorId: access.userId, action: "page.restored", resourceType: "page", resourceId: pageId });
+    await publishEvent(db, { workspaceId: access.workspace.id, type: "page.restored", aggregateType: "page", aggregateId: pageId, payload: { id: pageId } });
+    realtime.broadcastWorkspace(access.workspace.id, { type: "page.created", pageId });
+    return { page: { ...pageJson(updated.rows[0]!), accessLevel: access.level } };
+  });
+
+  app.post("/api/pages/:pageId/duplicate", async (request, reply) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const access = await requirePageView(db, { workspaceId: (await getPageRow(db, pageId)).workspace_id, auth: request.auth!, pageId });
+    if (!canPerform(access.level, "edit_content")) throw errors.forbidden("Permissão insuficiente para duplicar");
+    const input = z.object({ includeChildren: z.boolean().default(false), destinationParentId: z.string().nullable().optional() }).parse(request.body ?? {});
+    let destinationParentType: "workspace" | "page" = "page";
+    let destinationParentId: string | null = access.page.parent_id;
+    if (input.destinationParentId !== undefined) {
+      if (input.destinationParentId === null) {
+        destinationParentType = "workspace";
+        destinationParentId = null;
+      } else {
+        const destination = input.destinationParentId;
+        if (!destination) throw errors.validation("Destino inválido");
+        const destAccess = await requirePageAccess(db, { workspaceId: access.workspace.id, auth: request.auth!, pageId: destination, action: "edit_content" });
+        if (destAccess.page.is_locked && destAccess.level !== "full") throw errors.forbidden("Destino bloqueado");
+        destinationParentId = destination;
+      }
+    } else if (access.page.parent_type !== "page" || !access.page.parent_id) {
+      destinationParentType = "workspace";
+      destinationParentId = null;
+    }
+    if (!access.userId) throw errors.unauthorized();
+    const copy = await duplicatePageTree(db, access.page, access.userId, {
+      includeChildren: input.includeChildren,
+      destinationParentType,
+      destinationParentId,
+      teamspaceId: access.page.teamspace_id,
+    });
+    await recordAudit(db, { workspaceId: access.workspace.id, actorId: access.userId, action: "page.duplicated", resourceType: "page", resourceId: copy.id, metadata: { sourceId: pageId, includeChildren: input.includeChildren } });
+    await publishEvent(db, { workspaceId: access.workspace.id, type: "page.created", aggregateType: "page", aggregateId: copy.id, payload: { id: copy.id, duplicatedFrom: pageId } });
+    realtime.broadcastWorkspace(access.workspace.id, { type: "page.created", pageId: copy.id });
+    reply.code(201);
+    return { page: { ...pageJson(copy), accessLevel: "full" } };
+  });
+
+  app.post("/api/pages/:pageId/move", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const access = await requireEditUnlocked(db, request, pageId, "move");
+    const input = z.object({ parentType: z.enum(["workspace", "page"]), parentId: z.string().nullable().optional() }).parse(request.body);
+    let teamspaceId = access.page.teamspace_id;
+    if (input.parentType === "page" && input.parentId) {
+      const dest = await requirePageAccess(db, { workspaceId: access.workspace.id, auth: request.auth!, pageId: input.parentId, action: "edit_content" });
+      teamspaceId = dest.page.teamspace_id;
+      // Prevent cycles: walk destination ancestry.
+      let cursor: PageRow | undefined = dest.page;
+      const seen = new Set<string>();
+      while (cursor && !seen.has(cursor.id)) {
+        if (cursor.id === pageId) throw errors.validation("Não é possível mover uma página para dentro de si mesma");
+        seen.add(cursor.id);
+        if (cursor.parent_type !== "page" || !cursor.parent_id) break;
+        const parent: { rows: PageRow[] } = await db.query<PageRow>("SELECT * FROM pages WHERE id = $1 AND workspace_id = $2", [cursor.parent_id, access.workspace.id]);
+        cursor = parent.rows[0];
+      }
+    }
+    const position = input.parentType === "page" && input.parentId
+      ? await nextPositionInSet(db, "pages", "workspace_id = $1 AND parent_type = 'page' AND parent_id = $2", [access.workspace.id, input.parentId])
+      : await nextPositionInSet(db, "pages", "workspace_id = $1 AND parent_id IS NULL AND parent_type = 'workspace'", [access.workspace.id]);
+    const updated = await db.query<PageRow>(
+      "UPDATE pages SET parent_type = $2, parent_id = $3, position = $4, teamspace_id = $5, unlinked_from_parent = false, updated_by = $6, updated_at = now() WHERE id = $1 RETURNING *",
+      [pageId, input.parentType, input.parentType === "page" ? input.parentId ?? null : null, position, teamspaceId, access.userId],
+    );
+    await rebuildPageDerivedData(db, updated.rows[0]!);
+    await recordAudit(db, { workspaceId: access.workspace.id, actorId: access.userId, action: "page.moved", resourceType: "page", resourceId: pageId, metadata: { parentType: input.parentType, parentId: input.parentId } });
+    await publishEvent(db, { workspaceId: access.workspace.id, type: "page.moved", aggregateType: "page", aggregateId: pageId, payload: { id: pageId, parentId: input.parentId, parentType: input.parentType } });
+    realtime.broadcastWorkspace(access.workspace.id, { type: "page.moved", pageId });
+    return { page: { ...pageJson(updated.rows[0]!), accessLevel: access.level } };
+  });
+
+  app.post("/api/pages/:pageId/lock", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const access = await requirePageAccess(db, { workspaceId: (await getPageRow(db, pageId)).workspace_id, auth: request.auth!, pageId, action: "share" });
+    await db.query("UPDATE pages SET is_locked = true, updated_by = $2, updated_at = now() WHERE id = $1", [pageId, access.userId]);
+    await recordAudit(db, { workspaceId: access.workspace.id, actorId: access.userId, action: "page.locked", resourceType: "page", resourceId: pageId });
+    await publishEvent(db, { workspaceId: access.workspace.id, type: "page.locked", aggregateType: "page", aggregateId: pageId, payload: { id: pageId } });
+    realtime.broadcastPage(pageId, { type: "page.locked", isLocked: true });
+    return { ok: true, isLocked: true };
+  });
+
+  app.post("/api/pages/:pageId/unlock", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const access = await requirePageAccess(db, { workspaceId: (await getPageRow(db, pageId)).workspace_id, auth: request.auth!, pageId, action: "share" });
+    await db.query("UPDATE pages SET is_locked = false, updated_by = $2, updated_at = now() WHERE id = $1", [pageId, access.userId]);
+    await recordAudit(db, { workspaceId: access.workspace.id, actorId: access.userId, action: "page.unlocked", resourceType: "page", resourceId: pageId });
+    await publishEvent(db, { workspaceId: access.workspace.id, type: "page.unlocked", aggregateType: "page", aggregateId: pageId, payload: { id: pageId } });
+    realtime.broadcastPage(pageId, { type: "page.locked", isLocked: false });
+    return { ok: true, isLocked: false };
+  });
+
+  // -------------------------------------------------------------------------
+  // Backlinks, favorites, follows, recent
+  // -------------------------------------------------------------------------
+  app.get("/api/pages/:pageId/backlinks", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const page = await getPageRow(db, pageId);
+    await requirePageView(db, { workspaceId: page.workspace_id, auth, pageId });
+    const links = await db.query<{ source_page_id: string }>("SELECT DISTINCT source_page_id FROM page_links WHERE target_page_id = $1 AND workspace_id = $2", [pageId, page.workspace_id]);
+    const backlinks = [];
+    for (const link of links.rows) {
+      try {
+        const access = await requirePageView(db, { workspaceId: page.workspace_id, auth, pageId: link.source_page_id });
+        const blocks = await listBlocksFlat(db, link.source_page_id);
+        const snippet = blocks
+          .map((block) => (block.rich_text ?? []).map((span) => span.text).join(""))
+          .find((text) => text.includes(page.title) || text.length > 0)
+          ?.slice(0, 160) ?? "";
+        backlinks.push({ pageId: access.page.id, title: access.page.title, icon: access.page.icon, snippet });
+      } catch {
+        // Inaccessible sources must not leak.
+      }
+    }
+    return { backlinks };
+  });
+
+  app.post("/api/pages/:pageId/favorite", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const page = await getPageRow(db, pageId);
+    await requirePageView(db, { workspaceId: page.workspace_id, auth, pageId });
+    await db.query("INSERT INTO favorites (user_id, page_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [auth.userId, pageId]);
+    return { ok: true, isFavorite: true };
+  });
+
+  app.delete("/api/pages/:pageId/favorite", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const page = await getPageRow(db, pageId);
+    await requirePageView(db, { workspaceId: page.workspace_id, auth, pageId });
+    await db.query("DELETE FROM favorites WHERE user_id = $1 AND page_id = $2", [auth.userId, pageId]);
+    return { ok: true, isFavorite: false };
+  });
+
+  app.post("/api/pages/:pageId/follow", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const page = await getPageRow(db, pageId);
+    await requirePageView(db, { workspaceId: page.workspace_id, auth, pageId });
+    await db.query("INSERT INTO follows (user_id, page_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [auth.userId, pageId]);
+    return { ok: true, following: true };
+  });
+
+  app.delete("/api/pages/:pageId/follow", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const page = await getPageRow(db, pageId);
+    await requirePageView(db, { workspaceId: page.workspace_id, auth, pageId });
+    await db.query("DELETE FROM follows WHERE user_id = $1 AND page_id = $2", [auth.userId, pageId]);
+    return { ok: true, following: false };
+  });
+
+  app.get("/api/workspaces/:wid/recent", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const map = await buildWorkspaceAccessMap(db, { workspaceId: wid, auth });
+    if (!map.membership) throw errors.notFound("Workspace não encontrado");
+    const rows = await db.query<{ page_id: string; accessed_at: string }>(
+      "SELECT page_id, accessed_at FROM recent_items WHERE user_id = $1 AND workspace_id = $2 ORDER BY accessed_at DESC LIMIT 30",
+      [auth.userId, wid],
+    );
+    const pageById = new Map(map.pages.map((page) => [page.id, page]));
+    return {
+      recent: rows.rows
+        .filter((row) => (map.levels.get(row.page_id) ?? "none") !== "none" && pageById.has(row.page_id))
+        .map((row) => ({ ...pageJson(pageById.get(row.page_id)!), accessedAt: row.accessed_at, accessLevel: map.levels.get(row.page_id) })),
+    };
+  });
+
+  app.get("/api/workspaces/:wid/favorites", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const map = await buildWorkspaceAccessMap(db, { workspaceId: wid, auth });
+    if (!map.membership) throw errors.notFound("Workspace não encontrado");
+    const rows = await db.query<{ page_id: string }>("SELECT page_id FROM favorites WHERE user_id = $1", [auth.userId]);
+    const pageById = new Map(map.pages.map((page) => [page.id, page]));
+    return {
+      favorites: rows.rows
+        .filter((row) => (map.levels.get(row.page_id) ?? "none") !== "none" && pageById.has(row.page_id))
+        .map((row) => ({ ...pageJson(pageById.get(row.page_id)!), accessLevel: map.levels.get(row.page_id) })),
+    };
+  });
+
+  // -------------------------------------------------------------------------
+  // Versions & restore (FUN-032)
+  // -------------------------------------------------------------------------
+  app.get("/api/pages/:pageId/versions", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const page = await getPageRow(db, pageId);
+    await requirePageView(db, { workspaceId: page.workspace_id, auth, pageId });
+    const rows = await db.query<{ id: string; version: number; title: string; label: string | null; created_by: string | null; created_at: string; created_by_name: string | null }>(
+      `SELECT v.id, v.version, v.title, v.label, v.created_by, v.created_at, u.name AS created_by_name
+       FROM page_versions v LEFT JOIN users u ON u.id = v.created_by
+       WHERE v.page_id = $1 ORDER BY v.version DESC LIMIT 100`,
+      [pageId],
+    );
+    return {
+      versions: rows.rows.map((row) => ({ id: row.id, version: row.version, title: row.title, label: row.label, createdBy: row.created_by, createdByName: row.created_by_name, createdAt: row.created_at })),
+    };
+  });
+
+  app.post("/api/pages/:pageId/versions", async (request, reply) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const access = await requireEditUnlocked(db, request, pageId);
+    const input = z.object({ label: z.string().max(120).optional() }).parse(request.body ?? {});
+    const version = await snapshotPage(db, access.page, access.userId, input.label);
+    reply.code(201);
+    return { version };
+  });
+
+  app.get("/api/pages/:pageId/versions/:versionId/diff", async (request) => {
+    const { pageId, versionId } = z.object({ pageId: z.string(), versionId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const page = await getPageRow(db, pageId);
+    await requirePageView(db, { workspaceId: page.workspace_id, auth, pageId });
+    const versionRow = await db.query<{ title: string; blocks: BlockRow[]; version: number }>("SELECT title, blocks, version FROM page_versions WHERE id = $1 AND page_id = $2", [versionId, pageId]);
+    const version = versionRow.rows[0];
+    if (!version) throw errors.notFound("Versão não encontrada");
+    const currentBlocks = await listBlocksFlat(db, pageId);
+    const versionBlocks = (version.blocks ?? []).filter((block) => !block.archived);
+    const diff = diffBlocks(versionBlocks, currentBlocks);
+    return { version: version.version, versionTitle: version.title, currentTitle: page.title, diff };
+  });
+
+  app.post("/api/pages/:pageId/versions/:versionId/restore", async (request) => {
+    const { pageId, versionId } = z.object({ pageId: z.string(), versionId: z.string() }).parse(request.params);
+    const access = await requireEditUnlocked(db, request, pageId);
+    const versionRow = await db.query<{ id: string; title: string; blocks: BlockRow[]; layout: Record<string, unknown>; version: number }>(
+      "SELECT id, title, blocks, layout, version FROM page_versions WHERE id = $1 AND page_id = $2",
+      [versionId, pageId],
+    );
+    const version = versionRow.rows[0];
+    if (!version) throw errors.notFound("Versão não encontrada");
+    await snapshotPage(db, access.page, access.userId, `before-restore-v${version.version}`);
+    await db.transaction(async (tx) => {
+      await tx.query("DELETE FROM blocks WHERE page_id = $1", [pageId]);
+      const blocks = version.blocks ?? [];
+      // Insert parents before children: sort by depth using iterative passes.
+      const pending = [...blocks];
+      const inserted = new Set<string>();
+      let guard = 0;
+      while (pending.length > 0 && guard < 100) {
+        guard += 1;
+        const next: BlockRow[] = [];
+        for (const block of pending) {
+          const snapshotIds = new Set(blocks.map((item) => item.id));
+          const parentId = block.parent_id && snapshotIds.has(block.parent_id) ? block.parent_id : null;
+          if (block.parent_id && parentId && !inserted.has(block.parent_id)) {
+            next.push(block);
+            continue;
+          }
+          const syncedFrom = block.synced_from_block_id && snapshotIds.has(block.synced_from_block_id) && inserted.has(block.synced_from_block_id) ? block.synced_from_block_id : null;
+          await tx.query(
+            `INSERT INTO blocks (id, workspace_id, page_id, parent_id, type, content, rich_text, position, archived, version, synced_from_block_id, created_by, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9, $10, $11, $12, COALESCE($13::timestamptz, now()), COALESCE($14::timestamptz, now()))`,
+            [
+              block.id,
+              access.workspace.id,
+              pageId,
+              parentId,
+              block.type,
+              JSON.stringify(block.content ?? {}),
+              JSON.stringify(block.rich_text ?? []),
+              block.position,
+              block.archived ?? false,
+              block.version ?? 1,
+              syncedFrom,
+              block.created_by ?? access.userId,
+              block.created_at ?? null,
+              block.updated_at ?? null,
+            ],
+          );
+          inserted.add(block.id);
+        }
+        pending.length = 0;
+        pending.push(...next);
+      }
+      await tx.query("UPDATE pages SET title = $2, layout = $3::jsonb, updated_by = $4, updated_at = now() WHERE id = $1", [pageId, version.title, JSON.stringify(version.layout ?? {}), access.userId]);
+    });
+    const restored = await getPageRow(db, pageId);
+    await maybeSnapshotPage(db, restored, access.userId);
+    await rebuildPageDerivedData(db, restored);
+    await recordAudit(db, { workspaceId: access.workspace.id, actorId: access.userId, action: "page.version_restored", resourceType: "page", resourceId: pageId, metadata: { version: version.version } });
+    await publishEvent(db, { workspaceId: access.workspace.id, type: "page.content_updated", aggregateType: "page", aggregateId: pageId, payload: { id: pageId, restoredVersion: version.version } });
+    realtime.broadcastPage(pageId, { type: "page.restored_version", pageId });
+    const blocks = await listBlocksFlat(db, pageId);
+    return { ok: true, page: pageJson(restored), blocks: buildBlockTree(blocks).map((node) => blockJson(node)) };
+  });
+
+  // -------------------------------------------------------------------------
+  // Sharing & ACL (FUN-075..FUN-081)
+  // -------------------------------------------------------------------------
+  app.get("/api/pages/:pageId/access", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const page = await getPageRow(db, pageId);
+    const access = await requirePageView(db, { workspaceId: page.workspace_id, auth, pageId });
+    const entries = await db.query<{ id: string; principal_kind: string; principal_id: string; level: string; denied: boolean; name: string | null; email: string | null }>(
+      `SELECT a.id, a.principal_kind, a.principal_id, a.level, a.denied,
+         CASE WHEN a.principal_kind = 'user' THEN u.name WHEN a.principal_kind = 'group' THEN g.name ELSE NULL END AS name,
+         CASE WHEN a.principal_kind = 'user' THEN u.email ELSE NULL END AS email
+       FROM acl a
+       LEFT JOIN users u ON a.principal_kind = 'user' AND u.id = a.principal_id
+       LEFT JOIN groups g ON a.principal_kind = 'group' AND g.id = a.principal_id
+       WHERE a.workspace_id = $1 AND a.resource_type = 'page' AND a.resource_id = $2
+       ORDER BY a.created_at ASC`,
+      [page.workspace_id, pageId],
+    );
+    return {
+      pageId,
+      accessLevel: access.level,
+      canShare: canPerform(access.level, "share"),
+      generalAccess: { type: page.general_access, level: page.public_level, slug: page.public_slug, expiresAt: page.public_expires_at },
+      unlinkedFromParent: page.unlinked_from_parent,
+      unlinkedFromTeamspace: page.unlinked_from_teamspace,
+      entries: entries.rows.map((row) => ({ id: row.id, principalKind: row.principal_kind, principalId: row.principal_id, level: row.level, denied: row.denied, name: row.name, email: row.email })),
+    };
+  });
+
+  app.put("/api/pages/:pageId/access", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const access = await requireEditUnlocked(db, request, pageId, "share");
+    const input = z
+      .object({
+        generalAccess: z.enum(["private", "workspace", "public"]).optional(),
+        publicLevel: z.enum(["view", "comment"]).optional(),
+        publicExpiresAt: z.string().nullable().optional(),
+        unlinkFromParent: z.boolean().optional(),
+        unlinkFromTeamspace: z.boolean().optional(),
+        inPrivateSection: z.boolean().optional(),
+        entries: z
+          .array(
+            z.object({
+              principalKind: z.enum(["user", "group", "workspace", "connection", "agent"]),
+              principalId: z.string(),
+              level: z.enum(["view", "comment", "edit", "full"]),
+              denied: z.boolean().optional(),
+            }),
+          )
+          .optional(),
+      })
+      .parse(request.body);
+    if (input.generalAccess === "public") {
+      if (access.workspace.settings.disablePublicLinks === true) throw errors.forbidden("Links públicos desabilitados neste workspace");
+      if (access.role === "guest") throw errors.forbidden("Guests não podem publicar páginas");
+    }
+    if (access.role === "guest" || access.role === "restricted") {
+      if (!canPerform(access.level, "share")) throw errors.forbidden();
+    }
+    await db.transaction(async (tx) => {
+      const updates: string[] = [];
+      const params: unknown[] = [pageId];
+      const push = (sql: string, value: unknown) => {
+        params.push(value);
+        updates.push(`${sql} = $${params.length}`);
+      };
+      if (input.generalAccess !== undefined) {
+        push("general_access", input.generalAccess);
+        if (input.generalAccess === "public") {
+          push("public_slug", access.page.public_slug ?? `${pageId.replace(/^pg_/, "").slice(0, 10)}-${newId("pub").slice(-6)}`);
+        }
+        if (input.generalAccess !== "public") {
+          params.push(null);
+          updates.push(`public_expires_at = $${params.length}`);
+        }
+      }
+      if (input.publicLevel !== undefined) push("public_level", input.publicLevel);
+      if (input.publicExpiresAt !== undefined) push("public_expires_at", input.publicExpiresAt);
+      if (input.unlinkFromParent !== undefined) push("unlinked_from_parent", input.unlinkFromParent);
+      if (input.unlinkFromTeamspace !== undefined) push("unlinked_from_teamspace", input.unlinkFromTeamspace);
+      if (input.inPrivateSection !== undefined) push("in_private_section", input.inPrivateSection);
+      if (updates.length > 0) await tx.query(`UPDATE pages SET ${updates.join(", ")}, updated_at = now() WHERE id = $1`, params);
+      if (input.entries) {
+        for (const entry of input.entries) {
+          if (entry.principalKind === "user") {
+            const member = await tx.query("SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 AND status = 'active'", [access.workspace.id, entry.principalId]);
+            if (!member.rows[0]) throw errors.validation("Usuário não pertence ao workspace");
+          }
+          if (entry.principalKind === "group") {
+            const group = await tx.query("SELECT 1 FROM groups WHERE workspace_id = $1 AND id = $2", [access.workspace.id, entry.principalId]);
+            if (!group.rows[0]) throw errors.validation("Grupo não pertence ao workspace");
+          }
+          await tx.query(
+            `INSERT INTO acl (id, workspace_id, resource_type, resource_id, principal_kind, principal_id, level, denied, created_by)
+             VALUES ($1, $2, 'page', $3, $4, $5, $6, $7, $8)
+             ON CONFLICT (resource_type, resource_id, principal_kind, principal_id)
+             DO UPDATE SET level = EXCLUDED.level, denied = EXCLUDED.denied`,
+            [newId("acl"), access.workspace.id, pageId, entry.principalKind, entry.principalId, entry.level, entry.denied ?? false, access.userId],
+          );
+          if (entry.principalKind === "user" && !entry.denied) {
+            const level = entry.level;
+            await tx.query(
+              `INSERT INTO notifications (id, workspace_id, user_id, type, title, body, page_id)
+               VALUES ($1, $2, $3, 'share', 'Página compartilhada com você', $4, $5)`,
+              [newId("ntf"), access.workspace.id, entry.principalId, `Você recebeu acesso (${level}) à página "${access.page.title || "Sem título"}".`, pageId],
+            );
+          }
+        }
+      }
+    });
+    const updatedPage = await getPageRow(db, pageId);
+    await recordAudit(db, { workspaceId: access.workspace.id, actorId: access.userId, action: "page.access_updated", resourceType: "page", resourceId: pageId, metadata: { generalAccess: input.generalAccess, entries: input.entries?.length ?? 0 } });
+    await publishEvent(db, { workspaceId: access.workspace.id, type: "permission.granted", aggregateType: "page", aggregateId: pageId, payload: { pageId, generalAccess: updatedPage.general_access } });
+    return {
+      ok: true,
+      generalAccess: { type: updatedPage.general_access, level: updatedPage.public_level, slug: updatedPage.public_slug, expiresAt: updatedPage.public_expires_at },
+      publicUrl: updatedPage.public_slug && updatedPage.general_access === "public" ? `/p/${updatedPage.public_slug}` : null,
+    };
+  });
+
+  app.delete("/api/pages/:pageId/access/entries/:entryId", async (request) => {
+    const { pageId, entryId } = z.object({ pageId: z.string(), entryId: z.string() }).parse(request.params);
+    const access = await requireEditUnlocked(db, request, pageId, "share");
+    const removed = await db.query<{ principal_kind: string; principal_id: string }>("DELETE FROM acl WHERE id = $1 AND resource_id = $2 AND workspace_id = $3 RETURNING principal_kind, principal_id", [entryId, pageId, access.workspace.id]);
+    if (!removed.rows[0]) throw errors.notFound("Entrada de acesso não encontrada");
+    await recordAudit(db, { workspaceId: access.workspace.id, actorId: access.userId, action: "page.access_revoked", resourceType: "page", resourceId: pageId, metadata: { entryId } });
+    await publishEvent(db, { workspaceId: access.workspace.id, type: "permission.revoked", aggregateType: "page", aggregateId: pageId, payload: { pageId, entryId } });
+    realtime.kickPage(pageId);
+    return { ok: true };
+  });
+
+  // Public page & published site rendering
+  app.get("/api/public/pages/:slug", async (request) => {
+    const { slug } = z.object({ slug: z.string() }).parse(request.params);
+    const result = await db.query<PageRow>(
+      `SELECT p.* FROM pages p WHERE p.public_slug = $1 AND p.general_access = 'public' AND p.deleted_at IS NULL AND p.in_trash = false
+       UNION ALL
+       SELECT p.* FROM sites s JOIN pages p ON p.id = s.page_id WHERE s.slug = $1 AND s.published = true AND p.deleted_at IS NULL AND p.in_trash = false
+       LIMIT 1`,
+      [slug],
+    );
+    const page = result.rows[0];
+    if (!page) throw errors.notFound("Página pública não encontrada");
+    const workspace = await db.query<{ settings: Record<string, unknown> }>("SELECT settings FROM workspaces WHERE id = $1", [page.workspace_id]);
+    if (workspace.rows[0]?.settings.disablePublicLinks === true) throw errors.notFound("Página pública não encontrada");
+    if (page.public_expires_at && new Date(page.public_expires_at).getTime() < Date.now() && page.general_access === "public") {
+      throw errors.notFound("Link público expirado");
+    }
+    const access = await requirePageAccess(db, { workspaceId: page.workspace_id, auth: null, pageId: page.id, action: "view", publicRequest: true });
+    const rows = await listBlocksFlat(db, page.id);
+    const children = await db.query<PageRow>("SELECT * FROM pages WHERE parent_type = 'page' AND parent_id = $1 AND deleted_at IS NULL AND in_trash = false ORDER BY position", [page.id]);
+    const childSummaries = [];
+    for (const child of children.rows) {
+      try {
+        await requirePageAccess(db, { workspaceId: page.workspace_id, auth: null, pageId: child.id, action: "view", publicRequest: true });
+        childSummaries.push({ id: child.id, title: child.title, icon: child.icon, slug: child.public_slug });
+      } catch {
+        // Restricted subpage not published.
+      }
+    }
+    return {
+      page: { id: page.id, title: page.title, icon: page.icon, cover: page.cover, updatedAt: page.updated_at, publicSlug: page.public_slug, accessLevel: access.level, layout: page.layout },
+      blocks: buildBlockTree(rows).map((node) => blockJson(node)),
+      children: childSummaries,
+      workspaceName: (await db.query<{ name: string }>("SELECT name FROM workspaces WHERE id = $1", [page.workspace_id])).rows[0]?.name ?? "",
+    };
+  });
+
+  // -------------------------------------------------------------------------
+  // Blocks (FUN-016..FUN-031)
+  // -------------------------------------------------------------------------
+  app.post("/api/pages/:pageId/blocks", async (request, reply) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const access = await requireEditUnlocked(db, request, pageId);
+    const input = z
+      .object({
+        type: z.string(),
+        content: z.record(z.unknown()).optional(),
+        richText: z.array(z.unknown()).optional(),
+        text: z.string().optional(),
+        parentId: z.string().nullable().optional(),
+        afterBlockId: z.string().nullable().optional(),
+        syncedFromBlockId: z.string().nullable().optional(),
+      })
+      .parse(request.body);
+    const richText = input.richText !== undefined ? validateRichText(input.richText) : input.text !== undefined ? (input.text ? [{ text: input.text }] : []) : [];
+    let content = input.content ?? {};
+    let type = input.type;
+    let syncedFrom: string | null = null;
+    if (input.syncedFromBlockId) {
+      const source = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1 AND workspace_id = $2 AND archived = false", [input.syncedFromBlockId, access.workspace.id]);
+      if (!source.rows[0]) throw errors.notFound("Bloco sincronizado de origem não encontrado");
+      if (source.rows[0].page_id) {
+        const sourcePage = await getPageRow(db, source.rows[0].page_id);
+        await requirePageView(db, { workspaceId: access.workspace.id, auth: request.auth!, pageId: sourcePage.id });
+      }
+      type = source.rows[0].type;
+      content = source.rows[0].content;
+      syncedFrom = source.rows[0].id;
+    }
+    validateBlockPayload({ type, content, richText });
+    let position: string;
+    if (input.afterBlockId) {
+      const after = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false", [input.afterBlockId, pageId]);
+      if (!after.rows[0]) throw errors.notFound("Bloco de referência não encontrado");
+      const next = await db.query<{ position: string }>(
+        "SELECT position FROM blocks WHERE page_id = $1 AND archived = false AND position > $2 ORDER BY position ASC LIMIT 1",
+        [pageId, after.rows[0].position],
+      );
+      position = generateFractionalIndex(after.rows[0].position, next.rows[0]?.position ?? null);
+    } else if (input.parentId) {
+      position = await nextPositionInSet(db, "blocks", "page_id = $1 AND parent_id = $2 AND archived = false", [pageId, input.parentId]);
+    } else {
+      position = await nextPositionInSet(db, "blocks", "page_id = $1 AND parent_id IS NULL AND archived = false", [pageId]);
+    }
+    const blockId = newId("blk");
+    const inserted = await db.query<BlockRow>(
+      `INSERT INTO blocks (id, workspace_id, page_id, parent_id, type, content, rich_text, position, synced_from_block_id, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9, $10) RETURNING *`,
+      [blockId, access.workspace.id, pageId, input.parentId ?? null, type, JSON.stringify(content), JSON.stringify(richText), position, syncedFrom, access.userId],
+    );
+    await maybeSnapshotPage(db, access.page, access.userId);
+    await rebuildPageDerivedData(db, access.page);
+    await db.query("UPDATE pages SET updated_at = now(), updated_by = $2 WHERE id = $1", [pageId, access.userId]);
+    realtime.broadcastPage(pageId, { type: "block.created", block: blockJson(inserted.rows[0]!), actorId: access.userId });
+    reply.code(201);
+    return { block: blockJson(inserted.rows[0]!) };
+  });
+
+  app.patch("/api/blocks/:blockId", async (request) => {
+    const { blockId } = z.object({ blockId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const blockResult = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1", [blockId]);
+    const block = blockResult.rows[0];
+    if (!block) throw errors.notFound("Bloco não encontrado");
+    const access = await requireEditUnlocked(db, request, block.page_id);
+    if (block.page_id !== access.page.id) throw errors.notFound("Bloco não encontrado");
+    const input = z
+      .object({
+        content: z.record(z.unknown()).optional(),
+        richText: z.array(z.unknown()).optional(),
+        text: z.string().optional(),
+        version: z.number().int().optional(),
+        archived: z.boolean().optional(),
+      })
+      .parse(request.body);
+    if (input.version !== undefined && input.version !== block.version) {
+      throw errors.preconditionFailed(`Bloco modificado (versão atual ${block.version}); recarregue e tente novamente`);
+    }
+    const patch: { content?: Record<string, unknown>; richText?: RichTextSpan[]; archived?: boolean } = {};
+    if (input.content) patch.content = input.content;
+    if (input.richText !== undefined) patch.richText = validateRichText(input.richText);
+    if (input.text !== undefined) patch.richText = input.text ? [{ text: input.text }] : [];
+    if (input.archived !== undefined) patch.archived = input.archived;
+    const updated = await updateBlockRow(db, block, patch, auth.userId);
+    await maybeSnapshotPage(db, access.page, auth.userId);
+    await rebuildPageDerivedData(db, access.page);
+    await db.query("UPDATE pages SET updated_at = now(), updated_by = $2 WHERE id = $1", [block.page_id, auth.userId]);
+    realtime.broadcastPage(block.page_id, { type: "block.updated", block: blockJson(updated), actorId: auth.userId });
+    await publishEvent(db, { workspaceId: access.workspace.id, type: "block.updated", aggregateType: "block", aggregateId: blockId, payload: { id: blockId, pageId: block.page_id } }).catch(() => undefined);
+    return { block: blockJson(updated) };
+  });
+
+  app.delete("/api/blocks/:blockId", async (request) => {
+    const { blockId } = z.object({ blockId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const blockResult = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1", [blockId]);
+    const block = blockResult.rows[0];
+    if (!block) throw errors.notFound("Bloco não encontrado");
+    const access = await requireEditUnlocked(db, request, block.page_id);
+    if (block.synced_from_block_id) throw errors.forbidden("Instâncias sincronizadas não podem ser excluídas diretamente");
+    // Archive descendants recursively using a recursive CTE.
+    await db.query(
+      `WITH RECURSIVE subtree AS (
+         SELECT id FROM blocks WHERE id = $1
+         UNION ALL
+         SELECT b.id FROM blocks b JOIN subtree s ON b.parent_id = s.id
+       )
+       UPDATE blocks SET archived = true, updated_at = now(), version = version + 1 WHERE id IN (SELECT id FROM subtree)`,
+      [blockId],
+    );
+    await maybeSnapshotPage(db, access.page, auth.userId);
+    await rebuildPageDerivedData(db, access.page);
+    realtime.broadcastPage(block.page_id, { type: "block.deleted", blockId, actorId: auth.userId });
+    return { ok: true };
+  });
+
+  app.post("/api/blocks/:blockId/duplicate", async (request, reply) => {
+    const { blockId } = z.object({ blockId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const result = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1", [blockId]);
+    const block = result.rows[0];
+    if (!block) throw errors.notFound("Bloco não encontrado");
+    const access = await requireEditUnlocked(db, request, block.page_id);
+    const after = await db.query<{ position: string }>(
+      "SELECT position FROM blocks WHERE page_id = $1 AND archived = false AND parent_id IS NOT DISTINCT FROM $2 AND position > $3 ORDER BY position ASC LIMIT 1",
+      [block.page_id, block.parent_id, block.position],
+    );
+    const position = generateFractionalIndex(block.position, after.rows[0]?.position ?? null);
+    const newBlockId = newId("blk");
+    const inserted = await db.query<BlockRow>(
+      `INSERT INTO blocks (id, workspace_id, page_id, parent_id, type, content, rich_text, position, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9) RETURNING *`,
+      [newBlockId, access.workspace.id, block.page_id, block.parent_id, block.type, JSON.stringify(block.content), JSON.stringify(block.rich_text), position, auth.userId],
+    );
+    await rebuildPageDerivedData(db, access.page);
+    realtime.broadcastPage(block.page_id, { type: "block.created", block: blockJson(inserted.rows[0]!), actorId: auth.userId });
+    reply.code(201);
+    return { block: blockJson(inserted.rows[0]!) };
+  });
+
+  app.post("/api/blocks/:blockId/move", async (request) => {
+    const { blockId } = z.object({ blockId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const result = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1", [blockId]);
+    const block = result.rows[0];
+    if (!block) throw errors.notFound("Bloco não encontrado");
+    const access = await requireEditUnlocked(db, request, block.page_id);
+    const input = z.object({ parentId: z.string().nullable().optional(), afterBlockId: z.string().nullable().optional(), beforeBlockId: z.string().nullable().optional() }).parse(request.body);
+    if (input.parentId === blockId) throw errors.validation("Bloco não pode ser pai de si mesmo");
+    if (input.parentId) {
+      const parent = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false", [input.parentId, block.page_id]);
+      if (!parent.rows[0]) throw errors.notFound("Bloco pai não encontrado");
+    }
+    let position: string;
+    if (input.afterBlockId) {
+      const after = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false", [input.afterBlockId, block.page_id]);
+      if (!after.rows[0]) throw errors.notFound("Bloco de referência não encontrado");
+      const next = await db.query<{ position: string }>(
+        "SELECT position FROM blocks WHERE page_id = $1 AND archived = false AND parent_id IS NOT DISTINCT FROM $2 AND position > $3 ORDER BY position ASC LIMIT 1",
+        [block.page_id, input.parentId ?? null, after.rows[0].position],
+      );
+      position = generateFractionalIndex(after.rows[0].position, next.rows[0]?.position ?? null);
+    } else if (input.beforeBlockId) {
+      const before = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false", [input.beforeBlockId, block.page_id]);
+      if (!before.rows[0]) throw errors.notFound("Bloco de referência não encontrado");
+      const prev = await db.query<{ position: string }>(
+        "SELECT position FROM blocks WHERE page_id = $1 AND archived = false AND parent_id IS NOT DISTINCT FROM $2 AND position < $3 ORDER BY position DESC LIMIT 1",
+        [block.page_id, input.parentId ?? null, before.rows[0].position],
+      );
+      position = generateFractionalIndex(prev.rows[0]?.position ?? null, before.rows[0].position);
+    } else if (input.parentId) {
+      position = await nextPositionInSet(db, "blocks", "page_id = $1 AND parent_id = $2 AND archived = false", [block.page_id, input.parentId]);
+    } else {
+      position = await nextPositionInSet(db, "blocks", "page_id = $1 AND parent_id IS NULL AND archived = false", [block.page_id]);
+    }
+    const updated = await db.query<BlockRow>(
+      "UPDATE blocks SET parent_id = COALESCE($2, NULL), position = $3, version = version + 1, updated_at = now() WHERE id = $1 RETURNING *",
+      [blockId, input.parentId ?? null, position],
+    );
+    await rebuildPageDerivedData(db, access.page);
+    realtime.broadcastPage(block.page_id, { type: "block.updated", block: blockJson(updated.rows[0]!), actorId: auth.userId });
+    return { block: blockJson(updated.rows[0]!) };
+  });
+
+  app.post("/api/blocks/:blockId/turn-into", async (request) => {
+    const { blockId } = z.object({ blockId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const result = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1", [blockId]);
+    const block = result.rows[0];
+    if (!block) throw errors.notFound("Bloco não encontrado");
+    const access = await requireEditUnlocked(db, request, block.page_id);
+    const input = z.object({ type: z.string() }).parse(request.body);
+    if (block.synced_from_block_id) throw errors.forbidden("Instâncias sincronizadas não podem mudar de tipo");
+    const updated = await updateBlockRow(db, block, { type: input.type, content: {} }, auth.userId);
+    await rebuildPageDerivedData(db, access.page);
+    realtime.broadcastPage(block.page_id, { type: "block.updated", block: blockJson(updated), actorId: auth.userId });
+    return { block: blockJson(updated) };
+  });
+
+  app.post("/api/pages/:pageId/blocks/reorder", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const access = await requireEditUnlocked(db, request, pageId);
+    const input = z.object({ orderedIds: z.array(z.string()).min(1) }).parse(request.body);
+    const positions = rebalancePositions(input.orderedIds.length);
+    await db.transaction(async (tx) => {
+      for (let index = 0; index < input.orderedIds.length; index += 1) {
+        await tx.query("UPDATE blocks SET position = $3, updated_at = now() WHERE id = $1 AND page_id = $2 AND archived = false", [input.orderedIds[index], pageId, positions[index]]);
+      }
+    });
+    await rebuildPageDerivedData(db, access.page);
+    realtime.broadcastPage(pageId, { type: "blocks.reordered", pageId });
+    return { ok: true };
+  });
+
+  /**
+   * Batch collaborative/offline endpoint (FUN-065, FUN-070, FUN-071, VFY-TC-137/140):
+   * operations are idempotent by opId (`collab_ops`), serialized per page using a row lock,
+   * and return the canonical block list so clients converge even after reconnection.
+   */
+  app.post("/api/pages/:pageId/blocks/batch", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const page = await getPageRow(db, pageId);
+    const access = await requirePageAccess(db, { workspaceId: page.workspace_id, auth, pageId, action: "edit_content" });
+    if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Página bloqueada");
+    const input = z
+      .object({
+        clientId: z.string().max(80).optional(),
+        lastKnownRevision: z.number().int().optional(),
+        ops: z
+          .array(
+            z.object({
+              opId: z.string().min(1).max(80),
+              kind: z.enum(["insert", "update", "delete", "reorder"]),
+              blockId: z.string().optional(),
+              type: z.string().optional(),
+              content: z.record(z.unknown()).optional(),
+              richText: z.array(z.unknown()).optional(),
+              archived: z.boolean().optional(),
+              parentId: z.string().nullable().optional(),
+              afterBlockId: z.string().nullable().optional(),
+              orderedIds: z.array(z.string()).optional(),
+            }),
+          )
+          .max(500),
+      })
+      .parse(request.body);
+    const applied: string[] = [];
+    const results: Array<{ opId: string; status: "applied" | "duplicate" | "rejected"; error?: string }> = [];
+    await db.transaction(async (tx) => {
+      // Serialize concurrent writers on the same page.
+      await tx.query("SELECT id FROM pages WHERE id = $1 FOR UPDATE", [pageId]);
+      for (const op of input.ops) {
+        const duplicate = await tx.query("SELECT 1 FROM collab_ops WHERE page_id = $1 AND op_id = $2", [pageId, op.opId]);
+        if (duplicate.rows[0]) {
+          results.push({ opId: op.opId, status: "duplicate" });
+          continue;
+        }
+        try {
+          if (op.kind === "insert") {
+            if (!op.type) throw errors.validation("insert exige type");
+            const richText = op.richText !== undefined ? validateRichText(op.richText) : [];
+            validateBlockPayload({ type: op.type, content: op.content ?? {}, richText });
+            let position: string;
+            if (op.afterBlockId) {
+              const after = await tx.query<BlockRow>("SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false", [op.afterBlockId, pageId]);
+              if (!after.rows[0]) throw errors.notFound("Bloco de referência não encontrado");
+              const next = await tx.query<{ position: string }>("SELECT position FROM blocks WHERE page_id = $1 AND archived = false AND position > $2 ORDER BY position ASC LIMIT 1", [pageId, after.rows[0].position]);
+              position = generateFractionalIndex(after.rows[0].position, next.rows[0]?.position ?? null);
+            } else if (op.parentId) {
+              position = await nextPositionInSet(tx, "blocks", "page_id = $1 AND parent_id = $2 AND archived = false", [pageId, op.parentId]);
+            } else {
+              position = await nextPositionInSet(tx, "blocks", "page_id = $1 AND parent_id IS NULL AND archived = false", [pageId]);
+            }
+            const blockId = op.blockId ?? newId("blk");
+            await tx.query(
+              `INSERT INTO blocks (id, workspace_id, page_id, parent_id, type, content, rich_text, position, created_by)
+               VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9)`,
+              [blockId, access.workspace.id, pageId, op.parentId ?? null, op.type, JSON.stringify(op.content ?? {}), JSON.stringify(richText), position, auth.userId],
+            );
+            op.blockId = blockId;
+          } else if (op.kind === "update") {
+            if (!op.blockId) throw errors.validation("update exige blockId");
+            const row = await tx.query<BlockRow>("SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false", [op.blockId, pageId]);
+            if (!row.rows[0]) throw errors.notFound("Bloco não encontrado");
+            if (row.rows[0].synced_from_block_id) throw errors.forbidden("Bloco sincronizado somente leitura");
+            const patch: { content?: Record<string, unknown>; richText?: RichTextSpan[]; type?: string } = {};
+            if (op.content) patch.content = op.content;
+            if (op.richText !== undefined) patch.richText = validateRichText(op.richText);
+            if (op.type) patch.type = op.type;
+            const nextType = patch.type ?? row.rows[0].type;
+            const nextContent = patch.content ? { ...row.rows[0].content, ...patch.content } : row.rows[0].content;
+            const nextRichText = patch.richText ?? row.rows[0].rich_text;
+            validateBlockPayload({ type: nextType, content: nextContent, richText: nextRichText });
+            await tx.query(
+              "UPDATE blocks SET type = $2, content = $3::jsonb, rich_text = $4::jsonb, version = version + 1, updated_at = now() WHERE id = $1",
+              [op.blockId, nextType, JSON.stringify(nextContent), JSON.stringify(nextRichText)],
+            );
+            await tx.query("UPDATE blocks SET content = $2::jsonb, rich_text = $3::jsonb, version = version + 1, updated_at = now() WHERE synced_from_block_id = $1", [op.blockId, JSON.stringify(nextContent), JSON.stringify(nextRichText)]);
+          } else if (op.kind === "delete") {
+            if (!op.blockId) throw errors.validation("delete exige blockId");
+            await tx.query("UPDATE blocks SET archived = true, version = version + 1, updated_at = now() WHERE id = $1 AND page_id = $2", [op.blockId, pageId]);
+          } else if (op.kind === "reorder") {
+            if (!op.orderedIds) throw errors.validation("reorder exige orderedIds");
+            const positions = rebalancePositions(op.orderedIds.length);
+            for (let index = 0; index < op.orderedIds.length; index += 1) {
+              await tx.query("UPDATE blocks SET position = $3, updated_at = now() WHERE id = $1 AND page_id = $2 AND archived = false", [op.orderedIds[index], pageId, positions[index]]);
+            }
+          }
+          await tx.query(
+            "INSERT INTO collab_ops (id, workspace_id, page_id, user_id, op_id, block_id, payload) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)",
+            [newId("op"), access.workspace.id, pageId, auth.userId, op.opId, op.blockId ?? null, JSON.stringify(op)],
+          );
+          applied.push(op.opId);
+          results.push({ opId: op.opId, status: "applied" });
+        } catch (error) {
+          if (error instanceof Error && "code" in error && (error as { code?: string }).code === "23505") {
+            results.push({ opId: op.opId, status: "duplicate" });
+          } else {
+            const message = error instanceof Error ? error.message : "Operação rejeitada";
+            results.push({ opId: op.opId, status: "rejected", error: message });
+          }
+        }
+      }
+    });
+    const flat = await listBlocksFlat(db, pageId, false);
+    const revision = flat.reduce((max, block) => Math.max(max, block.version), 0);
+    await maybeSnapshotPage(db, access.page, auth.userId);
+    await rebuildPageDerivedData(db, access.page);
+    const blocks = buildBlockTree(flat).map((node) => blockJson(node));
+    if (applied.length > 0) {
+      realtime.broadcastPage(pageId, { type: "page.blocks", pageId, revision, blocks, applied, actorId: auth.userId, clientId: input.clientId ?? null });
+    }
+    return { revision, applied, results, blocks };
+  });
+}
+
+function diffBlocks(before: readonly BlockRow[], after: readonly BlockRow[]) {
+  const beforeMap = new Map(before.map((block) => [block.id, block]));
+  const afterMap = new Map(after.map((block) => [block.id, block]));
+  const added = after.filter((block) => !beforeMap.has(block.id)).map((block) => ({ id: block.id, type: block.type, text: plainBlock(block) }));
+  const removed = before.filter((block) => !afterMap.has(block.id)).map((block) => ({ id: block.id, type: block.type, text: plainBlock(block) }));
+  const changed = [];
+  for (const block of after) {
+    const previous = beforeMap.get(block.id);
+    if (!previous) continue;
+    if (block.type !== previous.type || plainBlock(block) !== plainBlock(previous) || JSON.stringify(block.content) !== JSON.stringify(previous.content)) {
+      changed.push({ id: block.id, type: block.type, before: plainBlock(previous), after: plainBlock(block) });
+    }
+  }
+  return { added, removed, changed };
+}
+
+function plainBlock(block: BlockRow): string {
+  return (block.rich_text ?? []).map((span) => span.text).join("") || String(block.content.code ?? block.content.expression ?? "");
+}

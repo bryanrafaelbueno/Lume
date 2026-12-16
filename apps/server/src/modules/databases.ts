@@ -1,0 +1,1161 @@
+import {
+  canPerform,
+  defaultViewConfig,
+  generateFractionalIndex,
+  validateViewConfig,
+  type FilterNode,
+  type PropertyDefinition,
+  type SortSpec,
+  type ViewConfig,
+} from "@lume/core";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { z } from "zod";
+import type { AppContext } from "../context";
+import {
+  buildWorkspaceAccessMap,
+  requirePageAccess,
+  requirePageView,
+  type PageRow,
+} from "../lib/access";
+import { requireAuth } from "../lib/auth";
+import { errors } from "../lib/errors";
+import { publishEvent, recordAudit, upsertSearchDocument } from "../lib/events";
+import { newId } from "../lib/ids";
+import { createPage, getPageRow, listBlocksFlat, rebuildPageDerivedData } from "../services/pageService";
+import {
+  buildDataSourcesMap,
+  computeSourceRows,
+  isValidPropertyType,
+  listRecords,
+  loadDatabase,
+  loadDatabaseBundle,
+  loadDataSource,
+  queryDataSource,
+  queryView,
+  syncRelationProperties,
+  validateRecordInput,
+  validateSingleValueOrThrow,
+  validateViewOrThrow,
+  type DatabaseBundle,
+  type DataSourceRow,
+  type PropertyRow,
+  type RecordRow,
+  type ViewRow,
+} from "../services/databaseService";
+import { runAutomationsForEvent } from "../services/automationRunner";
+
+function serializableBundle(bundle: DatabaseBundle) {
+  return {
+    database: {
+      id: bundle.database.id,
+      workspaceId: bundle.database.workspace_id,
+      pageId: bundle.database.page_id,
+      name: bundle.database.name,
+      description: bundle.database.description,
+      createdBy: bundle.database.created_by,
+      createdAt: bundle.database.created_at,
+      updatedAt: bundle.database.updated_at,
+      archivedAt: bundle.database.archived_at,
+    },
+    dataSources: bundle.dataSources.map((ds) => ({
+      id: ds.id,
+      databaseId: ds.database_id,
+      name: ds.name,
+      position: ds.position,
+      properties: ds.properties.map((property) => ({
+        id: property.id,
+        name: property.name,
+        type: property.type,
+        config: property.config ?? {},
+        position: property.position,
+      })),
+    })),
+    views: bundle.views.map(viewJson),
+  };
+}
+
+function viewJson(view: ViewRow) {
+  return {
+    id: view.id,
+    databaseId: view.database_id,
+    dataSourceId: view.data_source_id,
+    name: view.name,
+    type: view.type,
+    config: view.config ?? {},
+    position: view.position,
+    isDefault: view.is_default,
+    createdBy: view.created_by,
+    createdAt: view.created_at,
+    updatedAt: view.updated_at,
+  };
+}
+
+async function requireDatabasePageAccess(
+  ctx: AppContext,
+  request: FastifyRequest,
+  databaseId: string,
+  action: "view" | "edit_content" | "edit_structure" | "share",
+) {
+  const database = await loadDatabase(ctx.db, databaseId);
+  if (!database.page_id) throw errors.notFound("Database sem página associada");
+  const auth = requireAuth(request);
+  return {
+    database,
+    access: await requirePageAccess(ctx.db, {
+      workspaceId: database.workspace_id,
+      auth,
+      pageId: database.page_id,
+      action,
+    }),
+  };
+}
+
+async function requireDataSourcePageAccess(
+  ctx: AppContext,
+  request: FastifyRequest,
+  dataSourceId: string,
+  action: "view" | "edit_content" | "edit_structure" | "share",
+) {
+  const bundle = await loadDataSource(ctx.db, dataSourceId);
+  if (!bundle.database.page_id) throw errors.notFound("Database sem página associada");
+  const auth = requireAuth(request);
+  return {
+    ...bundle,
+    access: await requirePageAccess(ctx.db, {
+      workspaceId: bundle.database.workspace_id,
+      auth,
+      pageId: bundle.database.page_id,
+      action,
+    }),
+  };
+}
+
+async function requireRecordPageAccess(
+  ctx: AppContext,
+  request: FastifyRequest,
+  recordId: string,
+  action: "view" | "edit_content" | "share",
+) {
+  const result = await ctx.db.query<RecordRow>("SELECT * FROM records WHERE id = $1 AND deleted_at IS NULL", [recordId]);
+  const record = result.rows[0];
+  if (!record) throw errors.notFound("Registro não encontrado");
+  if (!record.page_id) throw errors.notFound("Registro sem página associada");
+  const auth = requireAuth(request);
+  return {
+    record,
+    access: await requirePageAccess(ctx.db, {
+      workspaceId: record.workspace_id,
+      auth,
+      pageId: record.page_id,
+      action,
+    }),
+  };
+}
+
+async function createDatabaseInternal(
+  ctx: AppContext,
+  input: { workspaceId: string; name: string; parentPageId?: string | null; teamspaceId?: string | null; createdBy: string; properties?: Array<{ name: string; type: string; config?: Record<string, unknown> }>; dataSourceName?: string },
+): Promise<DatabaseBundle> {
+  const { db } = ctx;
+  let parentType: "workspace" | "page" = "workspace";
+  let parentId: string | null = null;
+  let teamspaceId = input.teamspaceId ?? null;
+  if (input.parentPageId) {
+    const parent = await getPageRow(db, input.parentPageId, input.workspaceId);
+    if (parent.in_trash || parent.deleted_at) throw errors.validation("Página pai inválida");
+    parentType = "page";
+    parentId = parent.id;
+    teamspaceId = parent.teamspace_id;
+  }
+  return db.transaction(async (tx) => {
+    const page = await createPage(tx, {
+      workspaceId: input.workspaceId,
+      parentType,
+      parentId,
+      title: input.name,
+      icon: "▦",
+      layout: { type: "database" },
+      teamspaceId,
+      createdBy: input.createdBy,
+      blocks: [{ type: "paragraph", content: {}, richText: [] }],
+    });
+    const databaseId = newId("db");
+    await tx.query("UPDATE pages SET layout = $2::jsonb WHERE id = $1", [page.id, JSON.stringify({ type: "database", databaseId })]);
+    await tx.query(
+      "INSERT INTO databases (id, workspace_id, page_id, name, description, created_by) VALUES ($1, $2, $3, $4, '', $5)",
+      [databaseId, input.workspaceId, page.id, input.name, input.createdBy],
+    );
+    const dataSourceId = newId("ds");
+    await tx.query(
+      "INSERT INTO data_sources (id, workspace_id, database_id, name, position, created_by) VALUES ($1, $2, $3, $4, 0, $5)",
+      [dataSourceId, input.workspaceId, databaseId, input.dataSourceName ?? "Principal", input.createdBy],
+    );
+    const propertySpecs = input.properties && input.properties.length > 0 ? input.properties : [{ name: "Name", type: "title" }];
+    let titleCount = 0;
+    let position = 0;
+    for (const spec of propertySpecs) {
+      if (!isValidPropertyType(spec.type)) throw errors.validation(`Tipo de propriedade inválido: ${spec.type}`);
+      if (spec.type === "title") titleCount += 1;
+      await tx.query(
+        "INSERT INTO database_properties (id, workspace_id, data_source_id, name, type, config, position) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)",
+        [newId("prp"), input.workspaceId, dataSourceId, spec.name, spec.type, JSON.stringify(spec.config ?? {}), position],
+      );
+      position += 1;
+    }
+    if (titleCount !== 1) throw errors.validation("Database exige exatamente uma propriedade title");
+    const propsRows = await tx.query<PropertyRow>("SELECT * FROM database_properties WHERE data_source_id = $1 ORDER BY position", [dataSourceId]);
+    const tableConfig = defaultViewConfig("table", propsRows.rows as unknown as PropertyDefinition[]);
+    await tx.query(
+      "INSERT INTO views (id, workspace_id, database_id, data_source_id, name, type, config, position, is_default, created_by) VALUES ($1, $2, $3, $4, 'Tabela', 'table', $5::jsonb, 'V', true, $6)",
+      [newId("viw"), input.workspaceId, databaseId, dataSourceId, JSON.stringify(tableConfig), input.createdBy],
+    );
+    const bundle = await loadDatabaseBundle(tx, databaseId, input.workspaceId);
+    return { ...bundle, database: { ...bundle.database, page_id: page.id } };
+  });
+}
+
+async function createRecordInternal(
+  ctx: AppContext,
+  input: {
+    workspaceId: string;
+    dataSourceId: string;
+    properties: Record<string, unknown>;
+    createdBy: string | null;
+    templateId?: string | null;
+    pageId?: string | null;
+    isTemplate?: boolean;
+    templateName?: string;
+    parentRecordId?: string | null;
+    skipAutomation?: boolean;
+    actorId?: string | null;
+  },
+): Promise<{ record: RecordRow; page: PageRow }> {
+  const { db } = ctx;
+  const { dataSource, database, properties } = await loadDataSource(db, input.dataSourceId, input.workspaceId);
+  let propertiesInput = { ...input.properties };
+  if (input.templateId) {
+    const template = await db.query<RecordRow>("SELECT * FROM records WHERE id = $1 AND data_source_id = $2 AND is_template = true AND deleted_at IS NULL", [input.templateId, input.dataSourceId]);
+    if (!template.rows[0]) throw errors.notFound("Template de database não encontrado");
+    propertiesInput = { ...template.rows[0].properties, ...propertiesInput };
+  }
+  if (input.parentRecordId) {
+    const parentRecord = await db.query("SELECT 1 FROM records WHERE id = $1 AND data_source_id = $2 AND deleted_at IS NULL", [input.parentRecordId, input.dataSourceId]);
+    if (!parentRecord.rows[0]) throw errors.validation("Registro pai inválido");
+  }
+  const validated = await validateRecordInput(db, input.workspaceId, properties, propertiesInput);
+  // Ensure title property exists (default "Sem título").
+  const titleProperty = properties.find((property) => property.type === "title");
+  if (titleProperty && (validated[titleProperty.name] === undefined || validated[titleProperty.name] === null)) validated[titleProperty.name] = "Sem título";
+  const title = titleProperty && typeof validated[titleProperty.name] === "string" ? (validated[titleProperty.name] as string) : "Sem título";
+
+  const result = await db.transaction(async (tx) => {
+    const parentType = "page";
+    const parentId = database.page_id ?? null;
+    const page = await createPage(tx, {
+      workspaceId: input.workspaceId,
+      parentType: parentId ? parentType : "database",
+      parentId: parentId ?? database.id,
+      title,
+      icon: "▤",
+      createdBy: input.createdBy,
+      blocks: [{ type: "paragraph", content: {}, richText: [] }],
+    });
+    const recordId = newId("rec");
+    const inserted = await tx.query<RecordRow>(
+      `INSERT INTO records (id, workspace_id, data_source_id, page_id, properties, created_by, updated_by, is_template, template_name, parent_record_id)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6, $6, $7, $8, $9) RETURNING *`,
+      [recordId, input.workspaceId, input.dataSourceId, page.id, JSON.stringify(validated), input.createdBy, input.isTemplate ?? false, input.templateName ?? null, input.parentRecordId ?? null],
+    );
+    // Update page layout with database/record pointers.
+    await tx.query("UPDATE pages SET layout = layout || $2::jsonb WHERE id = $1", [page.id, JSON.stringify({ databaseId: database.id, dataSourceId: input.dataSourceId, recordId })]);
+    return { record: inserted.rows[0]!, page };
+  });
+
+  await syncRelationProperties(db, {
+    workspaceId: input.workspaceId,
+    sourceDataSourceId: input.dataSourceId,
+    sourceRecordId: result.record.id,
+    changedProperties: validated,
+    previousProperties: {},
+  });
+  await rebuildPageDerivedData(db, result.page);
+  await recordAudit(db, { workspaceId: input.workspaceId, actorId: input.actorId ?? input.createdBy, action: "record.created", resourceType: "record", resourceId: result.record.id, metadata: { dataSourceId: input.dataSourceId } });
+  await publishEvent(db, { workspaceId: input.workspaceId, type: "page.created", aggregateType: "record", aggregateId: result.record.id, payload: { id: result.record.id, pageId: result.page.id, dataSourceId: input.dataSourceId } });
+  if (!input.skipAutomation && !input.isTemplate) {
+    await runAutomationsForEvent(db, ctx.config, {
+      workspaceId: input.workspaceId,
+      triggerType: "record.created",
+      databaseId: database.id,
+      pageId: result.page.id,
+      recordId: result.record.id,
+      record: validated,
+      actorId: input.actorId ?? input.createdBy,
+    });
+  }
+  return result;
+}
+
+export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): void {
+  const { db, realtime } = ctx;
+
+  // -------------------------------------------------------------------------
+  // Databases
+  // -------------------------------------------------------------------------
+  app.get("/api/workspaces/:wid/databases", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const map = await buildWorkspaceAccessMap(db, { workspaceId: wid, auth });
+    if (!map.membership) throw errors.notFound("Workspace não encontrado");
+    const rows = await db.query<{ id: string; page_id: string | null; name: string; description: string; created_at: string; updated_at: string; archived_at: string | null }>(
+      "SELECT id, page_id, name, description, created_at, updated_at, archived_at FROM databases WHERE workspace_id = $1 AND archived_at IS NULL ORDER BY created_at ASC",
+      [wid],
+    );
+    const databases = rows.rows
+      .filter((row) => row.page_id && (map.levels.get(row.page_id) ?? "none") !== "none")
+      .map((row) => ({
+        id: row.id,
+        pageId: row.page_id,
+        name: row.name,
+        description: row.description,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+        accessLevel: row.page_id ? map.levels.get(row.page_id) : "none",
+      }));
+    return { databases };
+  });
+
+  app.post("/api/workspaces/:wid/databases", async (request, reply) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const input = z
+      .object({
+        name: z.string().trim().min(1).max(140),
+        parentPageId: z.string().nullable().optional(),
+        properties: z.array(z.object({ name: z.string().trim().min(1).max(80), type: z.string(), config: z.record(z.unknown()).optional() })).optional(),
+        views: z.array(z.object({ name: z.string().optional(), type: z.enum(["table", "board", "gallery", "list", "calendar", "timeline", "chart", "map", "dashboard", "form"]), config: z.record(z.unknown()).optional() })).optional(),
+      })
+      .parse(request.body);
+    if (input.parentPageId) {
+      const parentAccess = await requirePageAccess(db, { workspaceId: wid, auth, pageId: input.parentPageId, action: "edit_content" });
+      if (parentAccess.page.is_locked && parentAccess.level !== "full") throw errors.forbidden("Página pai bloqueada");
+    } else {
+      const map = await buildWorkspaceAccessMap(db, { workspaceId: wid, auth });
+      if (!map.membership) throw errors.notFound("Workspace não encontrado");
+      if (map.role === "guest" || map.role === "restricted") throw errors.forbidden("Seu papel não permite criar databases na raiz");
+    }
+    const bundle = await createDatabaseInternal(ctx, {
+      workspaceId: wid,
+      name: input.name,
+      parentPageId: input.parentPageId ?? null,
+      createdBy: auth.userId,
+      ...(input.properties ? { properties: input.properties } : {}),
+    });
+    // Optional extra views requested at creation.
+    if (input.views) {
+      const firstDs = bundle.dataSources[0]!;
+      for (const view of input.views) {
+        const config = view.config ?? {};
+        const fullConfig = { ...defaultViewConfig(view.type, firstDs.properties as unknown as PropertyDefinition[]), ...config, type: view.type };
+        const validation = validateViewConfig(fullConfig, firstDs.properties as unknown as PropertyDefinition[]);
+        if (validation.length > 0) throw errors.validation("Configuração de view inválida", validation);
+        await db.query(
+          "INSERT INTO views (id, workspace_id, database_id, data_source_id, name, type, config, position, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)",
+          [newId("viw"), wid, bundle.database.id, firstDs.id, view.name ?? view.type, view.type, JSON.stringify(fullConfig), generateFractionalIndex(bundle.views[bundle.views.length - 1]?.position ?? null, null), auth.userId],
+        );
+      }
+    }
+    const finalBundle = await loadDatabaseBundle(db, bundle.database.id, wid);
+    if (finalBundle.database.page_id) await rebuildPageDerivedData(db, await getPageRow(db, finalBundle.database.page_id));
+    await recordAudit(db, { workspaceId: wid, actorId: auth.userId, action: "database.created", resourceType: "database", resourceId: finalBundle.database.id, metadata: { name: input.name } });
+    reply.code(201);
+    return { database: { ...serializableBundle(finalBundle), pageId: finalBundle.database.page_id }, accessLevel: "full" };
+  });
+
+  app.get("/api/databases/:databaseId", async (request) => {
+    const { databaseId } = z.object({ databaseId: z.string() }).parse(request.params);
+    const { access, database } = await requireDatabasePageAccess(ctx, request, databaseId, "view");
+    const bundle = await loadDatabaseBundle(db, databaseId, database.workspace_id);
+    const stats = [];
+    for (const ds of bundle.dataSources) {
+      const count = await db.query<{ count: string }>("SELECT count(*)::text AS count FROM records WHERE data_source_id = $1 AND deleted_at IS NULL AND archived_at IS NULL AND is_template = false", [ds.id]);
+      stats.push({ dataSourceId: ds.id, recordCount: Number(count.rows[0]?.count ?? 0) });
+    }
+    return {
+      database: serializableBundle(bundle),
+      accessLevel: access.level,
+      capabilities: {
+        canEditContent: canPerform(access.level, "edit_content") && (!access.page.is_locked || access.level === "full"),
+        canEditStructure: canPerform(access.level, "edit_structure") && (!access.page.is_locked || access.level === "full"),
+        canShare: canPerform(access.level, "share"),
+      },
+      stats,
+      page: { id: access.page.id, title: access.page.title, icon: access.page.icon, isLocked: access.page.is_locked, teamspaceId: access.page.teamspace_id },
+    };
+  });
+
+  app.patch("/api/databases/:databaseId", async (request) => {
+    const { databaseId } = z.object({ databaseId: z.string() }).parse(request.params);
+    const { database, access } = await requireDatabasePageAccess(ctx, request, databaseId, "edit_content");
+    const input = z.object({ name: z.string().trim().min(1).max(140).optional(), description: z.string().max(2000).optional() }).parse(request.body);
+    if (input.name !== undefined && !canPerform(access.level, "edit_structure")) {
+      // Renaming the database is a structural change.
+      throw errors.forbidden("Permissão insuficiente para renomear o database");
+    }
+    const updated = await db.query(
+      "UPDATE databases SET name = COALESCE($2, name), description = COALESCE($3, description), updated_at = now() WHERE id = $1 RETURNING *",
+      [databaseId, input.name ?? null, input.description ?? null],
+    );
+    if (input.name && access.page) {
+      await db.query("UPDATE pages SET title = $2, updated_at = now() WHERE id = $1", [access.page.id, input.name]);
+      await rebuildPageDerivedData(db, { ...access.page, title: input.name });
+    }
+    await recordAudit(db, { workspaceId: database.workspace_id, actorId: access.userId, action: "database.updated", resourceType: "database", resourceId: databaseId });
+    return { database: updated.rows[0] };
+  });
+
+  app.delete("/api/databases/:databaseId", async (request) => {
+    const { databaseId } = z.object({ databaseId: z.string() }).parse(request.params);
+    const { database, access } = await requireDatabasePageAccess(ctx, request, databaseId, "edit_structure");
+    await db.query("UPDATE databases SET archived_at = now(), updated_at = now() WHERE id = $1", [databaseId]);
+    if (database.page_id) {
+      await db.query("UPDATE pages SET in_trash = true, trashed_at = now(), updated_at = now() WHERE id = $1", [database.page_id]);
+    }
+    await recordAudit(db, { workspaceId: database.workspace_id, actorId: access.userId, action: "database.deleted", resourceType: "database", resourceId: databaseId });
+    return { ok: true };
+  });
+
+  // -------------------------------------------------------------------------
+  // Data sources
+  // -------------------------------------------------------------------------
+  app.post("/api/databases/:databaseId/data-sources", async (request, reply) => {
+    const { databaseId } = z.object({ databaseId: z.string() }).parse(request.params);
+    const { database, access } = await requireDatabasePageAccess(ctx, request, databaseId, "edit_structure");
+    const input = z
+      .object({
+        name: z.string().trim().min(1).max(140),
+        properties: z.array(z.object({ name: z.string().trim().min(1).max(80), type: z.string(), config: z.record(z.unknown()).optional() })).default([{ name: "Name", type: "title" }]),
+      })
+      .parse(request.body);
+    const existing = await db.query<{ count: string }>("SELECT count(*)::text AS count FROM data_sources WHERE database_id = $1", [databaseId]);
+    const dsId = newId("ds");
+    await db.transaction(async (tx) => {
+      await tx.query(
+        "INSERT INTO data_sources (id, workspace_id, database_id, name, position, created_by) VALUES ($1, $2, $3, $4, $5, $6)",
+        [dsId, database.workspace_id, databaseId, input.name, Number(existing.rows[0]?.count ?? 0), access.userId],
+      );
+      let titleCount = 0;
+      let position = 0;
+      for (const spec of input.properties) {
+        if (!isValidPropertyType(spec.type)) throw errors.validation(`Tipo inválido: ${spec.type}`);
+        if (spec.type === "title") titleCount += 1;
+        await tx.query(
+          "INSERT INTO database_properties (id, workspace_id, data_source_id, name, type, config, position) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)",
+          [newId("prp"), database.workspace_id, dsId, spec.name, spec.type, JSON.stringify(spec.config ?? {}), position],
+        );
+        position += 1;
+      }
+      if (titleCount !== 1) throw errors.validation("Data source exige exatamente uma propriedade title");
+    });
+    const props = await db.query<PropertyRow>("SELECT * FROM database_properties WHERE data_source_id = $1 ORDER BY position", [dsId]);
+    const tableConfig = defaultViewConfig("table", props.rows as unknown as PropertyDefinition[]);
+    await db.query(
+      "INSERT INTO views (id, workspace_id, database_id, data_source_id, name, type, config, position, created_by) VALUES ($1, $2, $3, $4, $5, 'table', $6::jsonb, $7, $8)",
+      [newId("viw"), database.workspace_id, databaseId, dsId, input.name, JSON.stringify(tableConfig), `z${Date.now()}`, access.userId],
+    );
+    await recordAudit(db, { workspaceId: database.workspace_id, actorId: access.userId, action: "data_source.created", resourceType: "data_source", resourceId: dsId });
+    reply.code(201);
+    return { dataSource: { id: dsId, databaseId, name: input.name, properties: props.rows } };
+  });
+
+  app.patch("/api/data-sources/:dataSourceId", async (request) => {
+    const { dataSourceId } = z.object({ dataSourceId: z.string() }).parse(request.params);
+    const { dataSource, database, access } = await requireDataSourcePageAccess(ctx, request, dataSourceId, "edit_structure");
+    const input = z.object({ name: z.string().trim().min(1).max(140) }).parse(request.body);
+    await db.query("UPDATE data_sources SET name = $2, updated_at = now() WHERE id = $1", [dataSourceId, input.name]);
+    await recordAudit(db, { workspaceId: database.workspace_id, actorId: access.userId, action: "data_source.updated", resourceType: "data_source", resourceId: dataSourceId });
+    return { ok: true };
+  });
+
+  app.delete("/api/data-sources/:dataSourceId", async (request) => {
+    const { dataSourceId } = z.object({ dataSourceId: z.string() }).parse(request.params);
+    const { dataSource, database, access } = await requireDataSourcePageAccess(ctx, request, dataSourceId, "edit_structure");
+    const count = await db.query<{ count: string }>("SELECT count(*)::text AS count FROM data_sources WHERE database_id = $1", [database.id]);
+    if (Number(count.rows[0]?.count ?? 0) <= 1) throw errors.validation("Database precisa de ao menos um data source");
+    await db.query("DELETE FROM data_sources WHERE id = $1", [dataSourceId]);
+    await recordAudit(db, { workspaceId: database.workspace_id, actorId: access.userId, action: "data_source.deleted", resourceType: "data_source", resourceId: dataSourceId });
+    return { ok: true };
+  });
+
+  // -------------------------------------------------------------------------
+  // Properties
+  // -------------------------------------------------------------------------
+  app.post("/api/data-sources/:dataSourceId/properties", async (request, reply) => {
+    const { dataSourceId } = z.object({ dataSourceId: z.string() }).parse(request.params);
+    const { dataSource, database, properties, access } = await requireDataSourcePageAccess(ctx, request, dataSourceId, "edit_structure");
+    const input = z
+      .object({
+        name: z.string().trim().min(1).max(80),
+        type: z.string(),
+        config: z.record(z.unknown()).default({}),
+      })
+      .parse(request.body);
+    if (!isValidPropertyType(input.type)) throw errors.validation(`Tipo de propriedade inválido: ${input.type}`);
+    if (input.type === "title" && properties.some((property) => property.type === "title")) throw errors.validation("Já existe uma propriedade title");
+    if (properties.some((property) => property.name.toLowerCase() === input.name.toLowerCase())) throw errors.conflict("Já existe propriedade com este nome");
+    if (input.type === "formula") {
+      if (typeof input.config.expression !== "string" || input.config.expression.trim() === "") throw errors.validation("Fórmula exige expression");
+      const parsed = await import("@lume/core").then((core) => core.tryParseFormula(String(input.config.expression)));
+      if (!parsed.ok) throw errors.validation(`Expressão inválida: ${parsed.error.message}`);
+    }
+    if (input.type === "rollup") {
+      const relation = properties.find((property) => property.name === input.config.relationPropertyId || property.id === input.config.relationPropertyId);
+      if (!relation || relation.type !== "relation") throw errors.validation("Rollup exige relationPropertyId válido");
+      if (typeof input.config.targetPropertyId !== "string" || typeof input.config.function !== "string") throw errors.validation("Rollup exige targetPropertyId e function");
+    }
+    if (input.type === "relation") {
+      if (typeof input.config.dataSourceId !== "string") throw errors.validation("Relation exige dataSourceId");
+      const target = await db.query<DataSourceRow>("SELECT * FROM data_sources WHERE id = $1 AND workspace_id = $2", [input.config.dataSourceId, database.workspace_id]);
+      if (!target.rows[0]) throw errors.validation("Data source de destino da relação não encontrado");
+    }
+    const propertyId = newId("prp");
+    const maxOrder = await db.query<{ max: number | null }>("SELECT max(position) AS max FROM database_properties WHERE data_source_id = $1", [dataSourceId]);
+    let config = { ...input.config };
+    await db.transaction(async (tx) => {
+      let reversePropertyId: string | null = null;
+      if (input.type === "relation" && config.type === "dual_property" && typeof config.dataSourceId === "string" && config.dataSourceId !== dataSourceId) {
+        const targetDs = await tx.query<DataSourceRow>("SELECT * FROM data_sources WHERE id = $1", [config.dataSourceId]);
+        if (targetDs.rows[0]) {
+          if (typeof config.syncedPropertyId === "string") {
+            const existing = await tx.query<PropertyRow>("SELECT * FROM database_properties WHERE data_source_id = $1 AND (id = $2 OR name = $2)", [config.dataSourceId, config.syncedPropertyId]);
+            if (existing.rows[0]) reversePropertyId = existing.rows[0].id;
+          } else {
+            reversePropertyId = newId("prp");
+            const reverseNameBase = typeof config.relationName === "string" && config.relationName.trim() !== "" ? config.relationName.trim() : dataSource.name;
+            let reverseName = reverseNameBase;
+            let suffix = 2;
+            while ((await tx.query("SELECT 1 FROM database_properties WHERE data_source_id = $1 AND lower(name) = lower($2)", [config.dataSourceId, reverseName])).rows[0]) {
+              reverseName = `${reverseNameBase} ${suffix}`;
+              suffix += 1;
+            }
+            const reverseMax = await tx.query<{ max: number | null }>("SELECT max(position) AS max FROM database_properties WHERE data_source_id = $1", [config.dataSourceId]);
+            await tx.query(
+              "INSERT INTO database_properties (id, workspace_id, data_source_id, name, type, config, position) VALUES ($1, $2, $3, $4, 'relation', $5::jsonb, $6)",
+              [reversePropertyId, database.workspace_id, config.dataSourceId, reverseName, JSON.stringify({ dataSourceId, type: "dual_property", syncedPropertyId: propertyId }), (reverseMax.rows[0]?.max ?? 0) + 1],
+            );
+            config = { ...config, syncedPropertyId: reversePropertyId };
+          }
+        }
+      }
+      if (reversePropertyId && typeof config.syncedPropertyId !== "string") config.syncedPropertyId = reversePropertyId;
+      await tx.query(
+        "INSERT INTO database_properties (id, workspace_id, data_source_id, name, type, config, position) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)",
+        [propertyId, database.workspace_id, dataSourceId, input.name, input.type, JSON.stringify(config), (maxOrder.rows[0]?.max ?? -1) + 1],
+      );
+    });
+    if (access.page) await publishEvent(db, { workspaceId: database.workspace_id, type: "data_source.updated", aggregateType: "data_source", aggregateId: dataSourceId, payload: { id: dataSourceId, propertyAdded: input.name } });
+    await recordAudit(db, { workspaceId: database.workspace_id, actorId: access.userId, action: "property.created", resourceType: "property", resourceId: propertyId, metadata: { name: input.name, type: input.type } });
+    reply.code(201);
+    return { property: { id: propertyId, dataSourceId, name: input.name, type: input.type, config } };
+  });
+
+  app.patch("/api/database-properties/:propertyId", async (request) => {
+    const { propertyId } = z.object({ propertyId: z.string() }).parse(request.params);
+    const prop = await db.query<PropertyRow>("SELECT * FROM database_properties WHERE id = $1", [propertyId]);
+    if (!prop.rows[0]) throw errors.notFound("Propriedade não encontrada");
+    const { dataSource, database, properties, access } = await requireDataSourcePageAccess(ctx, request, prop.rows[0].data_source_id, "edit_structure");
+    const input = z
+      .object({
+        name: z.string().trim().min(1).max(80).optional(),
+        config: z.record(z.unknown()).optional(),
+      })
+      .parse(request.body);
+    const current = prop.rows[0];
+    if (input.name && input.name !== current.name) {
+      if (current.type === "title" && false) throw errors.validation();
+      const duplicate = properties.some((property) => property.id !== propertyId && property.name.toLowerCase() === input.name!.toLowerCase());
+      if (duplicate) throw errors.conflict("Já existe propriedade com este nome");
+    }
+    const nextConfig = input.config ? { ...current.config, ...input.config } : current.config;
+    if (current.type === "formula" && typeof nextConfig.expression === "string") {
+      const core = await import("@lume/core");
+      const parsed = core.tryParseFormula(nextConfig.expression);
+      if (!parsed.ok) throw errors.validation(`Expressão inválida: ${parsed.error.message}`);
+    }
+    if (current.type === "relation" && typeof nextConfig.maxItems === "number" && nextConfig.maxItems < 0) throw errors.validation("maxItems inválido");
+    await db.transaction(async (tx) => {
+      const nextName = input.name ?? current.name;
+      await tx.query("UPDATE database_properties SET name = $2, config = $3::jsonb, updated_at = now() WHERE id = $1", [propertyId, nextName, JSON.stringify(nextConfig)]);
+      if (nextName !== current.name) {
+        // Rewrite formulas in the same data source so prop("old") keeps working (FUN-061 rename safety).
+        const formulas = await tx.query<PropertyRow>("SELECT * FROM database_properties WHERE data_source_id = $1 AND type = 'formula'", [dataSource.id]);
+        for (const formula of formulas.rows) {
+          const expression = String(formula.config.expression ?? "");
+          const escapedOld = current.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const rewritten = expression.replace(new RegExp(`prop\\(\\s*"${escapedOld}"\\s*\\)`, "g"), `prop("${nextName}")`);
+          if (rewritten !== expression) {
+            await tx.query("UPDATE database_properties SET config = jsonb_set(config, '{expression}', to_jsonb($2::text)) WHERE id = $1", [formula.id, rewritten]);
+          }
+        }
+      }
+    });
+    await recordAudit(db, { workspaceId: database.workspace_id, actorId: access.userId, action: "property.updated", resourceType: "property", resourceId: propertyId });
+    return { ok: true, property: { id: propertyId, dataSourceId: current.data_source_id, name: input.name ?? current.name, type: current.type, config: nextConfig } };
+  });
+
+  app.delete("/api/database-properties/:propertyId", async (request) => {
+    const { propertyId } = z.object({ propertyId: z.string() }).parse(request.params);
+    const prop = await db.query<PropertyRow>("SELECT * FROM database_properties WHERE id = $1", [propertyId]);
+    if (!prop.rows[0]) throw errors.notFound("Propriedade não encontrada");
+    const { dataSource, database, properties, access } = await requireDataSourcePageAccess(ctx, request, prop.rows[0].data_source_id, "edit_structure");
+    if (prop.rows[0].type === "title") throw errors.validation("A propriedade title não pode ser removida");
+    const dependents = properties.filter((property) => property.type === "formula" && String(property.config.expression ?? "").includes(`"${prop.rows[0]!.name}"`));
+    if (dependents.length > 0) {
+      throw errors.validation("Propriedade referenciada por fórmula; atualize as fórmulas antes de removê-la", dependents.map((property) => property.name));
+    }
+    await db.query("DELETE FROM database_properties WHERE id = $1", [propertyId]);
+    await recordAudit(db, { workspaceId: database.workspace_id, actorId: access.userId, action: "property.deleted", resourceType: "property", resourceId: propertyId });
+    return { ok: true };
+  });
+
+  // -------------------------------------------------------------------------
+  // Records
+  // -------------------------------------------------------------------------
+  app.get("/api/data-sources/:dataSourceId/records", async (request) => {
+    const { dataSourceId } = z.object({ dataSourceId: z.string() }).parse(request.params);
+    const { dataSource, database, access } = await requireDataSourcePageAccess(ctx, request, dataSourceId, "view");
+    const query = z
+      .object({
+        limit: z.coerce.number().int().min(1).max(100).optional(),
+        cursor: z.string().optional(),
+        filter: z.string().optional(),
+        sorts: z.string().optional(),
+        templates: z.coerce.boolean().optional(),
+      })
+      .parse(request.query);
+    if (query.templates) {
+      const templates = await db.query<RecordRow>("SELECT * FROM records WHERE data_source_id = $1 AND is_template = true AND deleted_at IS NULL ORDER BY created_at", [dataSourceId]);
+      return { templates: templates.rows.map((row) => ({ id: row.id, name: row.template_name ?? "Template", properties: row.properties, pageId: row.page_id })) };
+    }
+    let filter: FilterNode | null = null;
+    if (query.filter) {
+      try {
+        filter = JSON.parse(query.filter) as FilterNode;
+      } catch {
+        throw errors.validation("Filtro JSON inválido");
+      }
+    }
+    let sorts: SortSpec[] | undefined;
+    if (query.sorts) {
+      try {
+        sorts = JSON.parse(query.sorts) as SortSpec[];
+      } catch {
+        throw errors.validation("Sorts JSON inválidos");
+      }
+    }
+    const result = await queryDataSource(db, {
+      workspaceId: database.workspace_id,
+      dataSourceId,
+      filter,
+      ...(sorts ? { sorts } : {}),
+      ...(query.limit !== undefined ? { limit: query.limit } : {}),
+      ...(query.cursor ? { cursor: query.cursor } : {}),
+    });
+    return { dataSourceId, accessLevel: access.level, ...result };
+  });
+
+  app.post("/api/data-sources/:dataSourceId/records", async (request, reply) => {
+    const { dataSourceId } = z.object({ dataSourceId: z.string() }).parse(request.params);
+    const { dataSource, database, access } = await requireDataSourcePageAccess(ctx, request, dataSourceId, "edit_content");
+    if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Database bloqueado");
+    const input = z
+      .object({
+        properties: z.record(z.unknown()).default({}),
+        templateId: z.string().nullable().optional(),
+        parentRecordId: z.string().nullable().optional(),
+      })
+      .parse(request.body);
+    const created = await createRecordInternal(ctx, {
+      workspaceId: database.workspace_id,
+      dataSourceId,
+      properties: input.properties,
+      createdBy: access.userId,
+      templateId: input.templateId ?? null,
+      parentRecordId: input.parentRecordId ?? null,
+      actorId: access.userId,
+    });
+    reply.code(201);
+    return {
+      record: recordJson(created.record, created.page),
+      page: { id: created.page.id, title: created.page.title },
+    };
+  });
+
+  app.get("/api/records/:recordId", async (request) => {
+    const { recordId } = z.object({ recordId: z.string() }).parse(request.params);
+    const { record, access } = await requireRecordPageAccess(ctx, request, recordId, "view");
+    const sourceInfo = await loadDataSource(db, record.data_source_id, record.workspace_id);
+    const bundle = await loadDatabaseBundle(db, sourceInfo.database.id);
+    const source = bundle.dataSources.find((ds) => ds.id === record.data_source_id);
+    const computed = await computeSourceRows(db, record.workspace_id, record.data_source_id);
+    const blocks = record.page_id ? await listBlocksFlat(db, record.page_id) : [];
+    const page = record.page_id ? await getPageRow(db, record.page_id) : null;
+    return {
+      record: recordJson(record, page),
+      properties: computed.rendered.get(record.id) ?? record.properties,
+      errors: computed.errors.get(record.id) ?? [],
+      schema: source ? { dataSource: { id: source.id, name: source.name, databaseId: source.database_id }, properties: source.properties } : null,
+      page: page ? { id: page.id, title: page.title, icon: page.icon, layout: page.layout } : null,
+      blocks,
+      accessLevel: access.level,
+    };
+  });
+
+  app.patch("/api/records/:recordId", async (request) => {
+    const { recordId } = z.object({ recordId: z.string() }).parse(request.params);
+    const { record, access } = await requireRecordPageAccess(ctx, request, recordId, "edit_content");
+    if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Registro bloqueado");
+    const ifMatch = request.headers["if-match"];
+    if (ifMatch && typeof ifMatch === "string") {
+      const expected = ifMatch.replace(/^W\//, "").replace(/^"|"$/g, "");
+      if (expected !== record.updated_at && !Number.isNaN(Date.parse(expected)) && new Date(expected).getTime() !== new Date(record.updated_at).getTime()) {
+        throw errors.preconditionFailed("Registro modificado por outro usuário (ETag divergente)");
+      }
+    }
+    const input = z
+      .object({
+        properties: z.record(z.unknown()).default({}),
+        parentRecordId: z.string().nullable().optional(),
+      })
+      .parse(request.body);
+    const { database, properties } = await loadDataSource(db, record.data_source_id);
+    const validated = await validateRecordInput(db, record.workspace_id, properties, input.properties);
+    const changedProperties = Object.keys(validated);
+    // Detect attempted writes to read-only properties (mass assignment protection).
+    for (const key of Object.keys(input.properties)) {
+      const property = properties.find((item) => item.name === key || item.id === key);
+      if (property && ["formula", "rollup", "created_time", "created_by", "last_edited_time", "last_edited_by", "unique_id"].includes(property.type)) {
+        throw errors.validation(`Propriedade "${property.name}" é somente leitura`);
+      }
+    }
+    const nextProperties = { ...record.properties, ...validated };
+    let parentRecordId = record.parent_record_id;
+    if (input.parentRecordId !== undefined) {
+      if (input.parentRecordId === recordId) throw errors.validation("Registro não pode ser pai de si mesmo");
+      if (input.parentRecordId) {
+        const parent = await db.query("SELECT 1 FROM records WHERE id = $1 AND data_source_id = $2 AND deleted_at IS NULL", [input.parentRecordId, record.data_source_id]);
+        if (!parent.rows[0]) throw errors.validation("Registro pai inválido");
+      }
+      parentRecordId = input.parentRecordId;
+    }
+    const updated = await db.query<RecordRow>(
+      `UPDATE records SET properties = $2::jsonb, parent_record_id = $3, updated_by = $4, updated_at = now() WHERE id = $1 RETURNING *`,
+      [recordId, JSON.stringify(nextProperties), parentRecordId, access.userId],
+    );
+    await syncRelationProperties(db, {
+      workspaceId: record.workspace_id,
+      sourceDataSourceId: record.data_source_id,
+      sourceRecordId: recordId,
+      changedProperties: nextProperties,
+      previousProperties: record.properties,
+    });
+    // Keep the linked page title in sync with the title property.
+    const titleProperty = properties.find((property) => property.type === "title");
+    if (record.page_id && titleProperty && typeof validated[titleProperty.name] === "string") {
+      await db.query("UPDATE pages SET title = $2, updated_at = now() WHERE id = $1", [record.page_id, validated[titleProperty.name]]);
+    }
+    if (record.page_id) {
+      const page = await getPageRow(db, record.page_id);
+      await rebuildPageDerivedData(db, page);
+    }
+    // Automation triggers: one run per changed property.
+    for (const key of changedProperties) {
+      if (Object.is(record.properties[key], nextProperties[key])) continue;
+      await runAutomationsForEvent(db, ctx.config, {
+        workspaceId: record.workspace_id,
+        triggerType: "record.property_changed",
+        databaseId: database.id,
+        pageId: record.page_id,
+        recordId,
+        record: nextProperties,
+        previous: record.properties,
+        changedProperty: key,
+        actorId: access.userId,
+      });
+    }
+    await publishEvent(db, { workspaceId: record.workspace_id, type: "page.content_updated", aggregateType: "record", aggregateId: recordId, payload: { id: recordId, dataSourceId: record.data_source_id, changed: changedProperties } });
+    if (record.page_id) {
+      realtime.broadcastPage(record.page_id, { type: "record.updated", recordId, properties: updated.rows[0]!.properties });
+      realtime.broadcastWorkspace(record.workspace_id, { type: "database.records_changed", databaseId: database.id, dataSourceId: record.data_source_id, recordId });
+    }
+    const computed = await computeSourceRows(db, record.workspace_id, record.data_source_id);
+    const page = record.page_id ? await getPageRow(db, record.page_id) : null;
+    return { record: recordJson(updated.rows[0]!, page), properties: computed.rendered.get(recordId) ?? updated.rows[0]!.properties, etag: updated.rows[0]!.updated_at };
+  });
+
+  app.delete("/api/records/:recordId", async (request) => {
+    const { recordId } = z.object({ recordId: z.string() }).parse(request.params);
+    const { record, access } = await requireRecordPageAccess(ctx, request, recordId, "edit_content");
+    const hold = await db.query("SELECT 1 FROM legal_holds WHERE workspace_id = $1 AND status = 'active' AND (resource_id IS NULL OR resource_id = $2 OR resource_type = 'workspace')", [record.workspace_id, record.page_id]);
+    if (hold.rows[0]) throw errors.forbidden("Registro sob legal hold não pode ser excluído");
+    await db.transaction(async (tx) => {
+      await tx.query("UPDATE records SET deleted_at = now(), archived_at = now(), updated_at = now() WHERE id = $1", [recordId]);
+      if (record.page_id) await tx.query("UPDATE pages SET in_trash = true, trashed_at = now(), updated_at = now() WHERE id = $1", [record.page_id]);
+    });
+    await publishEvent(db, { workspaceId: record.workspace_id, type: "page.deleted", aggregateType: "record", aggregateId: recordId, payload: { id: recordId } });
+    return { ok: true };
+  });
+
+  app.post("/api/records/:recordId/duplicate", async (request, reply) => {
+    const { recordId } = z.object({ recordId: z.string() }).parse(request.params);
+    const { record, access } = await requireRecordPageAccess(ctx, request, recordId, "edit_content");
+    const titleProp = await db.query<{ name: string }>("SELECT name FROM database_properties WHERE data_source_id = $1 AND type = 'title' LIMIT 1", [record.data_source_id]);
+    const props = { ...record.properties };
+    if (titleProp.rows[0] && typeof props[titleProp.rows[0].name] === "string") props[titleProp.rows[0].name] = `${props[titleProp.rows[0].name]} (cópia)`;
+    const created = await createRecordInternal(ctx, {
+      workspaceId: record.workspace_id,
+      dataSourceId: record.data_source_id,
+      properties: props,
+      createdBy: access.userId,
+      actorId: access.userId,
+    });
+    reply.code(201);
+    return { record: recordJson(created.record, created.page) };
+  });
+
+  // Record dependencies (FUN-044)
+  app.get("/api/records/:recordId/dependencies", async (request) => {
+    const { recordId } = z.object({ recordId: z.string() }).parse(request.params);
+    const { record } = await requireRecordPageAccess(ctx, request, recordId, "view");
+    const blockedBy = await db.query<{ id: string; title: string; properties: Record<string, unknown> }>(
+      `SELECT r.id, COALESCE(p.title, 'Sem título') AS title, r.properties FROM record_dependencies rd
+       JOIN records r ON r.id = rd.depends_on_record_id LEFT JOIN pages p ON p.id = r.page_id
+       WHERE rd.record_id = $1 AND r.deleted_at IS NULL`,
+      [recordId],
+    );
+    const blocking = await db.query<{ id: string; title: string; properties: Record<string, unknown> }>(
+      `SELECT r.id, COALESCE(p.title, 'Sem título') AS title, r.properties FROM record_dependencies rd
+       JOIN records r ON r.id = rd.record_id LEFT JOIN pages p ON p.id = r.page_id
+       WHERE rd.depends_on_record_id = $1 AND r.deleted_at IS NULL`,
+      [recordId],
+    );
+    return { recordId, blockedBy: blockedBy.rows, blocking: blocking.rows };
+  });
+
+  app.post("/api/records/:recordId/dependencies", async (request, reply) => {
+    const { recordId } = z.object({ recordId: z.string() }).parse(request.params);
+    const { record, access } = await requireRecordPageAccess(ctx, request, recordId, "edit_content");
+    const input = z.object({ dependsOnRecordId: z.string(), relationType: z.enum(["blocked_by", "blocks"]).default("blocked_by") }).parse(request.body);
+    const target = await db.query<RecordRow>("SELECT * FROM records WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL", [input.dependsOnRecordId, record.workspace_id]);
+    if (!target.rows[0]) throw errors.validation("Registro dependente não encontrado");
+    if (input.dependsOnRecordId === recordId) throw errors.validation("Registro não pode depender de si mesmo");
+    await db.query("INSERT INTO record_dependencies (record_id, depends_on_record_id, relation_type) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING", [recordId, input.dependsOnRecordId, input.relationType]);
+    // Cycle detection.
+    const cycle = await db.query(
+      `WITH RECURSIVE chain AS (
+         SELECT depends_on_record_id FROM record_dependencies WHERE record_id = $1
+         UNION
+         SELECT rd.depends_on_record_id FROM record_dependencies rd JOIN chain c ON rd.record_id = c.depends_on_record_id
+       ) SELECT 1 FROM chain WHERE depends_on_record_id = $1 LIMIT 1`,
+      [input.dependsOnRecordId],
+    );
+    if (cycle.rows[0]) {
+      await db.query("DELETE FROM record_dependencies WHERE record_id = $1 AND depends_on_record_id = $2", [recordId, input.dependsOnRecordId]);
+      throw errors.validation("Dependência criaria um ciclo");
+    }
+    void access;
+    reply.code(201);
+    return { ok: true };
+  });
+
+  app.delete("/api/records/:recordId/dependencies/:dependsOnId", async (request) => {
+    const { recordId, dependsOnId } = z.object({ recordId: z.string(), dependsOnId: z.string() }).parse(request.params);
+    await requireRecordPageAccess(ctx, request, recordId, "edit_content");
+    await db.query("DELETE FROM record_dependencies WHERE record_id = $1 AND depends_on_record_id = $2", [recordId, dependsOnId]);
+    return { ok: true };
+  });
+
+  // Templates (FUN-042)
+  app.get("/api/data-sources/:dataSourceId/templates", async (request) => {
+    const { dataSourceId } = z.object({ dataSourceId: z.string() }).parse(request.params);
+    const { database } = await requireDataSourcePageAccess(ctx, request, dataSourceId, "view");
+    const result = await db.query<RecordRow>("SELECT * FROM records WHERE data_source_id = $1 AND is_template = true AND deleted_at IS NULL ORDER BY created_at", [dataSourceId]);
+    return { templates: result.rows.map((row) => ({ id: row.id, name: row.template_name ?? "Template", properties: row.properties, pageId: row.page_id })) };
+  });
+
+  app.post("/api/data-sources/:dataSourceId/templates", async (request, reply) => {
+    const { dataSourceId } = z.object({ dataSourceId: z.string() }).parse(request.params);
+    const { database, access } = await requireDataSourcePageAccess(ctx, request, dataSourceId, "edit_content");
+    const input = z.object({ name: z.string().trim().min(1).max(100), properties: z.record(z.unknown()).default({}), blocks: z.array(z.object({ type: z.string(), content: z.record(z.unknown()).optional(), richText: z.array(z.unknown()).optional() })).optional() }).parse(request.body);
+    const created = await createRecordInternal(ctx, {
+      workspaceId: database.workspace_id,
+      dataSourceId,
+      properties: input.properties,
+      createdBy: access.userId,
+      isTemplate: true,
+      templateName: input.name,
+      actorId: access.userId,
+    });
+    if (input.blocks && created.page) {
+      const core = await import("@lume/core");
+      for (const block of input.blocks) {
+        const validation = core.validateBlock({ type: block.type, content: block.content ?? {}, richText: (block.richText ?? []) as never });
+        if (validation.length > 0) throw errors.validation("Template com bloco inválido", validation);
+        await db.query(
+          "INSERT INTO blocks (id, workspace_id, page_id, type, content, rich_text, position) VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7)",
+          [newId("blk"), database.workspace_id, created.page.id, block.type, JSON.stringify(block.content ?? {}), JSON.stringify(block.richText ?? []), `t${Date.now()}${Math.random().toString(36).slice(2, 6)}`],
+        );
+      }
+    }
+    reply.code(201);
+    return { template: { id: created.record.id, name: input.name, pageId: created.page.id } };
+  });
+
+  app.delete("/api/records/:recordId/template", async (request) => {
+    const { recordId } = z.object({ recordId: z.string() }).parse(request.params);
+    const result = await db.query<RecordRow>("SELECT * FROM records WHERE id = $1 AND is_template = true", [recordId]);
+    if (!result.rows[0]) throw errors.notFound("Template não encontrado");
+    const { database, access } = await requireDataSourcePageAccess(ctx, request, result.rows[0].data_source_id, "edit_content");
+    await db.query("DELETE FROM records WHERE id = $1", [recordId]);
+    if (result.rows[0].page_id) await db.query("DELETE FROM pages WHERE id = $1", [result.rows[0].page_id]);
+    void database;
+    void access;
+    return { ok: true };
+  });
+
+  // Page-level access rules (FUN-PERM-114 base)
+  app.get("/api/data-sources/:dataSourceId/access-rules", async (request) => {
+    const { dataSourceId } = z.object({ dataSourceId: z.string() }).parse(request.params);
+    const { database, access } = await requireDataSourcePageAccess(ctx, request, dataSourceId, "view");
+    const rows = await db.query<{ id: string; property_id: string; level: string }>("SELECT id, property_id, level FROM page_access_rules WHERE data_source_id = $1 AND workspace_id = $2", [dataSourceId, database.workspace_id]);
+    return { rules: rows.rows.map((row) => ({ id: row.id, propertyId: row.property_id, level: row.level })), canManage: canPerform(access.level, "share") };
+  });
+
+  app.post("/api/data-sources/:dataSourceId/access-rules", async (request, reply) => {
+    const { dataSourceId } = z.object({ dataSourceId: z.string() }).parse(request.params);
+    const { database, properties, access } = await requireDataSourcePageAccess(ctx, request, dataSourceId, "edit_structure");
+    const input = z.object({ propertyId: z.string(), level: z.enum(["view", "comment", "edit", "full"]) }).parse(request.body);
+    const prop = properties.find((item) => item.id === input.propertyId || item.name === input.propertyId);
+    if (!prop || !["people", "created_by"].includes(prop.type)) throw errors.validation("Regra exige propriedade people ou created_by");
+    const id = newId("par");
+    await db.query("INSERT INTO page_access_rules (id, workspace_id, data_source_id, property_id, level, created_by) VALUES ($1, $2, $3, $4, $5, $6)", [id, database.workspace_id, dataSourceId, prop.name, input.level, access.userId]);
+    reply.code(201);
+    return { rule: { id, propertyId: prop.name, level: input.level } };
+  });
+
+  app.delete("/api/data-sources/:dataSourceId/access-rules/:ruleId", async (request) => {
+    const { dataSourceId, ruleId } = z.object({ dataSourceId: z.string(), ruleId: z.string() }).parse(request.params);
+    const { database } = await requireDataSourcePageAccess(ctx, request, dataSourceId, "edit_structure");
+    const result = await db.query("DELETE FROM page_access_rules WHERE id = $1 AND data_source_id = $2 AND workspace_id = $3", [ruleId, dataSourceId, database.workspace_id]);
+    if (result.rowCount === 0) throw errors.notFound("Regra não encontrada");
+    return { ok: true };
+  });
+
+  // -------------------------------------------------------------------------
+  // Views (FUN-048..FUN-057, FUN-119 base)
+  // -------------------------------------------------------------------------
+  app.get("/api/databases/:databaseId/views", async (request) => {
+    const { databaseId } = z.object({ databaseId: z.string() }).parse(request.params);
+    const { database } = await requireDatabasePageAccess(ctx, request, databaseId, "view");
+    const bundle = await loadDatabaseBundle(db, databaseId, database.workspace_id);
+    return { views: bundle.views.map(viewJson) };
+  });
+
+  app.post("/api/databases/:databaseId/views", async (request, reply) => {
+    const { databaseId } = z.object({ databaseId: z.string() }).parse(request.params);
+    const { database, access } = await requireDatabasePageAccess(ctx, request, databaseId, "edit_structure");
+    const input = z
+      .object({
+        name: z.string().trim().min(1).max(120).optional(),
+        type: z.enum(["table", "board", "gallery", "list", "calendar", "timeline", "chart", "map", "dashboard", "form"]),
+        dataSourceId: z.string().optional(),
+        config: z.record(z.unknown()).optional(),
+      })
+      .parse(request.body);
+    const bundle = await loadDatabaseBundle(db, databaseId, database.workspace_id);
+    const ds = input.dataSourceId ? bundle.dataSources.find((item) => item.id === input.dataSourceId) : bundle.dataSources[0];
+    if (!ds) throw errors.validation("Data source inválido");
+    const base = defaultViewConfig(input.type, ds.properties as unknown as PropertyDefinition[]);
+    const config = validateViewOrThrow({ ...base, ...(input.config ?? {}), type: input.type }, ds.properties);
+    const id = newId("viw");
+    const lastPosition = bundle.views[bundle.views.length - 1]?.position ?? null;
+    await db.query(
+      "INSERT INTO views (id, workspace_id, database_id, data_source_id, name, type, config, position, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)",
+      [id, database.workspace_id, databaseId, ds.id, input.name ?? config.name ?? input.type, input.type, JSON.stringify(config), generateFractionalIndex(lastPosition, null), access.userId],
+    );
+    await recordAudit(db, { workspaceId: database.workspace_id, actorId: access.userId, action: "view.created", resourceType: "view", resourceId: id, metadata: { type: input.type } });
+    reply.code(201);
+    return { view: { id, databaseId, dataSourceId: ds.id, name: input.name ?? config.name, type: input.type, config } };
+  });
+
+  app.patch("/api/views/:viewId", async (request) => {
+    const { viewId } = z.object({ viewId: z.string() }).parse(request.params);
+    const viewRow = await db.query<ViewRow>("SELECT * FROM views WHERE id = $1", [viewId]);
+    if (!viewRow.rows[0]) throw errors.notFound("View não encontrada");
+    const view = viewRow.rows[0];
+    const { database, access } = await requireDatabasePageAccess(ctx, request, view.database_id, "edit_content");
+    const input = z.object({ name: z.string().trim().min(1).max(120).optional(), config: z.record(z.unknown()).optional() }).parse(request.body);
+    const bundle = await loadDatabaseBundle(db, view.database_id, database.workspace_id);
+    const ds = bundle.dataSources.find((item) => item.id === view.data_source_id) ?? bundle.dataSources[0];
+    if (!ds) throw errors.validation("Data source inválido");
+    let nextConfig: ViewConfig = view.config;
+    if (input.config) {
+      const merged = { ...view.config, ...input.config, type: ((input.config.type as ViewConfig["type"] | undefined) ?? view.type) };
+      // Changing chart config/board grouping requires structure edit; layout-only changes are content edits.
+      const touchesStructure = ["type", "boardGroupProperty", "groupBy", "dateProperty", "startDateProperty", "endDateProperty", "placeProperty", "chartType", "xAxis", "yAxis", "widgets", "form"].some((key) => key in input.config!);
+      if (touchesStructure && !canPerform(access.level, "edit_structure")) throw errors.forbidden("Permissão insuficiente para alterar estrutura da view");
+      nextConfig = validateViewOrThrow(merged as Partial<ViewConfig>, ds.properties);
+    }
+    await db.query("UPDATE views SET name = COALESCE($2, name), config = $3::jsonb, updated_at = now() WHERE id = $1", [viewId, input.name ?? null, JSON.stringify(nextConfig)]);
+    await publishEvent(db, { workspaceId: database.workspace_id, type: "view.updated", aggregateType: "view", aggregateId: viewId, payload: { id: viewId } });
+    return { view: viewJson({ ...view, name: input.name ?? view.name, config: nextConfig }) };
+  });
+
+  app.post("/api/views/:viewId/duplicate", async (request, reply) => {
+    const { viewId } = z.object({ viewId: z.string() }).parse(request.params);
+    const viewRow = await db.query<ViewRow>("SELECT * FROM views WHERE id = $1", [viewId]);
+    if (!viewRow.rows[0]) throw errors.notFound("View não encontrada");
+    const view = viewRow.rows[0];
+    const { database, access } = await requireDatabasePageAccess(ctx, request, view.database_id, "edit_content");
+    const id = newId("viw");
+    const last = await db.query<{ position: string }>("SELECT position FROM views WHERE database_id = $1 ORDER BY position DESC LIMIT 1", [view.database_id]);
+    await db.query(
+      "INSERT INTO views (id, workspace_id, database_id, data_source_id, name, type, config, position, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)",
+      [id, database.workspace_id, view.database_id, view.data_source_id, `${view.name} (cópia)`, view.type, JSON.stringify(view.config), generateFractionalIndex(last.rows[0]?.position ?? null, null), access.userId],
+    );
+    reply.code(201);
+    return { view: { ...viewJson(view), id, name: `${view.name} (cópia)` } };
+  });
+
+  app.delete("/api/views/:viewId", async (request) => {
+    const { viewId } = z.object({ viewId: z.string() }).parse(request.params);
+    const viewRow = await db.query<ViewRow>("SELECT * FROM views WHERE id = $1", [viewId]);
+    if (!viewRow.rows[0]) throw errors.notFound("View não encontrada");
+    const view = viewRow.rows[0];
+    const { database, access } = await requireDatabasePageAccess(ctx, request, view.database_id, "edit_structure");
+    const count = await db.query<{ count: string }>("SELECT count(*)::text AS count FROM views WHERE database_id = $1", [view.database_id]);
+    if (Number(count.rows[0]?.count ?? 0) <= 1) throw errors.validation("Database precisa de ao menos uma view");
+    await db.query("DELETE FROM views WHERE id = $1", [viewId]);
+    await publishEvent(db, { workspaceId: database.workspace_id, type: "view.deleted", aggregateType: "view", aggregateId: viewId, payload: { id: viewId } });
+    return { ok: true };
+  });
+
+  app.get("/api/views/:viewId/query", async (request) => {
+    const { viewId } = z.object({ viewId: z.string() }).parse(request.params);
+    const viewRow = await db.query<ViewRow>("SELECT * FROM views WHERE id = $1", [viewId]);
+    if (!viewRow.rows[0]) throw errors.notFound("View não encontrada");
+    const view = viewRow.rows[0];
+    const database = await loadDatabase(db, view.database_id);
+    if (!database.page_id) throw errors.notFound("Database sem página");
+    const auth = requireAuth(request);
+    const access = await requirePageView(db, { workspaceId: database.workspace_id, auth, pageId: database.page_id });
+    const query = z.object({ limit: z.coerce.number().int().min(1).max(100).optional(), cursor: z.string().optional() }).parse(request.query);
+    const dataSourceId = view.data_source_id ?? (await loadDatabaseBundle(db, database.id)).dataSources[0]?.id;
+    if (!dataSourceId) throw errors.notFound("View sem data source");
+    if (view.type === "dashboard") {
+      const widgets = Array.isArray(view.config.widgets) ? view.config.widgets : [];
+      const results = [];
+      for (const widget of widgets) {
+        const widgetType = widget.type as string;
+        const baseConfig = defaultViewConfig(widgetType as never, []);
+        const result = await queryDataSource(db, {
+          workspaceId: database.workspace_id,
+          dataSourceId,
+          view: { ...view, type: widgetType as never, config: { ...baseConfig, ...view.config, type: widgetType, groupBy: widget.property ?? null, calculations: widget.aggregate ? { [widget.property ?? "__title__"]: widget.aggregate } : {} } as ViewConfig } as ViewRow,
+          limit: 20,
+        });
+        results.push({ widget, result });
+      }
+      return { view: viewJson(view), dataSourceId, accessLevel: access.level, dashboard: results };
+    }
+    const result = await queryView(db, { workspaceId: database.workspace_id, viewId, ...(query.limit !== undefined ? { limit: query.limit } : {}), ...(query.cursor ? { cursor: query.cursor } : {}) });
+    return { view: viewJson(result.view), dataSourceId, accessLevel: access.level, ...result.result };
+  });
+
+  // Public form submission (FUN-057)
+  app.get("/api/public/forms/:viewId", async (request) => {
+    const { viewId } = z.object({ viewId: z.string() }).parse(request.params);
+    const viewRow = await db.query<ViewRow>("SELECT * FROM views WHERE id = $1 AND type = 'form'", [viewId]);
+    const view = viewRow.rows[0];
+    if (!view) throw errors.notFound("Formulário não encontrado");
+    const config = view.config ?? ({} as ViewConfig);
+    if (config.form?.public === false) throw errors.forbidden("Formulário não está público");
+    const database = await loadDatabase(db, view.database_id);
+    const workspace = await db.query<{ settings: Record<string, unknown> }>("SELECT settings FROM workspaces WHERE id = $1", [database.workspace_id]);
+    if (workspace.rows[0]?.settings.disablePublicLinks === true) throw errors.notFound("Formulário não encontrado");
+    const ds = await loadDataSource(db, view.data_source_id ?? "");
+    const fields = (config.form?.fields ?? ds.properties.map((property) => property.name));
+    return {
+      form: {
+        id: view.id,
+        title: view.name,
+        description: (config.form as { description?: string } | undefined)?.description ?? "",
+        submitLabel: config.form?.submitLabel ?? "Enviar",
+        successMessage: config.form?.successMessage ?? "Resposta registrada.",
+        fields: ds.properties.filter((property) => fields.includes(property.name) && !["formula", "rollup", "created_time", "created_by", "last_edited_time", "last_edited_by", "unique_id"].includes(property.type)).map((property) => ({ name: property.name, type: property.type, required: property.type === "title", config: property.config ?? {} })),
+      },
+    };
+  });
+
+  app.post("/api/public/forms/:viewId/submit", async (request, reply) => {
+    const { viewId } = z.object({ viewId: z.string() }).parse(request.params);
+    const viewRow = await db.query<ViewRow>("SELECT * FROM views WHERE id = $1 AND type = 'form'", [viewId]);
+    const view = viewRow.rows[0];
+    if (!view) throw errors.notFound("Formulário não encontrado");
+    const config = view.config ?? ({} as ViewConfig);
+    if (config.form?.public === false) throw errors.forbidden("Formulário não está público");
+    const database = await loadDatabase(db, view.database_id);
+    const workspace = await db.query<{ settings: Record<string, unknown>; created_by: string }>("SELECT settings, created_by FROM workspaces WHERE id = $1", [database.workspace_id]);
+    if (workspace.rows[0]?.settings.disablePublicLinks === true) throw errors.notFound("Formulário não encontrado");
+    const input = z.object({ data: z.record(z.unknown()), email: z.string().email().optional() }).parse(request.body);
+    const dataSourceId = view.data_source_id ?? (await loadDatabaseBundle(db, database.id)).dataSources[0]?.id;
+    if (!dataSourceId) throw errors.notFound("Formulário sem data source");
+    const { properties } = await loadDataSource(db, dataSourceId);
+    const allowedFields = config.form?.fields ?? properties.map((property) => property.name);
+    const filtered: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(input.data)) {
+      if (allowedFields.includes(key)) filtered[key] = value;
+    }
+    const created = await createRecordInternal(ctx, {
+      workspaceId: database.workspace_id,
+      dataSourceId,
+      properties: filtered,
+      createdBy: database.created_by ?? workspace.rows[0]?.created_by ?? null,
+      actorId: null,
+    });
+    await db.query("INSERT INTO form_submissions (id, workspace_id, view_id, data, submitter_email) VALUES ($1, $2, $3, $4::jsonb, $5)", [newId("frm"), database.workspace_id, viewId, JSON.stringify(filtered), input.email ?? null]);
+    await runAutomationsForEvent(db, ctx.config, {
+      workspaceId: database.workspace_id,
+      triggerType: "form.submitted",
+      databaseId: database.id,
+      pageId: created.page.id,
+      recordId: created.record.id,
+      record: created.record.properties,
+      formViewId: viewId,
+    });
+    reply.code(201);
+    return { ok: true, message: config.form?.successMessage ?? "Resposta registrada.", recordId: created.record.id };
+  });
+
+  void upsertSearchDocument;
+  void serializableBundle;
+}
+
+function recordJson(record: RecordRow, page: PageRow | null) {
+  return {
+    id: record.id,
+    workspaceId: record.workspace_id,
+    dataSourceId: record.data_source_id,
+    pageId: record.page_id,
+    properties: record.properties,
+    position: record.position,
+    createdAt: record.created_at,
+    updatedAt: record.updated_at,
+    createdBy: record.created_by,
+    updatedBy: record.updated_by,
+    parentRecordId: record.parent_record_id,
+    isTemplate: record.is_template,
+    templateName: record.template_name,
+    pageTitle: page?.title ?? null,
+  };
+}
+

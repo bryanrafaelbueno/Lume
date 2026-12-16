@@ -1,0 +1,515 @@
+import {
+  DEFAULT_MAX_DATA_SOURCES,
+  DEFAULT_MAX_RELATION_HOPS,
+  applySorts,
+  calculateColumn,
+  computeDataSourceRecords,
+  groupRecords,
+  matchesFilter,
+  validatePropertyValue,
+  validateRecordProperties,
+  validateViewConfig,
+  type CalculationType,
+  type DataSourceData,
+  type DatabaseSchema,
+  type FilterNode,
+  type PropertyDefinition,
+  type RecordData,
+  type SortSpec,
+  type ViewConfig,
+} from "@lume/core";
+import type { DbClient } from "../db/client";
+import { errors } from "../lib/errors";
+import { newId } from "../lib/ids";
+
+export interface DatabaseRow {
+  id: string;
+  workspace_id: string;
+  page_id: string | null;
+  name: string;
+  description: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  archived_at: string | null;
+}
+
+export interface DataSourceRow {
+  id: string;
+  workspace_id: string;
+  database_id: string;
+  name: string;
+  position: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PropertyRow {
+  id: string;
+  workspace_id: string;
+  data_source_id: string;
+  name: string;
+  type: string;
+  config: Record<string, unknown>;
+  position: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RecordRow {
+  id: string;
+  workspace_id: string;
+  data_source_id: string;
+  page_id: string | null;
+  properties: Record<string, unknown>;
+  position: string;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+  archived_at: string | null;
+  deleted_at: string | null;
+  is_template: boolean;
+  template_name: string | null;
+  parent_record_id: string | null;
+}
+
+export interface ViewRow {
+  id: string;
+  workspace_id: string;
+  database_id: string;
+  data_source_id: string | null;
+  name: string;
+  type: string;
+  config: ViewConfig;
+  position: string;
+  is_default: boolean;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PropertyDefinitionRow {
+  id: string;
+  name: string;
+  type: PropertyDefinition["type"];
+  config: Record<string, unknown>;
+  position: number;
+}
+
+export interface DatabaseBundle {
+  database: DatabaseRow;
+  dataSources: Array<DataSourceRow & { properties: PropertyDefinitionRow[] }>;
+  views: ViewRow[];
+}
+
+export async function loadDatabase(db: DbClient, databaseId: string, workspaceId?: string): Promise<DatabaseRow> {
+  const result = workspaceId
+    ? await db.query<DatabaseRow>("SELECT * FROM databases WHERE id = $1 AND workspace_id = $2", [databaseId, workspaceId])
+    : await db.query<DatabaseRow>("SELECT * FROM databases WHERE id = $1", [databaseId]);
+  const database = result.rows[0];
+  if (!database) throw errors.notFound("Database não encontrado");
+  return database;
+}
+
+export async function loadDatabaseBundle(db: DbClient, databaseId: string, workspaceId?: string): Promise<DatabaseBundle> {
+  const database = await loadDatabase(db, databaseId, workspaceId);
+  const dsRows = await db.query<DataSourceRow>("SELECT * FROM data_sources WHERE database_id = $1 ORDER BY position ASC, created_at ASC", [database.id]);
+  const dataSources = [];
+  for (const ds of dsRows.rows) {
+    const props = await db.query<PropertyDefinitionRow>(
+      "SELECT id, name, type, config, position FROM database_properties WHERE data_source_id = $1 ORDER BY position ASC, created_at ASC",
+      [ds.id],
+    );
+    dataSources.push({ ...ds, properties: props.rows });
+  }
+  const views = await db.query<ViewRow>("SELECT * FROM views WHERE database_id = $1 ORDER BY position ASC, created_at ASC", [database.id]);
+  return { database, dataSources, views: views.rows };
+}
+
+export async function loadDataSource(db: DbClient, dataSourceId: string, workspaceId?: string): Promise<{ dataSource: DataSourceRow; database: DatabaseRow; properties: PropertyDefinitionRow[] }> {
+  const result = workspaceId
+    ? await db.query<DataSourceRow>("SELECT * FROM data_sources WHERE id = $1 AND workspace_id = $2", [dataSourceId, workspaceId])
+    : await db.query<DataSourceRow>("SELECT * FROM data_sources WHERE id = $1", [dataSourceId]);
+  const dataSource = result.rows[0];
+  if (!dataSource) throw errors.notFound("Data source não encontrado");
+  const database = await loadDatabase(db, dataSource.database_id);
+  const props = await db.query<PropertyDefinitionRow>(
+    "SELECT id, name, type, config, position FROM database_properties WHERE data_source_id = $1 ORDER BY position ASC, created_at ASC",
+    [dataSource.id],
+  );
+  return { dataSource, database, properties: props.rows };
+}
+
+export async function listRecords(db: DbClient, dataSourceId: string, includeTemplates = false): Promise<RecordRow[]> {
+  const result = await db.query<RecordRow>(
+    `SELECT * FROM records WHERE data_source_id = $1 AND deleted_at IS NULL AND archived_at IS NULL
+     ${includeTemplates ? "" : "AND is_template = false"} ORDER BY position ASC, created_at ASC`,
+    [dataSourceId],
+  );
+  return result.rows;
+}
+
+export async function buildDataSourcesMap(db: DbClient, workspaceId: string, databaseId: string): Promise<{
+  bundle: DatabaseBundle;
+  map: Map<string, DataSourceData>;
+  recordsBySource: Map<string, RecordRow[]>;
+}> {
+  const bundle = await loadDatabaseBundle(db, databaseId, workspaceId);
+  const map = new Map<string, DataSourceData>();
+  const recordsBySource = new Map<string, RecordRow[]>();
+  for (const ds of bundle.dataSources) {
+    const records = await listRecords(db, ds.id, false);
+    recordsBySource.set(ds.id, records);
+    map.set(ds.id, {
+      id: ds.id,
+      databaseId: ds.database_id,
+      name: ds.name,
+      properties: ds.properties as PropertyDefinition[],
+      records: records.map((record) => toRecordData(record)),
+    });
+  }
+  return { bundle, map, recordsBySource };
+}
+
+export function toRecordData(record: RecordRow): RecordData {
+  const schema = record as unknown as RecordData;
+  return {
+    id: record.id,
+    properties: record.properties ?? {},
+    createdAt: record.created_at,
+    updatedAt: record.updated_at,
+    ...(record.created_by ? { createdBy: record.created_by } : {}),
+    ...(record.updated_by ? { lastEditedBy: record.updated_by } : {}),
+    archivedAt: record.archived_at,
+    position: record.position,
+    ...(schema.title ? { title: schema.title } : {}),
+  };
+}
+
+export interface ComputedViewResult {
+  records: Array<{
+    id: string;
+    pageId: string | null;
+    dataSourceId: string;
+    properties: Record<string, unknown>;
+    rawProperties: Record<string, unknown>;
+    createdAt: string;
+    updatedAt: string;
+    createdBy: string | null;
+    updatedBy: string | null;
+    parentRecordId: string | null;
+    isTemplate: boolean;
+    position: string;
+  }>;
+  total: number;
+  nextCursor: string | null;
+  groups: Array<{ key: string; label: string; count: number }>;
+  calculations: Record<string, number | string | null>;
+  errors: Record<string, Array<{ property: string; code: string; message: string }>>;
+}
+
+export interface QueryOptions {
+  filter?: FilterNode | null;
+  sorts?: SortSpec[];
+  groupBy?: string | null;
+  limit?: number;
+  cursor?: string | null;
+  now?: Date;
+}
+
+export function encodeDbCursor(offset: number): string {
+  return btoa(`offset:${offset}`).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+export function decodeDbCursor(cursor: string): number {
+  try {
+    const padded = cursor.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(cursor.length / 4) * 4, "=");
+    const decoded = atob(padded);
+    const match = /^offset:(\d+)$/.exec(decoded);
+    if (!match) throw new Error("invalid");
+    return Number(match[1]);
+  } catch {
+    throw errors.validation("Cursor de paginação inválido");
+  }
+}
+
+export async function computeSourceRows(
+  db: DbClient,
+  workspaceId: string,
+  dataSourceId: string,
+  options: { now?: Date; timezone?: string } = {},
+): Promise<{
+  dataSource: DataSourceRow;
+  database: DatabaseRow;
+  properties: PropertyDefinitionRow[];
+  records: RecordRow[];
+  rendered: Map<string, Record<string, unknown>>;
+  errors: Map<string, Array<{ property: string; code: string; message: string }>>;
+}> {
+  const { dataSource, database, properties } = await loadDataSource(db, dataSourceId, workspaceId);
+  const built = await buildDataSourcesMap(db, workspaceId, database.id);
+  const computed = computeDataSourceRecords(dataSourceId, built.map, {
+    maxRelationHops: DEFAULT_MAX_RELATION_HOPS,
+    maxDataSources: DEFAULT_MAX_DATA_SOURCES,
+    ...(options.now ? { now: options.now } : {}),
+    ...(options.timezone ? { timezone: options.timezone } : {}),
+  });
+  return {
+    dataSource,
+    database,
+    properties,
+    records: built.recordsBySource.get(dataSourceId) ?? [],
+    rendered: computed.rendered,
+    errors: computed.errors,
+  };
+}
+
+export async function queryDataSource(
+  db: DbClient,
+  input: {
+    workspaceId: string;
+    dataSourceId: string;
+    view?: ViewRow | null;
+    filter?: FilterNode | null;
+    sorts?: SortSpec[];
+    groupBy?: string | null;
+    limit?: number;
+    cursor?: string | null;
+    now?: Date;
+    timezone?: string;
+  },
+): Promise<ComputedViewResult> {
+  const source = await computeSourceRows(db, input.workspaceId, input.dataSourceId, {
+    ...(input.now ? { now: input.now } : {}),
+    ...(input.timezone ? { timezone: input.timezone } : {}),
+  });
+  const properties = source.properties as PropertyDefinition[];
+  const viewConfig: ViewConfig = input.view?.config ?? ({ type: "table" } as ViewConfig);
+  const viewFilter = viewConfig.filters ?? null;
+  const overrideFilter = input.filter ?? null;
+  let filter: FilterNode | null = null;
+  if (viewFilter && overrideFilter) filter = { and: [viewFilter, overrideFilter] };
+  else filter = overrideFilter ?? viewFilter ?? null;
+  if (filter) {
+    const nameSet = new Set(properties.flatMap((property) => [property.name, property.id]));
+    const validateKeys = (node: unknown): void => {
+      if (!node || typeof node !== "object") return;
+      const record = node as Record<string, unknown>;
+      for (const key of ["and", "or"]) {
+        if (Array.isArray(record[key])) (record[key] as unknown[]).forEach(validateKeys);
+      }
+      if (record.not) validateKeys(record.not);
+      if (typeof record.property === "string" && !nameSet.has(record.property)) {
+        throw errors.validation(`Filtro referencia propriedade inexistente: ${record.property}`);
+      }
+    };
+    validateKeys(filter);
+  }
+  const sorts: SortSpec[] = input.sorts && input.sorts.length > 0 ? input.sorts : (viewConfig.sorts ?? []);
+  const groupBy = input.groupBy !== undefined ? input.groupBy : ((viewConfig as { boardGroupProperty?: string }).boardGroupProperty ?? viewConfig.groupBy ?? null);
+  const definitionProperties = properties as unknown as PropertyDefinition[];
+  const recordById = new Map(source.records.map((record) => [record.id, record]));
+  const dataById = new Map(source.records.map((record) => [record.id, toRecordData(record)]));
+  const filtered = (filter ? source.records.filter((record) => matchesFilter(filter, dataById.get(record.id)!, definitionProperties, source.rendered.get(record.id))) : source.records).map((record) => dataById.get(record.id)!);
+  const sortedData = applySorts(filtered, sorts, definitionProperties, source.rendered);
+  const total = sortedData.length;
+  const offset = input.cursor ? decodeDbCursor(input.cursor) : 0;
+  if (offset < 0) throw errors.validation("Cursor inválido");
+  if (offset >= 10_000) throw errors.validation("Limite de 10.000 resultados atingido; refine os filtros");
+  const limit = Math.min(Math.max(1, Math.trunc(input.limit ?? 50)), 100);
+  if (offset + limit > 10_000 && total > 10_000) throw errors.validation("Limite de 10.000 resultados atingido");
+  const pageData = sortedData.slice(offset, offset + limit);
+  const pageRecords = pageData.map((record) => recordById.get(record.id)!).filter(Boolean);
+  const groups = groupRecords(pageData, groupBy ?? null, definitionProperties, source.rendered).map((group) => ({ key: group.key, label: group.label, count: group.records.length }));
+  const calculations: Record<string, number | string | null> = {};
+  if (viewConfig.calculations) {
+    for (const [propertyName, calculation] of Object.entries(viewConfig.calculations)) {
+      calculations[propertyName] = calculateColumn(pageData, propertyName === "__title__" ? null : propertyName, calculation as CalculationType, definitionProperties, source.rendered);
+    }
+  }
+  const errorsMap: Record<string, Array<{ property: string; code: string; message: string }>> = {};
+  for (const [recordId, list] of source.errors) {
+    if (pageRecords.some((record) => record.id === recordId)) errorsMap[recordId] = list;
+  }
+  return {
+    records: pageRecords.map((record) => ({
+      id: record.id,
+      pageId: record.page_id,
+      dataSourceId: record.data_source_id,
+      properties: source.rendered.get(record.id) ?? record.properties,
+      rawProperties: record.properties,
+      createdAt: record.created_at,
+      updatedAt: record.updated_at,
+      createdBy: record.created_by,
+      updatedBy: record.updated_by,
+      parentRecordId: record.parent_record_id,
+      isTemplate: record.is_template,
+      position: record.position,
+    })),
+    total,
+    nextCursor: offset + limit < total ? encodeDbCursor(offset + limit) : null,
+    groups,
+    calculations,
+    errors: errorsMap,
+  };
+}
+
+export async function queryView(
+  db: DbClient,
+  input: { workspaceId: string; viewId: string; filter?: FilterNode | null; sorts?: SortSpec[]; limit?: number; cursor?: string | null; now?: Date; timezone?: string },
+): Promise<{ view: ViewRow; dataSourceId: string; result: ComputedViewResult }> {
+  const viewResult = await db.query<ViewRow>("SELECT * FROM views WHERE id = $1 AND workspace_id = $2", [input.viewId, input.workspaceId]);
+  const view = viewResult.rows[0];
+  if (!view) throw errors.notFound("View não encontrada");
+  const bundle = await loadDatabaseBundle(db, view.database_id, input.workspaceId);
+  const dataSourceId = view.data_source_id ?? bundle.dataSources[0]?.id;
+  if (!dataSourceId) throw errors.notFound("View sem data source");
+  const result = await queryDataSource(db, {
+    workspaceId: input.workspaceId,
+    dataSourceId,
+    view,
+    ...(input.filter !== undefined ? { filter: input.filter } : {}),
+    ...(input.sorts ? { sorts: input.sorts } : {}),
+    ...(input.limit !== undefined ? { limit: input.limit } : {}),
+    ...(input.cursor !== undefined ? { cursor: input.cursor } : {}),
+    ...(input.now ? { now: input.now } : {}),
+    ...(input.timezone ? { timezone: input.timezone } : {}),
+  });
+  return { view, dataSourceId, result };
+}
+
+function relationReverseProperty(
+  allProperties: ReadonlyArray<Pick<PropertyRow, "id" | "name" | "config">>,
+  property: Pick<PropertyRow, "config">,
+): Pick<PropertyRow, "id" | "name" | "config"> | undefined {
+  const config = property.config ?? {};
+  if (config.type !== "dual_property" || typeof config.syncedPropertyId !== "string") return undefined;
+  return allProperties.find((candidate) => candidate.id === config.syncedPropertyId || candidate.name === config.syncedPropertyId);
+}
+
+/** Applies dual relation synchronization when a record's relation property changes (FUN-039). */
+export async function syncRelationProperties(
+  db: DbClient,
+  input: {
+    workspaceId: string;
+    sourceDataSourceId: string;
+    sourceRecordId: string;
+    changedProperties: Record<string, unknown>;
+    previousProperties: Record<string, unknown>;
+  },
+): Promise<void> {
+  const sourceProps = await db.query<PropertyRow>("SELECT * FROM database_properties WHERE data_source_id = $1", [input.sourceDataSourceId]);
+  for (const property of sourceProps.rows) {
+    if (property.type !== "relation") continue;
+    const config = property.config ?? {};
+    if (config.type !== "dual_property") continue;
+    const targetDataSourceId = typeof config.dataSourceId === "string" ? config.dataSourceId : null;
+    if (!targetDataSourceId || targetDataSourceId === input.sourceDataSourceId && !config.syncedPropertyId) continue;
+    const nextIds = Array.isArray(input.changedProperties[property.name])
+      ? [...new Set((input.changedProperties[property.name] as unknown[]).filter((item): item is string => typeof item === "string"))]
+      : null;
+    if (!nextIds) continue;
+    const previousIds = new Set(
+      Array.isArray(input.previousProperties[property.name])
+        ? (input.previousProperties[property.name] as unknown[]).filter((item): item is string => typeof item === "string")
+        : [],
+    );
+    const added = nextIds.filter((id) => !previousIds.has(id) && id !== input.sourceRecordId);
+    const removed = [...previousIds].filter((id) => !nextIds.includes(id) && id !== input.sourceRecordId);
+    if (added.length === 0 && removed.length === 0) continue;
+    const targetProps = await db.query<PropertyRow>("SELECT * FROM database_properties WHERE data_source_id = $1", [targetDataSourceId]);
+    const reverse = relationReverseProperty(targetProps.rows, property);
+    if (!reverse) continue;
+    for (const targetId of added) {
+      const target = await db.query<RecordRow>("SELECT * FROM records WHERE id = $1 AND workspace_id = $2 AND data_source_id = $3 AND deleted_at IS NULL", [targetId, input.workspaceId, targetDataSourceId]);
+      if (!target.rows[0]) continue;
+      const current = Array.isArray(target.rows[0].properties[reverse.name]) ? (target.rows[0].properties[reverse.name] as string[]) : [];
+      const maxItems = typeof reverse.config?.maxItems === "number" ? reverse.config.maxItems : null;
+      if (current.includes(input.sourceRecordId)) continue;
+      const next = [...current, input.sourceRecordId];
+      if (maxItems !== null && next.length > maxItems) throw errors.validation(`Relação "${reverse.name}" excede o limite de ${maxItems} itens`);
+      await db.query(
+        "UPDATE records SET properties = jsonb_set(properties, $2, $3::jsonb, true), updated_at = now() WHERE id = $1",
+        [targetId, `{${reverse.name}}`, JSON.stringify(next)],
+      );
+    }
+    for (const targetId of removed) {
+      const target = await db.query<RecordRow>("SELECT * FROM records WHERE id = $1 AND workspace_id = $2 AND data_source_id = $3", [targetId, input.workspaceId, targetDataSourceId]);
+      if (!target.rows[0]) continue;
+      const current = Array.isArray(target.rows[0].properties[reverse.name]) ? (target.rows[0].properties[reverse.name] as string[]) : [];
+      const next = current.filter((id) => id !== input.sourceRecordId);
+      await db.query(
+        "UPDATE records SET properties = jsonb_set(properties, $2, $3::jsonb, true), updated_at = now() WHERE id = $1",
+        [targetId, `{${reverse.name}}`, JSON.stringify(next)],
+      );
+    }
+  }
+}
+
+export function validateRelationTargets(
+  properties: readonly PropertyDefinitionRow[],
+  values: Record<string, unknown>,
+): void {
+  for (const property of properties) {
+    if (property.type !== "relation") continue;
+    const ids = values[property.name];
+    if (!Array.isArray(ids)) continue;
+    const config = property.config ?? {};
+    const maxItems = typeof config.maxItems === "number" ? config.maxItems : null;
+    if (maxItems !== null && ids.length > maxItems) {
+      throw errors.validation(`Relação "${property.name}" excede o limite de ${maxItems} itens`);
+    }
+  }
+}
+
+export async function validateRecordInput(
+  db: DbClient,
+  workspaceId: string,
+  properties: readonly PropertyDefinitionRow[],
+  input: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const definition = properties as unknown as PropertyDefinition[];
+  const result = validateRecordProperties(definition, input);
+  if (!result.ok) throw errors.validation("Propriedades inválidas", result.errors);
+  // Validate relation targets exist in workspace.
+  for (const property of properties) {
+    if (property.type !== "relation") continue;
+    const ids = result.values[property.name];
+    if (!Array.isArray(ids)) continue;
+    const targetDataSourceId = String(property.config?.dataSourceId ?? "");
+    if (!targetDataSourceId) throw errors.validation(`Relação "${property.name}" sem data source de destino`);
+    for (const id of ids) {
+      if (typeof id !== "string") continue;
+      const exists = await db.query("SELECT 1 FROM records WHERE id = $1 AND workspace_id = $2 AND data_source_id = $3 AND deleted_at IS NULL", [id, workspaceId, targetDataSourceId]);
+      if (!exists.rows[0]) throw errors.validation(`Registro relacionado inexistente em "${property.name}": ${id}`);
+    }
+  }
+  for (const property of properties) {
+    void property;
+  }
+  return result.values;
+}
+
+export function validateViewOrThrow(config: Partial<ViewConfig>, properties: readonly PropertyDefinitionRow[]): ViewConfig {
+  const errorsList = validateViewConfig(config, properties as unknown as PropertyDefinition[]);
+  if (errorsList.length > 0) throw errors.validation("Configuração de view inválida", errorsList);
+  return { ...config, type: config.type! } as ViewConfig;
+}
+
+export function isValidPropertyType(type: string): boolean {
+  return ["title", "rich_text", "number", "select", "multi_select", "status", "date", "people", "files", "checkbox", "url", "email", "phone", "formula", "relation", "rollup", "created_time", "created_by", "last_edited_time", "last_edited_by", "unique_id", "place", "button", "verification"].includes(type);
+}
+
+export function validateSingleValueOrThrow(property: PropertyDefinitionRow, value: unknown): void {
+  const result = validatePropertyValue(property as unknown as PropertyDefinition, value);
+  if (!result.ok) throw errors.validation(`Valor inválido para "${property.name}": ${result.error}`);
+}
+
+export function databaseSchema(bundle: DatabaseBundle, dataSourceId: string): DatabaseSchema {
+  const ds = bundle.dataSources.find((item) => item.id === dataSourceId);
+  return { id: bundle.database.id, name: bundle.database.name, properties: (ds?.properties ?? []) as unknown as PropertyDefinition[] };
+}
+
+export { newId };
