@@ -75,7 +75,9 @@ The `pnpm db:seed` command prints the generated user and password in the termina
 ### Everyday use
 
 - Create pages, subpages and inline databases for notes, documentation, tables with formulas, study and planning.
+- Reorder blocks with drag and drop, configure interactive buttons, and mention workspace members in comments.
 - Customize database views with saved filters, sorts, hidden properties, column calculations and rename or delete views.
+- Build automations with daily schedules, notifications, comments, webhooks, AI actions and record creation.
 - Build task lists with checkboxes, due dates and assignees.
 - Organize projects in tables, kanban boards, calendars, timelines, charts, maps, dashboards and forms.
 - Create forms to collect responses from other people.

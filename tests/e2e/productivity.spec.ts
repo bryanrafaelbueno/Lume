@@ -140,4 +140,77 @@ test.describe("VFY-TC-053/056/057/059/062/065 - Search, AI, templates, calendar,
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "Modal example" })).toBeHidden();
   });
+
+  test("automations: daily schedule and create-record action created from the UI", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
+    const workspaceId = ws.workspaces[0]!.id;
+    let createdRecordId: string | null = null;
+    try {
+      await page.goto("/app/automations");
+      await expect(page.getByRole("heading", { name: "Automations and buttons" })).toBeVisible();
+
+      await page.getByRole("button", { name: "New automation" }).click();
+      const dailyDialog = page.getByRole("dialog", { name: "New automation" });
+      await dailyDialog.locator("#atm-name").fill("Daily automation E2E");
+      await dailyDialog.locator("#atm-trigger").selectOption("schedule.daily");
+      await expect(dailyDialog.locator("#atm-time")).toHaveValue("09:00");
+      await dailyDialog.locator("#atm-action").selectOption("add_comment");
+      await dailyDialog.locator("#atm-msg").fill("Automated comment");
+      await dailyDialog.getByRole("button", { name: "Create automation" }).click();
+      await expect(dailyDialog).toBeHidden();
+      const dailyCard = page.locator("article.card", { hasText: "Daily automation E2E" });
+      await expect(dailyCard).toContainText("schedule.daily");
+
+      await page.getByRole("button", { name: "New automation" }).click();
+      const recordDialog = page.getByRole("dialog", { name: "New automation" });
+      await recordDialog.locator("#atm-name").fill("Create record automation E2E");
+      await recordDialog.locator("#atm-db").selectOption({ label: "Projects" });
+      await recordDialog.locator("#atm-action").selectOption("create_record");
+      await expect(recordDialog.locator("#atm-target-ds")).toBeVisible();
+      await expect(recordDialog.locator("#atm-target-ds option")).toHaveCount(2);
+      await recordDialog.locator("#atm-record-title").fill("Auto record E2E");
+      await recordDialog.getByRole("button", { name: "Create automation" }).click();
+      await expect(recordDialog).toBeHidden();
+      const recordCard = page.locator("article.card", { hasText: "Create record automation E2E" });
+      await expect(recordCard).toContainText("create_record");
+      await recordCard.getByRole("button", { name: "Run", exact: true }).click();
+      await expect(page.getByText("Manual run triggered.")).toBeVisible();
+
+      const databases = (await (await page.request.get(`/api/workspaces/${workspaceId}/databases`)).json()) as {
+        databases: Array<{ id: string; name: string }>;
+      };
+      const projects = databases.databases.find((item) => item.name === "Projects");
+      expect(projects).toBeTruthy();
+      const bundle = (await (await page.request.get(`/api/databases/${projects!.id}`)).json()) as {
+        database: { views: Array<{ id: string; type: string }> };
+      };
+      const tableView = bundle.database.views.find((view) => view.type === "table");
+      expect(tableView).toBeTruthy();
+      await expect
+        .poll(async () => {
+          const query = (await (await page.request.get(`/api/views/${tableView!.id}/query?limit=100`)).json()) as {
+            records: Array<{ id: string; properties: Record<string, unknown> }>;
+          };
+          const record = query.records.find((item) => item.properties.Name === "Auto record E2E");
+          createdRecordId = record?.id ?? null;
+          return Boolean(record);
+        })
+        .toBe(true);
+    } finally {
+      const automations = (await (await page.request.get(`/api/workspaces/${workspaceId}/automations`)).json()) as {
+        automations: Array<{ id: string; name: string }>;
+      };
+      for (const automation of automations.automations.filter((item) => item.name.endsWith("E2E"))) {
+        await page.request.delete(`/api/automations/${automation.id}`, {
+          headers: { "x-csrf-token": session.csrfToken },
+        });
+      }
+      if (createdRecordId) {
+        await page.request.delete(`/api/records/${createdRecordId}`, {
+          headers: { "x-csrf-token": session.csrfToken },
+        });
+      }
+    }
+  });
 });

@@ -230,6 +230,8 @@ export function EditorPage(props: {
   const [title, setTitle] = useState("");
   const [saveState, setSaveState] = useState<"saved" | "saving" | "offline">("saved");
   const [activeBlockId, setActiveBlockId] = useState<string | null>(null);
+  const [draggedBlockId, setDraggedBlockId] = useState<string | null>(null);
+  const [dragOverBlockId, setDragOverBlockId] = useState<string | null>(null);
   const [toolbarBelow, setToolbarBelow] = useState(false);
   const [slash, setSlash] = useState<{
     blockId: string;
@@ -904,6 +906,30 @@ export function EditorPage(props: {
           ? { parentId: block.parentId, beforeBlockId: target.id }
           : { parentId: block.parentId, afterBlockId: target.id },
       );
+      await refreshBlocks();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
+  async function moveBlockBefore(draggedId: string, targetId: string): Promise<void> {
+    if (draggedId === targetId) return;
+    const target = flat.find((item) => item.block.id === targetId)?.block;
+    if (!target) return;
+    let ancestor = target;
+    const seen = new Set<string>();
+    while (ancestor && !seen.has(ancestor.id)) {
+      if (ancestor.id === draggedId) return;
+      seen.add(ancestor.id);
+      ancestor = ancestor.parentId
+        ? (flat.find((item) => item.block.id === ancestor!.parentId)?.block ?? (null as unknown as Block))
+        : (null as unknown as Block);
+    }
+    try {
+      await api.post(`/api/blocks/${draggedId}/move`, {
+        parentId: target.parentId ?? null,
+        beforeBlockId: target.id,
+      });
       await refreshBlocks();
     } catch (caught) {
       notify(errorMessage(caught), "error");
@@ -1723,6 +1749,23 @@ export function EditorPage(props: {
             }}
             onUpload={(file) => void uploadMedia(block, file)}
             workspaceId={props.workspaceId}
+            dragging={draggedBlockId === block.id}
+            dragOver={dragOverBlockId === block.id && draggedBlockId !== block.id}
+            onDragStart={() => setDraggedBlockId(block.id)}
+            onDragOver={() => {
+              if (draggedBlockId && draggedBlockId !== block.id) setDragOverBlockId(block.id);
+            }}
+            onDrop={() => {
+              const source = draggedBlockId;
+              setDraggedBlockId(null);
+              setDragOverBlockId(null);
+              if (source && source !== block.id) void moveBlockBefore(source, block.id);
+            }}
+            onDragEnd={() => {
+              setDraggedBlockId(null);
+              setDragOverBlockId(null);
+            }}
+            onRefresh={refreshBlocks}
           />
         ))}
       </div>
@@ -1847,6 +1890,7 @@ export function EditorPage(props: {
       {panel === "comments" ? (
         <CommentsPanel
           pageId={props.pageId}
+          workspaceId={props.workspaceId}
           canComment={detail.capabilities.canComment}
           currentUserId={props.userId}
           onClose={() => setPanel(null)}
@@ -1922,6 +1966,13 @@ function EditorBlock(props: {
   toolbar?: ReactNode;
   onTurnInto: (type: string) => void;
   onUpload: (file: File) => void;
+  dragging?: boolean;
+  dragOver?: boolean;
+  onDragStart?: () => void;
+  onDragOver?: () => void;
+  onDrop?: () => void;
+  onDragEnd?: () => void;
+  onRefresh?: () => Promise<void>;
 }) {
   const { block, depth } = props;
   const text = blockText(block);
@@ -2006,9 +2057,39 @@ function EditorBlock(props: {
   ].includes(block.type);
   return (
     <div role="listitem" style={{ marginLeft: depth * 22 }}>
-      <div className={`block-row${props.selected ? " selected" : ""}`}>
+      <div
+        className={`block-row${props.selected ? " selected" : ""}${props.dragging ? " dragging" : ""}${props.dragOver ? " drag-over" : ""}`}
+        onDragOver={(event) => {
+          if (!props.editable) return;
+          event.preventDefault();
+          props.onDragOver?.();
+        }}
+        onDrop={(event) => {
+          if (!props.editable) return;
+          event.preventDefault();
+          props.onDrop?.();
+        }}
+      >
         {props.toolbar}
         <div className="block-handle">
+          <span
+            className="icon-btn block-drag-handle"
+            role="button"
+            tabIndex={props.editable ? 0 : -1}
+            aria-label="Drag block"
+            title="Drag to reorder"
+            draggable={props.editable}
+            onDragStart={(event) => {
+              if (!props.editable) return;
+              event.stopPropagation();
+              event.dataTransfer.effectAllowed = "move";
+              event.dataTransfer.setData("text/plain", block.id);
+              props.onDragStart?.();
+            }}
+            onDragEnd={() => props.onDragEnd?.()}
+          >
+            <Icon name="grip" size={14} />
+          </span>
           <button
             type="button"
             className="icon-btn"
@@ -2158,7 +2239,13 @@ function EditorBlock(props: {
           ) : block.type === "table" ? (
             <SimpleTable block={block} editable={props.editable} onUpdate={props.onUpdate} />
           ) : block.type === "button" ? (
-            <ButtonBlock block={block} pageId={block.pageId} editable={props.editable} />
+            <ButtonBlock
+              block={block}
+              pageId={block.pageId}
+              editable={props.editable}
+              onUpdate={props.onUpdate}
+              onRefresh={props.onRefresh}
+            />
           ) : block.type === "custom_block" ? (
             <CustomBlockRenderer block={block} workspaceId={props.workspaceId} />
           ) : block.type === "synced_block" ? (
@@ -2761,44 +2848,189 @@ function SimpleTable(props: {
   );
 }
 
-function ButtonBlock(props: { block: Block; pageId: string; editable: boolean }) {
+function ButtonBlock(props: {
+  block: Block;
+  pageId: string;
+  editable: boolean;
+  onUpdate: (patch: { richText?: RichTextSpan[]; content?: Record<string, unknown> }) => void;
+  onRefresh?: () => Promise<void>;
+}) {
   const { notify } = useToast();
+  const [editing, setEditing] = useState(false);
   const actions = Array.isArray(props.block.content.actions)
     ? (props.block.content.actions as Array<{ type: string; config?: Record<string, unknown> }>)
     : [];
+  const label = blockText(props.block) || "Run button";
+  const actionTypes = [
+    ["insert_blocks", "Insert text"],
+    ["open_url", "Open URL"],
+    ["open_page", "Open page"],
+    ["add_page", "Create page"],
+    ["show_confirmation", "Show confirmation"],
+    ["duplicate_page", "Duplicate page"],
+  ] as const;
+  const valueKey: Record<string, string> = {
+    insert_blocks: "text",
+    open_url: "url",
+    open_page: "pageId",
+    add_page: "title",
+    show_confirmation: "message",
+    run_automation: "automationId",
+  };
+  const valuePlaceholder: Record<string, string> = {
+    insert_blocks: "Text inserted by the button",
+    open_url: "https://example.com",
+    open_page: "Page ID",
+    add_page: "New page title",
+    show_confirmation: "Confirmation message",
+    run_automation: "Automation ID",
+  };
+  function defaultConfig(type: string): Record<string, unknown> {
+    if (type === "insert_blocks") return { text: "Text inserted by button" };
+    if (type === "open_url") return { url: "https://example.com" };
+    if (type === "open_page") return { pageId: props.pageId };
+    if (type === "add_page") return { title: "New page" };
+    if (type === "show_confirmation") return { message: "Done" };
+    if (type === "run_automation") return { automationId: "" };
+    return {};
+  }
+  function updateActions(next: Array<{ type: string; config?: Record<string, unknown> }>) {
+    props.onUpdate({ content: { actions: next } });
+  }
   return (
-    <div className="row">
-      <button
-        type="button"
-        className="btn btn-primary btn-sm"
-        onClick={async () => {
-          try {
-            const result = await api.post<{ notice?: string; results?: unknown[] }>(
-              `/api/pages/${props.pageId}/buttons/${props.block.id}/execute`,
-              {},
-            );
-            notify(result.notice ?? "Button executed.");
-            for (const item of result.results ?? []) {
-              const r = item as {
-                type?: string;
-                result?: { openUrl?: string; navigateTo?: string };
-              };
-              if (r.type === "open_url" && r.result?.openUrl) window.open(r.result.openUrl, "_blank", "noopener");
-              if (r.result?.navigateTo) navigate(r.result.navigateTo);
+    <div className="button-block stack" style={{ gap: 6 }}>
+      <div className="row">
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          onClick={async () => {
+            try {
+              const result = await api.post<{ notice?: string; results?: unknown[] }>(
+                `/api/pages/${props.pageId}/buttons/${props.block.id}/execute`,
+                {},
+              );
+              notify(result.notice ?? "Button executed.");
+              for (const item of result.results ?? []) {
+                const r = item as {
+                  type?: string;
+                  result?: { openUrl?: string; navigateTo?: string };
+                };
+                if (r.type === "open_url" && r.result?.openUrl) window.open(r.result.openUrl, "_blank", "noopener");
+                if (r.result?.navigateTo) navigate(r.result.navigateTo);
+              }
+              await props.onRefresh?.();
+            } catch (caught) {
+              notify(errorMessage(caught), "error");
             }
-          } catch (caught) {
-            notify(errorMessage(caught), "error");
-          }
-        }}
-        disabled={!props.editable || actions.length === 0}
-      >
-        <Icon name="play" size={14} /> Run button
-      </button>
-      <span className="small">
-        {actions.length === 0
-          ? "Configure actions via API (button.actions)"
-          : actions.map((action) => action.type).join(", ")}
-      </span>
+          }}
+          disabled={!props.editable || actions.length === 0}
+        >
+          <Icon name="play" size={14} /> {label}
+        </button>
+        {props.editable ? (
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            aria-expanded={editing}
+            aria-label="Configure button"
+            onClick={() => setEditing((value) => !value)}
+          >
+            <Icon name="settings" size={13} /> Configure
+          </button>
+        ) : null}
+        {!editing && actions.length > 0 ? (
+          <span className="small">{actions.map((action) => action.type).join(", ")}</span>
+        ) : null}
+      </div>
+      {editing && props.editable ? (
+        <div className="panel stack" style={{ gap: 8 }}>
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label className="label" htmlFor={`button-label-${props.block.id}`}>
+              Button label
+            </label>
+            <input
+              id={`button-label-${props.block.id}`}
+              className="input input-sm"
+              aria-label="Button label"
+              defaultValue={label}
+              key={`label:${label}`}
+              onBlur={(event) => {
+                const next = event.target.value.trim();
+                if (next && next !== label) props.onUpdate({ richText: [{ text: next }] });
+              }}
+            />
+          </div>
+          {actions.map((action, index) => {
+            const configKey = valueKey[action.type];
+            const value = configKey ? String(action.config?.[configKey] ?? "") : "";
+            return (
+              <div key={index} className="row" style={{ gap: 6 }}>
+                <select
+                  className="select input-sm"
+                  style={{ width: "auto" }}
+                  aria-label={`Button action type ${index + 1}`}
+                  value={action.type}
+                  onChange={(event) =>
+                    updateActions(
+                      actions.map((item, itemIndex) =>
+                        itemIndex === index
+                          ? { type: event.target.value, config: defaultConfig(event.target.value) }
+                          : item,
+                      ),
+                    )
+                  }
+                >
+                  {actionTypes.map(([value, text]) => (
+                    <option key={value} value={value}>
+                      {text}
+                    </option>
+                  ))}
+                  {action.type === "run_automation" ? <option value="run_automation">Run automation</option> : null}
+                </select>
+                {configKey ? (
+                  <input
+                    className="input input-sm"
+                    style={{ flex: 1, minWidth: 120 }}
+                    aria-label={`Button action value ${index + 1}`}
+                    placeholder={valuePlaceholder[action.type] ?? "Value"}
+                    defaultValue={value}
+                    key={`${index}:${action.type}:${value}`}
+                    onBlur={(event) => {
+                      if (event.target.value === value) return;
+                      updateActions(
+                        actions.map((item, itemIndex) =>
+                          itemIndex === index
+                            ? { ...item, config: { ...(item.config ?? {}), [configKey]: event.target.value } }
+                            : item,
+                        ),
+                      );
+                    }}
+                  />
+                ) : null}
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  aria-label={`Remove button action ${index + 1}`}
+                  onClick={() => updateActions(actions.filter((_, itemIndex) => itemIndex !== index))}
+                >
+                  Remove
+                </button>
+              </div>
+            );
+          })}
+          <div className="row">
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() =>
+                updateActions([...actions, { type: "insert_blocks", config: defaultConfig("insert_blocks") }])
+              }
+            >
+              <Icon name="plus" size={13} /> Add action
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -2832,8 +3064,18 @@ function CustomBlockRenderer(props: { block: Block; workspaceId: string }) {
   );
 }
 
-function CommentsPanel(props: { pageId: string; canComment: boolean; currentUserId: string; onClose: () => void }) {
+function CommentsPanel(props: {
+  pageId: string;
+  workspaceId: string;
+  canComment: boolean;
+  currentUserId: string;
+  onClose: () => void;
+}) {
   const { notify } = useToast();
+  const [members, setMembers] = useState<Array<{ userId: string; name: string; email: string }>>([]);
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const [mentionIds, setMentionIds] = useState<string[]>([]);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const [comments, setComments] = useState<
     Array<{
       id: string;
@@ -2857,11 +3099,39 @@ function CommentsPanel(props: { pageId: string; canComment: boolean; currentUser
   useEffect(() => {
     void load().catch((caught) => notify(errorMessage(caught), "error"));
   }, [load, notify]);
+  useEffect(() => {
+    api
+      .get<{ members: Array<{ userId: string; name: string; email: string }> }>(
+        `/api/workspaces/${props.workspaceId}/members`,
+      )
+      .then((result) => setMembers(result.members))
+      .catch(() => undefined);
+  }, [props.workspaceId]);
+  const mentionCandidates =
+    mentionQuery === null
+      ? []
+      : members
+          .filter(
+            (member) =>
+              member.name.toLowerCase().includes(mentionQuery) || member.email.toLowerCase().includes(mentionQuery),
+          )
+          .slice(0, 5);
+  function insertMention(member: { userId: string; name: string }) {
+    setText((current) => current.replace(/@([\w.-]*)$/, `@${member.name} `));
+    setMentionIds((current) => [...new Set([...current, member.userId])]);
+    setMentionQuery(null);
+    window.setTimeout(() => composerRef.current?.focus(), 0);
+  }
   async function submit() {
     if (!text.trim()) return;
     try {
-      await api.post(`/api/pages/${props.pageId}/comments`, { content: text.trim() });
+      await api.post(`/api/pages/${props.pageId}/comments`, {
+        content: text.trim(),
+        ...(mentionIds.length > 0 ? { mentions: mentionIds } : {}),
+      });
       setText("");
+      setMentionIds([]);
+      setMentionQuery(null);
       await load();
     } catch (caught) {
       notify(errorMessage(caught), "error");
@@ -2955,12 +3225,35 @@ function CommentsPanel(props: { pageId: string; canComment: boolean; currentUser
       </div>
       {props.canComment ? (
         <div className="comment-composer">
+          {mentionQuery !== null && mentionCandidates.length > 0 ? (
+            <div className="mention-menu" role="listbox" aria-label="Mention suggestions">
+              {mentionCandidates.map((member) => (
+                <button
+                  key={member.userId}
+                  type="button"
+                  role="option"
+                  aria-selected={false}
+                  className="menu-item"
+                  onClick={() => insertMention(member)}
+                >
+                  <strong>{member.name}</strong>
+                  <span className="small">{member.email}</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
           <textarea
+            ref={composerRef}
             className="textarea"
             aria-label="New comment"
             placeholder="Write a comment… use @ to mention"
             value={text}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => {
+              const value = event.target.value;
+              setText(value);
+              const match = /@([\w.-]*)$/.exec(value);
+              setMentionQuery(match ? match[1]!.toLowerCase() : null);
+            }}
           />
           <div className="row" style={{ justifyContent: "flex-end" }}>
             <button type="button" className="btn btn-primary" onClick={() => void submit()} disabled={!text.trim()}>

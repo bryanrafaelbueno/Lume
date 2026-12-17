@@ -584,4 +584,83 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       }
     }
   });
+
+  test("drag block reorder, comment mention suggestions and configurable button block", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
+    const workspaceId = ws.workspaces[0]!.id;
+    const created = await apiPost<{ page: { id: string } }>(
+      page.request,
+      `/api/workspaces/${workspaceId}/pages`,
+      { title: "Mentions and drag E2E", text: "Alpha" },
+      session.csrfToken,
+    );
+    const pageId = created.page.id;
+    try {
+      const detail = ((await await page.request.get(`/api/page-x`).catch(() => null)) ?? null) as unknown;
+      void detail;
+      const firstBlockId = (await (await page.request.get(`/api/pages/${pageId}`)).json()) as {
+        blocks: Array<{ id: string }>;
+      };
+      await apiPost(
+        page.request,
+        `/api/pages/${pageId}/blocks`,
+        { type: "paragraph", richText: [{ text: "Beta" }], afterBlockId: firstBlockId.blocks[0]!.id },
+        session.csrfToken,
+      );
+      await page.goto(`/app/page/${pageId}`);
+      await expect(page.getByLabel("Page title")).toHaveValue("Mentions and drag E2E");
+      const editable = page.locator(".block-editable");
+      await expect(editable).toHaveCount(2);
+      await expect(editable.nth(0)).toHaveText("Alpha");
+      await expect(editable.nth(1)).toHaveText("Beta");
+
+      await page.locator(".block-drag-handle").nth(1).dragTo(page.locator(".block-row").first());
+      await expect(editable.nth(0)).toHaveText("Beta");
+      await expect(editable.nth(1)).toHaveText("Alpha");
+
+      await page.getByRole("button", { name: "Comments" }).click();
+      const comments = page.getByRole("dialog", { name: "Comments" });
+      await expect(comments).toBeVisible();
+      const commentBox = comments.getByLabel("New comment");
+      await commentBox.fill("@Dem");
+      const suggestions = comments.getByRole("listbox", { name: "Mention suggestions" });
+      await expect(suggestions).toBeVisible();
+      await suggestions.getByRole("option", { name: /Demo User/ }).click();
+      await expect(commentBox).toHaveValue("@Demo User ");
+      await page.keyboard.type("please review");
+      await comments.getByRole("button", { name: "Comment", exact: true }).click();
+      await expect(comments.getByText("@Demo User please review")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(comments).toBeHidden();
+
+      await page.getByRole("button", { name: "Add block" }).click();
+      await expect(editable).toHaveCount(3);
+      await expect(editable.last()).toBeFocused();
+      await page.keyboard.type("/");
+      const filter = page.getByLabel("Filter commands");
+      await expect(filter).toBeVisible();
+      await filter.fill("Button");
+      await filter.press("Enter");
+      const buttonBlock = page.locator(".button-block");
+      await expect(buttonBlock).toBeVisible();
+      await buttonBlock.getByRole("button", { name: "Configure button" }).click();
+      const labelInput = buttonBlock.getByLabel("Button label");
+      await labelInput.fill("Say hello");
+      await labelInput.blur();
+      await buttonBlock.getByRole("button", { name: "Add action" }).click();
+      const actionValue = buttonBlock.getByLabel("Button action value 1");
+      await actionValue.fill("Hello from button");
+      await actionValue.blur();
+      const runButton = buttonBlock.getByRole("button", { name: /Say hello/ });
+      await expect(runButton).toBeVisible();
+      await runButton.click();
+      await expect(page.getByText("Button executed.")).toBeVisible();
+      await expect(page.locator(".block-editable", { hasText: "Hello from button" })).toBeVisible();
+    } finally {
+      await page.request.delete(`/api/pages/${pageId}/permanent`, {
+        headers: { "x-csrf-token": session.csrfToken },
+      });
+    }
+  });
 });

@@ -884,7 +884,7 @@ export function AutomationsPage(props: { workspaceId: string }) {
       name: string;
       enabled: boolean;
       databaseId: string | null;
-      definition: { trigger: { type: string }; actions: unknown[] };
+      definition: { trigger: { type: string }; actions: Array<{ type?: string }> };
     }>;
   }>(`/api/workspaces/${props.workspaceId}/automations`);
   const databases = useLoad<{ databases: Array<{ id: string; name: string }> }>(
@@ -900,6 +900,10 @@ export function AutomationsPage(props: { workspaceId: string }) {
   const [propertyName, setPropertyName] = useState("");
   const [propertyValue, setPropertyValue] = useState("");
   const [url, setUrl] = useState("");
+  const [scheduleTime, setScheduleTime] = useState("09:00");
+  const [targetDataSourceId, setTargetDataSourceId] = useState("");
+  const [recordTitle, setRecordTitle] = useState("New record");
+  const [dataSources, setDataSources] = useState<Array<{ id: string; name: string }>>([]);
   const [runs, setRuns] = useState<
     Array<{
       id: string;
@@ -912,22 +916,72 @@ export function AutomationsPage(props: { workspaceId: string }) {
     }>
   >([]);
   const [runsFor, setRunsFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (!databaseId) {
+      setDataSources([]);
+      setTargetDataSourceId("");
+      return;
+    }
+    api
+      .get<{ database: { dataSources: Array<{ id: string; name: string }> } }>(`/api/databases/${databaseId}`)
+      .then((result) => {
+        setDataSources(result.database.dataSources);
+        setTargetDataSourceId((current) => current || result.database.dataSources[0]?.id || "");
+      })
+      .catch(() => setDataSources([]));
+  }, [databaseId]);
+  function openCreate() {
+    setName("");
+    setTriggerType("record.created");
+    setDatabaseId("");
+    setChangedProperty("");
+    setActionType("send_notification");
+    setMessage("");
+    setPropertyName("");
+    setPropertyValue("");
+    setUrl("");
+    setScheduleTime("09:00");
+    setTargetDataSourceId("");
+    setRecordTitle("New record");
+    setModal(true);
+  }
   async function create() {
-    const actionConfig: Record<string, unknown> =
-      actionType === "edit_property"
-        ? { property: propertyName, value: propertyValue }
-        : actionType === "send_notification"
-          ? { message }
-          : actionType === "open_url" || actionType === "send_webhook"
-            ? { url }
-            : { prompt: message };
+    let actionConfig: Record<string, unknown>;
+    switch (actionType) {
+      case "edit_property":
+        actionConfig = { property: propertyName, value: propertyValue };
+        break;
+      case "send_notification":
+        actionConfig = { message };
+        break;
+      case "send_webhook":
+      case "open_url":
+        actionConfig = { url };
+        break;
+      case "add_comment":
+        actionConfig = { text: message };
+        break;
+      case "create_record":
+        actionConfig = { targetDataSourceId, title: recordTitle || "New record" };
+        break;
+      case "run_ai":
+        actionConfig = { prompt: message };
+        break;
+      default:
+        actionConfig = {};
+    }
     try {
       await api.post(`/api/workspaces/${props.workspaceId}/automations`, {
         name,
         databaseId: databaseId || null,
         trigger: {
           type: triggerType,
-          config: triggerType === "record.property_changed" ? { property: changedProperty } : {},
+          config:
+            triggerType === "record.property_changed"
+              ? { property: changedProperty }
+              : triggerType === "schedule.daily"
+                ? { time: scheduleTime }
+                : {},
         },
         actions: [{ type: actionType, config: actionConfig }],
       });
@@ -948,7 +1002,7 @@ export function AutomationsPage(props: { workspaceId: string }) {
           <h1>Automations and buttons</h1>
           <p className="page-subtitle">Trigger and action rules with run history and loop protection.</p>
         </div>
-        <button type="button" className="btn btn-primary" onClick={() => setModal(true)}>
+        <button type="button" className="btn btn-primary" onClick={openCreate}>
           <Icon name="plus" size={15} /> New automation
         </button>
       </div>
@@ -960,7 +1014,7 @@ export function AutomationsPage(props: { workspaceId: string }) {
           title="No automations"
           hint="Create rules like: when the status changes, send a notification."
           action={
-            <button type="button" className="btn btn-primary" onClick={() => setModal(true)}>
+            <button type="button" className="btn btn-primary" onClick={openCreate}>
               Create automation
             </button>
           }
@@ -973,7 +1027,8 @@ export function AutomationsPage(props: { workspaceId: string }) {
                 <div>
                   <strong>{automation.name}</strong>
                   <div className="small">
-                    Trigger: {automation.definition.trigger.type} · {automation.definition.actions.length} action(s)
+                    Trigger: {automation.definition.trigger.type} · Actions:{" "}
+                    {automation.definition.actions.map((action) => action.type ?? "action").join(", ")}
                   </div>
                 </div>
                 <div className="row">
@@ -1070,7 +1125,12 @@ export function AutomationsPage(props: { workspaceId: string }) {
               <button type="button" className="btn" onClick={() => setModal(false)}>
                 Cancel
               </button>
-              <button type="button" className="btn btn-primary" disabled={!name.trim()} onClick={() => void create()}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!name.trim() || (actionType === "create_record" && !targetDataSourceId)}
+                onClick={() => void create()}
+              >
                 Create automation
               </button>
             </>
@@ -1111,6 +1171,20 @@ export function AutomationsPage(props: { workspaceId: string }) {
                 value={changedProperty}
                 onChange={(event) => setChangedProperty(event.target.value)}
                 placeholder="Status"
+              />
+            </div>
+          ) : null}
+          {triggerType === "schedule.daily" ? (
+            <div className="field">
+              <label className="label" htmlFor="atm-time">
+                Daily time (UTC)
+              </label>
+              <input
+                id="atm-time"
+                className="input"
+                type="time"
+                value={scheduleTime}
+                onChange={(event) => setScheduleTime(event.target.value)}
               />
             </div>
           ) : null}
@@ -1168,6 +1242,42 @@ export function AutomationsPage(props: { workspaceId: string }) {
                 onChange={(event) => setPropertyValue(event.target.value)}
               />
             </div>
+          ) : null}
+          {actionType === "create_record" ? (
+            <>
+              <div className="field">
+                <label className="label" htmlFor="atm-target-ds">
+                  Target data source
+                </label>
+                <select
+                  id="atm-target-ds"
+                  className="select"
+                  value={targetDataSourceId}
+                  onChange={(event) => setTargetDataSourceId(event.target.value)}
+                >
+                  <option value="">Select a database first</option>
+                  {dataSources.map((source) => (
+                    <option key={source.id} value={source.id}>
+                      {source.name}
+                    </option>
+                  ))}
+                </select>
+                {!databaseId ? (
+                  <span className="small">Select a database above to choose the target data source.</span>
+                ) : null}
+              </div>
+              <div className="field">
+                <label className="label" htmlFor="atm-record-title">
+                  Record title
+                </label>
+                <input
+                  id="atm-record-title"
+                  className="input"
+                  value={recordTitle}
+                  onChange={(event) => setRecordTitle(event.target.value)}
+                />
+              </div>
+            </>
           ) : null}
           {["send_notification", "add_comment", "run_ai"].includes(actionType) ? (
             <div className="field">
