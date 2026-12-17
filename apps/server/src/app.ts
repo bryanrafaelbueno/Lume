@@ -24,6 +24,7 @@ import { registerDatabaseRoutes } from "./modules/databases";
 import { registerDeveloperRoutes } from "./modules/developer";
 import { registerFileRoutes } from "./modules/files";
 import { registerIntegrationRoutes } from "./modules/integrations";
+import { registerMailRoutes } from "./modules/mail";
 import { registerPageRoutes } from "./modules/pages";
 import { registerProductivityRoutes } from "./modules/productivity";
 import { registerPublicApiRoutes } from "./modules/publicApi";
@@ -203,6 +204,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   registerAiRoutes(app, ctx);
   registerPublicApiRoutes(app, ctx);
   registerIntegrationRoutes(app, ctx);
+  registerMailRoutes(app, ctx);
 
   // Static web app (production build) when present.
   if (hasWebDist) {

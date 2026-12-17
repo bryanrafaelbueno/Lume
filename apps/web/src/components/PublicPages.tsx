@@ -4,7 +4,7 @@ import { formatDate } from "../i18n";
 import { Link, navigate } from "../navigation";
 import type { Block, RichTextSpan } from "../types";
 import { PublicFormEmbed } from "./DatabasePage";
-import { Icon, PageIcon } from "./Icon";
+import { Icon, LumeLogo, PageIcon } from "./Icon";
 import { ErrorBanner, errorMessage, LoadingBlock } from "./ui";
 
 function PublicRichText(props: { spans: RichTextSpan[] }) {
@@ -183,8 +183,8 @@ export function PublicPage(props: { slug: string }) {
       <div className="public-page-inner">
         <header className="public-page-header">
           <div className="brand">
-            <span className="brand-mark">
-              <Icon name="lume" size={17} />
+            <span className="brand-mark" style={{ background: "transparent" }}>
+              <LumeLogo size={24} title="Lume" />
             </span>
             <span>{data.workspaceName || "Lume Workspace"}</span>
           </div>
@@ -273,7 +273,9 @@ export function InvitePage(props: { token: string; loggedIn: boolean; onAccepted
       <section className="auth-panel">
         <div className="auth-card stack">
           <div className="brand">
-            <span className="brand-mark">L</span>
+            <span className="brand-mark" style={{ background: "transparent" }}>
+              <LumeLogo size={24} title="Lume" />
+            </span>
             <span>Convite Lume</span>
           </div>
           {error ? <ErrorBanner message={error} /> : null}

@@ -1,8 +1,8 @@
 # HANDOFF
 
-- **Build/commit atual:** repositório `notion-alt/`, release final `v1.0.0` (branch `main`), suíte 114/114 Vitest + 25/25 Playwright E2E/axe/visual verdes (PGlite e PostgreSQL 19 real).
-- **Onda/fatia atual:** **v1.0.0 released** — implementação completa, Gates 1–7 aprovados no escopo ADR-0007, deploy web Vercel ativo (`https://notion-alt-alpha.vercel.app`).
-- **Última verificação verde (2026-12-16):** `pnpm lint`, `pnpm typecheck`, `pnpm test` (114/114), `pnpm build`, `pnpm check:icons`, `pnpm test:e2e` (25/25 em PGlite), `pnpm exec tsx scripts/validate-openapi.ts` (33 paths/44 ops), `check-contrast.ts` (allPass), migração+seed+server smoke com PGlite. Evidências em `evidence/onda-5/v1.0.0-candidate/` (inclui `postgres-rls.json`, `k6-local*`, `dr-drill.log`) e `evidence/onda-5/e2e/`; prints em `docs/screenshots/`; plano em `PLAN.md`.
+- **Build/commit atual:** repositório `notion-alt/`, release final `v1.0.0` (branch `main`), suíte 115/115 Vitest + 26/26 Playwright E2E/axe/visual verdes (PGlite e PostgreSQL 19 real).
+- **Onda/fatia atual:** **v1.0.0 released** — implementação completa, Gates 1–7 aprovados no escopo ADR-0007, deploy web Vercel ativo (`https://lume-workspace.vercel.app`).
+- **Última verificação verde (2026-12-16):** `pnpm lint`, `pnpm typecheck`, `pnpm test` (115/115), `pnpm build`, `pnpm check:icons`, `pnpm test:e2e` (26/26 em PGlite), `pnpm exec tsx scripts/validate-openapi.ts` (33 paths/44 ops), `check-contrast.ts` (allPass), migração+seed+server smoke com PGlite. Evidências em `evidence/onda-5/v1.0.0-candidate/` (inclui `postgres-rls.json`, `k6-local*`, `dr-drill.log`) e `evidence/onda-5/e2e/`; prints em `docs/screenshots/`; plano em `PLAN.md`.
 - **Próximo passo exato (bloqueado por toolchain/ambiente, executar quando disponível):**
   1. Ampliar `tests/e2e/` para os casos restantes: matriz completa de 36 componentes/16 estados, todas as 10 views e breakpoints 480/768/1024/1280/1536, zoom 200%/RTL, leitor de tela, sugestões concorrentes, convite guest/teamspace, toolbar/drag/resize do editor e deep links/history; fechar `VFY-TC` parciais.
   2. Subir `docker compose up --build` em ambiente com Docker e rodar smoke/E2E contra PostgreSQL real (validar RLS com papel não-superuser `lume_app`); executar DR drill (backup/restore/PITR) e registrar evidências.

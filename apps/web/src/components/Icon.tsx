@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 
 /**
  * Regra do projeto: nenhum ícone de UI pode ser renderizado como caractere/emoji.
@@ -367,6 +367,19 @@ const ICONS = {
       <circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" />
     </>
   ),
+  mail: (
+    <>
+      <rect x="3.5" y="5.5" width="17" height="13" rx="2.5" />
+      <path d="M4.5 7.5l7.5 5.5 7.5-5.5" />
+    </>
+  ),
+  archive: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="4.5" rx="1.5" />
+      <path d="M5 9v10.5h14V9M9.5 13h5" />
+    </>
+  ),
+  refresh: <path d="M19.5 8.5V4.5h-4M4.5 15.5v4h4M19 9a7.5 7.5 0 0 0-13-2.5L4.5 8.5M5 15a7.5 7.5 0 0 0 13 2.5l1.5-2" />,
   help: (
     <>
       <circle cx="12" cy="12" r="8.5" />
@@ -398,6 +411,44 @@ export function Icon(props: { name: IconName; size?: number; strokeWidth?: numbe
       focusable="false"
     >
       {ICONS[props.name]}
+    </svg>
+  );
+}
+
+export function LumeLogo(props: { size?: number; className?: string; title?: string }) {
+  const uid = useId().replace(/:/g, "");
+  const size = props.size ?? 24;
+  return (
+    <svg
+      className={`lume-logo${props.className ? ` ${props.className}` : ""}`}
+      width={size}
+      height={size}
+      viewBox="0 0 256 256"
+      role={props.title ? "img" : undefined}
+      aria-label={props.title}
+      aria-hidden={props.title ? undefined : true}
+      focusable="false"
+    >
+      {props.title ? <title>{props.title}</title> : null}
+      <defs>
+        <linearGradient id={`lume-l-${uid}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#58B0FF" />
+          <stop offset="0.52" stopColor="#4E7BFF" />
+          <stop offset="1" stopColor="#9B8CFF" />
+        </linearGradient>
+        <linearGradient id={`lume-s-${uid}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#FFFFFF" />
+          <stop offset="1" stopColor="#AFCBFF" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M116 48H70a38 38 0 0 0-38 38v100a38 38 0 0 0 38 38h156v-48a30 30 0 0 0-30-30h-80V48z"
+        fill={`url(#lume-l-${uid})`}
+      />
+      <path
+        d="M184 38c2.8 31 10.5 43.5 39 44.5-28.5 1-36.2 13.5-39 44.5-2.8-31-10.5-43.5-39-44.5 28.5-1 36.2-13.5 39-44.5z"
+        fill={`url(#lume-s-${uid})`}
+      />
     </svg>
   );
 }

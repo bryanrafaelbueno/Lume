@@ -1,24 +1,30 @@
 {
   "name": "Lume Workspace",
   "short_name": "Lume",
-  "description": "Workspace colaborativo open source com páginas, databases, IA e integrações.",
+  "description": "Workspace colaborativo open source com p\u00e1ginas, databases, IA e integra\u00e7\u00f5es.",
   "start_url": "/app",
   "display": "standalone",
-  "background_color": "#F3F3EF",
-  "theme_color": "#2352D8",
+  "background_color": "#0d0e10",
+  "theme_color": "#0d0e10",
   "lang": "pt-BR",
   "icons": [
     {
-      "src": "/icon-192.svg",
+      "src": "/icon-192.png",
       "sizes": "192x192",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "/icon-512.svg",
+      "src": "/icon-512.png",
       "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "maskable"
     }
   ]
 }

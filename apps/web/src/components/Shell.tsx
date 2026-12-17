@@ -4,7 +4,7 @@ import { useLocale } from "../i18n";
 import { Link, navigate, useLocation } from "../navigation";
 import type { PageSummary, Workspace } from "../types";
 import type { CurrentUser } from "./Auth";
-import { Icon, PageIcon } from "./Icon";
+import { Icon, LumeLogo, PageIcon } from "./Icon";
 import { Avatar } from "./ui";
 
 export function Shell(props: {
@@ -133,7 +133,9 @@ export function Shell(props: {
         <div className="sidebar-header" ref={menuRef} style={{ position: "relative" }}>
           <div className="row-between">
             <Link to="/app" className="brand">
-              <span className="brand-mark">L</span>
+              <span className="brand-mark">
+                <LumeLogo size={26} title="Lume" />
+              </span>
               <span>Lume</span>
             </Link>
             <button
@@ -248,6 +250,12 @@ export function Shell(props: {
               <Icon name="sparkles" size={15} />
             </span>{" "}
             {t("nav.ai")}
+          </Link>
+          <Link to="/app/mail" className={`sidebar-link${isActive("/app/mail") ? " active" : ""}`}>
+            <span className="sidebar-icon">
+              <Icon name="mail" size={15} />
+            </span>{" "}
+            {t("nav.mail")}
           </Link>
 
           <div className="sidebar-section">

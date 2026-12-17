@@ -2,7 +2,7 @@ import { type FormEvent, useState } from "react";
 import { ApiError, api, setCsrfToken } from "../api";
 import { useLocale } from "../i18n";
 import { navigate } from "../navigation";
-import { Icon } from "./Icon";
+import { Icon, LumeLogo } from "./Icon";
 import { Spinner, useToast } from "./ui";
 
 export interface CurrentUser {
@@ -87,8 +87,8 @@ export function AuthPage(props: {
     <main className="auth-page">
       <section className="auth-hero" aria-label="Sobre o Lume Workspace">
         <div className="brand" style={{ color: "#fff" }}>
-          <span className="brand-mark" style={{ background: "#fff", color: "#16379a" }}>
-            <Icon name="lume" size={17} />
+          <span className="brand-mark" style={{ background: "transparent" }}>
+            <LumeLogo size={30} title="Lume" />
           </span>
           <span style={{ fontSize: "1.2rem" }}>Lume Workspace</span>
         </div>

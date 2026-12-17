@@ -151,11 +151,12 @@ export function registerFileRoutes(app: FastifyInstance, ctx: AppContext): void 
     );
     if (input.sizeBytes <= UPLOAD_LIMITS.directMaxBytes) {
       const signed = `upload:${fileId}`;
+      const expiresAt = Date.now() + 3_600_000;
       reply.code(201);
       return {
         fileId,
         mode: "direct",
-        uploadUrl: `${baseUrl(request)}/api/files/${fileId}/upload?expires=${Date.now() + 3_600_000}&signature=${signFileAccess(config.signingSecret, signed, Date.now() + 3_600_000)}`,
+        uploadUrl: `${baseUrl(request)}/api/files/${fileId}/upload?expires=${expiresAt}&signature=${signFileAccess(config.signingSecret, signed, expiresAt)}`,
       };
     }
     const sessionId = newId("upl");
