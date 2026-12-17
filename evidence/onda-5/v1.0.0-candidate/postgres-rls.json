@@ -1,0 +1,44 @@
+{
+  "checkedAt": "2026-12-17T00:20:50.200Z",
+  "passed": true,
+  "results": [
+    {
+      "check": "papel de aplicação não é superuser nem bypassrls",
+      "pass": true,
+      "detail": "{\"rolsuper\":false,\"rolbypassrls\":false}"
+    },
+    {
+      "check": "sem app.workspace_id nenhuma página é visível",
+      "pass": true,
+      "detail": "count=0"
+    },
+    {
+      "check": "contexto wsA retorna apenas dados de wsA",
+      "pass": true,
+      "detail": "[{\"id\":\"pg_rls_a_mxqtcpyn\"}]"
+    },
+    {
+      "check": "contexto wsB retorna apenas dados de wsB",
+      "pass": true,
+      "detail": "[{\"id\":\"pg_rls_b_mxqtcpyn\"}]"
+    },
+    {
+      "check": "INSERT cross-tenant é bloqueado pela policy WITH CHECK",
+      "pass": true
+    },
+    {
+      "check": "UPDATE em outro tenant afeta 0 linhas",
+      "pass": true,
+      "detail": "rowCount=0"
+    },
+    {
+      "check": "template público visível e template privado de outro tenant oculto",
+      "pass": true,
+      "detail": "[{\"id\":\"tpl_rls_pub_mxqtcpyn\"}]"
+    },
+    {
+      "check": "tabela blocks sob RLS responde apenas ao contexto atual",
+      "pass": true
+    }
+  ]
+}

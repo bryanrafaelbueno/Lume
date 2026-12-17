@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { formatDate } from "../i18n";
 import { Link } from "../navigation";
+import { Icon } from "./Icon";
 import { EmptyState, errorMessage, LoadingBlock, Spinner, useToast } from "./ui";
 
 const TABS = [
@@ -106,7 +107,13 @@ function WritingTab(props: { workspaceId: string }) {
             }
           }}
         >
-          {busy ? <Spinner /> : "✨ Gerar"}
+          {busy ? (
+            <Spinner />
+          ) : (
+            <>
+              <Icon name="sparkles" size={14} /> Gerar
+            </>
+          )}
         </button>
       </div>
       <div className="field">
@@ -230,7 +237,7 @@ function ChatTab(props: { workspaceId: string }) {
               setMessages([]);
             }}
           >
-            ＋ Nova conversa
+            <Icon name="plus" size={14} /> Nova conversa
           </button>
         </div>
         {sessions.map((session) => (
@@ -293,7 +300,7 @@ function ChatTab(props: { workspaceId: string }) {
                 <div className="row" style={{ marginTop: 8 }}>
                   {message.citations.map((citation) => (
                     <Link key={citation.pageId} className="chip" to={`/app/page/${citation.pageId}`}>
-                      📄 {citation.title}
+                      <Icon name="file-text" size={14} /> {citation.title}
                     </Link>
                   ))}
                 </div>
@@ -883,8 +890,8 @@ function ExternalAgentsTab(props: { workspaceId: string }) {
       <section className="card">
         <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Registrar External Agent</h2>
         <p className="small" style={{ marginBottom: 8 }}>
-          Agentes externos operam via API/MCP com token próprio (crie em Desenvolvedores → Tokens, tipo mcp/service) e
-          confirmação humana para escritas.
+          Agentes externos operam via API/MCP com token próprio (crie em Desenvolvedores, aba Tokens, tipo mcp/service)
+          e confirmação humana para escritas.
         </p>
         <div className="row">
           <input

@@ -10,7 +10,7 @@ import { newId, newToken, normalizeEmail, sha256, slugify } from "../lib/ids";
 
 const workspaceCreateSchema = z.object({
   name: z.string().trim().min(1).max(120),
-  icon: z.string().max(8).optional(),
+  icon: z.string().max(32).optional(),
 });
 
 const invitationSchema = z.object({
@@ -217,7 +217,7 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
     const input = z
       .object({
         name: z.string().trim().min(1).max(120).optional(),
-        icon: z.string().max(8).optional(),
+        icon: z.string().max(32).optional(),
         settings: z.record(z.unknown()).optional(),
       })
       .parse(request.body);

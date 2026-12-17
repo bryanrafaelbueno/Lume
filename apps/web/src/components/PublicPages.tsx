@@ -4,6 +4,7 @@ import { formatDate } from "../i18n";
 import { Link, navigate } from "../navigation";
 import type { Block, RichTextSpan } from "../types";
 import { PublicFormEmbed } from "./DatabasePage";
+import { Icon, PageIcon } from "./Icon";
 import { ErrorBanner, errorMessage, LoadingBlock } from "./ui";
 
 function PublicRichText(props: { spans: RichTextSpan[] }) {
@@ -72,7 +73,7 @@ function PublicBlocks(props: { blocks: Block[]; depth?: number }) {
         if (block.type === "callout")
           return (
             <aside key={block.id} className="block-callout" {...common}>
-              💡{" "}
+              <Icon name="lightbulb" size={16} />
               <span>
                 <PublicRichText spans={block.richText} />
               </span>
@@ -111,7 +112,7 @@ function PublicBlocks(props: { blocks: Block[]; depth?: number }) {
           return (
             <p key={block.id} {...common}>
               <a href={String(block.content.url ?? "#")} target="_blank" rel="noopener noreferrer">
-                🔗 {String(block.content.title ?? block.content.url ?? "")}
+                <Icon name="link" size={14} /> {String(block.content.title ?? block.content.url ?? "")}
               </a>
             </p>
           );
@@ -182,7 +183,9 @@ export function PublicPage(props: { slug: string }) {
       <div className="public-page-inner">
         <header className="public-page-header">
           <div className="brand">
-            <span className="brand-mark">L</span>
+            <span className="brand-mark">
+              <Icon name="lume" size={17} />
+            </span>
             <span>{data.workspaceName || "Lume Workspace"}</span>
           </div>
           <span className="small">Publicado com Lume · atualizado em {formatDate(data.page.updatedAt)}</span>
@@ -195,8 +198,8 @@ export function PublicPage(props: { slug: string }) {
             aria-label="Capa"
           />
         ) : null}
-        <div className="public-page-icon" aria-hidden="true">
-          {data.page.icon || "📄"}
+        <div className="public-page-icon">
+          <PageIcon icon={data.page.icon} size={56} />
         </div>
         <h1>{data.page.title || "Sem título"}</h1>
         <article className="stack" style={{ gap: 10 }}>
@@ -214,7 +217,7 @@ export function PublicPage(props: { slug: string }) {
             <div className="stack">
               {data.children.map((child) => (
                 <Link key={child.id} to={`/p/${child.slug ?? child.id}`} className="card">
-                  {child.icon || "📄"} {child.title}
+                  <PageIcon icon={child.icon} size={15} /> {child.title}
                 </Link>
               ))}
             </div>

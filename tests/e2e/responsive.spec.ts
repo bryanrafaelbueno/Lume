@@ -48,9 +48,45 @@ test.describe("VFY-TC-073/132/135 — Responsividade mobile, toque, i18n e deep 
     await page.getByRole("button", { name: "en-US" }).tap();
     await expect(page.locator(".sidebar-link", { hasText: "Home" })).toBeVisible();
     await page.getByRole("button", { name: /Pessoa Demo/ }).tap();
+    await page.getByRole("button", { name: "es-ES" }).tap();
+    await expect(page.locator(".sidebar-link", { hasText: "Inicio" })).toBeVisible();
+    await page.getByRole("button", { name: /Pessoa Demo/ }).tap();
     await page.getByRole("button", { name: "pt-BR" }).tap();
     await expect(page.locator(".sidebar-link", { hasText: "Início" })).toBeVisible();
     await page.goto("/app/db/inexistente");
     await expect(page.getByRole("alert")).toContainText("Database não encontrado");
+  });
+});
+
+test.describe("VFY-TC-073 — Breakpoints 480/768/1024/1280/1536 sem overflow horizontal", () => {
+  test("home, editor e database se adaptam aos breakpoints", async ({ page }) => {
+    await openDemoApp(page);
+    const pageHref = await page
+      .locator(".sidebar .page-tree-item", { hasText: "Bem-vindo ao Lume" })
+      .getAttribute("href");
+    const dbHref = await page.locator(".sidebar .page-tree-item", { hasText: "Projetos" }).getAttribute("href");
+    expect(pageHref).toContain("/app/");
+    expect(dbHref).toContain("/app/db/");
+    for (const width of [480, 768, 1024, 1280, 1536]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/app");
+      await expect(page.getByRole("heading", { name: /Bem-vindo/ })).toBeVisible();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+        `home ${width}`,
+      ).toBe(true);
+      await page.goto(pageHref!);
+      await expect(page.getByLabel("Título da página")).toHaveValue("Bem-vindo ao Lume");
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+        `editor ${width}`,
+      ).toBe(true);
+      await page.goto(dbHref!);
+      await expect(page.getByLabel("Nome do database")).toHaveValue("Projetos");
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+        `db ${width}`,
+      ).toBe(true);
+    }
   });
 });

@@ -1,0 +1,474 @@
+import type { ReactNode } from "react";
+
+/**
+ * Regra do projeto: nenhum ícone de UI pode ser renderizado como caractere/emoji.
+ * Todos os ícones da interface são SVG próprios (ou derivados deste catálogo),
+ * usando `currentColor` para acompanhar o tema e tamanho consistente.
+ */
+const ICONS = {
+  lume: (
+    <>
+      <path d="M8 4.5v15h8" strokeWidth="2.4" />
+      <path
+        d="M15.5 5.2l.55 1.25 1.25.55-1.25.55-.55 1.25-.55-1.25-1.25-.55 1.25-.55z"
+        fill="currentColor"
+        stroke="none"
+      />
+    </>
+  ),
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4" />
+    </>
+  ),
+  moon: <path d="M20 14.2A8.5 8.5 0 0 1 9.8 4a8.5 8.5 0 1 0 10.2 10.2z" />,
+  contrast: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none" />
+    </>
+  ),
+  "chevron-down": <path d="M6 9.5l6 6 6-6" />,
+  "chevron-right": <path d="M9.5 6l6 6-6 6" />,
+  "chevron-left": <path d="M14.5 6l-6 6 6 6" />,
+  "arrow-up": <path d="M12 19V5M6.5 10.5L12 5l5.5 5.5" />,
+  "arrow-down": <path d="M12 5v14M6.5 13.5L12 19l5.5-5.5" />,
+  "arrow-left": <path d="M19 12H5M10.5 6.5L5 12l5.5 5.5" />,
+  "arrow-right": <path d="M5 12h14M13.5 6.5L19 12l-5.5 5.5" />,
+  check: <path d="M5 12.5l4.5 4.5L19 7" />,
+  "check-circle": (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8 12.5l2.7 2.7L16 9.5" />
+    </>
+  ),
+  plus: <path d="M12 5v14M5 12h14" />,
+  minus: <path d="M5 12h14" />,
+  x: <path d="M6 6l12 12M18 6L6 18" />,
+  search: (
+    <>
+      <circle cx="10.8" cy="10.8" r="6.3" />
+      <path d="M15.5 15.5L20 20" />
+    </>
+  ),
+  home: (
+    <>
+      <path d="M4.5 10.5L12 4.2l7.5 6.3" />
+      <path d="M6.5 9.5v9.5h11V9.5" />
+      <path d="M10 19v-5.5h4V19" />
+    </>
+  ),
+  inbox: (
+    <>
+      <path d="M4 5.5h16v13H4z" />
+      <path d="M4 13h4l1.5 2h5L16 13h4" />
+    </>
+  ),
+  calendar: (
+    <>
+      <rect x="3.5" y="5" width="17" height="15" rx="2.5" />
+      <path d="M3.5 10h17M8 3v4M16 3v4" />
+    </>
+  ),
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </>
+  ),
+  history: (
+    <>
+      <path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.6" />
+      <path d="M4 4.5v4.1h4.1M12 7.8V12l2.8 1.8" />
+    </>
+  ),
+  sparkles: (
+    <>
+      <path d="M12 3.5l1.7 4.5 4.5 1.7-4.5 1.7L12 16l-1.7-4.6L5.8 9.7l4.5-1.7z" />
+      <path d="M18.5 15l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" />
+    </>
+  ),
+  file: (
+    <>
+      <path d="M6.5 3.5h7L18 8v12.5H6.5z" />
+      <path d="M13.5 3.5V8H18" />
+    </>
+  ),
+  "file-text": (
+    <>
+      <path d="M6.5 3.5h7L18 8v12.5H6.5z" />
+      <path d="M13.5 3.5V8H18M9 12h6M9 15.5h6" />
+    </>
+  ),
+  folder: <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v8.8h-17z" />,
+  database: (
+    <>
+      <ellipse cx="12" cy="5.8" rx="7.5" ry="3" />
+      <path d="M4.5 5.8v6.2c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V5.8" />
+      <path d="M4.5 12v6.2c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V12" />
+    </>
+  ),
+  table: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+      <path d="M3.5 9.5h17M3.5 14.5h17M9.5 4.5v15" />
+    </>
+  ),
+  board: (
+    <>
+      <rect x="3.5" y="4.5" width="5" height="15" rx="1.5" />
+      <rect x="9.5" y="4.5" width="5" height="10" rx="1.5" />
+      <rect x="15.5" y="4.5" width="5" height="12" rx="1.5" />
+    </>
+  ),
+  gallery: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+      <circle cx="8.5" cy="9.5" r="1.5" />
+      <path d="M4.5 17l4.5-4 3 2.5 2.5-2 5 4" />
+    </>
+  ),
+  image: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+      <circle cx="8.5" cy="9.5" r="1.5" />
+      <path d="M4.5 17l4.5-4 3 2.5 2.5-2 5 4" />
+    </>
+  ),
+  list: <path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01" />,
+  "bar-chart": <path d="M4.5 19.5V4.5M4.5 19.5h15M8 16v-5M12 16V8M16 16v-3" />,
+  "trending-up": <path d="M4 16l5-5 3.5 3.5L20 7M15 7h5v5" />,
+  "map-pin": (
+    <>
+      <path d="M12 21s6.5-5.6 6.5-11a6.5 6.5 0 1 0-13 0c0 5.4 6.5 11 6.5 11z" />
+      <circle cx="12" cy="10" r="2.2" />
+    </>
+  ),
+  dashboard: (
+    <>
+      <rect x="3.5" y="4" width="7.5" height="7" rx="1.6" />
+      <rect x="13" y="4" width="7.5" height="4.5" rx="1.6" />
+      <rect x="3.5" y="13" width="7.5" height="7" rx="1.6" />
+      <rect x="13" y="10.5" width="7.5" height="9.5" rx="1.6" />
+    </>
+  ),
+  form: (
+    <>
+      <rect x="4.5" y="3.5" width="15" height="17" rx="2" />
+      <path d="M8 8h8M8 12h8M8 16h5" />
+    </>
+  ),
+  clipboard: (
+    <>
+      <rect x="5.5" y="5" width="13" height="15.5" rx="2" />
+      <path d="M9 5V3.8h6V5M9 10h6M9 14h6" />
+    </>
+  ),
+  puzzle: (
+    <path d="M9.2 4.5a2 2 0 1 1 3.8.9l1.5-.1v3.2a2 2 0 1 1 .1 3.8v2.2h-3a2 2 0 1 1-3.8.1H5V9.3h3.1a2 2 0 0 1 1.1-4.8z" />
+  ),
+  zap: <path d="M13.2 3L5.5 13.2h6L9.8 21l8.2-11h-6.2z" />,
+  trash: (
+    <>
+      <path d="M4.5 7h15M9 7V4.5h6V7M6.5 7l.8 12.5h9.4L17.5 7M10 10.5v6M14 10.5v6" />
+    </>
+  ),
+  settings: (
+    <>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 13.5l1.4 1-.9 2.6-1.7-.2-1.2 1.3-.2 1.9-2.7.5-1-1.5-1.8-.1-1.3-1.4-1.9-.3-.4-2.7 1.4-1.1V11l-1.2-1.4 1.2-2.4 1.8.2 1.2-1.4.2-1.9 2.7-.5.9 1.6 1.8.1 1.3 1.4 1.9.3.4 2.7-1.4 1.1z" />
+    </>
+  ),
+  shield: <path d="M12 3.5l7.5 2.6v5.7c0 4.3-3.1 7.7-7.5 9.2-4.4-1.5-7.5-4.9-7.5-9.2V6.1z" />,
+  code: <path d="M8.5 7L3.5 12l5 5M15.5 7l5 5-5 5M13.5 4.5l-3 15" />,
+  palette: (
+    <>
+      <path d="M12 3.5a8.5 8.5 0 0 0 0 17c1.3 0 2-.8 2-1.8 0-.7-.4-1.2-.4-1.9 0-.8.7-1.5 1.6-1.5h1.8a4.3 4.3 0 0 0 4.3-4.3c0-4.1-4.1-7.5-9.3-7.5z" />
+      <circle cx="7.8" cy="11.5" r="1" fill="currentColor" stroke="none" />
+      <circle cx="10.3" cy="7.8" r="1" fill="currentColor" stroke="none" />
+      <circle cx="14.5" cy="7.7" r="1" fill="currentColor" stroke="none" />
+      <circle cx="17.3" cy="11.2" r="1" fill="currentColor" stroke="none" />
+    </>
+  ),
+  "log-out": <path d="M10 4.5H5v15h5M14.5 8l4 4-4 4M8.5 12h10" />,
+  lock: (
+    <>
+      <rect x="5" y="10.5" width="14" height="9.5" rx="2" />
+      <path d="M8 10.5V8a4 4 0 0 1 8 0v2.5M12 14.5v2" />
+    </>
+  ),
+  unlock: (
+    <>
+      <rect x="5" y="10.5" width="14" height="9.5" rx="2" />
+      <path d="M8 10.5V8a4 4 0 0 1 7.5-2M12 14.5v2" />
+    </>
+  ),
+  "wifi-off": (
+    <>
+      <path d="M3.5 9.2a13 13 0 0 1 17 0M6.6 12.5a8.5 8.5 0 0 1 10.8 0M9.6 15.8a4 4 0 0 1 4.8 0M12 19.2h.01M3.5 3.5l17 17" />
+    </>
+  ),
+  "message-circle": (
+    <path d="M20 11.6a7.6 7.6 0 0 1-8 7.2 8.6 8.6 0 0 1-3.4-.7L4 19.5l1.4-4.1a6.9 6.9 0 0 1-1-3.5 7.6 7.6 0 0 1 7.6-7.2 7.6 7.6 0 0 1 8 6.9z" />
+  ),
+  link: (
+    <>
+      <path d="M10 13.5a4 4 0 0 0 5.6.2l2.3-2.3a4 4 0 0 0-5.6-5.6l-1.2 1.2" />
+      <path d="M14 10.5a4 4 0 0 0-5.6-.2l-2.3 2.3a4 4 0 0 0 5.6 5.6l1.2-1.2" />
+    </>
+  ),
+  bell: (
+    <>
+      <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z" />
+      <path d="M10 20.5a2.2 2.2 0 0 0 4 0" />
+    </>
+  ),
+  "bell-off": (
+    <>
+      <path d="M8.2 6.4A6 6 0 0 1 18 11v5.5l1.5 2H7M6 11v5.5l-1.5 2M10 20.5a2.2 2.2 0 0 0 4 0M3.5 3.5l17 17" />
+    </>
+  ),
+  star: <path d="M12 3.7l2.6 5.3 5.9.8-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8L3.5 9.8l5.9-.8z" />,
+  "star-filled": (
+    <path d="M12 3.7l2.6 5.3 5.9.8-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8L3.5 9.8l5.9-.8z" fill="currentColor" />
+  ),
+  user: (
+    <>
+      <circle cx="12" cy="8" r="3.6" />
+      <path d="M4.8 20a7.2 7.2 0 0 1 14.4 0" />
+    </>
+  ),
+  users: (
+    <>
+      <circle cx="9" cy="8.5" r="3" />
+      <path d="M3.5 19.5a5.5 5.5 0 0 1 11 0M15.5 6a3 3 0 0 1 0 5.8M17 14.6a5 5 0 0 1 3.5 4.9" />
+    </>
+  ),
+  plug: (
+    <>
+      <path d="M9 3v5M15 3v5M6.5 8h11v3a5.5 5.5 0 0 1-11 0zM12 16.5V21" />
+    </>
+  ),
+  paperclip: (
+    <path d="M20 11.5l-8.3 8.3a5 5 0 0 1-7.1-7.1l8.4-8.4a3.4 3.4 0 0 1 4.8 4.8l-8.3 8.3a1.8 1.8 0 0 1-2.6-2.6l7.6-7.6" />
+  ),
+  play: <path d="M8 5.5l10 6.5-10 6.5z" />,
+  upload: <path d="M12 16V4.5M7.5 9L12 4.5 16.5 9M4.5 15v4.5h15V15" />,
+  download: <path d="M12 4.5V16M7.5 11.5L12 16l4.5-4.5M4.5 15v4.5h15V15" />,
+  menu: <path d="M4.5 7h15M4.5 12h15M4.5 17h15" />,
+  "more-horizontal": (
+    <>
+      <circle cx="5.5" cy="12" r="1.3" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none" />
+      <circle cx="18.5" cy="12" r="1.3" fill="currentColor" stroke="none" />
+    </>
+  ),
+  "more-vertical": (
+    <>
+      <circle cx="12" cy="5.5" r="1.3" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="18.5" r="1.3" fill="currentColor" stroke="none" />
+    </>
+  ),
+  copy: (
+    <>
+      <rect x="8.5" y="8.5" width="11" height="11" rx="2" />
+      <path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" />
+    </>
+  ),
+  send: <path d="M20.5 3.5L9.5 14.5M20.5 3.5L14 20.5l-4.5-6-6-4.5z" />,
+  "alert-triangle": (
+    <>
+      <path d="M12 4L2.8 19.5h18.4z" />
+      <path d="M12 9.5v4.5M12 16.8h.01" />
+    </>
+  ),
+  info: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 11v5M12 7.8h.01" />
+    </>
+  ),
+  lightbulb: (
+    <>
+      <path d="M8.5 15.5a6 6 0 1 1 7 0c-.7.6-1 1.3-1 2.2H9.5c0-.9-.3-1.6-1-2.2z" />
+      <path d="M9.7 20.5h4.6M10.3 17.7h3.4" />
+    </>
+  ),
+  rocket: (
+    <>
+      <path d="M14 4.5c2.8 0 5.5 1 5.5 1s1 2.7 0 5.5c-.8 2.3-4 5.5-5.7 7l-4.3-4.3c1.5-1.7 4.7-4.9 7-5.7" />
+      <path d="M9.5 13.7l-3.3-.4-.9 3.2 3.4 1 1 3.4 3.2-.9-.4-3.3M8.5 15.5l-4-4" />
+    </>
+  ),
+  wrench: (
+    <path d="M14.5 6.2a4.5 4.5 0 0 0-5.8 5.8L3.5 17.2a2.1 2.1 0 1 0 3 3l5.2-5.2a4.5 4.5 0 0 0 5.8-5.8l-2.7 2.7-2.6-.6-.6-2.6z" />
+  ),
+  scissors: (
+    <>
+      <circle cx="6" cy="7" r="2.4" />
+      <circle cx="6" cy="17" r="2.4" />
+      <path d="M8.2 8.2L20 17M8.2 15.8L20 7" />
+    </>
+  ),
+  hand: (
+    <path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V10M11 10V4a1.5 1.5 0 0 1 3 0v6M14 10V5.5a1.5 1.5 0 0 1 3 0V13M17 12.5a1.5 1.5 0 0 1 3 0v2.8c0 3.4-2.5 5.7-5.8 5.7h-2.3c-2.8 0-4.4-1.6-5.8-4.4L4.8 13a1.6 1.6 0 0 1 2.7-1.7L8.8 13" />
+  ),
+  bot: (
+    <>
+      <rect x="4" y="7" width="16" height="12" rx="3" />
+      <path d="M12 3.5V7M9 12.5h.01M15 12.5h.01M9.5 16h5" />
+    </>
+  ),
+  "thumbs-up": (
+    <>
+      <path d="M7.5 10.5l3.3-6a1.6 1.6 0 0 1 3 1v3.5h4.6a2 2 0 0 1 2 2.3l-1 5.2a2.3 2.3 0 0 1-2.2 1.8H7.5" />
+      <rect x="3.5" y="10.5" width="4" height="9" rx="1" />
+    </>
+  ),
+  heart: <path d="M12 20s-7.5-4.3-7.5-9.6A4.4 4.4 0 0 1 12 7.5a4.4 4.4 0 0 1 7.5 2.9C19.5 15.7 12 20 12 20z" />,
+  "party-popper": (
+    <>
+      <path d="M4 20l4.5-11.5L15.5 15z" />
+      <path d="M13 9l1.5-3M16 11l3-1.5M15 5l1-2M19 9l2-1M17 15l2 1" />
+    </>
+  ),
+  grip: (
+    <>
+      <circle cx="9" cy="6" r="1.2" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="6" r="1.2" fill="currentColor" stroke="none" />
+      <circle cx="9" cy="12" r="1.2" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="12" r="1.2" fill="currentColor" stroke="none" />
+      <circle cx="9" cy="18" r="1.2" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="18" r="1.2" fill="currentColor" stroke="none" />
+    </>
+  ),
+  duplicate: (
+    <>
+      <rect x="8" y="8" width="11.5" height="11.5" rx="2" />
+      <path d="M16 8V6.5a2 2 0 0 0-2-2H6.5a2 2 0 0 0-2 2V14a2 2 0 0 0 2 2H8" />
+    </>
+  ),
+  "panel-left": (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+      <path d="M9.5 4.5v15" />
+    </>
+  ),
+  command: (
+    <path d="M9 9V6.5A2.5 2.5 0 1 0 6.5 9H9zm0 0h6m-6 0v6m6-6V6.5A2.5 2.5 0 1 1 17.5 9H15zm0 0v6m0 0h2.5a2.5 2.5 0 1 1-2.5 2.5V15zm0 0H9m0 0v2.5A2.5 2.5 0 1 1 6.5 15H9z" />
+  ),
+  type: <path d="M5 6h14M12 6v13M8.5 19h7" />,
+  hash: <path d="M9.5 4.5l-1.5 15M16 4.5l-1.5 15M4.5 9.5h15M4 14.5h15" />,
+  "circle-dot": (
+    <>
+      <circle cx="12" cy="12" r="8" />
+      <circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" />
+    </>
+  ),
+  help: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M9.6 9.3a2.5 2.5 0 1 1 4.2 1.9c-.9.7-1.8 1.2-1.8 2.5M12 16.8h.01" />
+    </>
+  ),
+} satisfies Record<string, ReactNode>;
+
+export type IconName = keyof typeof ICONS;
+
+export function isIconName(value: string | null | undefined): value is IconName {
+  return Boolean(value && value in ICONS);
+}
+
+export function Icon(props: { name: IconName; size?: number; strokeWidth?: number; className?: string }) {
+  const size = props.size ?? 16;
+  return (
+    <svg
+      className={`lume-icon${props.className ? ` ${props.className}` : ""}`}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={props.strokeWidth ?? 1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {ICONS[props.name]}
+    </svg>
+  );
+}
+
+const PAGE_ICON_ALIASES: Record<string, IconName> = {
+  "📄": "file-text",
+  "📝": "form",
+  "📋": "clipboard",
+  "📁": "folder",
+  "🗂️": "folder",
+  "👋": "hand",
+  "🚀": "rocket",
+  "💡": "lightbulb",
+  "📊": "bar-chart",
+  "📈": "trending-up",
+  "📉": "bar-chart",
+  "🗺️": "map-pin",
+  "📅": "calendar",
+  "⏱️": "clock",
+  "🖼️": "image",
+  "🎨": "palette",
+  "🔧": "wrench",
+  "🛠️": "wrench",
+  "✂️": "scissors",
+  "🔒": "lock",
+  "🔍": "search",
+  "⚙️": "settings",
+  "🧩": "puzzle",
+  "⚡": "zap",
+  "🗑️": "trash",
+  "🛡️": "shield",
+  "🧑‍💻": "code",
+  "🤖": "bot",
+  "🔌": "plug",
+  "👥": "users",
+  "⭐": "star-filled",
+  "★": "star-filled",
+  "✦": "sparkles",
+  "✨": "sparkles",
+  "🎉": "party-popper",
+};
+
+export function pageIconName(value: string | null | undefined): IconName {
+  if (!value) return "file-text";
+  if (isIconName(value)) return value;
+  return PAGE_ICON_ALIASES[value] ?? "file-text";
+}
+
+export function PageIcon(props: { icon?: string | null; size?: number; className?: string }) {
+  return (
+    <Icon
+      name={pageIconName(props.icon)}
+      size={props.size}
+      className={`page-icon${props.className ? ` ${props.className}` : ""}`}
+    />
+  );
+}
+
+export function ReactionIcon(props: { emoji: string; size?: number }) {
+  const map: Record<string, IconName> = {
+    "👍": "thumbs-up",
+    "❤️": "heart",
+    "❤": "heart",
+    "🎉": "party-popper",
+    "😀": "sparkles",
+    "😍": "heart",
+    "🚀": "rocket",
+    "👀": "search",
+  };
+  return <Icon name={map[props.emoji] ?? "sparkles"} size={props.size ?? 14} />;
+}
+
+/** Valores canônicos de reação (armazenados como chave); a renderização é sempre SVG. */
+export const REACTION_EMOJIS = ["👍", "❤️", "🎉"] as const;

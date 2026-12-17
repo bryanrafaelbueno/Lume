@@ -57,8 +57,8 @@ export function publicUser(row: {
 
 export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, config } = ctx;
-  const loginLimiter = new SlidingWindowLimiter(10, 60_000);
-  const registerLimiter = new SlidingWindowLimiter(20, 60_000);
+  const loginLimiter = new SlidingWindowLimiter(config.loginRateLimit, 60_000);
+  const registerLimiter = new SlidingWindowLimiter(config.registerRateLimit, 60_000);
 
   app.post("/api/auth/register", async (request, reply) => {
     const limit = registerLimiter.consume(request.ip);

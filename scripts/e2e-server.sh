@@ -17,4 +17,6 @@ export LUME_WEB_ORIGIN="http://127.0.0.1:${PORT}"
 export LUME_AI_PROVIDER=stub
 export LUME_SIGNING_SECRET="e2e-signing-secret-fixed"
 export LUME_ALLOW_PRIVATE_WEBHOOKS=1
+export LUME_LOGIN_RATE_LIMIT=1000
+export LUME_REGISTER_RATE_LIMIT=1000
 exec ../../node_modules/.bin/tsx src/index.ts

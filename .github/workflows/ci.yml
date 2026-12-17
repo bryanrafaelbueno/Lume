@@ -16,6 +16,7 @@ jobs:
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile --allow-build=esbuild
       - run: pnpm lint
+      - run: pnpm check:icons
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build

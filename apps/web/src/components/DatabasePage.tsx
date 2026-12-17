@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { Link } from "../navigation";
 import type { DatabaseBundle, PropertyDef, RecordRow, ViewDef } from "../types";
+import { Icon, type IconName, PageIcon } from "./Icon";
 import { ConfirmDialog, EmptyState, ErrorBanner, errorMessage, LoadingBlock, Modal, Spinner, useToast } from "./ui";
 
 interface QueryResult {
@@ -50,17 +51,17 @@ const VIEW_TYPE_LABELS: Record<string, string> = {
   dashboard: "Dashboard",
   form: "Formulário",
 };
-const VIEW_TYPE_ICONS: Record<string, string> = {
-  table: "▦",
-  board: "▤",
-  gallery: "🖼️",
-  list: "☰",
-  calendar: "📅",
-  timeline: "⏱️",
-  chart: "📊",
-  map: "🗺️",
-  dashboard: "📈",
-  form: "📝",
+const VIEW_TYPE_ICONS: Record<string, IconName> = {
+  table: "table",
+  board: "board",
+  gallery: "gallery",
+  list: "list",
+  calendar: "calendar",
+  timeline: "clock",
+  chart: "bar-chart",
+  map: "map-pin",
+  dashboard: "dashboard",
+  form: "form",
 };
 
 function valueToText(value: unknown): string {
@@ -83,7 +84,7 @@ function valueToText(value: unknown): string {
       .join(", ");
   if (typeof value === "object") {
     const record = value as Record<string, unknown>;
-    if (record.start) return String(record.start) + (record.end ? ` → ${String(record.end)}` : "");
+    if (record.start) return String(record.start) + (record.end ? ` – ${String(record.end)}` : "");
     if (record.name) return String(record.name);
     if (record.error) return `#${String(record.code ?? "ERRO")}`;
     if (record.title) return String(record.title);
@@ -338,7 +339,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
         <div style={{ flex: 1, minWidth: 240 }}>
           <div className="row" style={{ marginBottom: 4 }}>
             <span style={{ fontSize: "1.8rem" }} aria-hidden="true">
-              {pageInfo?.icon || "▦"}
+              <PageIcon icon={pageInfo?.icon ?? "database"} size={18} />
             </span>
             <input
               className="db-title-input"
@@ -366,7 +367,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
             </span>
             {pageInfo?.id ? (
               <Link to={`/app/page/${pageInfo.id}`} className="btn btn-sm btn-ghost">
-                📄 Abrir como página
+                <Icon name="file-text" size={14} /> Abrir como página
               </Link>
             ) : null}
             <a
@@ -375,7 +376,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
               target="_blank"
               rel="noopener noreferrer"
             >
-              ⬇️ CSV
+              <Icon name="download" size={14} /> CSV
             </a>
             <a
               className="btn btn-sm btn-ghost"
@@ -383,7 +384,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
               target="_blank"
               rel="noopener noreferrer"
             >
-              ⬇️ JSON
+              <Icon name="download" size={14} /> JSON
             </a>
           </div>
         </div>
@@ -411,10 +412,10 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           {capabilities.canEditStructure ? (
             <>
               <button type="button" className="btn btn-sm" onClick={() => setViewModal(true)}>
-                ＋ View
+                <Icon name="plus" size={14} /> View
               </button>
               <button type="button" className="btn btn-sm" onClick={() => setPropertyModal(true)}>
-                ⚙️ Propriedades
+                <Icon name="settings" size={14} /> Propriedades
               </button>
               <button
                 type="button"
@@ -430,13 +431,13 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
                   }
                 }}
               >
-                ＋ Fonte
+                <Icon name="plus" size={14} /> Fonte
               </button>
             </>
           ) : null}
           {capabilities.canEditContent ? (
             <button type="button" className="btn btn-primary btn-sm" onClick={() => setNewRecordOpen(true)}>
-              ＋ Novo registro
+              <Icon name="plus" size={14} /> Novo registro
             </button>
           ) : null}
         </div>
@@ -464,7 +465,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
                   setActiveDsId(view.dataSourceId ?? activeDs.id);
                 }}
               >
-                <span aria-hidden="true">{VIEW_TYPE_ICONS[view.type] ?? "▦"}</span> {view.name}
+                <Icon name={VIEW_TYPE_ICONS[view.type] ?? "table"} size={14} /> {view.name}
               </button>
             ))}
         </div>
@@ -484,7 +485,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
               }
             }}
           >
-            ⧉
+            <Icon name="copy" size={15} />
           </button>
         ) : null}
       </div>
@@ -543,7 +544,8 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
               className="btn btn-sm"
               onClick={() => setSortDirection((current) => (current === "ascending" ? "descending" : "ascending"))}
             >
-              {sortDirection === "ascending" ? "↑ Asc" : "↓ Desc"}
+              <Icon name={sortDirection === "ascending" ? "arrow-up" : "arrow-down"} size={13} />{" "}
+              {sortDirection === "ascending" ? "Asc" : "Desc"}
             </button>
           ) : null}
           {queryLoading ? <Spinner /> : null}
@@ -834,17 +836,17 @@ function TableView(props: {
           <tr>
             {props.properties.map((property) => (
               <th key={property.id} scope="col">
-                {property.type === "title"
-                  ? "Aa "
-                  : property.type === "number" || property.type === "formula" || property.type === "rollup"
-                    ? "# "
-                    : property.type === "date"
-                      ? "📅 "
-                      : property.type === "checkbox"
-                        ? "☑ "
-                        : property.type === "select" || property.type === "status"
-                          ? "◉ "
-                          : ""}
+                {property.type === "title" ? (
+                  <Icon name="type" size={13} />
+                ) : property.type === "number" || property.type === "formula" || property.type === "rollup" ? (
+                  <Icon name="hash" size={13} />
+                ) : property.type === "date" ? (
+                  <Icon name="calendar" size={13} />
+                ) : property.type === "checkbox" ? (
+                  <Icon name="check-circle" size={13} />
+                ) : property.type === "select" || property.type === "status" ? (
+                  <Icon name="circle-dot" size={13} />
+                ) : null}{" "}
                 {property.name}
               </th>
             ))}
@@ -968,7 +970,7 @@ function TableView(props: {
                               setDraft(items.map((item) => valueToText(item)).join(", "));
                             }}
                           >
-                            ＋
+                            <Icon name="plus" size={13} />
                           </button>
                         )
                       ) : null}
@@ -1118,7 +1120,7 @@ function BoardView(props: {
             ))}
             {props.canEdit ? (
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => props.onAdd(groupValue)}>
-                ＋ Adicionar
+                <Icon name="plus" size={13} /> Adicionar
               </button>
             ) : null}
           </section>
@@ -1208,11 +1210,11 @@ function CalendarView(props: {
     <div>
       <div className="row-between" style={{ marginBottom: 8 }}>
         <button type="button" className="btn btn-sm" onClick={() => props.setCursor(new Date(year, month - 1, 1))}>
-          ← Anterior
+          <Icon name="chevron-left" size={14} /> Anterior
         </button>
         <strong>{props.cursor.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</strong>
         <button type="button" className="btn btn-sm" onClick={() => props.setCursor(new Date(year, month + 1, 1))}>
-          Próximo →
+          Próximo <Icon name="chevron-right" size={14} />
         </button>
       </div>
       <div className="calendar-grid" role="grid" aria-label="Calendário do database">
@@ -1233,7 +1235,7 @@ function CalendarView(props: {
                   aria-label={`Adicionar registro em ${cell.iso}`}
                   onClick={() => props.onAddOnDate(cell.iso)}
                 >
-                  ＋
+                  <Icon name="plus" size={11} />
                 </button>
               ) : null}
             </div>
@@ -1315,7 +1317,7 @@ function TimelineView(props: {
                   left: `${Math.min(96, left)}%`,
                   width: `${Math.min(100 - Math.min(96, left), width)}%`,
                 }}
-                title={`${new Date(row.start!).toLocaleDateString("pt-BR")} → ${new Date(row.end ?? row.start!).toLocaleDateString("pt-BR")}`}
+                title={`${new Date(row.start!).toLocaleDateString("pt-BR")} – ${new Date(row.end ?? row.start!).toLocaleDateString("pt-BR")}`}
               />
             </div>
           </div>
@@ -1410,7 +1412,9 @@ function MapView(props: {
     <div className="map-grid" aria-label="Mapa de registros">
       {points.map(({ record, place }) => (
         <button key={record.id} type="button" className="map-pin" onClick={() => props.onOpen(record.id)}>
-          <strong>📍 {props.titleOf(record)}</strong>
+          <strong>
+            <Icon name="map-pin" size={14} /> {props.titleOf(record)}
+          </strong>
           <div className="small">{place!.name ?? `${place!.lat!.toFixed(3)}, ${place!.lng!.toFixed(3)}`}</div>
         </button>
       ))}
@@ -1767,7 +1771,7 @@ function RecordPeek(props: {
         <div className="record-peek-header">
           <strong>Registro</strong>
           <button type="button" className="icon-btn" onClick={props.onClose} aria-label="Fechar">
-            ✕
+            <Icon name="x" size={15} />
           </button>
         </div>
         <LoadingBlock />
@@ -1781,12 +1785,12 @@ function RecordPeek(props: {
           <strong>{titleProp ? values[titleProp.name] || "Sem título" : data.record.id.slice(-6)}</strong>
           {data.page ? (
             <Link to={`/app/page/${data.page.id}`} className="btn btn-sm btn-ghost">
-              📄 Abrir página
+              <Icon name="file-text" size={14} /> Abrir página
             </Link>
           ) : null}
         </div>
         <button type="button" className="icon-btn" onClick={props.onClose} aria-label="Fechar painel">
-          ✕
+          <Icon name="x" size={15} />
         </button>
       </div>
       <div className="record-peek-body">
@@ -1907,10 +1911,10 @@ function RecordPeek(props: {
                 }
               }}
             >
-              ⧉ Duplicar
+              <Icon name="copy" size={14} /> Duplicar
             </button>
             <button type="button" className="btn btn-sm btn-danger" onClick={() => props.onDelete(props.recordId)}>
-              🗑️ Excluir
+              <Icon name="trash" size={14} /> Excluir
             </button>
           </div>
         ) : null}
@@ -1933,7 +1937,7 @@ function RecordPeek(props: {
               }
             }}
           >
-            ＋ Sub-item
+            <Icon name="plus" size={14} /> Sub-item
           </button>
           <a
             className="btn btn-sm btn-ghost"

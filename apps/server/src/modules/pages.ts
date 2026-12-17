@@ -218,7 +218,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         title: z.string().max(300).default(""),
         parentType: z.enum(["workspace", "page", "database", "data_source"]).default("workspace"),
         parentId: z.string().nullable().optional(),
-        icon: z.string().max(16).nullable().optional(),
+        icon: z.string().max(32).nullable().optional(),
         cover: z.string().nullable().optional(),
         teamspaceId: z.string().nullable().optional(),
         layout: z.record(z.unknown()).optional(),
@@ -373,7 +373,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     const input = z
       .object({
         title: z.string().max(300).optional(),
-        icon: z.string().max(16).nullable().optional(),
+        icon: z.string().max(32).nullable().optional(),
         cover: z.string().nullable().optional(),
         layout: z.record(z.unknown()).optional(),
         isArchived: z.boolean().optional(),
@@ -1224,7 +1224,12 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       aggregateId: pageId,
       payload: { pageId, entryId },
     });
-    realtime.kickPage(pageId);
+    const removedEntry = removed.rows[0];
+    if (removedEntry.principal_kind === "user") {
+      realtime.kickPageUser(pageId, removedEntry.principal_id);
+    } else {
+      realtime.kickPage(pageId);
+    }
     return { ok: true };
   });
 

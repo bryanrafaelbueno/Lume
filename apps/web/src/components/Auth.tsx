@@ -2,6 +2,7 @@ import { type FormEvent, useState } from "react";
 import { ApiError, api, setCsrfToken } from "../api";
 import { useLocale } from "../i18n";
 import { navigate } from "../navigation";
+import { Icon } from "./Icon";
 import { Spinner, useToast } from "./ui";
 
 export interface CurrentUser {
@@ -87,7 +88,7 @@ export function AuthPage(props: {
       <section className="auth-hero" aria-label="Sobre o Lume Workspace">
         <div className="brand" style={{ color: "#fff" }}>
           <span className="brand-mark" style={{ background: "#fff", color: "#16379a" }}>
-            L
+            <Icon name="lume" size={17} />
           </span>
           <span style={{ fontSize: "1.2rem" }}>Lume Workspace</span>
         </div>
@@ -97,12 +98,24 @@ export function AuthPage(props: {
           assinaturas, sem billing, sem paywall.
         </p>
         <div className="auth-features">
-          <div className="auth-feature">📄 Editor de blocos completo</div>
-          <div className="auth-feature">🗂️ Databases e 10 tipos de view</div>
-          <div className="auth-feature">👥 Colaboração e comentários</div>
-          <div className="auth-feature">🤖 IA gratuita e ilimitada</div>
-          <div className="auth-feature">🔌 API, MCP, webhooks e CLI</div>
-          <div className="auth-feature">🔒 RLS e isolamento multi-tenant</div>
+          <div className="auth-feature">
+            <Icon name="file-text" size={15} /> Editor de blocos completo
+          </div>
+          <div className="auth-feature">
+            <Icon name="database" size={15} /> Databases e 10 tipos de view
+          </div>
+          <div className="auth-feature">
+            <Icon name="users" size={15} /> Colaboração e comentários
+          </div>
+          <div className="auth-feature">
+            <Icon name="bot" size={15} /> IA gratuita e ilimitada
+          </div>
+          <div className="auth-feature">
+            <Icon name="plug" size={15} /> API, MCP, webhooks e CLI
+          </div>
+          <div className="auth-feature">
+            <Icon name="lock" size={15} /> RLS e isolamento multi-tenant
+          </div>
         </div>
         <p className="small" style={{ color: "rgba(255,255,255,.75)" }}>
           Licença MIT · Edição open source

@@ -10,10 +10,10 @@ test.describe("VFY-TC-047/048/049/050/070 — Database, views e form view", () =
     await page.locator(".sidebar .page-tree-item", { hasText: "Projetos" }).click();
     await expect(page).toHaveURL(/\/app\/db\//);
     await expect(page.getByLabel("Nome do database")).toHaveValue("Projetos");
-    await expect(page.getByRole("tab", { name: /Tabela/ })).toBeVisible();
-    await expect(page.getByRole("tab", { name: /Board/ })).toBeVisible();
-    await expect(page.getByRole("tab", { name: /Calendário/ })).toBeVisible();
-    await expect(page.getByRole("tab", { name: /Gráfico/ })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Tabela", exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Board", exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Calendário", exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Gráfico", exact: true })).toBeVisible();
     await expect(page.getByRole("cell", { name: "Lançamento do site", exact: true })).toBeVisible();
 
     // Criar registro
@@ -36,7 +36,7 @@ test.describe("VFY-TC-047/048/049/050/070 — Database, views e form view", () =
     await expect(page.getByLabel("Orçamento de Projeto E2E")).toHaveValue("1500");
 
     // Board view e criação em grupo
-    await page.getByRole("tab", { name: /Board/ }).click();
+    await page.getByRole("tab", { name: "Board", exact: true }).click();
     const doneColumn = page.getByRole("region", { name: "Coluna Concluído" });
     await expect(doneColumn).toBeVisible();
     await doneColumn.getByRole("button", { name: /Adicionar/ }).click();
@@ -49,9 +49,9 @@ test.describe("VFY-TC-047/048/049/050/070 — Database, views e form view", () =
     await expect(doneColumn.getByText("Board E2E")).toBeVisible();
 
     // Calendário e gráfico
-    await page.getByRole("tab", { name: /Calendário/ }).click();
+    await page.getByRole("tab", { name: "Calendário", exact: true }).click();
     await expect(page.getByRole("grid", { name: "Calendário do database" })).toBeVisible();
-    await page.getByRole("tab", { name: /Gráfico/ }).click();
+    await page.getByRole("tab", { name: "Gráfico", exact: true }).click();
     await expect(page.getByRole("img", { name: /Gráfico de barras por Status/ })).toBeVisible();
 
     // Form view

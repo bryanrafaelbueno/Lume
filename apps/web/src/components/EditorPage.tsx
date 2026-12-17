@@ -4,6 +4,7 @@ import { api } from "../api";
 import { formatDate, useLocale } from "../i18n";
 import { Link, navigate } from "../navigation";
 import type { Block, PageSummary, RichTextSpan } from "../types";
+import { Icon, PageIcon, pageIconName, REACTION_EMOJIS, ReactionIcon } from "./Icon";
 import {
   Avatar,
   ConfirmDialog,
@@ -620,7 +621,7 @@ export function EditorPage(props: {
           }}
         >
           <span>
-            📡{" "}
+            <Icon name="wifi-off" size={15} />{" "}
             {online
               ? `${queue.length} alteração(ões) pendente(s) na fila offline.`
               : "Você está offline. As alterações serão enfileiradas localmente."}
@@ -637,7 +638,7 @@ export function EditorPage(props: {
       ) : null}
       {locked ? (
         <div className="banner" role="status">
-          🔒 {t("editor.locked")} — somente leitura. Peça a um owner para desbloquear.
+          <Icon name="lock" size={14} /> {t("editor.locked")} — somente leitura. Peça a um owner para desbloquear.
         </div>
       ) : null}
       {tocHeadings.length > 1 ? (
@@ -658,11 +659,15 @@ export function EditorPage(props: {
       ) : null}
       <div className="page-meta-row">
         <span>
-          {saveState === "saving"
-            ? t("editor.saving")
-            : saveState === "offline"
-              ? t("editor.offline")
-              : `✓ ${t("editor.saved")}`}
+          {saveState === "saving" ? (
+            t("editor.saving")
+          ) : saveState === "offline" ? (
+            t("editor.offline")
+          ) : (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+              <Icon name="check" size={12} /> {t("editor.saved")}
+            </span>
+          )}
         </span>
         {presence.filter((item) => item.userId !== props.userId).length > 0 ? (
           <div className="presence-stack" aria-label="Pessoas editando agora">
@@ -697,11 +702,14 @@ export function EditorPage(props: {
         aria-label="Alterar ícone da página"
         disabled={!canEdit}
         onClick={() => {
-          const next = window.prompt("Ícone (emoji ou texto curto)", detail.page.icon ?? "📄");
-          if (next !== null) void patchPage({ icon: next.slice(0, 8) });
+          const next = window.prompt(
+            "Nome do ícone (ex.: file-text, rocket, hand, lightbulb, star)",
+            pageIconName(detail.page.icon),
+          );
+          if (next?.trim()) void patchPage({ icon: next.trim().slice(0, 32) });
         }}
       >
-        {detail.page.icon || "📄"}
+        <PageIcon icon={detail.page.icon} size={44} />
       </button>
       <input
         className="page-title-input"
@@ -729,14 +737,15 @@ export function EditorPage(props: {
             }
           }}
         >
-          {detail.page.isFavorite ? "★ Favorito" : "☆ Favoritar"}
+          <Icon name={detail.page.isFavorite ? "star-filled" : "star"} size={14} />{" "}
+          {detail.page.isFavorite ? "Favorito" : "Favoritar"}
         </button>
         <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPanel("comments")}>
-          💬 {t("common.comments")}
+          <Icon name="message-circle" size={14} /> {t("common.comments")}
         </button>
         {detail.capabilities.canShare ? (
           <button type="button" className="btn btn-sm btn-primary" onClick={() => setPanel("share")}>
-            🔗 {t("common.share")}
+            <Icon name="link" size={14} /> {t("common.share")}
           </button>
         ) : null}
         <div className="editor-more">
@@ -748,7 +757,7 @@ export function EditorPage(props: {
             aria-expanded={moreOpen}
             onClick={() => setMoreOpen((open) => !open)}
           >
-            ⋯
+            <Icon name="more-horizontal" size={16} />
           </button>
           {moreOpen ? (
             <div className="editor-more-menu" role="menu" aria-label="Mais ações da página">
@@ -767,7 +776,8 @@ export function EditorPage(props: {
                   }
                 }}
               >
-                {detail.page.following ? "🔔 Seguindo" : "🔕 Seguir"}
+                <Icon name={detail.page.following ? "bell" : "bell-off"} size={14} />{" "}
+                {detail.page.following ? "Seguindo" : "Seguir"}
               </button>
               <button
                 type="button"
@@ -778,7 +788,7 @@ export function EditorPage(props: {
                   setPanel("backlinks");
                 }}
               >
-                🔗 Backlinks ({detail.backlinksCount})
+                <Icon name="link" size={14} /> Backlinks ({detail.backlinksCount})
               </button>
               <button
                 type="button"
@@ -789,7 +799,7 @@ export function EditorPage(props: {
                   setPanel("history");
                 }}
               >
-                🕘 {t("common.history")}
+                <Icon name="history" size={14} /> {t("common.history")}
               </button>
               <button
                 type="button"
@@ -800,7 +810,7 @@ export function EditorPage(props: {
                   setPanel("ai");
                 }}
               >
-                ✨ {t("common.ai")}
+                <Icon name="sparkles" size={14} /> {t("common.ai")}
               </button>
               {canEdit ? (
                 <div className="row">
@@ -844,7 +854,8 @@ export function EditorPage(props: {
                       }
                     }}
                   >
-                    {detail.page.isLocked ? "🔓 Desbloquear página" : "🔒 Bloquear página"}
+                    <Icon name={detail.page.isLocked ? "unlock" : "lock"} size={14} />{" "}
+                    {detail.page.isLocked ? "Desbloquear página" : "Bloquear página"}
                   </button>
                   <button
                     type="button"
@@ -856,7 +867,7 @@ export function EditorPage(props: {
                       if (url !== null) await patchPage({ cover: url || null });
                     }}
                   >
-                    🖼️ Alterar capa
+                    <Icon name="image" size={14} /> Alterar capa
                   </button>
                   <div className="row">
                     <span className="small">Exportar:</span>
@@ -888,7 +899,7 @@ export function EditorPage(props: {
                       }
                     }}
                   >
-                    🗑️ Excluir
+                    <Icon name="trash" size={14} /> Excluir
                   </button>
                 </>
               ) : null}
@@ -985,7 +996,7 @@ export function EditorPage(props: {
           style={{ marginTop: 8 }}
           onClick={() => void addBlock(flat[flat.length - 1]?.block.id ?? null)}
         >
-          ＋ Adicionar bloco
+          <Icon name="plus" size={14} /> Adicionar bloco
         </button>
       ) : null}
 
@@ -1206,7 +1217,7 @@ function EditorBlock(props: {
             disabled={!props.editable}
             onClick={() => props.onMove(-1)}
           >
-            ↑
+            <Icon name="arrow-up" size={13} />
           </button>
           <button
             type="button"
@@ -1216,7 +1227,7 @@ function EditorBlock(props: {
             disabled={!props.editable}
             onClick={() => props.onMove(1)}
           >
-            ↓
+            <Icon name="arrow-down" size={13} />
           </button>
           <button
             type="button"
@@ -1225,7 +1236,7 @@ function EditorBlock(props: {
             aria-expanded={props.menuOpen}
             onClick={props.onOpenMenu}
           >
-            ⋯
+            <Icon name="more-horizontal" size={15} />
           </button>
         </div>
         <div style={{ flex: 1, minWidth: 0, position: "relative" }}>
@@ -1251,7 +1262,9 @@ function EditorBlock(props: {
             <details open={!props.collapsed} onToggle={props.onToggleCollapse}>
               <summary>
                 <span className="block-toggle" style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-                  <span aria-hidden="true">{props.collapsed ? "▸" : "▾"}</span>
+                  <span aria-hidden="true">
+                    <Icon name={props.collapsed ? "chevron-right" : "chevron-down"} size={13} />
+                  </span>
                   <span
                     {...editableProps}
                     className={`block-editable ${className}`}
@@ -1263,7 +1276,9 @@ function EditorBlock(props: {
             </details>
           ) : block.type === "callout" ? (
             <div className="block-callout">
-              <span aria-hidden="true">💡</span>
+              <span aria-hidden="true">
+                <Icon name="lightbulb" size={16} />
+              </span>
               {editableNode}
             </div>
           ) : block.type === "quote" ? (
@@ -1327,11 +1342,11 @@ function EditorBlock(props: {
             </div>
           ) : block.type === "child_page" ? (
             <Link to={`/app/page/${String(block.content.pageId ?? "")}`} className="block-bookmark">
-              📄 {String(block.content.title ?? "Subpágina")}
+              <Icon name="file-text" size={15} /> {String(block.content.title ?? "Subpágina")}
             </Link>
           ) : block.type === "child_database" ? (
             <Link to={`/app/db/${String(block.content.databaseId ?? "")}`} className="block-bookmark">
-              ▦ {String(block.content.title ?? "Database")}
+              <Icon name="database" size={15} /> {String(block.content.title ?? "Database")}
             </Link>
           ) : block.type === "table_of_contents" ? (
             <div className="panel small">Sumário gerado a partir de títulos H1–H3 desta página.</div>
@@ -1394,7 +1409,7 @@ function EditorBlock(props: {
                 ))}
               <div style={{ borderTop: "1px solid var(--color-border-subtle)", margin: "4px 0" }} />
               <button type="button" className="menu-item" onClick={props.onDuplicate} disabled={!props.editable}>
-                ⧉ Duplicar bloco
+                <Icon name="copy" size={14} /> Duplicar bloco
               </button>
               <button
                 type="button"
@@ -1402,7 +1417,7 @@ function EditorBlock(props: {
                 onClick={props.onDelete}
                 disabled={!props.editable}
               >
-                🗑️ Excluir bloco
+                <Icon name="trash" size={14} /> Excluir bloco
               </button>
             </div>
           ) : null}
@@ -1463,7 +1478,7 @@ function MediaBlock(props: {
         />
         {props.editable ? (
           <label className="btn btn-sm" style={{ cursor: "pointer" }}>
-            ⬆️ Enviar arquivo
+            <Icon name="upload" size={14} /> Enviar arquivo
             <input
               type="file"
               className="sr-only"
@@ -1483,7 +1498,7 @@ function MediaBlock(props: {
       {["file", "pdf"].includes(props.block.type) ? (
         resolvedUrl ? (
           <a href={resolvedUrl} target="_blank" rel="noopener noreferrer">
-            📎 {String(props.block.content.caption || "Abrir arquivo")}
+            <Icon name="paperclip" size={14} /> {String(props.block.content.caption || "Abrir arquivo")}
           </a>
         ) : (
           <span className="small">Arquivo não enviado.</span>
@@ -1564,7 +1579,7 @@ function ButtonBlock(props: { block: Block; pageId: string; editable: boolean })
         }}
         disabled={!props.editable || actions.length === 0}
       >
-        ▶ Executar botão
+        <Icon name="play" size={14} /> Executar botão
       </button>
       <span className="small">
         {actions.length === 0
@@ -1671,15 +1686,16 @@ function CommentsPanel(props: { pageId: string; canComment: boolean; currentUser
                   key={emoji}
                   type="button"
                   className="chip"
+                  aria-label={`${emoji} ${users.length}`}
                   onClick={async () => {
                     await api.delete(`/api/comments/${comment.id}/reactions/${encodeURIComponent(emoji)}`);
                     await load();
                   }}
                 >
-                  {emoji} {users.length}
+                  <ReactionIcon emoji={emoji} size={13} /> {users.length}
                 </button>
               ))}
-              {["👍", "❤️", "🎉"].map((emoji) => (
+              {REACTION_EMOJIS.map((emoji) => (
                 <button
                   key={emoji}
                   type="button"
@@ -1690,7 +1706,7 @@ function CommentsPanel(props: { pageId: string; canComment: boolean; currentUser
                     await load();
                   }}
                 >
-                  {emoji}
+                  <ReactionIcon emoji={emoji} size={14} />
                 </button>
               ))}
               {props.canComment ? (
@@ -1811,18 +1827,23 @@ function HistoryPanel(props: { pageId: string; canRestore: boolean; onClose: () 
           </div>
           {diff.added.map((item, index) => (
             <div key={`a${index}`} style={{ color: "var(--color-success-fg)" }}>
-              + {item.text}
+              <Icon name="plus" size={12} /> {item.text}
             </div>
           ))}
           {diff.removed.map((item, index) => (
             <div key={`r${index}`} style={{ color: "var(--color-danger-fg)" }}>
-              − {item.text}
+              <Icon name="minus" size={12} /> {item.text}
             </div>
           ))}
           {diff.changed.map((item, index) => (
             <div key={`c${index}`}>
-              <span style={{ color: "var(--color-danger-fg)" }}>− {item.before}</span> →{" "}
-              <span style={{ color: "var(--color-success-fg)" }}>+ {item.after}</span>
+              <span style={{ color: "var(--color-danger-fg)" }}>
+                <Icon name="minus" size={12} /> {item.before}
+              </span>{" "}
+              <Icon name="arrow-right" size={12} />{" "}
+              <span style={{ color: "var(--color-success-fg)" }}>
+                <Icon name="plus" size={12} /> {item.after}
+              </span>
             </div>
           ))}
           {diff.added.length + diff.removed.length + diff.changed.length === 0 ? (
@@ -1902,7 +1923,7 @@ function BacklinksPanel(props: { pageId: string; onClose: () => void }) {
         {backlinks.map((link) => (
           <Link key={link.pageId} to={`/app/page/${link.pageId}`} className="panel" onClick={props.onClose}>
             <strong>
-              {link.icon || "📄"} {link.title}
+              <PageIcon icon={link.icon} size={15} /> {link.title}
             </strong>
             <p className="small">{link.snippet}</p>
           </Link>
@@ -2047,7 +2068,10 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
           {access.entries.map((entry) => (
             <div key={entry.id} className="item-row">
               <span className="chip">
-                {entry.principalKind === "user" ? "👤" : entry.principalKind === "group" ? "👥" : "🔌"}{" "}
+                <Icon
+                  name={entry.principalKind === "user" ? "user" : entry.principalKind === "group" ? "users" : "plug"}
+                  size={14}
+                />{" "}
                 {entry.name ?? entry.email ?? entry.principalId}
               </span>
               <span className="badge badge-muted">{entry.level}</span>
@@ -2260,7 +2284,13 @@ function AiPanel(props: {
           <option value="continue">Continuar escrevendo</option>
         </select>
         <button type="button" className="btn btn-primary" disabled={busy || !text.trim()} onClick={() => void run()}>
-          {busy ? <Spinner /> : "✨ Gerar"}
+          {busy ? (
+            <Spinner />
+          ) : (
+            <>
+              <Icon name="sparkles" size={14} /> Gerar
+            </>
+          )}
         </button>
       </div>
       <div className="field">

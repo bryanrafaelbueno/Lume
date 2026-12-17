@@ -1,4 +1,5 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { Icon } from "./Icon";
 
 export interface ToastMessage {
   id: number;
@@ -131,7 +132,7 @@ export function Modal(props: {
         <div className="modal-header">
           <h2 style={{ fontSize: "var(--text-xl)" }}>{props.title}</h2>
           <button type="button" className="icon-btn" aria-label="Fechar" onClick={props.onClose}>
-            ✕
+            <Icon name="x" size={15} />
           </button>
         </div>
         <div className="modal-body">{props.children}</div>

@@ -196,7 +196,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
         title: z.string().trim().min(1).max(140),
         description: z.string().max(1000).default(""),
         category: z.string().trim().min(1).max(60).default("geral"),
-        icon: z.string().max(8).default("📄"),
+        icon: z.string().max(32).default("file-text"),
         payload: z
           .object({
             blocks: z.array(z.record(z.unknown())).optional(),

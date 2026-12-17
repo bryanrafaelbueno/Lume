@@ -33,7 +33,7 @@ test.describe("VFY-TC-043/044/046/051/071 — Onboarding, workspace, editor, sla
     const titleInput = page.getByLabel("Título da página");
     await titleInput.fill("Página E2E");
     await titleInput.blur();
-    await expect(page.getByText("✓ Salvo")).toBeVisible();
+    await expect(page.getByText("Salvo", { exact: true })).toBeVisible();
 
     // Primeiro bloco e Enter cria novo bloco
     const firstBlock = page.locator(".block-editable").first();
@@ -54,7 +54,7 @@ test.describe("VFY-TC-043/044/046/051/071 — Onboarding, workspace, editor, sla
     await heading.click();
     await page.keyboard.type("Cabeçalho E2E");
     await page.locator(".page-title-input").click();
-    await expect(page.getByText("✓ Salvo")).toBeVisible();
+    await expect(page.getByText("Salvo", { exact: true })).toBeVisible();
     await page.waitForTimeout(700);
 
     // Persistência após reload e navegação pela sidebar

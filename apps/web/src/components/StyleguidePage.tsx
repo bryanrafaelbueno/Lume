@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Icon } from "./Icon";
 import { Modal } from "./ui";
 
 const SURFACES = ["canvas", "base", "raised", "sunken", "inverse", "sidebar", "topbar", "selected", "disabled"];
@@ -116,7 +117,7 @@ export function StyleguidePage() {
             <div className="menu" style={{ position: "relative", marginTop: 8, maxWidth: 240 }}>
               <div className="menu-label">Menu</div>
               <button type="button" className="menu-item" onClick={() => setMenuOpen(false)}>
-                ✓ Item selecionado
+                <Icon name="check" size={14} /> Item selecionado
               </button>
               <button type="button" className="menu-item">
                 Item padrão
@@ -156,7 +157,7 @@ export function StyleguidePage() {
               defaultValue="valor inválido"
             />
             <span id="sg-error-msg" className="small" style={{ color: "var(--color-danger-fg)" }}>
-              ⚠ Mensagem de erro explicativa
+              <Icon name="alert-triangle" size={13} /> Mensagem de erro explicativa
             </span>
           </div>
           <label className="checkbox-row">
@@ -171,13 +172,13 @@ export function StyleguidePage() {
         <div className="grid-3">
           <div className="empty-state">Empty state — nada por aqui ainda.</div>
           <div className="banner" style={{ margin: 0 }}>
-            ℹ️ Banner informativo
+            <Icon name="info" size={15} /> Banner informativo
           </div>
           <div className="banner banner-success" style={{ margin: 0 }}>
-            ✓ Banner de sucesso
+            <Icon name="check-circle" size={15} /> Banner de sucesso
           </div>
           <div className="banner banner-error" style={{ margin: 0 }}>
-            ⚠ Banner de erro
+            <Icon name="alert-triangle" size={15} /> Banner de erro
           </div>
           <div className="loading-block" style={{ padding: 0 }}>
             <span className="spinner" /> Loading / spinner

@@ -23,6 +23,7 @@ export interface RealtimeHubLike {
     cursor?: { blockId?: string; offset?: number };
   }>;
   kickPage(pageId: string): void;
+  kickPageUser(pageId: string, userId: string): void;
   kickWorkspaceMember(workspaceId: string, userId: string): void;
 }
 
@@ -75,6 +76,10 @@ export class RealtimeHub implements RealtimeHubLike {
       }
     >();
     for (const client of set) {
+      const existing = seen.get(client.userId);
+      // Mantém o cursor mais recente disponível quando o mesmo usuário tem
+      // múltiplas abas/clientes conectados ao mesmo tempo.
+      if (existing && !client.cursor) continue;
       seen.set(client.userId, {
         userId: client.userId,
         name: client.userName,
@@ -106,6 +111,14 @@ export class RealtimeHub implements RealtimeHubLike {
     if (!set) return;
     for (const client of set) {
       client.socket.close(4003, "permission_revoked");
+    }
+  }
+
+  kickPageUser(pageId: string, userId: string): void {
+    const set = this.pages.get(pageId);
+    if (!set) return;
+    for (const client of set) {
+      if (client.userId === userId) client.socket.close(4003, "permission_revoked");
     }
   }
 

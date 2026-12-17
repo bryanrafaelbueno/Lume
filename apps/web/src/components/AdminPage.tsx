@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { formatDate } from "../i18n";
+import { Icon } from "./Icon";
 import { EmptyState, ErrorBanner, errorMessage, LoadingBlock, useToast } from "./ui";
 
 const TABS = [
@@ -247,7 +248,7 @@ function AnalyticsTab(props: { workspaceId: string }) {
               <div style={{ flex: 1 }}>
                 <strong>{report.type}</strong>
                 <div className="small">
-                  {formatDate(report.periodStart)} → {formatDate(report.periodEnd)}
+                  {formatDate(report.periodStart)} <Icon name="arrow-right" size={13} /> {formatDate(report.periodEnd)}
                 </div>
               </div>
               <a className="btn btn-sm" href={report.downloadUrl} target="_blank" rel="noopener noreferrer">

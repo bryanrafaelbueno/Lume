@@ -41,3 +41,8 @@
 - Identidade própria Lume preservada (nome, marca, tokens próprios, licença MIT); nenhum ativo proprietário, logo ou texto do Notion foi copiado, apenas padrões de layout/interação.
 - Tema escuro agora é o padrão quando não há preferência salva; temas claro e alto contraste continuam disponíveis e testados.
 - Suíte Playwright/axe/baseline visual re-executada e atualizada (14/14), incluindo correção de alvo de toque da trilha de sumário (axe target-size).
+
+## Design — ícones SVG, tema escuro premium e plano Yjs (2026-12-17)
+- **Regra de projeto:** nenhum ícone de UI em caractere/emoji/seta unicode; catálogo SVG próprio em `apps/web/src/components/Icon.tsx` (`Icon`, `PageIcon`, `ReactionIcon`) e enforcement via `pnpm check:icons` no CI. Documentado em `docs/DESIGN_RULES.md`.
+- **Tema escuro premium:** canvas `#0d0e10`, sidebar `#121316`, caixas de digitação `#090a0b`, cartões `#141619`, acento azul suave `#7aa2ff`, bordas mais arredondadas (inputs 8–10px, cards 14px, modais 18px) e foco com anel suave.
+- **Plano do projeto:** `PLAN.md` criado com regras de design e backlog; Yjs (https://yjs.dev/ · https://github.com/yjs/yjs) registrado como próximo bloco planejado para colaboração CRDT (provider WebSocket, persistência no PostgreSQL, awareness, offline/reconexão e testes 25+ clientes).

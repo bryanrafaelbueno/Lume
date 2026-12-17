@@ -83,12 +83,13 @@ test.describe("VFY-TC-074/067/068/069/136 — Acessibilidade WCAG 2.2 AA (axe) e
     await openDemoApp(page);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/app/styleguide");
-    const animationDuration = await page
-      .locator(".spinner")
-      .first()
-      .evaluate((element) => getComputedStyle(element).animationDuration)
-      .catch(() => "0.01ms");
-    expect(parseFloat(animationDuration)).toBeLessThanOrEqual(0.02);
+    const loadingSpinner = page.locator(".loading-block .spinner").first();
+    await expect(loadingSpinner).toBeVisible();
+    const animationDuration = await loadingSpinner.evaluate((element) => getComputedStyle(element).animationDuration);
+    const durationMs = animationDuration.endsWith("ms")
+      ? parseFloat(animationDuration)
+      : parseFloat(animationDuration) * 1000;
+    expect(durationMs).toBeLessThanOrEqual(0.02);
     const buttons = await page.getByRole("button").all();
     let tooSmall = 0;
     for (const button of buttons.slice(0, 25)) {

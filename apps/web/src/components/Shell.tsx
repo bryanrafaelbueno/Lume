@@ -4,6 +4,7 @@ import { useLocale } from "../i18n";
 import { Link, navigate, useLocation } from "../navigation";
 import type { PageSummary, Workspace } from "../types";
 import type { CurrentUser } from "./Auth";
+import { Icon, PageIcon } from "./Icon";
 import { Avatar } from "./ui";
 
 export function Shell(props: {
@@ -142,7 +143,7 @@ export function Shell(props: {
               title={`${t("theme.label")}: ${props.theme}`}
               onClick={props.onCycleTheme}
             >
-              {props.theme === "dark" ? "☀️" : props.theme === "high" ? "◐" : "🌙"}
+              <Icon name={props.theme === "dark" ? "sun" : props.theme === "high" ? "contrast" : "moon"} size={16} />
             </button>
           </div>
           <button
@@ -152,7 +153,7 @@ export function Shell(props: {
             aria-expanded={workspaceMenu}
             onClick={() => setWorkspaceMenu((open) => !open)}
           >
-            <span aria-hidden="true">{props.workspace.icon || "✦"}</span>
+            <PageIcon icon={props.workspace.icon} size={14} />
             <span
               style={{
                 flex: 1,
@@ -164,7 +165,7 @@ export function Shell(props: {
             >
               {props.workspace.name}
             </span>
-            <span aria-hidden="true">▾</span>
+            <Icon name="chevron-down" size={13} />
           </button>
           {workspaceMenu ? (
             <div className="menu" style={{ top: 78, left: 12, right: 12 }} role="menu">
@@ -180,9 +181,13 @@ export function Shell(props: {
                     void props.onSwitchWorkspace(workspace);
                   }}
                 >
-                  <span>{workspace.icon || "✦"}</span>
+                  <PageIcon icon={workspace.icon} size={14} />
                   <span style={{ flex: 1 }}>{workspace.name}</span>
-                  {workspace.id === props.workspace.id ? <span aria-label="Atual">✓</span> : null}
+                  {workspace.id === props.workspace.id ? (
+                    <span aria-label="Atual">
+                      <Icon name="check" size={14} />
+                    </span>
+                  ) : null}
                 </button>
               ))}
               <div style={{ borderTop: "1px solid var(--color-border-subtle)", margin: "4px 0" }} />
@@ -216,14 +221,14 @@ export function Shell(props: {
             <kbd>Ctrl+K</kbd>
           </Link>
           <Link to="/app" className={`sidebar-link${location.pathname === "/app" ? " active" : ""}`}>
-            <span className="sidebar-icon" aria-hidden="true">
-              ⌂
+            <span className="sidebar-icon">
+              <Icon name="home" size={15} />
             </span>{" "}
             {t("nav.home")}
           </Link>
           <Link to="/app/inbox" className={`sidebar-link${isActive("/app/inbox") ? " active" : ""}`}>
-            <span className="sidebar-icon" aria-hidden="true">
-              ▤
+            <span className="sidebar-icon">
+              <Icon name="inbox" size={15} />
             </span>{" "}
             {t("nav.inbox")}
             {(props.workspace.unreadNotifications ?? 0) > 0 ? (
@@ -233,14 +238,14 @@ export function Shell(props: {
             ) : null}
           </Link>
           <Link to="/app/calendar" className={`sidebar-link${isActive("/app/calendar") ? " active" : ""}`}>
-            <span className="sidebar-icon" aria-hidden="true">
-              ▦
+            <span className="sidebar-icon">
+              <Icon name="calendar" size={15} />
             </span>{" "}
             {t("nav.calendar")}
           </Link>
           <Link to="/app/ai" className={`sidebar-link${isActive("/app/ai") ? " active" : ""}`}>
-            <span className="sidebar-icon" aria-hidden="true">
-              ✦
+            <span className="sidebar-icon">
+              <Icon name="sparkles" size={15} />
             </span>{" "}
             {t("nav.ai")}
           </Link>
@@ -255,7 +260,7 @@ export function Shell(props: {
               title={t("nav.newPage")}
               onClick={() => void createPage()}
             >
-              ＋
+              <Icon name="plus" size={14} />
             </button>
           </div>
           <div className="page-tree">
@@ -274,11 +279,11 @@ export function Shell(props: {
                   className={`page-tree-item depth-${Math.min(depth, 4)}${location.pathname === target ? " active" : ""}`}
                   title={page.title || "Sem título"}
                 >
-                  <span aria-hidden="true">{page.icon || "📄"}</span>
+                  <PageIcon icon={page.icon} size={15} />
                   <span className="tree-title">{page.title || "Sem título"}</span>
                   {page.isFavorite ? (
                     <span aria-hidden="true" style={{ marginLeft: "auto" }}>
-                      ★
+                      <Icon name="star-filled" size={13} />
                     </span>
                   ) : null}
                 </Link>
@@ -290,20 +295,20 @@ export function Shell(props: {
             <span>Produtividade</span>
           </div>
           <Link to="/app/templates" className={`sidebar-link${isActive("/app/templates") ? " active" : ""}`}>
-            <span className="sidebar-icon" aria-hidden="true">
-              🧩
+            <span className="sidebar-icon">
+              <Icon name="puzzle" size={15} />
             </span>{" "}
             {t("nav.templates")}
           </Link>
           <Link to="/app/automations" className={`sidebar-link${isActive("/app/automations") ? " active" : ""}`}>
-            <span className="sidebar-icon" aria-hidden="true">
-              ⚡
+            <span className="sidebar-icon">
+              <Icon name="zap" size={15} />
             </span>{" "}
             {t("nav.automations")}
           </Link>
           <Link to="/app/trash" className={`sidebar-link${isActive("/app/trash") ? " active" : ""}`}>
-            <span className="sidebar-icon" aria-hidden="true">
-              🗑️
+            <span className="sidebar-icon">
+              <Icon name="trash" size={15} />
             </span>{" "}
             {t("nav.trash")}
           </Link>
@@ -312,26 +317,26 @@ export function Shell(props: {
             <span>Administração</span>
           </div>
           <Link to="/app/settings" className={`sidebar-link${isActive("/app/settings") ? " active" : ""}`}>
-            <span className="sidebar-icon" aria-hidden="true">
-              ⚙️
+            <span className="sidebar-icon">
+              <Icon name="settings" size={15} />
             </span>{" "}
             {t("nav.settings")}
           </Link>
           <Link to="/app/admin" className={`sidebar-link${isActive("/app/admin") ? " active" : ""}`}>
-            <span className="sidebar-icon" aria-hidden="true">
-              🛡️
+            <span className="sidebar-icon">
+              <Icon name="shield" size={15} />
             </span>{" "}
             {t("nav.admin")}
           </Link>
           <Link to="/app/developers" className={`sidebar-link${isActive("/app/developers") ? " active" : ""}`}>
-            <span className="sidebar-icon" aria-hidden="true">
-              🧑‍💻
+            <span className="sidebar-icon">
+              <Icon name="code" size={15} />
             </span>{" "}
             {t("nav.developers")}
           </Link>
           <Link to="/app/styleguide" className={`sidebar-link${isActive("/app/styleguide") ? " active" : ""}`}>
-            <span className="sidebar-icon" aria-hidden="true">
-              🎨
+            <span className="sidebar-icon">
+              <Icon name="palette" size={15} />
             </span>{" "}
             Lume Styleguide
           </Link>
@@ -339,8 +344,8 @@ export function Shell(props: {
 
         <div className="sidebar-footer">
           <Link to="/app/settings" className="sidebar-link sidebar-footer-link">
-            <span className="sidebar-icon" aria-hidden="true">
-              ☰
+            <span className="sidebar-icon">
+              <Icon name="panel-left" size={14} />
             </span>{" "}
             Personalizar barra lateral
           </Link>
@@ -354,7 +359,7 @@ export function Shell(props: {
             >
               <Avatar name={props.user.name} color={props.user.avatarColor} />
               <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis" }}>{props.user.name}</span>
-              <span aria-hidden="true">⋯</span>
+              <Icon name="more-horizontal" size={15} />
             </button>
             {userMenu ? (
               <div className="menu" style={{ bottom: 42, left: 0, right: 0 }} role="menu">
@@ -387,7 +392,7 @@ export function Shell(props: {
                   ))}
                 </div>
                 <Link to="/app/settings" className="menu-item" role="menuitem" onClick={() => setUserMenu(false)}>
-                  ⚙️ {t("nav.settings")}
+                  <Icon name="settings" size={14} /> {t("nav.settings")}
                 </Link>
                 <button
                   type="button"
@@ -395,7 +400,7 @@ export function Shell(props: {
                   role="menuitem"
                   onClick={() => void props.onLogout()}
                 >
-                  ↪ {t("nav.logout")}
+                  <Icon name="log-out" size={14} /> {t("nav.logout")}
                 </button>
               </div>
             ) : null}
@@ -412,24 +417,24 @@ export function Shell(props: {
               aria-label="Abrir menu"
               onClick={() => setSidebarOpen(true)}
             >
-              ☰
+              <Icon name="menu" size={18} />
             </button>
             <span className="topbar-breadcrumb">
               {currentPage ? (
                 <>
-                  <span aria-hidden="true">{currentPage.icon || "📄"}</span>
+                  <PageIcon icon={currentPage.icon} size={15} />
                   <span className="topbar-page-title">{currentPage.title || "Sem título"}</span>
                 </>
               ) : (
                 <>
-                  <span className="sidebar-icon" aria-hidden="true">
-                    ⌂
+                  <span className="sidebar-icon">
+                    <Icon name="home" size={15} />
                   </span>
                   <span className="topbar-page-title">{props.workspace.name}</span>
                 </>
               )}
               <span className="topbar-badge">
-                🔒 Particular <span aria-hidden="true">▾</span>
+                <Icon name="lock" size={12} /> Particular <Icon name="chevron-down" size={12} />
               </span>
             </span>
           </div>
@@ -440,7 +445,7 @@ export function Shell(props: {
               onClick={() => navigate("/app/search")}
               aria-label={t("nav.search")}
             >
-              <span aria-hidden="true">🔍</span>
+              <Icon name="search" size={16} />
               <span>{t("common.search")}…</span>
             </button>
             <button
@@ -449,7 +454,7 @@ export function Shell(props: {
               aria-label={t("nav.newPage")}
               onClick={() => void createPage()}
             >
-              ＋ <span className="desktop-only">{t("nav.newPage")}</span>
+              <Icon name="plus" size={15} /> <span className="desktop-only">{t("nav.newPage")}</span>
             </button>
           </div>
         </header>
@@ -457,7 +462,7 @@ export function Shell(props: {
           {props.children}
         </main>
         <Link to="/app/styleguide" className="help-fab" aria-label="Ajuda e atalhos">
-          ?
+          <Icon name="help" size={17} />
         </Link>
       </div>
     </div>

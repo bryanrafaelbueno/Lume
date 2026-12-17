@@ -27,6 +27,8 @@ export interface AppConfig {
   s3SecretKey: string | null;
   s3Region: string;
   allowPrivateWebhooks: boolean;
+  loginRateLimit: number;
+  registerRateLimit: number;
 }
 
 export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
@@ -60,6 +62,8 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     s3SecretKey: process.env.LUME_S3_SECRET_KEY ?? null,
     s3Region: process.env.LUME_S3_REGION ?? "us-east-1",
     allowPrivateWebhooks: process.env.LUME_ALLOW_PRIVATE_WEBHOOKS === "1",
+    loginRateLimit: Number(process.env.LUME_LOGIN_RATE_LIMIT ?? 10),
+    registerRateLimit: Number(process.env.LUME_REGISTER_RATE_LIMIT ?? 20),
     ...overrides,
   };
 }

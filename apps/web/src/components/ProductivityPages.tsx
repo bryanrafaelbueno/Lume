@@ -3,6 +3,7 @@ import { api } from "../api";
 import { formatDate } from "../i18n";
 import { Link, navigate } from "../navigation";
 import type { PageSummary } from "../types";
+import { Icon, PageIcon } from "./Icon";
 import { EmptyState, ErrorBanner, errorMessage, LoadingBlock, Modal, useToast } from "./ui";
 
 function useLoad<T>(path: string): {
@@ -74,12 +75,13 @@ export function HomePage(props: { workspaceId: string; workspaceName: string; on
               }
             }}
           >
-            ＋ Nova página
+            <Icon name="plus" size={15} /> Nova página
           </button>
         </div>
       </div>
       <div className="banner">
-        🎉 Edição open source (MIT): todos os recursos estão liberados — sem billing, assinaturas ou créditos pagos.
+        <Icon name="sparkles" size={15} /> Edição open source (MIT): todos os recursos estão liberados — sem billing,
+        assinaturas ou créditos pagos.
       </div>
       <div className="grid-3" style={{ marginBottom: 20 }}>
         <div className="stat-card">
@@ -114,7 +116,7 @@ export function HomePage(props: { workspaceId: string; workspaceName: string; on
                   className="item-row"
                   style={{ textDecoration: "none", color: "inherit" }}
                 >
-                  <span>{page.icon || "📄"}</span>
+                  <PageIcon icon={page.icon} size={16} />
                   <span style={{ flex: 1 }}>{page.title || "Sem título"}</span>
                   <span className="small">{formatDate(page.updatedAt)}</span>
                 </Link>
@@ -139,7 +141,7 @@ export function HomePage(props: { workspaceId: string; workspaceName: string; on
                   className="item-row"
                   style={{ textDecoration: "none", color: "inherit" }}
                 >
-                  <span>▦</span>
+                  <Icon name="database" size={16} />
                   <span style={{ flex: 1 }}>{database.name}</span>
                   <span className="badge badge-muted">{database.accessLevel}</span>
                 </Link>
@@ -178,7 +180,7 @@ export function HomePage(props: { workspaceId: string; workspaceName: string; on
               <LoadingBlock />
             ) : favorites.data.favorites.length === 0 ? (
               <div style={{ padding: 16 }} className="muted">
-                Favorite páginas com ★ para acessá-las rapidamente.
+                Favorite páginas para acessá-las rapidamente.
               </div>
             ) : (
               favorites.data.favorites.map((page) => (
@@ -188,7 +190,7 @@ export function HomePage(props: { workspaceId: string; workspaceName: string; on
                   className="item-row"
                   style={{ textDecoration: "none", color: "inherit" }}
                 >
-                  <span>★</span>
+                  <Icon name="star-filled" size={15} />
                   <span>{page.title || "Sem título"}</span>
                 </Link>
               ))
@@ -275,7 +277,7 @@ export function SearchPage(props: { workspaceId: string }) {
         <div>
           <h1>Busca e Command Search</h1>
           <p className="page-subtitle">
-            Busque páginas, databases, registros e comentários acessíveis. Atalho: Ctrl/⌘ + K.
+            Busque páginas, databases, registros e comentários acessíveis. Atalho: Ctrl + K.
           </p>
         </div>
       </div>
@@ -342,7 +344,7 @@ export function SearchPage(props: { workspaceId: string }) {
                 }}
                 onClick={() => openCommand(command.path)}
               >
-                <span aria-hidden="true">⌘</span>
+                <Icon name="command" size={15} />
                 <span style={{ flex: 1 }}>{command.label}</span>
                 <span className="small">{command.hint}</span>
               </button>
@@ -355,7 +357,7 @@ export function SearchPage(props: { workspaceId: string }) {
         {results.length === 0 && !loading ? (
           <EmptyState
             title="Nenhum resultado"
-            hint="Tente outro termo ou ajuste os filtros. Se a busca parecer desatualizada, peça um reindex em Configurações → Workspace."
+            hint="Tente outro termo ou ajuste os filtros. Se a busca parecer desatualizada, peça um reindex em Configurações, aba Workspace."
           />
         ) : null}
         <div className="stack">
@@ -374,7 +376,17 @@ export function SearchPage(props: { workspaceId: string }) {
             >
               <div className="row-between">
                 <strong>
-                  {result.icon || (result.type === "database" ? "▦" : result.type === "comment" ? "💬" : "📄")}{" "}
+                  <PageIcon
+                    icon={
+                      result.icon ??
+                      (result.type === "database"
+                        ? "database"
+                        : result.type === "comment"
+                          ? "message-circle"
+                          : "file-text")
+                    }
+                    size={15}
+                  />{" "}
                   {result.title}
                 </strong>
                 <span className="badge badge-muted">{result.type}</span>
@@ -634,7 +646,7 @@ export function TrashPage(props: { workspaceId: string; onChanged: () => void })
         <div className="panel" style={{ padding: 0 }}>
           {trash.data.pages.map((page) => (
             <div key={page.id} className="item-row">
-              <span>{page.icon || "📄"}</span>
+              <PageIcon icon={page.icon} size={16} />
               <div style={{ flex: 1 }}>
                 <strong>{page.title || "Sem título"}</strong>
                 <div className="small">Excluída em {formatDate(page.trashedAt)}</div>
@@ -723,7 +735,7 @@ export function TemplatesPage(props: { workspaceId: string; onChanged: () => voi
         title,
         description,
         category: newCategory,
-        icon: "📄",
+        icon: "file-text",
         payload,
         isPublic: true,
         isPaid: false,
@@ -746,7 +758,7 @@ export function TemplatesPage(props: { workspaceId: string; onChanged: () => voi
           <p className="page-subtitle">Todos os templates são gratuitos na edição open source.</p>
         </div>
         <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
-          ＋ Publicar template
+          <Icon name="plus" size={15} /> Publicar template
         </button>
       </div>
       <div className="row" style={{ marginBottom: 16 }}>
@@ -776,7 +788,7 @@ export function TemplatesPage(props: { workspaceId: string; onChanged: () => voi
         <div className="grid-3">
           {filtered.map((template) => (
             <article key={template.id} className="card stack">
-              <div style={{ fontSize: 28 }}>{template.icon}</div>
+              <PageIcon icon={template.icon} size={28} />
               <div>
                 <strong>{template.title}</strong>
                 <div className="small">
@@ -952,11 +964,11 @@ export function AutomationsPage(props: { workspaceId: string }) {
         <div>
           <h1>Automações e botões</h1>
           <p className="page-subtitle">
-            Regras gatilho → ação com histórico de execuções e proteção contra loops. Sem cotas comerciais.
+            Regras de gatilho e ação com histórico de execuções e proteção contra loops. Sem cotas comerciais.
           </p>
         </div>
         <button type="button" className="btn btn-primary" onClick={() => setModal(true)}>
-          ＋ Nova automação
+          <Icon name="plus" size={15} /> Nova automação
         </button>
       </div>
       {automations.error ? <ErrorBanner message={automations.error} /> : null}
@@ -1015,7 +1027,7 @@ export function AutomationsPage(props: { workspaceId: string }) {
                       }
                     }}
                   >
-                    ▶ Executar
+                    <Icon name="play" size={13} /> Executar
                   </button>
                   <button
                     type="button"
@@ -1291,15 +1303,25 @@ export function CalendarPage(props: { workspaceId: string }) {
           </p>
         </div>
         <div className="row">
-          <button type="button" className="btn btn-sm" onClick={() => setCursor(new Date(year, month - 1, 1))}>
-            ←
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-label="Mês anterior"
+            onClick={() => setCursor(new Date(year, month - 1, 1))}
+          >
+            <Icon name="chevron-left" size={14} />
           </button>
           <strong>{cursor.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</strong>
-          <button type="button" className="btn btn-sm" onClick={() => setCursor(new Date(year, month + 1, 1))}>
-            →
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-label="Próximo mês"
+            onClick={() => setCursor(new Date(year, month + 1, 1))}
+          >
+            <Icon name="chevron-right" size={14} />
           </button>
           <button type="button" className="btn btn-primary btn-sm" onClick={() => setModal(true)}>
-            ＋ Evento
+            <Icon name="plus" size={14} /> Evento
           </button>
           <a
             className="btn btn-sm"
@@ -1348,7 +1370,7 @@ export function CalendarPage(props: { workspaceId: string }) {
       <p className="small" style={{ marginTop: 10 }}>
         Conexões de calendário:{" "}
         {(data.data?.connections ?? []).map((connection) => `${connection.name} (${connection.status})`).join(", ") ||
-          "nenhuma — conecte Google Calendar ou Microsoft 365 em Configurações → Integrações (modo sandbox sem credenciais)."}{" "}
+          "nenhuma — conecte Google Calendar ou Microsoft 365 em Configurações, aba Integrações (modo sandbox sem credenciais)."}{" "}
         Itens verdes vêm de databases; clique para detalhes.
       </p>
       {modal ? (
