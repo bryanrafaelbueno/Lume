@@ -171,6 +171,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
   const [newRecordOpen, setNewRecordOpen] = useState(false);
   const [propertyModal, setPropertyModal] = useState(false);
   const [viewModal, setViewModal] = useState(false);
+  const [viewSettingsOpen, setViewSettingsOpen] = useState(false);
   const [dangerRecord, setDangerRecord] = useState<string | null>(null);
   const [templates, setTemplates] = useState<Array<{ id: string; name: string }>>([]);
   const [selectedTemplate, setSelectedTemplate] = useState("");
@@ -477,6 +478,11 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
               </button>
             ))}
         </div>
+        {activeView ? (
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setViewSettingsOpen(true)}>
+            <Icon name="settings" size={14} /> View settings
+          </button>
+        ) : null}
         {capabilities.canEditContent && activeView ? (
           <button
             type="button"
@@ -809,6 +815,25 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
             setViewModal(false);
             await load();
             setActiveViewId(viewId);
+          }}
+        />
+      ) : null}
+      {viewSettingsOpen && activeView ? (
+        <ViewSettingsModal
+          view={activeView}
+          properties={properties}
+          canEditContent={capabilities.canEditContent}
+          canEditStructure={capabilities.canEditStructure}
+          canDelete={bundle.views.length > 1}
+          onClose={() => setViewSettingsOpen(false)}
+          onSaved={async () => {
+            setViewSettingsOpen(false);
+            await load();
+          }}
+          onDeleted={async () => {
+            setViewSettingsOpen(false);
+            setActiveViewId("");
+            await load();
           }}
         />
       ) : null}
@@ -2325,6 +2350,562 @@ function PropertyManager(props: {
           </div>
         </section>
       ) : null}
+    </Modal>
+  );
+}
+
+interface FilterRuleDraft {
+  property: string;
+  operator: string;
+  value: string;
+}
+
+function filterOperatorsFor(property?: PropertyDef): Array<[string, string]> {
+  const type = property?.type ?? "rich_text";
+  if (["number", "formula", "rollup"].includes(type)) {
+    return [
+      ["equals", "="],
+      ["does_not_equal", "!="],
+      ["greater_than", ">"],
+      ["greater_than_or_equal_to", ">="],
+      ["less_than", "<"],
+      ["less_than_or_equal_to", "<="],
+      ["is_empty", "is empty"],
+      ["is_not_empty", "is not empty"],
+    ];
+  }
+  if (type === "checkbox") {
+    return [
+      ["equals", "is"],
+      ["does_not_equal", "is not"],
+    ];
+  }
+  if (["date", "created_time", "last_edited_time"].includes(type)) {
+    return [
+      ["equals", "is"],
+      ["before", "before"],
+      ["after", "after"],
+      ["on_or_before", "on or before"],
+      ["on_or_after", "on or after"],
+      ["is_empty", "is empty"],
+      ["is_not_empty", "is not empty"],
+    ];
+  }
+  return [
+    ["contains", "contains"],
+    ["does_not_contain", "does not contain"],
+    ["equals", "is"],
+    ["does_not_equal", "is not"],
+    ["starts_with", "starts with"],
+    ["ends_with", "ends with"],
+    ["is_empty", "is empty"],
+    ["is_not_empty", "is not empty"],
+  ];
+}
+
+function readFilterDraft(filters: unknown): { logic: "and" | "or"; rules: FilterRuleDraft[] } {
+  if (!filters || typeof filters !== "object") return { logic: "and", rules: [] };
+  const node = filters as Record<string, unknown>;
+  let logic: "and" | "or" = "and";
+  let children: unknown[] = [];
+  if (Array.isArray(node.and)) children = node.and;
+  else if (Array.isArray(node.or)) {
+    logic = "or";
+    children = node.or;
+  } else if (!("not" in node)) children = [node];
+  const rules: FilterRuleDraft[] = [];
+  for (const child of children) {
+    if (!child || typeof child !== "object") continue;
+    const leaf = child as Record<string, unknown>;
+    if (typeof leaf.property !== "string") continue;
+    const entry = Object.entries(leaf).find(([key]) => key !== "property");
+    const [operator, value] = entry ?? ["contains", ""];
+    rules.push({
+      property: leaf.property,
+      operator,
+      value: typeof value === "boolean" ? String(value) : value === null || value === undefined ? "" : String(value),
+    });
+  }
+  return { logic, rules };
+}
+
+function buildFilterConfig(
+  rules: FilterRuleDraft[],
+  logic: "and" | "or",
+  properties: PropertyDef[],
+): Record<string, unknown> | null {
+  const leaves = rules
+    .filter((rule) => rule.property && rule.operator)
+    .map((rule) => {
+      const property = properties.find((item) => item.name === rule.property);
+      let value: unknown = rule.value;
+      if (rule.operator === "is_empty" || rule.operator === "is_not_empty") value = true;
+      else if (property?.type === "checkbox") value = rule.value === "true" || rule.value === "1";
+      else if (["number", "formula", "rollup"].includes(property?.type ?? "")) {
+        value = rule.value.trim() === "" ? null : Number(rule.value);
+      }
+      return { property: rule.property, [rule.operator]: value };
+    });
+  if (leaves.length === 0) return null;
+  if (leaves.length === 1) return leaves[0]!;
+  return logic === "and" ? { and: leaves } : { or: leaves };
+}
+
+function calculationOptions(type: string): Array<[string, string]> {
+  if (["number", "formula", "rollup"].includes(type)) {
+    return [
+      ["", "None"],
+      ["count", "Count"],
+      ["sum", "Sum"],
+      ["average", "Average"],
+      ["median", "Median"],
+      ["min", "Min"],
+      ["max", "Max"],
+      ["range", "Range"],
+    ];
+  }
+  if (type === "checkbox") {
+    return [
+      ["", "None"],
+      ["checked", "Checked"],
+      ["unchecked", "Unchecked"],
+      ["percent_checked", "Percent checked"],
+    ];
+  }
+  if (["date", "created_time", "last_edited_time"].includes(type)) {
+    return [
+      ["", "None"],
+      ["earliest_date", "Earliest date"],
+      ["latest_date", "Latest date"],
+      ["date_range", "Date range"],
+    ];
+  }
+  return [
+    ["", "None"],
+    ["count", "Count"],
+    ["empty", "Empty"],
+    ["not_empty", "Not empty"],
+    ["percent_empty", "Percent empty"],
+    ["percent_not_empty", "Percent not empty"],
+    ["unique", "Unique"],
+  ];
+}
+
+function ViewSettingsModal(props: {
+  view: ViewDef;
+  properties: PropertyDef[];
+  canEditContent: boolean;
+  canEditStructure: boolean;
+  canDelete: boolean;
+  onClose: () => void;
+  onSaved: () => void | Promise<void>;
+  onDeleted: () => void | Promise<void>;
+}) {
+  const { notify } = useToast();
+  const config = props.view.config ?? {};
+  const initialFilter = readFilterDraft(config.filters);
+  const [name, setName] = useState(props.view.name);
+  const [visible, setVisible] = useState<string[]>(() => {
+    const configured = config.visibleProperties;
+    if (Array.isArray(configured) && configured.length > 0) return configured.map(String);
+    return props.properties.map((property) => property.name);
+  });
+  const [filterLogic, setFilterLogic] = useState<"and" | "or">(initialFilter.logic);
+  const [filterRules, setFilterRules] = useState<FilterRuleDraft[]>(initialFilter.rules);
+  const [sorts, setSorts] = useState<Array<{ property: string; direction: "ascending" | "descending" }>>(() => {
+    const configured = config.sorts;
+    if (!Array.isArray(configured)) return [];
+    return configured
+      .filter((sort): sort is { property: string; direction: "ascending" | "descending" } => {
+        if (!sort || typeof sort !== "object") return false;
+        const item = sort as Record<string, unknown>;
+        return typeof item.property === "string" && (item.direction === "ascending" || item.direction === "descending");
+      })
+      .map((sort) => ({ property: sort.property, direction: sort.direction }));
+  });
+  const [calculations, setCalculations] = useState<Record<string, string>>(() => {
+    const configured = config.calculations;
+    if (!configured || typeof configured !== "object") return {};
+    const entries = Object.entries(configured as Record<string, unknown>)
+      .filter(([, value]) => typeof value === "string" && value !== "")
+      .map(([key, value]) => [key, String(value)]);
+    return Object.fromEntries(entries);
+  });
+  const [boardGroup, setBoardGroup] = useState(() => {
+    const configured = config.boardGroupProperty ?? config.groupBy;
+    if (typeof configured === "string") return configured;
+    return props.properties.find((property) => property.type === "select" || property.type === "status")?.name ?? "";
+  });
+  const [saving, setSaving] = useState(false);
+  const boardGroupProperties = props.properties.filter(
+    (property) => property.type === "select" || property.type === "status",
+  );
+
+  async function save() {
+    if (saving || !props.canEditContent) return;
+    setSaving(true);
+    try {
+      const nextConfig: Record<string, unknown> = {
+        visibleProperties: visible.length > 0 ? visible : props.properties.map((property) => property.name),
+        filters: buildFilterConfig(filterRules, filterLogic, props.properties),
+        sorts: sorts
+          .filter((sort) => sort.property)
+          .map((sort) => ({ property: sort.property, direction: sort.direction })),
+        calculations: Object.fromEntries(Object.entries(calculations).filter(([, value]) => value !== "")),
+      };
+      if (props.view.type === "board" && props.canEditStructure && boardGroup) {
+        nextConfig.boardGroupProperty = boardGroup;
+      }
+      await api.patch(`/api/views/${props.view.id}`, { name: name.trim() || props.view.name, config: nextConfig });
+      notify("View updated.");
+      await props.onSaved();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removeView() {
+    if (saving || !props.canDelete || !props.canEditStructure) return;
+    if (!window.confirm(`Delete view "${props.view.name}"?`)) return;
+    setSaving(true);
+    try {
+      await api.delete(`/api/views/${props.view.id}`);
+      notify("View deleted.");
+      await props.onDeleted();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={`View settings - ${props.view.name}`}
+      onClose={props.onClose}
+      wide
+      footer={
+        <>
+          {props.canEditStructure && props.canDelete ? (
+            <button
+              type="button"
+              className="btn btn-danger"
+              style={{ marginRight: "auto" }}
+              disabled={saving}
+              onClick={() => void removeView()}
+            >
+              Delete view
+            </button>
+          ) : null}
+          <button type="button" className="btn" onClick={props.onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={saving || !props.canEditContent}
+            onClick={() => void save()}
+          >
+            Save view
+          </button>
+        </>
+      }
+    >
+      <div className="stack">
+        <div className="field">
+          <label className="label" htmlFor="view-settings-name">
+            View name
+          </label>
+          <input
+            id="view-settings-name"
+            className="input"
+            aria-label="View settings name"
+            value={name}
+            disabled={!props.canEditContent}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </div>
+
+        <section>
+          <h3 style={{ fontSize: "var(--text-md)", marginBottom: 6 }}>Visible properties</h3>
+          <div className="row" style={{ gap: 10 }}>
+            {props.properties.map((property) => (
+              <label key={property.id} className="checkbox-row">
+                <input
+                  type="checkbox"
+                  aria-label={`Show ${property.name}`}
+                  checked={visible.includes(property.name)}
+                  disabled={!props.canEditContent}
+                  onChange={(event) =>
+                    setVisible((current) =>
+                      event.target.checked
+                        ? [...new Set([...current, property.name])]
+                        : current.filter((item) => item !== property.name),
+                    )
+                  }
+                />
+                {property.name}
+              </label>
+            ))}
+          </div>
+        </section>
+
+        <section>
+          <div className="row-between" style={{ marginBottom: 6 }}>
+            <h3 style={{ fontSize: "var(--text-md)" }}>Filters</h3>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={!props.canEditContent}
+              onClick={() => {
+                const first = props.properties[0];
+                if (!first) return;
+                const operator = filterOperatorsFor(first)[0]?.[0] ?? "contains";
+                setFilterRules((current) => [...current, { property: first.name, operator, value: "" }]);
+              }}
+            >
+              <Icon name="plus" size={13} /> Add filter
+            </button>
+          </div>
+          {filterRules.length > 1 ? (
+            <div className="field" style={{ marginBottom: 8 }}>
+              <label className="label" htmlFor="view-filter-logic">
+                Match
+              </label>
+              <select
+                id="view-filter-logic"
+                className="select"
+                style={{ width: "auto" }}
+                value={filterLogic}
+                disabled={!props.canEditContent}
+                onChange={(event) => setFilterLogic(event.target.value as "and" | "or")}
+              >
+                <option value="and">All filters (AND)</option>
+                <option value="or">Any filter (OR)</option>
+              </select>
+            </div>
+          ) : null}
+          {filterRules.length === 0 ? <p className="small muted">No saved filters for this view.</p> : null}
+          <div className="stack" style={{ gap: 6 }}>
+            {filterRules.map((rule, index) => {
+              const property = props.properties.find((item) => item.name === rule.property);
+              const operators = filterOperatorsFor(property);
+              const isCheckbox = property?.type === "checkbox";
+              const needsNoValue = rule.operator === "is_empty" || rule.operator === "is_not_empty";
+              return (
+                <div key={index} className="row" style={{ gap: 6 }}>
+                  <select
+                    className="select input-sm"
+                    style={{ width: "auto" }}
+                    aria-label={`Filter property ${index + 1}`}
+                    value={rule.property}
+                    disabled={!props.canEditContent}
+                    onChange={(event) =>
+                      setFilterRules((current) =>
+                        current.map((item, itemIndex) =>
+                          itemIndex === index ? { ...item, property: event.target.value } : item,
+                        ),
+                      )
+                    }
+                  >
+                    {props.properties.map((item) => (
+                      <option key={item.id} value={item.name}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    className="select input-sm"
+                    style={{ width: "auto" }}
+                    aria-label={`Filter operator ${index + 1}`}
+                    value={rule.operator}
+                    disabled={!props.canEditContent}
+                    onChange={(event) =>
+                      setFilterRules((current) =>
+                        current.map((item, itemIndex) =>
+                          itemIndex === index ? { ...item, operator: event.target.value } : item,
+                        ),
+                      )
+                    }
+                  >
+                    {operators.map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  {needsNoValue ? null : isCheckbox ? (
+                    <select
+                      className="select input-sm"
+                      style={{ width: "auto" }}
+                      aria-label={`Filter value ${index + 1}`}
+                      value={rule.value === "true" ? "true" : "false"}
+                      disabled={!props.canEditContent}
+                      onChange={(event) =>
+                        setFilterRules((current) =>
+                          current.map((item, itemIndex) =>
+                            itemIndex === index ? { ...item, value: event.target.value } : item,
+                          ),
+                        )
+                      }
+                    >
+                      <option value="true">Checked</option>
+                      <option value="false">Unchecked</option>
+                    </select>
+                  ) : (
+                    <input
+                      className="input input-sm"
+                      style={{ flex: 1, minWidth: 120 }}
+                      aria-label={`Filter value ${index + 1}`}
+                      placeholder="Value"
+                      value={rule.value}
+                      disabled={!props.canEditContent}
+                      onChange={(event) =>
+                        setFilterRules((current) =>
+                          current.map((item, itemIndex) =>
+                            itemIndex === index ? { ...item, value: event.target.value } : item,
+                          ),
+                        )
+                      }
+                    />
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    aria-label={`Remove filter ${index + 1}`}
+                    disabled={!props.canEditContent}
+                    onClick={() => setFilterRules((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+                  >
+                    Remove
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        <section>
+          <div className="row-between" style={{ marginBottom: 6 }}>
+            <h3 style={{ fontSize: "var(--text-md)" }}>Sorts</h3>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={!props.canEditContent}
+              onClick={() => {
+                const first = props.properties[0];
+                if (!first) return;
+                setSorts((current) => [...current, { property: first.name, direction: "ascending" }]);
+              }}
+            >
+              <Icon name="plus" size={13} /> Add sort
+            </button>
+          </div>
+          {sorts.length === 0 ? <p className="small muted">No saved sorts for this view.</p> : null}
+          <div className="stack" style={{ gap: 6 }}>
+            {sorts.map((sort, index) => (
+              <div key={index} className="row" style={{ gap: 6 }}>
+                <select
+                  className="select input-sm"
+                  style={{ width: "auto" }}
+                  aria-label={`Sort property ${index + 1}`}
+                  value={sort.property}
+                  disabled={!props.canEditContent}
+                  onChange={(event) =>
+                    setSorts((current) =>
+                      current.map((item, itemIndex) =>
+                        itemIndex === index ? { ...item, property: event.target.value } : item,
+                      ),
+                    )
+                  }
+                >
+                  {props.properties.map((item) => (
+                    <option key={item.id} value={item.name}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className="select input-sm"
+                  style={{ width: "auto" }}
+                  aria-label={`Sort direction ${index + 1}`}
+                  value={sort.direction}
+                  disabled={!props.canEditContent}
+                  onChange={(event) =>
+                    setSorts((current) =>
+                      current.map((item, itemIndex) =>
+                        itemIndex === index
+                          ? { ...item, direction: event.target.value as "ascending" | "descending" }
+                          : item,
+                      ),
+                    )
+                  }
+                >
+                  <option value="ascending">Ascending</option>
+                  <option value="descending">Descending</option>
+                </select>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  aria-label={`Remove sort ${index + 1}`}
+                  disabled={!props.canEditContent}
+                  onClick={() => setSorts((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {props.view.type === "board" && props.canEditStructure ? (
+          <div className="field">
+            <label className="label" htmlFor="view-board-group">
+              Board group property
+            </label>
+            <select
+              id="view-board-group"
+              className="select"
+              value={boardGroup}
+              onChange={(event) => setBoardGroup(event.target.value)}
+            >
+              {boardGroupProperties.map((property) => (
+                <option key={property.id} value={property.name}>
+                  {property.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
+
+        <section>
+          <h3 style={{ fontSize: "var(--text-md)", marginBottom: 6 }}>Column calculations</h3>
+          <div className="stack" style={{ gap: 6 }}>
+            {props.properties.map((property) => (
+              <div key={property.id} className="row" style={{ gap: 8 }}>
+                <span style={{ minWidth: 120 }}>{property.name}</span>
+                <select
+                  className="select input-sm"
+                  style={{ width: "auto" }}
+                  aria-label={`Calculation for ${property.name}`}
+                  value={calculations[property.name] ?? ""}
+                  disabled={!props.canEditContent}
+                  onChange={(event) =>
+                    setCalculations((current) => ({ ...current, [property.name]: event.target.value }))
+                  }
+                >
+                  {calculationOptions(property.type).map(([value, label]) => (
+                    <option key={value || "none"} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
     </Modal>
   );
 }

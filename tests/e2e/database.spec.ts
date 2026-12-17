@@ -55,7 +55,7 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
     await expect(page.getByRole("img", { name: /Bar chart by Status/ })).toBeVisible();
 
     // Form view
-    await page.getByRole("button", { name: /View/ }).click();
+    await page.getByRole("button", { name: "View", exact: true }).click();
     const viewDialog = page.getByRole("dialog", { name: "New view" });
     await viewDialog.locator("#view-name").fill("Form E2E");
     await viewDialog.locator("#view-type").selectOption("form");
@@ -70,5 +70,61 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
     await formPage.getByRole("button", { name: "Submit" }).click();
     await expect(formPage.getByText("Response recorded.")).toBeVisible();
     await formPage.close();
+  });
+
+  test("database view settings: saved filters, sorts, hidden properties, calculations and delete view", async ({
+    page,
+  }) => {
+    await openDemoApp(page);
+    await page.locator(".sidebar .page-tree-item", { hasText: "Projects" }).click();
+    await expect(page).toHaveURL(/\/app\/db\//);
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    const creator = page.getByRole("dialog", { name: "New view" });
+    await creator.locator("#view-name").fill("Settings E2E");
+    await creator.locator("#view-type").selectOption("table");
+    await creator.getByRole("button", { name: "Create view" }).click();
+    await expect(creator).toBeHidden();
+    const tab = page.getByRole("tab", { name: /Settings E2E/ });
+    await expect(tab).toBeVisible();
+    await tab.click();
+
+    await page.getByRole("button", { name: "View settings" }).click();
+    const settings = page.getByRole("dialog", { name: /View settings - Settings E2E/ });
+    await expect(settings).toBeVisible();
+    await settings.getByLabel("View settings name").fill("Roadmap E2E");
+    await settings.getByLabel("Show Owner").uncheck();
+
+    await settings.getByRole("button", { name: "Add filter" }).click();
+    await settings.getByLabel("Filter property 1").selectOption("Status");
+    await settings.getByLabel("Filter operator 1").selectOption("contains");
+    await settings.getByLabel("Filter value 1").fill("Done");
+
+    await settings.getByRole("button", { name: "Add sort" }).click();
+    await settings.getByLabel("Sort property 1").selectOption("Budget");
+    await settings.getByLabel("Sort direction 1").selectOption("descending");
+    await settings.getByLabel("Calculation for Budget").selectOption("sum");
+
+    await settings.getByRole("button", { name: "Save view" }).click();
+    await expect(settings).toBeHidden();
+    const renamedTab = page.getByRole("tab", { name: /Roadmap E2E/ });
+    await expect(renamedTab).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator("table.data-table thead")).not.toContainText("Owner");
+    await expect(page.getByLabel("Name of Client onboarding")).toBeVisible();
+    await expect(page.getByLabel("Name of Website launch")).toHaveCount(0);
+    await expect(page.locator("table.data-table tfoot")).toContainText("Budget: 5000");
+
+    await page.reload();
+    await page.getByRole("tab", { name: /Roadmap E2E/ }).click();
+    await expect(page.getByLabel("Name of Client onboarding")).toBeVisible();
+    await expect(page.getByLabel("Name of Website launch")).toHaveCount(0);
+
+    await page.getByRole("button", { name: "View settings" }).click();
+    const savedSettings = page.getByRole("dialog", { name: /View settings - Roadmap E2E/ });
+    await expect(savedSettings.getByLabel("Filter property 1")).toHaveValue("Status");
+    await expect(savedSettings.getByLabel("Filter value 1")).toHaveValue("Done");
+    page.once("dialog", (dialog) => void dialog.accept());
+    await savedSettings.getByRole("button", { name: "Delete view" }).click();
+    await expect(savedSettings).toBeHidden();
+    await expect(page.getByRole("tab", { name: /Roadmap E2E/ })).toHaveCount(0);
   });
 });

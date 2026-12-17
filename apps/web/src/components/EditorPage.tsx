@@ -976,6 +976,7 @@ export function EditorPage(props: {
         const result = await api.post<{ block: Block }>(`/api/blocks/${current.id}/turn-into`, {
           type: command.blockType,
         });
+        blockVersionsRef.current.set(current.id, result.block.version);
         setDetail((detailState) =>
           detailState
             ? { ...detailState, blocks: replaceBlockInTree(detailState.blocks, current.id, () => result.block) }
@@ -1561,6 +1562,29 @@ export function EditorPage(props: {
               >
                 <Icon name="sparkles" size={14} /> {t("common.ai")}
               </button>
+              {canEdit ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  role="menuitem"
+                  onClick={async () => {
+                    setMoreOpen(false);
+                    try {
+                      const result = await api.post<{ page: { id: string } }>(
+                        `/api/pages/${props.pageId}/duplicate`,
+                        {},
+                      );
+                      props.onPagesChanged();
+                      notify("Page duplicated.");
+                      navigate(`/app/page/${result.page.id}`);
+                    } catch (caught) {
+                      notify(errorMessage(caught), "error");
+                    }
+                  }}
+                >
+                  <Icon name="copy" size={14} /> Duplicate page
+                </button>
+              ) : null}
               {canEdit ? (
                 <div className="row">
                   <select
@@ -2659,32 +2683,81 @@ function SimpleTable(props: {
         ["", ""],
         ["", ""],
       ];
+  const columnCount = Math.max(1, ...rows.map((row) => row.length));
+  function normalize(next: string[][]): string[][] {
+    return next.map((row) => Array.from({ length: columnCount }, (_, index) => row[index] ?? ""));
+  }
   function setCell(rowIndex: number, colIndex: number, value: string) {
-    const next = rows.map((row, r) => (r === rowIndex ? row.map((cell, c) => (c === colIndex ? value : cell)) : row));
+    const current = normalize(rows);
+    const next = current.map((row, r) =>
+      r === rowIndex ? row.map((cell, c) => (c === colIndex ? value : cell)) : row,
+    );
     props.onUpdate({ content: { rows: next } });
   }
+  function addRow() {
+    const current = normalize(rows);
+    props.onUpdate({ content: { rows: [...current, Array.from({ length: columnCount }, () => "")] } });
+  }
+  function addColumn() {
+    const current = normalize(rows);
+    props.onUpdate({ content: { rows: current.map((row) => [...row, ""]) } });
+  }
+  function removeLastRow() {
+    if (rows.length <= 1) return;
+    props.onUpdate({ content: { rows: normalize(rows).slice(0, -1) } });
+  }
+  function removeLastColumn() {
+    if (columnCount <= 1) return;
+    props.onUpdate({ content: { rows: rows.map((row) => row.slice(0, -1)) } });
+  }
+  const normalized = normalize(rows);
   return (
-    <table className="block-table">
-      <tbody>
-        {rows.map((row, rowIndex) => (
-          <tr key={rowIndex}>
-            {row.map((cell, colIndex) => (
-              <td key={colIndex}>
-                <input
-                  className="cell-input"
-                  aria-label={`Cell ${rowIndex + 1},${colIndex + 1}`}
-                  defaultValue={cell}
-                  disabled={!props.editable}
-                  onBlur={(event) => {
-                    if (event.target.value !== cell) setCell(rowIndex, colIndex, event.target.value);
-                  }}
-                />
-              </td>
+    <div className="simple-table-block">
+      <div className="table-scroll">
+        <table className="block-table">
+          <tbody>
+            {normalized.map((row, rowIndex) => (
+              <tr key={rowIndex}>
+                {row.map((cell, colIndex) => (
+                  <td key={colIndex}>
+                    <input
+                      className="cell-input"
+                      aria-label={`Cell ${rowIndex + 1},${colIndex + 1}`}
+                      defaultValue={cell}
+                      key={`${rowIndex}:${colIndex}:${cell}`}
+                      disabled={!props.editable}
+                      onBlur={(event) => {
+                        if (event.target.value !== cell) setCell(rowIndex, colIndex, event.target.value);
+                      }}
+                    />
+                  </td>
+                ))}
+              </tr>
             ))}
-          </tr>
-        ))}
-      </tbody>
-    </table>
+          </tbody>
+        </table>
+      </div>
+      {props.editable ? (
+        <div className="row" style={{ marginTop: 6, gap: 6 }}>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={addRow}>
+            <Icon name="plus" size={13} /> Row
+          </button>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={addColumn}>
+            <Icon name="plus" size={13} /> Column
+          </button>
+          {normalized.length > 1 ? (
+            <button type="button" className="btn btn-sm btn-ghost" onClick={removeLastRow}>
+              <Icon name="minus" size={13} /> Last row
+            </button>
+          ) : null}
+          {columnCount > 1 ? (
+            <button type="button" className="btn btn-sm btn-ghost" onClick={removeLastColumn}>
+              <Icon name="minus" size={13} /> Last column
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
   );
 }
 

@@ -18,7 +18,7 @@
 **Lume** is a web workspace built to be an open source alternative to Notion. It brings together in one place:
 
 - **Pages and documents** with a simple visual editor for headings, lists, tasks, tables, images and code.
-- **Databases and views** with table, kanban board, calendar, list, gallery, timeline, chart, map, dashboard and form views.
+- **Databases and views** with table, kanban board, calendar, list, gallery, timeline, chart, map, dashboard and form views, inline tables inside pages, formulas, relations, rollups, saved filters, sorts, grouping, calculations and per-view visible properties.
 - **Projects and tasks** with due dates, assignees, custom properties and progress tracking.
 - **Real-time collaboration** with other people, comments, mentions, presence, CRDT sync with Yjs, offline editing and live collaborative editing on public links.
 - **Integrated email (Lume Mail)** to read, write, organize folders and search messages inside the workspace.
@@ -74,7 +74,8 @@ The `pnpm db:seed` command prints the generated user and password in the termina
 
 ### Everyday use
 
-- Create pages and subpages for notes, documentation, study and planning.
+- Create pages, subpages and inline databases for notes, documentation, tables with formulas, study and planning.
+- Customize database views with saved filters, sorts, hidden properties, column calculations and rename or delete views.
 - Build task lists with checkboxes, due dates and assignees.
 - Organize projects in tables, kanban boards, calendars, timelines, charts, maps, dashboards and forms.
 - Create forms to collect responses from other people.

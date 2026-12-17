@@ -462,4 +462,126 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       }
     }
   });
+
+  test("simple table controls, page duplicate, comments and version restore", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
+    const workspaceId = ws.workspaces[0]!.id;
+    const created = await apiPost<{ page: { id: string } }>(
+      page.request,
+      `/api/workspaces/${workspaceId}/pages`,
+      { title: "Interactions E2E", text: "First line" },
+      session.csrfToken,
+    );
+    const pageId = created.page.id;
+    let duplicateId: string | null = null;
+    let backlinkId: string | null = null;
+    try {
+      await page.goto(`/app/page/${pageId}`);
+      await expect(page.getByLabel("Page title")).toHaveValue("Interactions E2E");
+      const first = page.locator(".block-editable").first();
+      await first.click();
+      await page.keyboard.press("Enter");
+      await expect(page.locator(".block-editable")).toHaveCount(2);
+      await expect(page.locator(".block-editable").nth(1)).toBeFocused();
+      await page.keyboard.type("/");
+      const filter = page.getByLabel("Filter commands");
+      await expect(filter).toBeVisible();
+      await filter.fill("Simple table");
+      await filter.press("Enter");
+      await expect(page.locator(".simple-table-block")).toBeVisible();
+      await expect(page.getByLabel("Cell 1,1")).toBeVisible();
+      await page.getByRole("button", { name: "Row", exact: true }).click();
+      await expect(page.getByLabel("Cell 3,2")).toBeVisible();
+      await page.getByRole("button", { name: "Column", exact: true }).click();
+      await expect(page.getByLabel("Cell 3,3")).toBeVisible();
+      await page.getByLabel("Cell 1,1").fill("Header");
+      await page.getByLabel("Cell 1,1").blur();
+      await page.getByRole("button", { name: "Last row", exact: true }).click();
+      await expect(page.getByLabel("Cell 3,3")).toHaveCount(0);
+      await page.getByRole("button", { name: "Last column", exact: true }).click();
+      await expect(page.getByLabel("Cell 1,3")).toHaveCount(0);
+      await page.waitForTimeout(400);
+
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Duplicate page" }).click();
+      await expect(page.getByText("Page duplicated.")).toBeVisible();
+      await expect(page).not.toHaveURL(new RegExp(`${pageId}$`));
+      duplicateId = page.url().split("/").pop() ?? null;
+      await expect(page.getByLabel("Page title")).toHaveValue("Interactions E2E (copy)");
+      await expect(page.getByLabel("Cell 1,1")).toHaveValue("Header");
+      await expect(page.locator(".block-editable").first()).toContainText("First line");
+
+      await page.goto(`/app/page/${pageId}`);
+      await expect(page.getByLabel("Page title")).toHaveValue("Interactions E2E");
+      await page.getByRole("button", { name: "Comments" }).click();
+      const comments = page.getByRole("dialog", { name: "Comments" });
+      await expect(comments).toBeVisible();
+      await comments.getByLabel("New comment").fill("Looks good");
+      await comments.getByRole("button", { name: "Comment", exact: true }).click();
+      await expect(comments.getByText("Looks good")).toBeVisible();
+      await comments
+        .getByRole("button", { name: /React with/ })
+        .first()
+        .click();
+      await expect(comments.locator(".comment-actions .chip")).toHaveCount(1);
+      await comments.getByRole("button", { name: "Resolve" }).click();
+      await expect(comments.getByText("Looks good")).toHaveCount(0);
+      await comments.getByLabel("Show resolved").check();
+      await expect(comments.getByText("Looks good")).toBeVisible();
+      await expect(comments.getByText("Resolved", { exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(comments).toBeHidden();
+
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "History" }).click();
+      const history = page.getByRole("dialog", { name: "Version history" });
+      await expect(history).toBeVisible();
+      await history.getByPlaceholder("Version label (e.g. before review)").fill("before edit");
+      await history.getByRole("button", { name: "Save version" }).click();
+      await expect(page.getByText("Version saved.")).toBeVisible();
+      await expect(history.getByText("before edit")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(history).toBeHidden();
+
+      await page.locator(".block-editable").first().click();
+      await page.keyboard.press("End");
+      await page.keyboard.type(" edited");
+      await page.getByLabel("Page title").click();
+      await page.waitForTimeout(500);
+
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "History" }).click();
+      const historyAgain = page.getByRole("dialog", { name: "Version history" });
+      const savedRow = historyAgain.locator(".item-row", { hasText: "before edit" });
+      await expect(savedRow).toBeVisible();
+      page.once("dialog", (dialog) => void dialog.accept());
+      await savedRow.getByRole("button", { name: "Restore" }).click();
+      await expect(page.getByText("Version restored.")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(historyAgain).toBeHidden();
+      await expect(page.locator(".block-editable").first()).toHaveText("First line");
+
+      const linking = await apiPost<{ page: { id: string } }>(
+        page.request,
+        `/api/workspaces/${workspaceId}/pages`,
+        { title: "Backlink Source E2E", text: "See [[Interactions E2E]] for context" },
+        session.csrfToken,
+      );
+      backlinkId = linking.page.id;
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: /Backlinks/ }).click();
+      const backlinks = page.getByRole("dialog", { name: "Backlinks and references" });
+      await expect(backlinks).toBeVisible();
+      await expect(backlinks.getByText("Backlink Source E2E")).toBeVisible();
+      await expect(backlinks.getByText(/See \[\[Interactions E2E\]\]/)).toBeVisible();
+      await page.keyboard.press("Escape");
+    } finally {
+      for (const id of [pageId, duplicateId, backlinkId].filter((value): value is string => Boolean(value))) {
+        await page.request.delete(`/api/pages/${id}/permanent`, {
+          headers: { "x-csrf-token": session.csrfToken },
+        });
+      }
+    }
+  });
 });
