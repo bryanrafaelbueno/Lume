@@ -25,7 +25,7 @@ test.describe("VFY-TC-053/056/057/059/062/065 - Search, AI, templates, calendar,
     await page.goto("/app/ai");
     await expect(page.getByRole("heading", { name: "Lume AI" })).toBeVisible();
     // Without a configured API, the platform works and AI remains optional/disabled.
-    await expect(page.getByText(/AI not configured/).first()).toBeVisible();
+    await expect(page.getByText(/Lume AI is off/).first()).toBeVisible();
 
     const receivedBodies: string[] = [];
     const fakeProvider = http.createServer((req, res) => {
@@ -66,7 +66,7 @@ test.describe("VFY-TC-053/056/057/059/062/065 - Search, AI, templates, calendar,
       });
       expect(configured.ok(), await configured.text()).toBeTruthy();
       await page.reload();
-      await expect(page.getByText(/AI configured/)).toBeVisible();
+      await expect(page.getByText("AI ready")).toBeVisible();
 
       const chatInput = page.getByLabel("Message to Lume AI");
       await chatInput.fill("What does the Welcome to Lume page say?");

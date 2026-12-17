@@ -92,30 +92,30 @@ export function AuthPage(props: {
           </span>
           <span style={{ fontSize: "1.2rem" }}>Lume Workspace</span>
         </div>
-        <h1>Your collaborative, open source workspace.</h1>
-        <p>Pages, databases, views, formulas, real-time collaboration, pluggable AI, and a complete API.</p>
+        <h1>Your collaborative workspace.</h1>
+        <p>Pages, databases, projects and real-time collaboration, all in one place.</p>
         <div className="auth-features">
           <div className="auth-feature">
-            <Icon name="file-text" size={15} /> Full block editor
+            <Icon name="file-text" size={15} /> Pages and documents
           </div>
           <div className="auth-feature">
-            <Icon name="database" size={15} /> Databases and 10 view types
+            <Icon name="database" size={15} /> Databases and flexible views
           </div>
           <div className="auth-feature">
             <Icon name="users" size={15} /> Collaboration and comments
           </div>
           <div className="auth-feature">
-            <Icon name="bot" size={15} /> Optional AI with your own API
+            <Icon name="bot" size={15} /> Lume AI assistant
           </div>
           <div className="auth-feature">
-            <Icon name="plug" size={15} /> API, MCP, webhooks, and CLI
+            <Icon name="plug" size={15} /> Templates and automations
           </div>
           <div className="auth-feature">
-            <Icon name="lock" size={15} /> RLS and multi-tenant isolation
+            <Icon name="lock" size={15} /> Private workspaces and permissions
           </div>
         </div>
         <p className="small" style={{ color: "rgba(255,255,255,.75)" }}>
-          MIT License · Open source
+          Open source under the MIT License
         </p>
       </section>
       <section className="auth-panel">
@@ -135,7 +135,7 @@ export function AuthPage(props: {
               : mode === "login"
                 ? "Sign in to access your workspaces."
                 : mode === "forgot"
-                  ? "Enter your email to generate a reset token."
+                  ? "Enter your email and we'll send you reset instructions."
                   : "Choose a new strong password (at least 10 characters, letters and numbers)."}
           </p>
           {error ? (
@@ -215,7 +215,7 @@ export function AuthPage(props: {
             <>
               <div className="field">
                 <label className="label" htmlFor="auth-reset-token">
-                  Reset token
+                  Reset code
                 </label>
                 <input
                   id="auth-reset-token"

@@ -35,8 +35,8 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
     await page.goto("/app/styleguide");
     await expect(page.getByRole("heading", { name: /Lume Design System/ })).toBeVisible();
     await page.goto("/app/settings");
-    await page.locator(".settings-nav").getByRole("button", { name: "AI (optional)" }).click();
-    await expect(page.getByRole("heading", { name: "AI provider (optional)" })).toBeVisible();
+    await page.locator(".settings-nav").getByRole("button", { name: "AI", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Lume AI" })).toBeVisible();
     await expect(page.locator("#ai-provider")).toHaveValue("none");
     await page.locator("#ai-provider").selectOption("ollama");
     await expect(page.getByLabel(/API base URL/)).toBeVisible();
@@ -46,7 +46,7 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
     // reset so it does not interfere with other tests
     await page.locator("#ai-provider").selectOption("none");
     await page.getByRole("button", { name: "Save AI configuration" }).click();
-    await expect(page.getByText(/not configured/).first()).toBeVisible();
+    await expect(page.getByText(/AI is off/).first()).toBeVisible();
   });
 
   test("database UI: filter, sort and database creation from the sidebar menu", async ({ page }) => {

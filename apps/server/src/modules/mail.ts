@@ -1,3 +1,5 @@
+import { lookup } from "node:dns/promises";
+import net from "node:net";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../context";
@@ -5,8 +7,28 @@ import { requireWorkspaceMember } from "../lib/access";
 import { requireAuth } from "../lib/auth";
 import { errors } from "../lib/errors";
 import { recordAudit } from "../lib/events";
-import { newId } from "../lib/ids";
-import { googleAccessTokenForUser } from "../services/googleOAuth";
+import { newId, sha256 } from "../lib/ids";
+import { decryptSecret, encryptSecret } from "../lib/secrets";
+import { googleAccessTokenForUser, revokeGoogleTokens } from "../services/googleOAuth";
+import {
+  fetchImapInbox,
+  type MailServerConfig,
+  sendImapMessage,
+  verifyImapConnection,
+  verifySmtpConnection,
+} from "../services/mailTransport";
+
+interface MailSettings {
+  oauth?: boolean;
+  imapHost?: string;
+  imapPort?: number;
+  imapSecure?: boolean;
+  smtpHost?: string;
+  smtpPort?: number;
+  smtpSecure?: boolean;
+  username?: string;
+  passwordEnc?: string;
+}
 
 interface AccountRow {
   id: string;
@@ -16,8 +38,7 @@ interface AccountRow {
   email: string;
   display_name: string;
   status: string;
-  sandbox: boolean;
-  settings: Record<string, unknown>;
+  settings: MailSettings;
   created_at: string;
   updated_at: string;
 }
@@ -48,18 +69,31 @@ interface MessageRow {
   deleted_at: string | null;
 }
 
-const accountJson = (row: AccountRow) => ({
-  id: row.id,
-  workspaceId: row.workspace_id,
-  provider: row.provider,
-  email: row.email,
-  displayName: row.display_name,
-  status: row.status,
-  sandbox: row.sandbox,
-  settings: row.settings,
-  createdAt: row.created_at,
-  updatedAt: row.updated_at,
-});
+const accountJson = (row: AccountRow) => {
+  const settings = row.settings ?? {};
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    provider: row.provider,
+    email: row.email,
+    displayName: row.display_name,
+    status: row.status,
+    settings:
+      row.provider === "imap"
+        ? {
+            imapHost: settings.imapHost,
+            imapPort: settings.imapPort,
+            imapSecure: settings.imapSecure,
+            smtpHost: settings.smtpHost,
+            smtpPort: settings.smtpPort,
+            smtpSecure: settings.smtpSecure,
+            username: settings.username,
+          }
+        : { oauth: Boolean(settings.oauth) },
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+};
 
 const messageJson = (row: MessageRow) => ({
   id: row.id,
@@ -83,6 +117,37 @@ const messageJson = (row: MessageRow) => ({
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
+
+function cleanTransportError(error: unknown, password?: string): string {
+  let message = error instanceof Error ? error.message : String(error);
+  if (password) message = message.split(password).join("[redacted]");
+  return message.replace(/\s+/g, " ").trim().slice(0, 300);
+}
+
+function imapServerConfigs(
+  settings: MailSettings,
+  password: string,
+): { imap: MailServerConfig; smtp: MailServerConfig } {
+  if (!settings.imapHost || !settings.imapPort || !settings.smtpHost || !settings.smtpPort || !settings.username) {
+    throw errors.validation("IMAP account settings are incomplete. Disconnect and connect the account again.");
+  }
+  return {
+    imap: {
+      host: settings.imapHost,
+      port: settings.imapPort,
+      secure: settings.imapSecure !== false,
+      username: settings.username,
+      password,
+    },
+    smtp: {
+      host: settings.smtpHost,
+      port: settings.smtpPort,
+      secure: settings.smtpSecure !== false,
+      username: settings.username,
+      password,
+    },
+  };
+}
 
 function decodeGmailBody(payload: unknown): string {
   if (!payload || typeof payload !== "object") return "";
@@ -118,6 +183,60 @@ function parseAddressHeader(value: string): { name: string; email: string } {
   return { name: "", email: value.trim() };
 }
 
+function isPrivateAddress(address: string): boolean {
+  if (address === "::1" || address === "::") return true;
+  const lower = address.toLowerCase();
+  if (
+    lower.startsWith("fc") ||
+    lower.startsWith("fd") ||
+    lower.startsWith("fe8") ||
+    lower.startsWith("fe9") ||
+    lower.startsWith("fea") ||
+    lower.startsWith("feb")
+  ) {
+    return true;
+  }
+  if (lower.startsWith("::ffff:")) return isPrivateAddress(lower.slice(7));
+  if (net.isIP(address) === 4) {
+    const [a, b] = address.split(".").map(Number);
+    if (a === undefined || b === undefined) return false;
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      a >= 224
+    );
+  }
+  return false;
+}
+
+async function assertAllowedMailHost(host: string, allowPrivate: boolean): Promise<void> {
+  if (allowPrivate) return;
+  const name = host.trim().toLowerCase().replace(/\.$/, "");
+  if (name === "localhost" || name.endsWith(".localhost") || name.endsWith(".local") || name.endsWith(".internal")) {
+    throw errors.validation("Mail servers on private or local networks are not allowed.");
+  }
+  if (net.isIP(name)) {
+    if (isPrivateAddress(name)) {
+      throw errors.validation("Mail servers on private or local networks are not allowed.");
+    }
+    return;
+  }
+  try {
+    const resolved = await lookup(name, { all: true, verbatim: true });
+    if (resolved.some((entry) => isPrivateAddress(entry.address))) {
+      throw errors.validation("Mail servers on private or local networks are not allowed.");
+    }
+  } catch (caught) {
+    if (caught instanceof Error && caught.name === "AppError") throw caught;
+    // Unresolvable hosts fail during the real connection check below.
+  }
+}
+
 export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, config } = ctx;
 
@@ -147,52 +266,115 @@ export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void 
     await requireWorkspaceMember(db, wid, auth.userId);
     const input = z
       .object({
-        provider: z.enum(["gmail", "imap"]),
+        provider: z.enum(["gmail", "imap"]).default("imap"),
         email: z.string().email().max(200),
         displayName: z.string().trim().max(120).default(""),
-        sandbox: z.boolean().default(true),
-        settings: z.record(z.string(), z.unknown()).default({}),
+        imapHost: z.string().trim().min(1).max(255),
+        imapPort: z.coerce.number().int().min(1).max(65535).default(993),
+        imapSecure: z.boolean().default(true),
+        smtpHost: z.string().trim().min(1).max(255),
+        smtpPort: z.coerce.number().int().min(1).max(65535).default(465),
+        smtpSecure: z.boolean().default(true),
+        username: z.string().trim().max(200).optional(),
+        password: z.string().min(1).max(500),
       })
       .parse(request.body);
-    const existing = await db.query<AccountRow>(
-      "SELECT * FROM mail_accounts WHERE workspace_id = $1 AND user_id = $2 AND provider = $3 AND email = $4",
-      [wid, auth.userId, input.provider, input.email.toLowerCase()],
-    );
-    if (existing.rows[0]) {
-      return { account: accountJson(existing.rows[0]) };
+    if (input.provider === "gmail") {
+      throw errors.validation("Gmail accounts connect through Google OAuth, not with a password.");
     }
-    const id = newId("mal");
-    const inserted = await db.query<AccountRow>(
-      `INSERT INTO mail_accounts (id, workspace_id, user_id, provider, email, display_name, status, sandbox, settings)
-       VALUES ($1,$2,$3,$4,$5,$6,'connected',$7,$8::jsonb) RETURNING *`,
-      [
-        id,
-        wid,
-        auth.userId,
-        input.provider,
-        input.email.toLowerCase(),
-        input.displayName || input.email.split("@")[0]!,
-        input.sandbox,
-        JSON.stringify(input.settings),
-      ],
+    const email = input.email.toLowerCase();
+    const username = input.username?.trim() || email;
+    await Promise.all([
+      assertAllowedMailHost(input.imapHost, config.allowPrivateWebhooks),
+      assertAllowedMailHost(input.smtpHost, config.allowPrivateWebhooks),
+    ]);
+    const imapServer = {
+      host: input.imapHost,
+      port: input.imapPort,
+      secure: input.imapSecure,
+      username,
+      password: input.password,
+    };
+    const smtpServer = {
+      host: input.smtpHost,
+      port: input.smtpPort,
+      secure: input.smtpSecure,
+      username,
+      password: input.password,
+    };
+    try {
+      await Promise.all([verifyImapConnection(imapServer), verifySmtpConnection(smtpServer)]);
+    } catch (caught) {
+      throw errors.validation(`Could not connect to the mail server: ${cleanTransportError(caught, input.password)}`);
+    }
+    const settings: MailSettings = {
+      imapHost: input.imapHost,
+      imapPort: input.imapPort,
+      imapSecure: input.imapSecure,
+      smtpHost: input.smtpHost,
+      smtpPort: input.smtpPort,
+      smtpSecure: input.smtpSecure,
+      username,
+      passwordEnc: encryptSecret(config.signingSecret, input.password),
+    };
+    const existing = await db.query<AccountRow>(
+      "SELECT * FROM mail_accounts WHERE workspace_id = $1 AND user_id = $2 AND provider = 'imap' AND email = $3",
+      [wid, auth.userId, email],
     );
+    let account: AccountRow;
+    if (existing.rows[0]) {
+      const updated = await db.query<AccountRow>(
+        `UPDATE mail_accounts
+         SET display_name = $2, status = 'connected', settings = $3::jsonb, updated_at = now()
+         WHERE id = $1 RETURNING *`,
+        [existing.rows[0].id, input.displayName || email.split("@")[0]!, JSON.stringify(settings)],
+      );
+      account = updated.rows[0]!;
+    } else {
+      const id = newId("mal");
+      const inserted = await db.query<AccountRow>(
+        `INSERT INTO mail_accounts (id, workspace_id, user_id, provider, email, display_name, status, settings)
+         VALUES ($1,$2,$3,'imap',$4,$5,'connected',$6::jsonb) RETURNING *`,
+        [id, wid, auth.userId, email, input.displayName || email.split("@")[0]!, JSON.stringify(settings)],
+      );
+      account = inserted.rows[0]!;
+    }
     await recordAudit(db, {
       workspaceId: wid,
       actorId: auth.userId,
       action: "mail.account_connected",
       resourceType: "mail_account",
-      resourceId: id,
-      metadata: { provider: input.provider, sandbox: input.sandbox },
+      resourceId: account.id,
+      metadata: { provider: "imap", host: input.imapHost },
     });
-    reply.code(201);
-    return { account: accountJson(inserted.rows[0]!) };
+    reply.code(existing.rows[0] ? 200 : 201);
+    return { account: accountJson(account) };
   });
 
   app.delete("/api/workspaces/:wid/mail/accounts/:accountId", async (request) => {
     const { wid, accountId } = z.object({ wid: z.string(), accountId: z.string() }).parse(request.params);
     const auth = requireAuth(request);
     await requireWorkspaceMember(db, wid, auth.userId);
-    await accountForUser(wid, accountId, auth.userId);
+    const account = await accountForUser(wid, accountId, auth.userId);
+    let oauthRevoked = false;
+    if (account.provider === "gmail") {
+      const connections = await db.query<{
+        id: string;
+        access_token_enc: string | null;
+        refresh_token_enc: string | null;
+      }>(
+        "SELECT id, access_token_enc, refresh_token_enc FROM oauth_connections WHERE workspace_id = $1 AND user_id = $2 AND provider = 'google'",
+        [wid, auth.userId],
+      );
+      for (const connection of connections.rows) {
+        await revokeGoogleTokens(config, {
+          accessTokenEnc: connection.access_token_enc,
+          refreshTokenEnc: connection.refresh_token_enc,
+        });
+        await db.query("DELETE FROM oauth_connections WHERE id = $1", [connection.id]);
+        oauthRevoked = true;
+      }
+    }
     await db.query("DELETE FROM mail_accounts WHERE id = $1 AND workspace_id = $2 AND user_id = $3", [
       accountId,
       wid,
@@ -204,8 +386,9 @@ export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void 
       action: "mail.account_disconnected",
       resourceType: "mail_account",
       resourceId: accountId,
+      metadata: { provider: account.provider, oauthRevoked },
     });
-    return { ok: true };
+    return { ok: true, oauthRevoked };
   });
 
   app.post("/api/workspaces/:wid/mail/accounts/:accountId/sync", async (request) => {
@@ -213,128 +396,132 @@ export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void 
     const auth = requireAuth(request);
     await requireWorkspaceMember(db, wid, auth.userId);
     const account = await accountForUser(wid, accountId, auth.userId);
-    if (!account.sandbox) {
-      if (account.provider !== "gmail") {
-        throw errors.conflict("Live sync is available for Gmail accounts connected with Google OAuth.");
+    if (account.provider === "gmail") {
+      const token = await googleAccessTokenForUser(db, config, wid, auth.userId).catch(() => null);
+      if (!token) {
+        await db.query("UPDATE mail_accounts SET status = 'error', updated_at = now() WHERE id = $1", [accountId]);
+        throw errors.conflict("Connect your Google account first to sync Gmail.");
       }
-      const token = await googleAccessTokenForUser(db, config, wid, auth.userId);
-      if (!token) throw errors.conflict("Connect your Google account first to sync Gmail.");
-      const base = config.googleGmailApiUrl.replace(/\/+$/, "");
-      const listResponse = await fetch(`${base}/users/me/messages?maxResults=20&q=${encodeURIComponent("in:inbox")}`, {
-        headers: { authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(15_000),
-      });
-      if (!listResponse.ok) throw errors.validation(`Gmail API returned HTTP ${listResponse.status}`);
-      const list = (await listResponse.json()) as { messages?: Array<{ id?: string }> };
-      let insertedLive = 0;
-      for (const item of (list.messages ?? []).slice(0, 20)) {
-        if (!item.id) continue;
-        const messageResponse = await fetch(`${base}/users/me/messages/${encodeURIComponent(item.id)}?format=full`, {
-          headers: { authorization: `Bearer ${token}` },
-          signal: AbortSignal.timeout(15_000),
-        });
-        if (!messageResponse.ok) continue;
-        const message = (await messageResponse.json()) as {
-          id?: string;
-          threadId?: string;
-          snippet?: string;
-          labelIds?: string[];
-          payload?: { headers?: Array<{ name?: string; value?: string }>; body?: { data?: string } };
-        };
-        if (!message.id) continue;
-        const headers = new Map(
-          (message.payload?.headers ?? []).map((header) => [
-            String(header.name ?? "").toLowerCase(),
-            String(header.value ?? ""),
-          ]),
+      try {
+        const base = config.googleGmailApiUrl.replace(/\/+$/, "");
+        const listResponse = await fetch(
+          `${base}/users/me/messages?maxResults=20&q=${encodeURIComponent("in:inbox")}`,
+          {
+            headers: { authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(15_000),
+          },
         );
-        const from = parseAddressHeader(headers.get("from") ?? "");
-        const to = (headers.get("to") ?? account.email)
-          .split(",")
-          .map((value) => parseAddressHeader(value).email)
-          .filter(Boolean);
-        const subject = headers.get("subject") ?? "(no subject)";
-        const body = decodeGmailBody(message.payload) || message.snippet || "";
-        const sentAt = headers.get("date") ? new Date(headers.get("date")!) : null;
+        if (!listResponse.ok) throw new Error(`Gmail API returned HTTP ${listResponse.status}`);
+        const list = (await listResponse.json()) as { messages?: Array<{ id?: string }> };
+        let insertedLive = 0;
+        for (const item of (list.messages ?? []).slice(0, 20)) {
+          if (!item.id) continue;
+          const messageResponse = await fetch(`${base}/users/me/messages/${encodeURIComponent(item.id)}?format=full`, {
+            headers: { authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(15_000),
+          });
+          if (!messageResponse.ok) continue;
+          const message = (await messageResponse.json()) as {
+            id?: string;
+            threadId?: string;
+            snippet?: string;
+            labelIds?: string[];
+            payload?: { headers?: Array<{ name?: string; value?: string }>; body?: { data?: string } };
+          };
+          if (!message.id) continue;
+          const headers = new Map(
+            (message.payload?.headers ?? []).map((header) => [
+              String(header.name ?? "").toLowerCase(),
+              String(header.value ?? ""),
+            ]),
+          );
+          const from = parseAddressHeader(headers.get("from") ?? "");
+          const to = (headers.get("to") ?? account.email)
+            .split(",")
+            .map((value) => parseAddressHeader(value).email)
+            .filter(Boolean);
+          const subject = headers.get("subject") ?? "(no subject)";
+          const body = decodeGmailBody(message.payload) || message.snippet || "";
+          const sentAt = headers.get("date") ? new Date(headers.get("date")!) : null;
+          const result = await db.query(
+            `INSERT INTO mail_messages (id, workspace_id, account_id, user_id, thread_id, folder, direction, from_email, from_name, to_emails, subject, body, snippet, labels, sent_at)
+             VALUES ($1,$2,$3,$4,$5,'inbox','inbound',$6,$7,$8::jsonb,$9,$10,$11,$12::jsonb,$13)
+             ON CONFLICT (id) DO NOTHING`,
+            [
+              `gml_${message.id}`,
+              wid,
+              accountId,
+              auth.userId,
+              message.threadId ?? message.id,
+              from.email,
+              from.name,
+              JSON.stringify(to),
+              subject,
+              body,
+              message.snippet ?? body.slice(0, 160),
+              JSON.stringify((message.labelIds ?? []).map((label) => label.toLowerCase())),
+              sentAt && !Number.isNaN(sentAt.getTime()) ? sentAt.toISOString() : null,
+            ],
+          );
+          if (result.rowCount) insertedLive += 1;
+        }
+        await db.query("UPDATE mail_accounts SET status = 'connected', updated_at = now() WHERE id = $1", [accountId]);
+        return { synced: insertedLive, provider: "gmail" };
+      } catch (caught) {
+        await db.query("UPDATE mail_accounts SET status = 'error', updated_at = now() WHERE id = $1", [accountId]);
+        throw errors.validation(`Gmail sync failed: ${cleanTransportError(caught)}`);
+      }
+    }
+    if (account.provider !== "imap") throw errors.validation("Unsupported mail provider.");
+    const settings = account.settings ?? {};
+    if (!settings.passwordEnc) {
+      throw errors.validation("IMAP credentials are missing. Disconnect and connect the account again.");
+    }
+    let password = "";
+    let inserted = 0;
+    try {
+      password = decryptSecret(config.signingSecret, settings.passwordEnc);
+      const servers = imapServerConfigs(settings, password);
+      await assertAllowedMailHost(servers.imap.host, config.allowPrivateWebhooks);
+      const fetched = await fetchImapInbox(servers.imap, 20);
+      for (const item of fetched) {
+        const stable = item.messageId ?? `uid:${item.uid}`;
+        const id = `imap_${sha256(`${account.id}:${stable}`).slice(0, 32)}`;
         const result = await db.query(
-          `INSERT INTO mail_messages (id, workspace_id, account_id, user_id, thread_id, folder, direction, from_email, from_name, to_emails, subject, body, snippet, labels, sent_at)
-           VALUES ($1,$2,$3,$4,$5,'inbox','inbound',$6,$7,$8::jsonb,$9,$10,$11,$12::jsonb,$13)
+          `INSERT INTO mail_messages
+             (id, workspace_id, account_id, user_id, thread_id, folder, direction, from_email, from_name,
+              to_emails, cc_emails, bcc_emails, subject, body, snippet, labels, is_read, is_starred, sent_at)
+           VALUES ($1,$2,$3,$4,$5,'inbox','inbound',$6,$7,$8::jsonb,$9::jsonb,$10::jsonb,$11,$12,$13,$14::jsonb,$15,$16,$17)
            ON CONFLICT (id) DO NOTHING`,
           [
-            `gml_${message.id}`,
-            wid,
-            accountId,
-            auth.userId,
-            message.threadId ?? message.id,
-            from.email,
-            from.name,
-            JSON.stringify(to),
-            subject,
-            body,
-            message.snippet ?? body.slice(0, 160),
-            JSON.stringify((message.labelIds ?? []).map((label) => label.toLowerCase())),
-            sentAt && !Number.isNaN(sentAt.getTime()) ? sentAt.toISOString() : null,
-          ],
-        );
-        if (result.rowCount) insertedLive += 1;
-      }
-      await db.query("UPDATE mail_accounts SET status = 'connected', updated_at = now() WHERE id = $1", [accountId]);
-      return { synced: insertedLive, sandbox: false, provider: "gmail" };
-    }
-    const existing = await db.query<{ count: string }>(
-      "SELECT count(*)::text AS count FROM mail_messages WHERE account_id = $1 AND folder = 'inbox'",
-      [accountId],
-    );
-    let inserted = 0;
-    if (Number(existing.rows[0]?.count ?? 0) === 0) {
-      const fixtures = [
-        {
-          from: "Lume Team",
-          email: "team@lume.local",
-          subject: "Welcome to Lume Mail",
-          body: "This is your standalone Lume email client. Connect Gmail or IMAP in sandbox mode or with your credentials to sync, reply, archive and organize messages.",
-          labels: ["welcome"],
-        },
-        {
-          from: "Product",
-          email: "product@lume.local",
-          subject: "Quarterly roadmap review",
-          body: "Hello! Can we review the roadmap on Friday at 2 PM? Bring the real-time collaboration items, Yjs and optional user-configured AI.",
-          labels: ["work"],
-        },
-        {
-          from: "Finance",
-          email: "finance@lume.local",
-          subject: "Monthly team summary",
-          body: "Here is the monthly summary for the team review. This is a demo message from Lume Mail sandbox mode.",
-          labels: ["finance"],
-        },
-      ];
-      for (const item of fixtures) {
-        const id = newId("msg");
-        await db.query(
-          `INSERT INTO mail_messages (id, workspace_id, account_id, user_id, thread_id, folder, direction, from_email, from_name, to_emails, subject, body, snippet, labels, sent_at)
-           VALUES ($1,$2,$3,$4,$5,'inbox','inbound',$6,$7,$8::jsonb,$9,$10,$11,$12::jsonb, now())`,
-          [
             id,
             wid,
             accountId,
             auth.userId,
-            id,
-            item.email,
-            item.from,
-            JSON.stringify([account.email]),
+            item.messageId ?? id,
+            item.fromEmail,
+            item.fromName,
+            JSON.stringify(item.to),
+            JSON.stringify(item.cc),
+            JSON.stringify(item.bcc),
             item.subject,
             item.body,
-            item.body.slice(0, 120),
+            item.snippet,
             JSON.stringify(item.labels),
+            item.isRead,
+            item.isStarred,
+            item.sentAt,
           ],
         );
-        inserted += 1;
+        if (result.rowCount) inserted += 1;
       }
+      await db.query("UPDATE mail_accounts SET status = 'connected', updated_at = now() WHERE id = $1", [accountId]);
+    } catch (caught) {
+      await db.query("UPDATE mail_accounts SET status = 'error', updated_at = now() WHERE id = $1", [accountId]);
+      if (caught instanceof Error && caught.name === "AppError") throw caught;
+      throw errors.validation(`IMAP sync failed: ${cleanTransportError(caught, password)}`);
     }
-    await db.query("UPDATE mail_accounts SET status = 'connected', updated_at = now() WHERE id = $1", [accountId]);
-    return { synced: inserted, sandbox: true };
+    return { synced: inserted, provider: "imap" };
   });
 
   app.get("/api/workspaces/:wid/mail/messages", async (request) => {
@@ -407,7 +594,9 @@ export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void 
       })
       .parse(request.body);
     const account = await accountForUser(wid, input.accountId, auth.userId);
-    if (account.provider === "gmail" && !account.sandbox && input.folder === "sent") {
+    let threadId: string | null = input.threadId ?? null;
+    let providerMessageId: string | null = null;
+    if (input.folder === "sent" && account.provider === "gmail") {
       const token = await googleAccessTokenForUser(db, config, wid, auth.userId);
       if (!token) throw errors.conflict("Connect your Google account first to send Gmail messages.");
       const headers = [
@@ -434,39 +623,37 @@ export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void 
         throw errors.validation(`Gmail send failed (${response.status}): ${detail.slice(0, 200)}`);
       }
       const sent = (await response.json()) as { id?: string; threadId?: string };
-      const id = newId("msg");
-      const inserted = await db.query<MessageRow>(
-        `INSERT INTO mail_messages (id, workspace_id, account_id, user_id, thread_id, folder, direction, from_email, from_name, to_emails, cc_emails, bcc_emails, subject, body, snippet, labels, sent_at)
-         VALUES ($1,$2,$3,$4,$5,'sent','outbound',$6,$7,$8::jsonb,$9::jsonb,$10::jsonb,$11,$12,$13,$14::jsonb, now()) RETURNING *`,
-        [
-          id,
-          wid,
-          input.accountId,
-          auth.userId,
-          sent.threadId ?? sent.id ?? id,
-          account.email,
-          account.display_name,
-          JSON.stringify(input.to),
-          JSON.stringify(input.cc),
-          JSON.stringify(input.bcc),
-          input.subject,
-          input.body,
-          input.body.slice(0, 120),
-          JSON.stringify([...(input.labels ?? []), "sent"]),
-        ],
-      );
-      await recordAudit(db, {
-        workspaceId: wid,
-        actorId: auth.userId,
-        action: "mail.sent",
-        resourceType: "mail_message",
-        resourceId: id,
-        metadata: { accountId: input.accountId, folder: "sent", to: input.to.length, provider: "gmail" },
-      });
-      reply.code(201);
-      return { message: messageJson(inserted.rows[0]!) };
+      threadId = sent.threadId ?? sent.id ?? threadId;
+      providerMessageId = sent.id ?? null;
+    }
+    if (input.folder === "sent" && account.provider === "imap") {
+      const settings = account.settings ?? {};
+      if (!settings.passwordEnc) {
+        throw errors.validation("IMAP credentials are missing. Disconnect and connect the account again.");
+      }
+      let password = "";
+      try {
+        password = decryptSecret(config.signingSecret, settings.passwordEnc);
+        const servers = imapServerConfigs(settings, password);
+        await assertAllowedMailHost(servers.smtp.host, config.allowPrivateWebhooks);
+        const sent = await sendImapMessage(servers.smtp, {
+          fromName: account.display_name,
+          fromEmail: account.email,
+          to: input.to,
+          cc: input.cc,
+          bcc: input.bcc,
+          subject: input.subject,
+          body: input.body,
+        });
+        providerMessageId = sent.messageId;
+        threadId = input.threadId ?? sent.messageId ?? threadId;
+      } catch (caught) {
+        if (caught instanceof Error && caught.name === "AppError") throw caught;
+        throw errors.validation(`SMTP send failed: ${cleanTransportError(caught, password)}`);
+      }
     }
     const id = newId("msg");
+    const rowThreadId = threadId ?? providerMessageId ?? id;
     const inserted = await db.query<MessageRow>(
       `INSERT INTO mail_messages (id, workspace_id, account_id, user_id, thread_id, folder, direction, from_email, from_name, to_emails, cc_emails, bcc_emails, subject, body, snippet, labels, sent_at)
        VALUES ($1,$2,$3,$4,$5,$6,'outbound',$7,$8,$9::jsonb,$10::jsonb,$11::jsonb,$12,$13,$14,$15::jsonb,$16)
@@ -476,7 +663,7 @@ export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void 
         wid,
         input.accountId,
         auth.userId,
-        input.threadId ?? id,
+        rowThreadId,
         input.folder,
         account.email,
         account.display_name,
@@ -496,7 +683,7 @@ export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void 
       action: input.folder === "sent" ? "mail.sent" : "mail.draft_saved",
       resourceType: "mail_message",
       resourceId: id,
-      metadata: { accountId: input.accountId, folder: input.folder, to: input.to.length },
+      metadata: { accountId: input.accountId, folder: input.folder, to: input.to.length, provider: account.provider },
     });
     reply.code(201);
     return { message: messageJson(inserted.rows[0]!) };

@@ -374,11 +374,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
             />
           </div>
           <div className="row">
-            <span className="badge badge-muted">{bundle.dataSources.length} data source(s)</span>
-            <span className="badge badge-muted">{result?.total ?? 0} record(s)</span>
-            <span className={`badge ${accessLevel === "full" ? "badge-success" : "badge-muted"}`}>
-              Access: {accessLevel}
-            </span>
+            <span className="badge badge-muted">{result?.total ?? 0} records</span>
             {pageInfo?.id ? (
               <Link to={`/app/page/${pageInfo.id}`} className="btn btn-sm btn-ghost">
                 <Icon name="file-text" size={14} /> Open as page

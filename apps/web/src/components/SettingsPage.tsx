@@ -15,8 +15,8 @@ const TABS = [
   ["groups", "Groups"],
   ["integrations", "Integrations"],
   ["importexport", "Import and export"],
-  ["ai", "AI (optional)"],
-  ["about", "About (open source)"],
+  ["ai", "AI"],
+  ["about", "About"],
 ] as const;
 
 export function SettingsPage(props: {
@@ -926,23 +926,18 @@ export function IntegrationsTab(props: { workspaceId: string }) {
   const [connections, setConnections] = useState<
     Array<{ id: string; provider: string; name: string; status: string; mode: string }>
   >([]);
-  const [events, setEvents] = useState<
-    Array<{ id: string; provider: string; direction: string; eventType: string; createdAt: string }>
-  >([]);
   const [oauth, setOauth] = useState<{
     googleConfigured: boolean;
     connections: Array<{ id: string; provider: string; email: string; status: string }>;
   } | null>(null);
   const load = useCallback(async () => {
-    const [catalogResult, connResult, eventsResult, oauthResult] = await Promise.all([
+    const [catalogResult, connResult, oauthResult] = await Promise.all([
       api.get<{ providers: typeof catalog }>("/api/integrations/catalog"),
       api.get<{ connections: typeof connections }>(`/api/workspaces/${props.workspaceId}/integrations`),
-      api.get<{ events: typeof events }>(`/api/workspaces/${props.workspaceId}/integrations/events?limit=20`),
       api.get<NonNullable<typeof oauth>>(`/api/workspaces/${props.workspaceId}/oauth-connections`),
     ]);
     setCatalog(catalogResult.providers);
     setConnections(connResult.connections);
-    setEvents(eventsResult.events);
     setOauth(oauthResult);
   }, [props.workspaceId]);
   useEffect(() => {
@@ -951,14 +946,13 @@ export function IntegrationsTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Google account (OAuth)</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Google account</h2>
         <p className="small" style={{ marginBottom: 10 }}>
-          Connect your Google account to use Gmail, Google Calendar and Drive features with Lume. Tokens are encrypted
-          on the server and can be revoked here at any time.
+          Connect your Google account to use Gmail and Google Calendar with Lume. You can disconnect it at any time.
         </p>
         {oauth && !oauth.googleConfigured ? (
           <div className="banner" style={{ marginBottom: 10 }}>
-            Google OAuth is not configured on the server (LUME_GOOGLE_CLIENT_ID / LUME_GOOGLE_CLIENT_SECRET).
+            Google connections are temporarily unavailable. Please try again later.
           </div>
         ) : null}
         <div className="row" style={{ marginBottom: 10 }}>
@@ -980,7 +974,7 @@ export function IntegrationsTab(props: { workspaceId: string }) {
                 <div style={{ flex: 1 }}>
                   <strong>{connection.email || "Google account"}</strong>
                   <div className="small">
-                    {connection.provider} · {connection.status}
+                    {connection.provider === "google" ? "Google" : connection.provider} · {connection.status}
                   </div>
                 </div>
                 <button
@@ -1007,10 +1001,9 @@ export function IntegrationsTab(props: { workspaceId: string }) {
         )}
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Integrations catalog</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Integrations</h2>
         <p className="small" style={{ marginBottom: 10 }}>
-          Adapters work in sandbox mode without credentials; in production, configure tokens only through server
-          environment variables.
+          Connect the tools your team uses every day.
         </p>
         <div className="grid-2">
           {catalog.map((provider) => (
@@ -1018,19 +1011,12 @@ export function IntegrationsTab(props: { workspaceId: string }) {
               <div className="row-between">
                 <strong>{provider.name}</strong>
                 <span className={`badge ${provider.configuredMode === "connected" ? "badge-success" : "badge-muted"}`}>
-                  {provider.configuredMode === "connected" ? "credentials configured" : "sandbox"}
+                  {provider.configuredMode === "connected" ? "Connected" : "Available"}
                 </span>
               </div>
               <p className="small" style={{ margin: "6px 0" }}>
                 {provider.description}
               </p>
-              <div className="row">
-                {provider.actions.slice(0, 4).map((action) => (
-                  <span key={action} className="chip">
-                    {action}
-                  </span>
-                ))}
-              </div>
               <button
                 type="button"
                 className="btn btn-sm btn-primary"
@@ -1055,49 +1041,16 @@ export function IntegrationsTab(props: { workspaceId: string }) {
         </div>
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Connections</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Connected apps</h2>
         {connections.length === 0 ? (
-          <p className="small">No connections.</p>
+          <p className="small">No apps connected yet.</p>
         ) : (
           connections.map((connection) => (
             <div key={connection.id} className="item-row">
               <div style={{ flex: 1 }}>
                 <strong>{connection.name}</strong>
-                <div className="small">
-                  {connection.provider} · {connection.status} · mode {connection.mode}
-                </div>
+                <div className="small">{connection.status}</div>
               </div>
-              <select
-                className="select input-sm"
-                style={{ width: "auto" }}
-                aria-label="Test action"
-                defaultValue=""
-                onChange={async (event) => {
-                  if (!event.target.value) return;
-                  try {
-                    const result = await api.post<{ mode: string }>(
-                      `/api/workspaces/${props.workspaceId}/integrations/${connection.id}/actions/${event.target.value}`,
-                      {
-                        payload:
-                          connection.provider === "slack"
-                            ? { channel: "#general", text: "Hello from Lume!" }
-                            : { title: "Lume test", repo: "lume/demo" },
-                      },
-                    );
-                    notify(`Action executed in ${result.mode} mode.`);
-                    await load();
-                  } catch (caught) {
-                    notify(errorMessage(caught), "error");
-                  }
-                  event.target.value = "";
-                }}
-              >
-                <option value="">Test action…</option>
-                <option value="post_message">Slack: post_message</option>
-                <option value="create_issue">GitHub: create_issue</option>
-                <option value="trigger_webhook">Automation: trigger_webhook</option>
-                <option value="ping">ping</option>
-              </select>
               <button
                 type="button"
                 className="btn btn-sm btn-danger"
@@ -1111,16 +1064,6 @@ export function IntegrationsTab(props: { workspaceId: string }) {
             </div>
           ))
         )}
-        {events.length > 0 ? (
-          <>
-            <h3 style={{ fontSize: "var(--text-md)", margin: "12px 0 6px" }}>Recent events</h3>
-            {events.slice(0, 8).map((event) => (
-              <div key={event.id} className="small">
-                {formatDate(event.createdAt)} · {event.provider} · {event.direction} · {event.eventType}
-              </div>
-            ))}
-          </>
-        ) : null}
       </section>
     </div>
   );
@@ -1331,7 +1274,7 @@ function AboutTab() {
         <p className="muted" style={{ marginBottom: 12 }}>
           Collaborative web workspace for pages, databases, projects and teams.
         </p>
-        <div className="banner">Open source project under the MIT License.</div>
+        <div className="banner">Open source under the MIT License.</div>
       </section>
     </div>
   );
@@ -1368,16 +1311,14 @@ function AiSettingsTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>AI provider (optional)</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Lume AI</h2>
         <p className="small" style={{ marginBottom: 12 }}>
-          The platform works normally without AI. To use chat, writing, agents, and AI automations, configure an API of
-          your choice (OpenAI, Anthropic, or Ollama). The key is encrypted at rest and is never shown again.
+          Choose the AI provider Lume uses for chat, writing, agents and automations. Your key is encrypted and is never
+          shown again.
         </p>
         <div className="banner" style={{ marginBottom: 12 }}>
           Status:{" "}
-          {config.configured
-            ? `configured via ${config.source === "workspace" ? "workspace" : "server"} (${config.provider})`
-            : "not configured - AI features are disabled until you provide an API"}
+          {config.configured ? `AI is ready (${config.provider})` : "AI is off. Add a provider below to enable it."}
         </div>
         <div className="field">
           <label className="label" htmlFor="ai-provider">

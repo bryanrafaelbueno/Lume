@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { openDemoApp } from "./helpers";
 
 test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platform in the browser", () => {
-  test("settings: tabs, teamspace, group, sandbox integration and import/export", async ({ page }) => {
+  test("settings: tabs, teamspace, group, integration and import/export", async ({ page }) => {
     await openDemoApp(page);
     await page.goto("/app/settings");
     await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
@@ -14,8 +14,8 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
       "Groups",
       "Integrations",
       "Import and export",
-      "AI (optional)",
-      "About (open source)",
+      "AI",
+      "About",
     ]) {
       await page.locator(".settings-nav").getByRole("button", { name: label }).click();
       await expect(page.locator(".settings-content")).not.toBeEmpty();
@@ -33,22 +33,24 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
     await page.getByRole("button", { name: "Create group" }).click();
     await expect(page.getByText("E2E Group").first()).toBeVisible();
 
-    // Integration in sandbox mode
+    // Connect an integration
     await page.locator(".settings-nav").getByRole("button", { name: "Integrations" }).click();
-    await expect(page.getByRole("heading", { name: "Integrations catalog" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Integrations", exact: true })).toBeVisible();
+    await expect(page.getByText(/sandbox/i)).toHaveCount(0);
     await page
-      .locator("section.card", { hasText: "Integrations catalog" })
+      .locator("section.card", { hasText: "Connect the tools your team uses" })
       .getByRole("button", { name: "Connect", exact: true })
       .first()
       .click();
     await expect(page.getByText(/connected\./).first()).toBeVisible();
-    await expect(page.getByText(/sandbox/).first()).toBeVisible();
+    await expect(page.getByText("Connected apps")).toBeVisible();
+    await expect(page.getByText("Slack").last()).toBeVisible();
 
     // Import/export and about
     await page.locator(".settings-nav").getByRole("button", { name: "Import and export" }).click();
     await expect(page.getByRole("heading", { name: "Import content" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Export workspace" })).toBeVisible();
-    await page.locator(".settings-nav").getByRole("button", { name: "About (open source)" }).click();
+    await page.locator(".settings-nav").getByRole("button", { name: "About", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Lume", exact: true })).toBeVisible();
   });
 
@@ -63,11 +65,10 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
       await expect(page.locator("#main-content")).not.toBeEmpty();
     }
     await page.getByRole("tab", { name: "SSO / SAML" }).click();
-    await page.getByRole("button", { name: "Configure test IdP" }).click();
-    await expect(page.getByRole("heading", { name: "Test signed SAML assertion" })).toBeVisible();
-    await page.getByLabel("Test assertion email").fill(process.env.LUME_E2E_DEMO_EMAIL ?? "e2e@lume.local");
-    await page.getByRole("button", { name: "Generate SAMLResponse" }).click();
-    await expect(page.getByLabel("Test SAMLResponse")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Identity Provider (SAML 2.0)" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Configure test IdP" })).toHaveCount(0);
+    await page.getByRole("tab", { name: "Domains" }).click();
+    await expect(page.getByRole("button", { name: "Verify sandbox (dev)" })).toHaveCount(0);
     await page.getByRole("tab", { name: "Compliance posture" }).click();
     await expect(page.getByText(/Certifications/).first()).toBeVisible();
     await page.getByRole("tab", { name: "Audit log & SIEM" }).click();

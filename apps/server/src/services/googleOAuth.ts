@@ -175,3 +175,30 @@ export async function googleAccessTokenForUser(
   }
   return refreshGoogleAccessToken(db, config, connection);
 }
+
+export async function revokeGoogleTokens(
+  config: AppConfig,
+  tokens: { accessTokenEnc?: string | null; refreshTokenEnc?: string | null },
+): Promise<void> {
+  let token: string | null = null;
+  for (const encrypted of [tokens.refreshTokenEnc, tokens.accessTokenEnc]) {
+    if (!encrypted) continue;
+    try {
+      token = decryptSecret(config.signingSecret, encrypted);
+      if (token) break;
+    } catch {
+      token = null;
+    }
+  }
+  if (!token) return;
+  try {
+    await fetch(config.googleOAuthRevokeUrl, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ token }).toString(),
+      signal: AbortSignal.timeout(5_000),
+    });
+  } catch {
+    // Token revocation is best effort; local tokens are removed regardless.
+  }
+}

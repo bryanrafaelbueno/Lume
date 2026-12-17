@@ -99,7 +99,8 @@ The `pnpm db:seed` command prints the generated user and password in the termina
 
 ### Lume Mail, Calendar and Google account
 
-- Connect Gmail with Google OAuth, or use IMAP and local sandbox accounts.
+- Connect Gmail with Google OAuth, or any IMAP/SMTP mailbox with your own server settings.
+- Disconnect each Gmail or IMAP account at any time from the Lume Mail page.
 - Read messages in the inbox, send email and save drafts.
 - Search by subject, sender or content.
 - Star, archive, delete and restore messages.

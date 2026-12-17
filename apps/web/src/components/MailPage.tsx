@@ -10,7 +10,16 @@ interface MailAccount {
   email: string;
   displayName: string;
   status: string;
-  sandbox: boolean;
+  settings?: {
+    imapHost?: string;
+    imapPort?: number;
+    imapSecure?: boolean;
+    smtpHost?: string;
+    smtpPort?: number;
+    smtpSecure?: boolean;
+    username?: string;
+    oauth?: boolean;
+  };
   createdAt: string;
 }
 
@@ -57,6 +66,17 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
   const [cc, setCc] = useState("");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
+  const [imapOpen, setImapOpen] = useState(false);
+  const [imapEmail, setImapEmail] = useState("");
+  const [imapDisplayName, setImapDisplayName] = useState("");
+  const [imapHost, setImapHost] = useState("");
+  const [imapPort, setImapPort] = useState("993");
+  const [imapSecure, setImapSecure] = useState(true);
+  const [smtpHost, setSmtpHost] = useState("");
+  const [smtpPort, setSmtpPort] = useState("465");
+  const [smtpSecure, setSmtpSecure] = useState(true);
+  const [imapUsername, setImapUsername] = useState("");
+  const [imapPassword, setImapPassword] = useState("");
 
   const loadAccounts = useCallback(async () => {
     try {
@@ -96,20 +116,48 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
     if (accounts && accounts.length > 0) void loadMessages();
   }, [accounts, loadMessages]);
 
-  async function connectAccount(provider: "gmail" | "imap") {
+  async function submitImap(event: FormEvent) {
+    event.preventDefault();
     setBusy(true);
     try {
-      const email = props.userEmail || "seed@lume.local";
-      const result = await api.post<{ account: MailAccount }>(`/api/workspaces/${props.workspaceId}/mail/accounts`, {
-        provider,
-        email,
-        displayName: email.split("@")[0],
-        sandbox: true,
+      await api.post<{ account: MailAccount }>(`/api/workspaces/${props.workspaceId}/mail/accounts`, {
+        provider: "imap",
+        email: imapEmail.trim(),
+        displayName: imapDisplayName.trim(),
+        imapHost: imapHost.trim(),
+        imapPort: Number(imapPort),
+        imapSecure,
+        smtpHost: smtpHost.trim(),
+        smtpPort: Number(smtpPort),
+        smtpSecure,
+        username: imapUsername.trim() || undefined,
+        password: imapPassword,
       });
-      await api.post(`/api/workspaces/${props.workspaceId}/mail/accounts/${result.account.id}/sync`, {});
-      notify(`${provider === "gmail" ? "Gmail" : "IMAP"} connected in sandbox mode.`);
+      setImapOpen(false);
+      setImapPassword("");
+      notify("IMAP account connected.");
       await loadAccounts();
       await loadMessages();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function disconnectAccount(account: MailAccount) {
+    const name = account.provider === "gmail" ? "Gmail" : "IMAP";
+    const note =
+      account.provider === "gmail" ? " This also signs out your Google account and disconnects Google Calendar." : "";
+    if (!window.confirm(`Disconnect ${account.email}?${note}`)) return;
+    setBusy(true);
+    try {
+      await api.delete(`/api/workspaces/${props.workspaceId}/mail/accounts/${account.id}`);
+      notify(`${name} account disconnected.`);
+      setSelected(null);
+      const next = await loadAccounts();
+      if (next.length > 0) await loadMessages();
+      else setMessages([]);
     } catch (caught) {
       notify(errorMessage(caught), "error");
     } finally {
@@ -238,18 +286,13 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
     void submitCompose(false);
   }
 
-  const activeAccount = accounts?.[0] ?? null;
-
   return (
     <div className="page-container mail-page">
       <div className="page-header">
         <div>
-          <div className="row" style={{ gap: 10 }}>
-            <h1>Lume Mail</h1>
-            <span className="badge badge-muted">standalone · FUN-095</span>
-          </div>
+          <h1>Lume Mail</h1>
           <p className="page-subtitle">
-            Standalone email client: connect Gmail or IMAP, read, write, archive and organize messages in the workspace.
+            Connect your Gmail or IMAP/SMTP mailbox to read, write, archive and organize email in your workspace.
           </p>
         </div>
         <div className="row">
@@ -272,8 +315,7 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
         <section className="card">
           <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Connect an email account</h2>
           <p className="small" style={{ marginBottom: 12 }}>
-            Connect a real Gmail account with Google OAuth, or use sandbox mode to try the interface locally without
-            external credentials.
+            Sign in with Google for Gmail, or connect any IMAP/SMTP mailbox with your server details and password.
           </p>
           <div className="row">
             <button
@@ -286,11 +328,8 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
             >
               <Icon name="mail" size={14} /> Connect Gmail with Google
             </button>
-            <button type="button" className="btn" disabled={busy} onClick={() => void connectAccount("gmail")}>
-              <Icon name="mail" size={14} /> Gmail sandbox
-            </button>
-            <button type="button" className="btn" disabled={busy} onClick={() => void connectAccount("imap")}>
-              <Icon name="mail" size={14} /> Connect IMAP
+            <button type="button" className="btn" disabled={busy} onClick={() => setImapOpen(true)}>
+              <Icon name="mail" size={14} /> Connect IMAP/SMTP
             </button>
           </div>
         </section>
@@ -298,6 +337,39 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
 
       {accounts && accounts.length > 0 ? (
         <>
+          <div className="panel" style={{ padding: "8px 10px", marginBottom: 12 }}>
+            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+              <span className="small" style={{ fontWeight: 600 }}>
+                Connected accounts
+              </span>
+              {accounts.map((account) => (
+                <span
+                  key={account.id}
+                  className="row"
+                  style={{
+                    gap: 6,
+                    padding: "2px 4px 2px 8px",
+                    border: "1px solid var(--color-border-subtle)",
+                    borderRadius: "var(--radius-md)",
+                  }}
+                >
+                  <span className="small">
+                    <strong>{account.email}</strong> · {account.provider === "gmail" ? "Gmail" : "IMAP/SMTP"}
+                    {account.status !== "connected" ? ` · ${account.status}` : ""}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    aria-label={`Disconnect ${account.email}`}
+                    disabled={busy}
+                    onClick={() => void disconnectAccount(account)}
+                  >
+                    Disconnect
+                  </button>
+                </span>
+              ))}
+            </div>
+          </div>
           <div className="row" style={{ marginBottom: 12 }}>
             {FOLDERS.map(([id, label]) => (
               <button
@@ -318,11 +390,6 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
                 ) : null}
               </button>
             ))}
-            <span className="small" style={{ marginLeft: "auto" }}>
-              {activeAccount
-                ? `${activeAccount.email} · ${activeAccount.provider} · ${activeAccount.sandbox ? "sandbox" : "live"}`
-                : ""}
-            </span>
           </div>
           <div className="row" style={{ marginBottom: 12 }}>
             <input
@@ -485,6 +552,151 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
               </button>
               <button type="submit" className="btn btn-primary" disabled={busy}>
                 <Icon name="send" size={14} /> Send
+              </button>
+            </div>
+          </form>
+        </Modal>
+      ) : null}
+
+      {imapOpen ? (
+        <Modal title="Connect IMAP/SMTP email" onClose={() => setImapOpen(false)} wide>
+          <form className="stack" onSubmit={submitImap}>
+            <p className="small" style={{ margin: 0 }}>
+              Use the incoming (IMAP) and outgoing (SMTP) server details from your email provider. If your provider
+              offers app passwords, use one instead of your main password. Your password is encrypted before storage.
+            </p>
+            <div className="grid-2">
+              <div className="field">
+                <label className="label" htmlFor="imap-email">
+                  Email address
+                </label>
+                <input
+                  id="imap-email"
+                  className="input"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  placeholder="you@example.com"
+                  value={imapEmail}
+                  onChange={(event) => setImapEmail(event.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label className="label" htmlFor="imap-display-name">
+                  Display name (optional)
+                </label>
+                <input
+                  id="imap-display-name"
+                  className="input"
+                  autoComplete="name"
+                  value={imapDisplayName}
+                  onChange={(event) => setImapDisplayName(event.target.value)}
+                />
+              </div>
+            </div>
+            <div className="grid-2">
+              <div className="field">
+                <label className="label" htmlFor="imap-host">
+                  IMAP server
+                </label>
+                <input
+                  id="imap-host"
+                  className="input"
+                  required
+                  placeholder="imap.example.com"
+                  value={imapHost}
+                  onChange={(event) => setImapHost(event.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label className="label" htmlFor="imap-port">
+                  IMAP port
+                </label>
+                <input
+                  id="imap-port"
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={65535}
+                  required
+                  value={imapPort}
+                  onChange={(event) => setImapPort(event.target.value)}
+                />
+              </div>
+            </div>
+            <label className="checkbox-row small">
+              <input type="checkbox" checked={imapSecure} onChange={(event) => setImapSecure(event.target.checked)} />{" "}
+              Use TLS/SSL for IMAP (port 993)
+            </label>
+            <div className="grid-2">
+              <div className="field">
+                <label className="label" htmlFor="smtp-host">
+                  SMTP server
+                </label>
+                <input
+                  id="smtp-host"
+                  className="input"
+                  required
+                  placeholder="smtp.example.com"
+                  value={smtpHost}
+                  onChange={(event) => setSmtpHost(event.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label className="label" htmlFor="smtp-port">
+                  SMTP port
+                </label>
+                <input
+                  id="smtp-port"
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={65535}
+                  required
+                  value={smtpPort}
+                  onChange={(event) => setSmtpPort(event.target.value)}
+                />
+              </div>
+            </div>
+            <label className="checkbox-row small">
+              <input type="checkbox" checked={smtpSecure} onChange={(event) => setSmtpSecure(event.target.checked)} />{" "}
+              Use TLS/SSL for SMTP (port 465; disable for STARTTLS on 587)
+            </label>
+            <div className="grid-2">
+              <div className="field">
+                <label className="label" htmlFor="imap-username">
+                  Username (optional)
+                </label>
+                <input
+                  id="imap-username"
+                  className="input"
+                  autoComplete="username"
+                  placeholder="Defaults to your email address"
+                  value={imapUsername}
+                  onChange={(event) => setImapUsername(event.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label className="label" htmlFor="imap-password">
+                  Password or app password
+                </label>
+                <input
+                  id="imap-password"
+                  className="input"
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  value={imapPassword}
+                  onChange={(event) => setImapPassword(event.target.value)}
+                />
+              </div>
+            </div>
+            <div className="row">
+              <button type="button" className="btn" onClick={() => setImapOpen(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={busy}>
+                {busy ? "Connecting…" : "Connect account"}
               </button>
             </div>
           </form>

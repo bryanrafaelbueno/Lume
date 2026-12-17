@@ -9,7 +9,7 @@ The extended blueprint catalog kept `FUN-095` (Notion Mail) as `UNVERIFIED`/`NOT
 ## Decision
 
 - Implement **Lume Mail** as a standalone client inside the workspace (`/app/mail`), without copying third-party brand/assets:
-  - `gmail` and `imap` accounts per user/workspace (local sandbox mode without credentials; real Gmail accounts connect through Google OAuth);
+  - `gmail` (Google OAuth) and `imap` (IMAP/SMTP with encrypted credentials) accounts per user/workspace, with per-user disconnect;
   - folders `inbox`, `sent`, `drafts`, `archive`, `trash`, full-text search (subject/sender/content), labels, read/unread, star, send, draft, archive, delete/restore/permanent and per-folder counters;
   - PostgreSQL persistence (`mail_accounts`, `mail_messages`, migration `0003_standalone_mail.sql`) with RLS per `workspace_id`;
   - audit (`mail.account_connected`, `mail.sent`, `mail.draft_saved`, `mail.account_disconnected`), per-user/tenant isolation and accessible interface with axe.

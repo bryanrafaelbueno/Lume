@@ -20,7 +20,7 @@ export function StyleguidePage() {
             Semantic tokens, components and UI states of the Lume identity (light/dark/high contrast).
           </p>
         </div>
-        <span className="badge">DES-TOK-001 · 185 tokens</span>
+        <span className="badge">Design system</span>
       </div>
 
       <section className="card" style={{ marginBottom: 16 }}>

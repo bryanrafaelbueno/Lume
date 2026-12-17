@@ -6,6 +6,7 @@ let built: BuiltApp;
 let fakeGoogle: http.Server;
 let baseUrl = "";
 let sentGmailRaw = "";
+let revokedToken = "";
 
 beforeAll(async () => {
   fakeGoogle = http.createServer((req, res) => {
@@ -80,6 +81,11 @@ beforeAll(async () => {
         res.end(JSON.stringify({ id: "sent1", threadId: "t1" }));
         return;
       }
+      if (url.pathname === "/revoke") {
+        revokedToken = new URLSearchParams(body).get("token") ?? "";
+        res.end("{}");
+        return;
+      }
       res.statusCode = 404;
       res.end(JSON.stringify({ error: "not found" }));
     });
@@ -98,6 +104,7 @@ beforeAll(async () => {
       googleOAuthAuthUrl: `${baseUrl}/auth`,
       googleOAuthTokenUrl: `${baseUrl}/token`,
       googleOAuthUserinfoUrl: `${baseUrl}/userinfo`,
+      googleOAuthRevokeUrl: `${baseUrl}/revoke`,
       googleGmailApiUrl: `${baseUrl}/gmail/v1`,
       googleCalendarApiUrl: `${baseUrl}/calendar/v3`,
     },
@@ -198,10 +205,10 @@ describe("Google OAuth, Gmail and Calendar integration", () => {
       headers: { cookie },
     });
     const mailAccount = (
-      accounts.json() as { accounts: Array<{ id: string; email: string; sandbox: boolean }> }
+      accounts.json() as { accounts: Array<{ id: string; email: string; status: string }> }
     ).accounts.find((account) => account.email === "google-user@example.com");
     expect(mailAccount).toBeTruthy();
-    expect(mailAccount?.sandbox).toBe(false);
+    expect(mailAccount?.status).toBe("connected");
     const mailSync = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspaceId}/mail/accounts/${mailAccount!.id}/sync`,
@@ -209,8 +216,7 @@ describe("Google OAuth, Gmail and Calendar integration", () => {
       payload: {},
     });
     expect(mailSync.statusCode, mailSync.body).toBe(200);
-    expect((mailSync.json() as { synced: number; sandbox: boolean }).sandbox).toBe(false);
-    expect((mailSync.json() as { synced: number }).synced).toBe(1);
+    expect(mailSync.json()).toMatchObject({ synced: 1, provider: "gmail" });
     const inbox = await built.app.inject({
       method: "GET",
       url: `/api/workspaces/${workspaceId}/mail/messages?folder=inbox`,
@@ -235,18 +241,60 @@ describe("Google OAuth, Gmail and Calendar integration", () => {
     expect(sent.statusCode, sent.body).toBe(201);
     expect(sentGmailRaw.length).toBeGreaterThan(10);
 
-    const connectionId = connectionRows.rows[0]!.id;
+    // Disconnecting Gmail from the Mail screen also revokes the Google connection.
     const removed = await built.app.inject({
       method: "DELETE",
-      url: `/api/oauth-connections/${connectionId}`,
+      url: `/api/workspaces/${workspaceId}/mail/accounts/${mailAccount!.id}`,
       headers,
     });
     expect(removed.statusCode, removed.body).toBe(200);
+    expect(removed.json()).toMatchObject({ ok: true, oauthRevoked: true });
+    expect(revokedToken).toBe("1//test-refresh");
     const accountsAfter = await built.app.inject({
       method: "GET",
       url: `/api/workspaces/${workspaceId}/mail/accounts`,
       headers: { cookie },
     });
     expect((accountsAfter.json() as { accounts: unknown[] }).accounts).toHaveLength(0);
+    const oauthAfter = await built.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/oauth-connections`,
+      headers: { cookie },
+    });
+    expect((oauthAfter.json() as { connections: unknown[] }).connections).toHaveLength(0);
+
+    // Reconnect and disconnect from Settings to cover the OAuth connections endpoint.
+    revokedToken = "";
+    const startAgain = await built.app.inject({
+      method: "GET",
+      url: `/api/oauth/google/start?workspaceId=${workspaceId}&returnTo=/app/settings`,
+      headers: { cookie },
+    });
+    expect(startAgain.statusCode, startAgain.body).toBe(302);
+    const stateAgain = new URL(String(startAgain.headers.location)).searchParams.get("state") ?? "";
+    const callbackAgain = await built.app.inject({
+      method: "GET",
+      url: `/api/oauth/google/callback?code=test-code&state=${encodeURIComponent(stateAgain)}`,
+    });
+    expect(callbackAgain.statusCode, callbackAgain.body).toBe(302);
+    const listedAgain = await built.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/oauth-connections`,
+      headers: { cookie },
+    });
+    const connectionId = (listedAgain.json() as { connections: Array<{ id: string }> }).connections[0]!.id;
+    const removedSettings = await built.app.inject({
+      method: "DELETE",
+      url: `/api/oauth-connections/${connectionId}`,
+      headers,
+    });
+    expect(removedSettings.statusCode, removedSettings.body).toBe(200);
+    expect(revokedToken).toBe("1//test-refresh");
+    const accountsAfterSettings = await built.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/mail/accounts`,
+      headers: { cookie },
+    });
+    expect((accountsAfterSettings.json() as { accounts: unknown[] }).accounts).toHaveLength(0);
   });
 });

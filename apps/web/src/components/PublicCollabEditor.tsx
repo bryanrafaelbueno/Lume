@@ -680,7 +680,7 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
           }}
           className="row-between"
         >
-          <span className="small">Made with Lume Workspace - open source, MIT. Live multiplayer powered by Yjs.</span>
+          <span className="small">Made with Lume Workspace.</span>
           <Link to={`/app/page/${initial.page.id}`} className="btn btn-sm">
             Open in Lume
           </Link>

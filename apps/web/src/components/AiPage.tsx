@@ -38,19 +38,17 @@ export function AiPage(props: { workspaceId: string }) {
         <div>
           <h1>Lume AI</h1>
           <p className="page-subtitle">
-            Writing assistance, chat with workspace context, connected search, agents, MCP and a pluggable provider.
-            Optional: configure your own API to enable.
+            Ask questions, draft content, search your connected apps and build agents with Lume AI.
           </p>
         </div>
         <span className={`badge ${configured ? "badge-success" : "badge-muted"}`}>
-          {configured ? "AI configured" : "AI optional"}
+          {configured ? "AI ready" : "AI off"}
         </span>
       </div>
       {configured === false ? (
         <div className="banner" role="status" style={{ marginBottom: 14 }}>
-          <Icon name="info" size={15} /> AI not configured. The platform keeps working normally; to use AI features,
-          configure a provider (OpenAI, Anthropic or Ollama) in{" "}
-          <Link to="/app/settings">Settings, AI tab (optional)</Link>.
+          <Icon name="info" size={15} /> Lume AI is off. Enable it in <Link to="/app/settings">Settings, AI</Link> to
+          use chat, writing and agents.
         </div>
       ) : null}
       <div className="tabs" role="tablist" aria-label="AI features">
@@ -795,9 +793,8 @@ function ConnectorsTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <div className="banner">
-        Connectors use live provider credentials when configured on the server (Slack, Google Drive, GitHub, Gmail,
-        Calendar); without credentials they run in deterministic sandbox mode with sample documents. Tokens live only in
-        server environment variables.
+        Bring content from Slack, Google Drive, GitHub, Gmail and Calendar into AI answers and search. Connected apps
+        use credentials configured securely on the server.
       </div>
       <section className="card">
         <div className="row">
@@ -856,7 +853,14 @@ function ConnectorsTab(props: { workspaceId: string }) {
               <div style={{ flex: 1 }}>
                 <strong>{connector.name}</strong>
                 <div className="small">
-                  {connector.provider} · <span className="badge badge-muted">{connector.status}</span>
+                  {connector.provider} ·{" "}
+                  <span className="badge badge-muted">
+                    {connector.status === "disconnected"
+                      ? "Not connected"
+                      : connector.status === "connected"
+                        ? "Connected"
+                        : "Available"}
+                  </span>
                 </div>
               </div>
               <button

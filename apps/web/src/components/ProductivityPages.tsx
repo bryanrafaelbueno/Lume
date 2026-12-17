@@ -1438,7 +1438,7 @@ export function CalendarPage(props: { workspaceId: string }) {
       <div className="page-header">
         <div>
           <h1>Calendar</h1>
-          <p className="page-subtitle">Local events, database records with dates, and Google connections (sandbox).</p>
+          <p className="page-subtitle">Events, database records with dates and your Google Calendar.</p>
         </div>
         <div className="row">
           <button
@@ -1536,7 +1536,7 @@ export function CalendarPage(props: { workspaceId: string }) {
       <p className="small" style={{ marginTop: 10 }}>
         Calendar connections:{" "}
         {(data.data?.connections ?? []).map((connection) => `${connection.name} (${connection.status})`).join(", ") ||
-          "none - connect Google Calendar in Settings, Integrations tab (sandbox mode without credentials)."}{" "}
+          "No calendar connected yet. Connect Google Calendar in Settings, Integrations."}{" "}
         Green items come from databases; click for details.
       </p>
       {modal ? (

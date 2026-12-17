@@ -30,6 +30,7 @@ export interface AppConfig {
   googleOAuthAuthUrl: string;
   googleOAuthTokenUrl: string;
   googleOAuthUserinfoUrl: string;
+  googleOAuthRevokeUrl: string;
   googleGmailApiUrl: string;
   googleCalendarApiUrl: string;
   logLevel: string;
@@ -90,6 +91,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     googleOAuthTokenUrl: process.env.LUME_GOOGLE_OAUTH_TOKEN_URL ?? "https://oauth2.googleapis.com/token",
     googleOAuthUserinfoUrl:
       process.env.LUME_GOOGLE_OAUTH_USERINFO_URL ?? "https://openidconnect.googleapis.com/v1/userinfo",
+    googleOAuthRevokeUrl: process.env.LUME_GOOGLE_OAUTH_REVOKE_URL ?? "https://oauth2.googleapis.com/revoke",
     googleGmailApiUrl: process.env.LUME_GMAIL_API_URL ?? "https://gmail.googleapis.com/gmail/v1",
     googleCalendarApiUrl: process.env.LUME_GOOGLE_CALENDAR_API_URL ?? "https://www.googleapis.com/calendar/v3",
     logLevel: process.env.LUME_LOG_LEVEL ?? "info",

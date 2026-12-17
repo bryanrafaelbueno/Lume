@@ -612,7 +612,7 @@ function WorkersTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>New Worker (JS sandbox with 500 ms timeout)</h2>
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>New Worker (isolated script, 500 ms timeout)</h2>
         <div className="field">
           <label className="label" htmlFor="wrk-name">
             Name
@@ -735,7 +735,7 @@ function CustomBlocksTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <div className="banner">
-        Custom Blocks run in a sandboxed iframe (allow-scripts, no same-origin), with no external scripts and no host
+        Custom Blocks run in an isolated iframe with no access to the host page, with no external scripts and no host
         access. Use a <code>custom_block</code> block with content <code>{'{"customBlockId":"…","props":{…}}'}</code>{" "}
         via the API or editor insertion.
       </div>

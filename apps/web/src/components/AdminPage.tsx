@@ -285,8 +285,6 @@ function SsoTab(props: { workspaceId: string }) {
     enabled: true,
     enforceSso: false,
   });
-  const [testResult, setTestResult] = useState<{ samlResponse: string; acsUrl: string } | null>(null);
-  const [testEmail, setTestEmail] = useState("");
   useEffect(() => {
     if (info.data?.sso)
       setForm({
@@ -386,83 +384,8 @@ function SsoTab(props: { workspaceId: string }) {
               <button type="button" className="btn btn-primary" onClick={() => void save()}>
                 Save SSO
               </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={async () => {
-                  try {
-                    await api.post(`/api/workspaces/${props.workspaceId}/admin/sso/configure-test-idp`, {});
-                    await info.reload();
-                    notify("Test IdP configured (dev/test only).");
-                  } catch (caught) {
-                    notify(errorMessage(caught), "error");
-                  }
-                }}
-              >
-                Configure test IdP
-              </button>
-              <a
-                className="btn btn-ghost"
-                href={`/api/auth/sso/${encodeURIComponent(window.localStorage.getItem("lume_workspace_slug") ?? "")}/start`}
-                onClick={(event) => event.preventDefault()}
-              >
-                SSO login via /api/auth/sso/:slug/start
-              </a>
             </div>
           </section>
-          {info.data.sso?.metadata?.testMode === true ? (
-            <section className="card">
-              <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Test signed SAML assertion</h2>
-              <div className="row">
-                <input
-                  className="input"
-                  style={{ maxWidth: 260 }}
-                  type="email"
-                  placeholder="email@example.com"
-                  aria-label="Test assertion email"
-                  value={testEmail}
-                  onChange={(event) => setTestEmail(event.target.value)}
-                />
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={!testEmail.trim()}
-                  onClick={async () => {
-                    try {
-                      setTestResult(
-                        await api.post<{ samlResponse: string; acsUrl: string }>(
-                          `/api/workspaces/${props.workspaceId}/admin/sso/test-assertion`,
-                          { email: testEmail },
-                        ),
-                      );
-                    } catch (caught) {
-                      notify(errorMessage(caught), "error");
-                    }
-                  }}
-                >
-                  Generate SAMLResponse
-                </button>
-              </div>
-              {testResult ? (
-                <>
-                  <p className="small" style={{ marginTop: 8 }}>
-                    ACS: {testResult.acsUrl}
-                  </p>
-                  <textarea
-                    className="textarea"
-                    style={{ marginTop: 6 }}
-                    readOnly
-                    value={testResult.samlResponse}
-                    aria-label="Test SAMLResponse"
-                  />
-                  <p className="small">
-                    Submit via POST application/x-www-form-urlencoded: SAMLResponse=&lt;value above&gt;&amp;RelayState=
-                    {props.workspaceId}
-                  </p>
-                </>
-              ) : null}
-            </section>
-          ) : null}
         </>
       )}
     </div>
@@ -624,23 +547,6 @@ function DomainsTab(props: { workspaceId: string }) {
                     }}
                   >
                     Verify via DNS
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={async () => {
-                      try {
-                        await api.post(`/api/workspaces/${props.workspaceId}/admin/domains/${claim.id}/verify`, {
-                          sandbox: true,
-                        });
-                        await data.reload();
-                        notify("Domain verified in sandbox mode.");
-                      } catch (caught) {
-                        notify(errorMessage(caught), "error");
-                      }
-                    }}
-                  >
-                    Verify sandbox (dev)
                   </button>
                 </div>
               </>

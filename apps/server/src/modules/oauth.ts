@@ -14,6 +14,7 @@ import {
   googleAccessTokenForUser,
   googleOAuthConfigured,
   googleRedirectUri,
+  revokeGoogleTokens,
   signOAuthState,
   verifyOAuthState,
 } from "../services/googleOAuth";
@@ -103,10 +104,10 @@ export function registerOAuthRoutes(app: FastifyInstance, ctx: AppContext): void
     );
     if (email) {
       await db.query(
-        `INSERT INTO mail_accounts (id, workspace_id, user_id, provider, email, display_name, status, sandbox, settings)
-         VALUES ($1, $2, $3, 'gmail', $4, $5, 'connected', false, '{"oauth":true}'::jsonb)
+        `INSERT INTO mail_accounts (id, workspace_id, user_id, provider, email, display_name, status, settings)
+         VALUES ($1, $2, $3, 'gmail', $4, $5, 'connected', '{"oauth":true}'::jsonb)
          ON CONFLICT (workspace_id, user_id, provider, email) DO UPDATE SET
-           status = 'connected', sandbox = false, updated_at = now()`,
+           status = 'connected', updated_at = now()`,
         [newId("mal"), state.workspaceId, state.userId, email.toLowerCase(), email.split("@")[0] ?? email],
       );
     }
@@ -135,8 +136,8 @@ export function registerOAuthRoutes(app: FastifyInstance, ctx: AppContext): void
       created_at: string;
       updated_at: string;
     }>(
-      "SELECT id, provider, account_email, scopes, status, created_at, updated_at FROM oauth_connections WHERE workspace_id = $1 ORDER BY created_at DESC",
-      [wid],
+      "SELECT id, provider, account_email, scopes, status, created_at, updated_at FROM oauth_connections WHERE workspace_id = $1 AND user_id = $2 ORDER BY created_at DESC",
+      [wid, auth.userId],
     );
     return {
       googleConfigured: googleOAuthConfigured(config),
@@ -162,20 +163,27 @@ export function registerOAuthRoutes(app: FastifyInstance, ctx: AppContext): void
       user_id: string;
       provider: string;
       account_email: string;
-    }>("SELECT id, workspace_id, user_id, provider, account_email FROM oauth_connections WHERE id = $1", [
-      connectionId,
-    ]);
+      access_token_enc: string | null;
+      refresh_token_enc: string | null;
+    }>(
+      "SELECT id, workspace_id, user_id, provider, account_email, access_token_enc, refresh_token_enc FROM oauth_connections WHERE id = $1",
+      [connectionId],
+    );
     const connection = row.rows[0];
     if (!connection) throw errors.notFound("Connection not found");
     const { membership } = await requireWorkspaceMember(db, connection.workspace_id, auth.userId);
     if (connection.user_id !== auth.userId && !["owner", "admin"].includes(membership.role)) {
       throw errors.forbidden();
     }
+    await revokeGoogleTokens(config, {
+      accessTokenEnc: connection.access_token_enc,
+      refreshTokenEnc: connection.refresh_token_enc,
+    });
     await db.query("DELETE FROM oauth_connections WHERE id = $1", [connectionId]);
     if (connection.provider === "google" && connection.account_email) {
       await db.query(
-        "DELETE FROM mail_accounts WHERE workspace_id = $1 AND provider = 'gmail' AND sandbox = false AND lower(email) = lower($2)",
-        [connection.workspace_id, connection.account_email],
+        "DELETE FROM mail_accounts WHERE workspace_id = $1 AND user_id = $2 AND provider = 'gmail' AND lower(email) = lower($3)",
+        [connection.workspace_id, connection.user_id, connection.account_email],
       );
     }
     await recordAudit(db, {

@@ -23,6 +23,8 @@
     "@lume/core": "workspace:*",
     "fastify": "^5.3.0",
     "fflate": "^0.8.2",
+    "imapflow": "^2.15.0",
+    "mailparser": "^3.15.5",
     "nodemailer": "^10.6.7",
     "pg": "^8.14.0",
     "ws": "^8.18.0",
@@ -31,6 +33,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/mailparser": "^3.10.0",
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.11.0",
     "@types/ws": "^8.5.0"
