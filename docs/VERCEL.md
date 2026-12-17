@@ -7,7 +7,7 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 - URL: **https://lume-workspace.vercel.app**
 - Healthcheck: `GET /readyz` returns `{"status":"ready","database":"postgres"}`.
 - Database: Neon PostgreSQL provisioned by the `neon` integration on Vercel; the `DATABASE_URL` (pooled) variable is injected automatically into Production, Preview and Development environments.
-- Migrations applied in production: `0001_init.sql`, `0002_yjs.sql`, `0003_standalone_mail.sql`, `0004_yjs_revision.sql`, `0005_public_edit_default.sql`.
+- Migrations applied in production: `0001_init.sql`, `0002_yjs.sql`, `0003_standalone_mail.sql`, `0004_yjs_revision.sql`, `0005_public_edit_default.sql`, `0006_storage_objects.sql`.
 
 ## How it works
 
@@ -15,7 +15,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
    - `buildCommand`: build of `@lume/web` and generation of the `api/proxy.js` bundle via `node scripts/build-vercel-api.mjs` (esbuild).
    - `outputDirectory`: `apps/web/dist`.
    - `functions`: `api/proxy.js` with `maxDuration: 60` and `memory: 1024`.
-   - `rewrites`: `/api/*`, `/v1/*`, `/mcp`, `/scim/*`, `/healthz` and `/readyz` go to `/api/proxy`; SPA routes (`/p/*`, `/f/*`, `/app/*`) go to `/index.html`.
+   - `rewrites`: `/api/*`, `/v1/*`, `/mcp`, `/scim/*`, `/healthz` and `/readyz` go to `/api/proxy`; SPA routes (`/p/*`, `/f/*`, `/app/*`, `/invite/*`) go to `/index.html`.
+   - `crons`: daily fallback call to `/api/cron/tick` for background jobs even when no browser is open.
 2. `serverless/proxy.ts` mounts Fastify (`buildApp`) using Neon's `DATABASE_URL` and runs `app.routing(req, res)` per request.
 3. Persistent state (users, sessions, workspaces, pages, databases, comments, mail, audit) lives in Neon PostgreSQL. The `LUME_SIGNING_SECRET` secret lives in Vercel Environment Variables and encrypts AI secrets/credentials.
 4. Public page links default to the `edit` level so shared links open the live Yjs collaborative editor; view-only links remain read-only when explicitly selected.
@@ -35,6 +36,8 @@ Configured in the project (Production, Preview and Development):
 - `LUME_WEB_ORIGIN=https://lume-workspace.vercel.app`
 - `LUME_DATA_DIR=/tmp/lume`
 - `LUME_AI_PROVIDER=none`
+- `CRON_SECRET` (optional bearer token accepted by `/api/cron/tick`; Vercel's `x-vercel-cron` header is also accepted)
+- `LUME_STORAGE_DRIVER=db` by default in the Vercel Function; set `s3` plus `LUME_S3_*` to use external object storage
 
 ### Invitation email delivery
 
@@ -45,11 +48,14 @@ By default (`LUME_MAIL_PROVIDER=sandbox`), invitations are created and the UI sh
 
 Invitations still get created if delivery fails; the API returns `email.sent=false` with the provider error and the UI shows the link for manual sharing.
 
-## Vercel Functions limits
+## Serverless parity
 
-- **Real-time Yjs collaboration:** HTTP Functions do not keep long-lived WebSocket connections. Lume therefore uses an HTTP Yjs polling fallback (`/api/public/pages/:slug/yjs` and `/yjs/update`) on serverless, keeping public-link multiplayer and workspace editing in sync through PostgreSQL. On a host with a persistent process (Docker Compose, Railway, Fly.io, Render) the WebSocket transport adds lower latency and live presence cursors.
-- **In-process workers/outbox:** long-running jobs do not run continuously in serverless; use a persistent host when you need background processing.
-- **Uploads:** `/tmp` is ephemeral in serverless. For persistent attachments configure S3/MinIO storage (`LUME_STORAGE_DRIVER=s3`).
+All product features work on Vercel without a separate persistent worker:
+
+- **Real-time collaboration:** workspace and public-link editing use HTTP Yjs polling (`/api/pages/:id/yjs`, `/api/public/pages/:slug/yjs` and `/yjs/update`) so multiplayer works in serverless Functions; on a persistent host WebSockets are used automatically for lower latency.
+- **Background jobs, webhooks, reminders and automations:** authenticated clients call `POST /api/system/tick` as a heartbeat (every 30 seconds while the app is open). Vercel Cron also calls `GET /api/cron/tick` daily. Ticks are serialized with a PostgreSQL advisory lock and process outbox events, webhook deliveries/retries/DLQ, due reminders (including recurring ones), queued jobs, expired uploads, retention policies and daily scheduled automations.
+- **Uploads:** the Vercel Function uses PostgreSQL object storage (`storage_objects`, migration `0006_storage_objects.sql`) by default, so uploaded files persist across instances and cold starts. External S3/MinIO remains available with `LUME_STORAGE_DRIVER=s3`.
+- **Connectors and integrations:** AI connectors and integrations work with live provider credentials when configured in server environment variables and fall back to deterministic sandbox adapters otherwise. Webhook and integration inbound endpoints are available through the same Function.
 
 ## Deploy and verification
 

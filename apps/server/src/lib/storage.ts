@@ -2,6 +2,7 @@ import { createHash, createHmac } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { AppConfig } from "../config";
+import type { DbClient } from "../db/client";
 import { errors } from "./errors";
 
 export interface StoragePort {
@@ -138,11 +139,62 @@ export class S3CompatibleStorage implements StoragePort {
   }
 }
 
+/** PostgreSQL-backed object storage: persists uploads across serverless invocations without S3 credentials. */
+export class DatabaseStorage implements StoragePort {
+  constructor(
+    private readonly db: DbClient,
+    private readonly signingSecret: string,
+  ) {}
+
+  async put(key: string, data: Buffer, contentType: string): Promise<void> {
+    const cleanKey = safeKey(key);
+    await this.db.query(
+      `INSERT INTO storage_objects (key, data, content_type, size_bytes)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, content_type = EXCLUDED.content_type, size_bytes = EXCLUDED.size_bytes`,
+      [cleanKey, data, contentType || "application/octet-stream", data.length],
+    );
+  }
+
+  async get(key: string): Promise<Buffer> {
+    const cleanKey = safeKey(key);
+    const result = await this.db.query<{ data: Buffer | Uint8Array | string }>(
+      "SELECT data FROM storage_objects WHERE key = $1",
+      [cleanKey],
+    );
+    const row = result.rows[0];
+    if (!row) throw errors.notFound("File not found");
+    if (typeof row.data === "string") return Buffer.from(row.data, "binary");
+    return Buffer.from(row.data);
+  }
+
+  async delete(key: string): Promise<void> {
+    await this.db.query("DELETE FROM storage_objects WHERE key = $1", [safeKey(key)]);
+  }
+
+  async exists(key: string): Promise<boolean> {
+    const result = await this.db.query<{ exists: boolean }>(
+      "SELECT true AS exists FROM storage_objects WHERE key = $1 LIMIT 1",
+      [safeKey(key)],
+    );
+    return Boolean(result.rows[0]?.exists);
+  }
+
+  signedUrl(fileId: string, expiresAt: number, baseUrl: string): string {
+    const signature = signFileAccess(this.signingSecret, fileId, expiresAt);
+    return `${baseUrl}/api/files/${encodeURIComponent(fileId)}/content?expires=${expiresAt}&signature=${signature}`;
+  }
+}
+
 export function signFileAccess(secret: string, fileId: string, expiresAt: number): string {
   return createHmac("sha256", secret).update(`${fileId}:${expiresAt}`).digest("hex");
 }
 
-export function createStoragePort(config: AppConfig): StoragePort {
+export function createStoragePort(config: AppConfig, db?: DbClient): StoragePort {
+  if (config.storageDriver === "db") {
+    if (!db) throw errors.validation("Database storage requires a database client");
+    return new DatabaseStorage(db, config.signingSecret);
+  }
   if (
     config.storageDriver === "s3" &&
     config.s3Endpoint &&

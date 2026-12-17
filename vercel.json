@@ -75,5 +75,11 @@
       "maxDuration": 60,
       "memory": 1024
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/tick",
+      "schedule": "0 4 * * *"
+    }
+  ]
 }

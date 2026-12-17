@@ -12,7 +12,7 @@ import { createStoragePort, scanFileContent, signFileAccess } from "../lib/stora
 
 export function registerFileRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, config } = ctx;
-  const storage = createStoragePort(config);
+  const storage = createStoragePort(config, db);
 
   function baseUrl(request: { protocol: string; headers: Record<string, unknown> }): string {
     const host = typeof request.headers.host === "string" ? request.headers.host : `localhost:${config.port}`;

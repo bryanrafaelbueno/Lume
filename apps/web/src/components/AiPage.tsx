@@ -795,8 +795,9 @@ function ConnectorsTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <div className="banner">
-        Connectors operate in deterministic sandbox mode without credentials (Slack, Google Drive, GitHub, Gmail,
-        Microsoft 365, Calendar). In production, tokens live only in server environment variables.
+        Connectors use live provider credentials when configured on the server (Slack, Google Drive, GitHub, Gmail,
+        Microsoft 365, Calendar); without credentials they run in deterministic sandbox mode with sample documents.
+        Tokens live only in server environment variables.
       </div>
       <section className="card">
         <div className="row">

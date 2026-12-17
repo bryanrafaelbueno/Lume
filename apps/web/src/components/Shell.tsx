@@ -51,6 +51,20 @@ export function Shell(props: {
     setVisibilityMenu(false);
   }, [location.pathname]);
 
+  // Serverless-friendly worker heartbeat: processes due reminders, webhooks, jobs and automations.
+  useEffect(() => {
+    let stopped = false;
+    const tick = () => {
+      if (!stopped) void api.post("/api/system/tick", {}).catch(() => undefined);
+    };
+    tick();
+    const timer = window.setInterval(tick, 30_000);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [props.workspace.id]);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {

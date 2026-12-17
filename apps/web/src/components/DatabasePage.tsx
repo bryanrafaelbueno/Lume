@@ -2027,6 +2027,8 @@ function PropertyManager(props: {
   const [rollupRelation, setRollupRelation] = useState("");
   const [rollupTarget, setRollupTarget] = useState("");
   const [rollupFunction, setRollupFunction] = useState("count");
+  const [editingFormulaId, setEditingFormulaId] = useState<string | null>(null);
+  const [formulaDraft, setFormulaDraft] = useState("");
   async function addProperty() {
     const config: Record<string, unknown> = {};
     if (type === "select" || type === "status")
@@ -2088,17 +2090,65 @@ function PropertyManager(props: {
             </div>
             <span className="badge badge-muted">{property.type}</span>
             {property.type === "formula" ? (
-              <code
-                className="small"
-                style={{
-                  maxWidth: 260,
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {String(property.config.expression ?? "")}
-              </code>
+              editingFormulaId === property.id ? (
+                <div className="row" style={{ gap: 4, flex: 1, justifyContent: "flex-end" }}>
+                  <input
+                    className="input input-sm"
+                    style={{ maxWidth: 260 }}
+                    aria-label={`Formula expression for ${property.name}`}
+                    value={formulaDraft}
+                    onChange={(event) => setFormulaDraft(event.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={async () => {
+                      try {
+                        await api.patch(`/api/database-properties/${property.id}`, {
+                          config: { expression: formulaDraft },
+                        });
+                        notify("Formula updated.");
+                        setEditingFormulaId(null);
+                        props.onChanged();
+                      } catch (caught) {
+                        notify(errorMessage(caught), "error");
+                      }
+                    }}
+                  >
+                    Save
+                  </button>
+                  <button type="button" className="btn btn-sm" onClick={() => setEditingFormulaId(null)}>
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <code
+                    className="small"
+                    style={{
+                      maxWidth: 260,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {String(property.config.expression ?? "")}
+                  </code>
+                  {props.canEdit ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      aria-label={`Edit formula ${property.name}`}
+                      onClick={() => {
+                        setEditingFormulaId(property.id);
+                        setFormulaDraft(String(property.config.expression ?? ""));
+                      }}
+                    >
+                      Edit
+                    </button>
+                  ) : null}
+                </>
+              )
             ) : null}
             {props.canEdit && property.type !== "title" ? (
               <button
@@ -2164,14 +2214,19 @@ function PropertyManager(props: {
           {type === "formula" ? (
             <div className="field" style={{ marginTop: 8 }}>
               <label className="label" htmlFor="prop-formula">
-                Expression (e.g. prop(&quot;Budget&quot;) * 2)
+                Formula expression (e.g. prop(&quot;Budget&quot;) * 1.1)
               </label>
               <input
                 id="prop-formula"
                 className="input"
                 value={expression}
                 onChange={(event) => setExpression(event.target.value)}
+                placeholder={'prop("Budget") * 1.1'}
               />
+              <p className="small" style={{ marginTop: 4 }}>
+                Reference properties with prop(&quot;Name&quot;) and use functions like if, and, or, sum, round, format,
+                concat, length, dateAdd and toNumber.
+              </p>
             </div>
           ) : null}
           {type === "relation" ? (

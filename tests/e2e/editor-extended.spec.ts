@@ -397,4 +397,69 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await new Promise<void>((resolve) => fakeProvider.close(() => resolve()));
     }
   });
+
+  test("Inline database table with properties, formula and row editing", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
+    const workspaceId = ws.workspaces[0]!.id;
+    const created = await apiPost<{ page: { id: string } }>(
+      page.request,
+      `/api/workspaces/${workspaceId}/pages`,
+      { title: "Inline Database E2E" },
+      session.csrfToken,
+    );
+    const pageId = created.page.id;
+    try {
+      await page.goto(`/app/page/${pageId}`);
+      await expect(page.getByLabel("Page title")).toHaveValue("Inline Database E2E");
+      await page.locator(".block-editable").first().click();
+      await page.keyboard.type("/");
+      const filter = page.getByLabel("Filter commands");
+      await expect(filter).toBeVisible();
+      await filter.fill("Database");
+      await filter.press("Enter");
+      const inlineDb = page.locator(".inline-database");
+      await expect(inlineDb).toBeVisible();
+
+      await inlineDb.getByRole("button", { name: /Property/ }).click();
+      await page.getByLabel("Inline property name").fill("Score");
+      await page.getByLabel("Inline property type").selectOption("number");
+      await page.getByRole("button", { name: "Add property" }).click();
+      await expect(inlineDb.locator("th", { hasText: "Score" })).toBeVisible();
+
+      await inlineDb.getByRole("button", { name: /Property/ }).click();
+      await page.getByLabel("Inline property name").fill("Double");
+      await page.getByLabel("Inline property type").selectOption("formula");
+      await page.getByLabel("Inline formula expression").fill('prop("Score") * 2');
+      await page.getByRole("button", { name: "Add property" }).click();
+      await expect(inlineDb.locator("th", { hasText: "Double" })).toBeVisible();
+
+      await inlineDb.getByRole("button", { name: /New row/ }).click();
+      await expect(inlineDb.locator("tbody tr")).toHaveCount(1);
+      const scoreInput = inlineDb.getByLabel(/^Score row/);
+      await scoreInput.fill("4");
+      await scoreInput.blur();
+      await expect(inlineDb.locator("tbody tr").first()).toContainText("8");
+
+      await inlineDb.getByRole("link", { name: /Open full database/ }).click();
+      await expect(page).toHaveURL(/\/app\/db\//);
+      await page.getByRole("button", { name: /Properties/ }).click();
+      const dialog = page.getByRole("dialog", { name: /Properties - / });
+      await dialog.getByRole("button", { name: "Edit formula Double" }).click();
+      await dialog.getByLabel("Formula expression for Double").fill('prop("Score") * 3');
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(page.getByText("Formula updated.")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.locator("table.data-table tbody tr").first()).toContainText("12");
+    } finally {
+      const all = (await (await page.request.get(`/api/workspaces/${workspaceId}/pages`)).json()) as {
+        pages: Array<{ id: string; parentId: string | null }>;
+      };
+      for (const item of all.pages.filter((item) => item.id === pageId || item.parentId === pageId)) {
+        await page.request.delete(`/api/pages/${item.id}/permanent`, {
+          headers: { "x-csrf-token": session.csrfToken },
+        });
+      }
+    }
+  });
 });

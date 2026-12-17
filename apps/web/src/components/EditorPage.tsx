@@ -21,7 +21,7 @@ import * as Y from "yjs";
 import { api } from "../api";
 import { formatDate, useLocale } from "../i18n";
 import { Link, navigate } from "../navigation";
-import type { Block, PageSummary, RichTextSpan } from "../types";
+import type { Block, DatabaseBundle, PageSummary, PropertyDef, RecordRow, RichTextSpan } from "../types";
 import { Icon, PageIcon, REACTION_EMOJIS, ReactionIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
 import {
@@ -927,6 +927,44 @@ export function EditorPage(props: {
     if (!current) return;
     const element = editableRefs.current.get(current.id);
     try {
+      if (command.blockType === "child_database") {
+        if (element) element.innerText = "";
+        const created = await api.post<{ database: DatabaseBundle & { pageId?: string | null } }>(
+          `/api/workspaces/${props.workspaceId}/databases`,
+          { name: "Untitled database", parentPageId: props.pageId },
+        );
+        const createdDb = created.database;
+        const source = createdDb.dataSources[0];
+        const view = createdDb.views.find((item) => item.type === "table") ?? createdDb.views[0];
+        await updateBlock(current, {
+          type: "child_database",
+          richText: [],
+          content: {
+            databaseId: createdDb.database.id,
+            dataSourceId: source?.id ?? null,
+            viewId: view?.id ?? null,
+            title: createdDb.database.name,
+          },
+        });
+        await refreshBlocks();
+        props.onPagesChanged();
+        return;
+      }
+      if (command.blockType === "child_page") {
+        if (element) element.innerText = "";
+        const created = await api.post<{ page: PageSummary }>(`/api/workspaces/${props.workspaceId}/pages`, {
+          title: "Untitled",
+          parentType: "page",
+          parentId: props.pageId,
+        });
+        await updateBlock(current, {
+          type: "child_page",
+          richText: [],
+          content: { pageId: created.page.id, title: created.page.title || "Untitled" },
+        });
+        props.onPagesChanged();
+        return;
+      }
       if (
         blockText(current).trim() === "" ||
         blockText(current).trim() === `/${slash.query}` ||
@@ -2088,9 +2126,7 @@ function EditorBlock(props: {
               <Icon name="file-text" size={15} /> {String(block.content.title ?? "Subpage")}
             </Link>
           ) : block.type === "child_database" ? (
-            <Link to={`/app/db/${String(block.content.databaseId ?? "")}`} className="block-bookmark">
-              <Icon name="database" size={15} /> {String(block.content.title ?? "Database")}
-            </Link>
+            <InlineDatabase block={block} editable={props.editable} />
           ) : block.type === "table_of_contents" ? (
             <div className="panel small">Table of contents generated from H1-H3 headings on this page.</div>
           ) : block.type === "breadcrumb" ? (
@@ -2235,6 +2271,378 @@ function MediaBlock(props: {
         ) : (
           <span className="small">File not uploaded.</span>
         )
+      ) : null}
+    </div>
+  );
+}
+
+function inlineDatabaseValueText(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  if (Array.isArray(value))
+    return value
+      .map((item) =>
+        typeof item === "object" && item !== null
+          ? String(
+              (item as { title?: string; name?: string; id?: string }).title ??
+                (item as { name?: string }).name ??
+                (item as { id?: string }).id ??
+                JSON.stringify(item),
+            )
+          : String(item),
+      )
+      .join(", ");
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    if (record.start) return String(record.start) + (record.end ? ` - ${String(record.end)}` : "");
+    if (record.name) return String(record.name);
+    if (record.title) return String(record.title);
+    if (record.error) return `#${String(record.code ?? "ERROR")}`;
+    return JSON.stringify(value);
+  }
+  return String(value);
+}
+
+const INLINE_DB_READ_ONLY = new Set([
+  "formula",
+  "rollup",
+  "relation",
+  "created_time",
+  "created_by",
+  "last_edited_time",
+  "last_edited_by",
+  "unique_id",
+  "people",
+  "files",
+  "place",
+  "button",
+  "verification",
+]);
+
+function InlineDatabase(props: { block: Block; editable: boolean }) {
+  const { notify } = useToast();
+  const databaseId = typeof props.block.content.databaseId === "string" ? props.block.content.databaseId : "";
+  const [bundle, setBundle] = useState<DatabaseBundle | null>(null);
+  const [records, setRecords] = useState<RecordRow[]>([]);
+  const [canEditContent, setCanEditContent] = useState(false);
+  const [canEditStructure, setCanEditStructure] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [showAddProperty, setShowAddProperty] = useState(false);
+  const [propName, setPropName] = useState("");
+  const [propType, setPropType] = useState("rich_text");
+  const [formulaExpression, setFormulaExpression] = useState("");
+  const [selectOptions, setSelectOptions] = useState("");
+
+  const load = useCallback(async () => {
+    if (!databaseId) return;
+    try {
+      const response = await api.get<{
+        database: DatabaseBundle;
+        capabilities: { canEditContent: boolean; canEditStructure: boolean };
+      }>(`/api/databases/${databaseId}`);
+      setBundle(response.database);
+      setCanEditContent(response.capabilities.canEditContent);
+      setCanEditStructure(response.capabilities.canEditStructure);
+      const view =
+        response.database.views.find((item) => item.id === props.block.content.viewId) ??
+        response.database.views.find((item) => item.type === "table") ??
+        response.database.views[0];
+      if (!view) {
+        setRecords([]);
+        return;
+      }
+      const result = await api.get<{ records: RecordRow[] }>(`/api/views/${view.id}/query?limit=100`);
+      setRecords(result.records);
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setLoading(false);
+    }
+  }, [databaseId, notify, props.block.content.viewId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (!databaseId) return <div className="panel small">Inline database unavailable.</div>;
+  if (loading) return <div className="panel small">Loading database…</div>;
+  if (!bundle) return <div className="panel small">Database unavailable.</div>;
+  const dataSource = bundle.dataSources[0];
+  if (!dataSource) return <div className="panel small">No data source.</div>;
+  const properties = dataSource.properties;
+  const editableContent = props.editable && canEditContent;
+  const editableStructure = props.editable && canEditStructure;
+  const titleProperty = properties.find((property) => property.type === "title");
+
+  async function updateCell(record: RecordRow, property: PropertyDef, value: unknown) {
+    try {
+      await api.patch(`/api/records/${record.id}`, { properties: { [property.name]: value } });
+      await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
+  async function addRow() {
+    if (!editableContent || busy) return;
+    setBusy(true);
+    try {
+      await api.post(`/api/data-sources/${dataSource!.id}/records`, {
+        properties: titleProperty ? { [titleProperty.name]: "Untitled" } : {},
+      });
+      await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addProperty() {
+    if (!editableStructure || busy || !propName.trim()) return;
+    if (propType === "formula" && !formulaExpression.trim()) {
+      notify("Formula requires an expression.", "error");
+      return;
+    }
+    const config: Record<string, unknown> = {};
+    if (propType === "select" || propType === "status" || propType === "multi_select") {
+      config.options = selectOptions
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean);
+    }
+    if (propType === "formula") config.expression = formulaExpression.trim();
+    setBusy(true);
+    try {
+      await api.post(`/api/data-sources/${dataSource!.id}/properties`, {
+        name: propName.trim(),
+        type: propType,
+        config,
+      });
+      setPropName("");
+      setFormulaExpression("");
+      setSelectOptions("");
+      setShowAddProperty(false);
+      notify("Property added.");
+      await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="inline-database">
+      <div className="row-between" style={{ marginBottom: 6 }}>
+        <div className="row" style={{ gap: 6 }}>
+          <Icon name="database" size={14} />
+          <strong>{bundle.database.name}</strong>
+        </div>
+        <div className="row" style={{ gap: 6 }}>
+          {editableStructure ? (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => setShowAddProperty((value) => !value)}
+            >
+              <Icon name="plus" size={13} /> Property
+            </button>
+          ) : null}
+          <Link to={`/app/db/${bundle.database.id}`} className="btn btn-sm btn-ghost">
+            Open full database
+          </Link>
+        </div>
+      </div>
+      {showAddProperty && editableStructure ? (
+        <div className="panel stack" style={{ marginBottom: 8, gap: 8 }}>
+          <div className="row">
+            <input
+              className="input input-sm"
+              style={{ flex: 1, minWidth: 140 }}
+              placeholder="Property name"
+              aria-label="Inline property name"
+              value={propName}
+              onChange={(event) => setPropName(event.target.value)}
+            />
+            <select
+              className="select input-sm"
+              style={{ width: "auto" }}
+              aria-label="Inline property type"
+              value={propType}
+              onChange={(event) => setPropType(event.target.value)}
+            >
+              {[
+                "rich_text",
+                "number",
+                "select",
+                "multi_select",
+                "status",
+                "date",
+                "checkbox",
+                "url",
+                "email",
+                "phone",
+                "formula",
+              ].map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy || !propName.trim()}
+              onClick={() => void addProperty()}
+            >
+              Add property
+            </button>
+          </div>
+          {propType === "formula" ? (
+            <input
+              className="input input-sm"
+              placeholder={'Formula, e.g. prop("Status") == "Done"'}
+              aria-label="Inline formula expression"
+              value={formulaExpression}
+              onChange={(event) => setFormulaExpression(event.target.value)}
+            />
+          ) : null}
+          {propType === "select" || propType === "multi_select" || propType === "status" ? (
+            <input
+              className="input input-sm"
+              placeholder="Options (comma-separated)"
+              aria-label="Inline property options"
+              value={selectOptions}
+              onChange={(event) => setSelectOptions(event.target.value)}
+            />
+          ) : null}
+        </div>
+      ) : null}
+      <div className="table-scroll">
+        <table className="data-table inline-database-table">
+          <thead>
+            <tr>
+              {properties.map((property) => (
+                <th key={property.id} scope="col">
+                  {property.name}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {records.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={Math.max(1, properties.length)}
+                  className="muted"
+                  style={{ textAlign: "center", padding: 16 }}
+                >
+                  No rows yet. Add the first row to use this table.
+                </td>
+              </tr>
+            ) : null}
+            {records.map((record) => (
+              <tr key={record.id}>
+                {properties.map((property) => {
+                  const value = record.properties[property.name];
+                  if (INLINE_DB_READ_ONLY.has(property.type)) {
+                    return (
+                      <td key={property.id} title={inlineDatabaseValueText(value)}>
+                        {inlineDatabaseValueText(value) || <span className="muted">-</span>}
+                      </td>
+                    );
+                  }
+                  if (property.type === "checkbox") {
+                    return (
+                      <td key={property.id}>
+                        <input
+                          type="checkbox"
+                          aria-label={`${property.name} row ${record.id.slice(-4)}`}
+                          checked={Boolean(value)}
+                          disabled={!editableContent}
+                          onChange={(event) => void updateCell(record, property, event.target.checked)}
+                        />
+                      </td>
+                    );
+                  }
+                  if (property.type === "select" || property.type === "status") {
+                    const options = Array.isArray(property.config.options)
+                      ? (property.config.options as Array<string | { name?: string }>).map((option) =>
+                          typeof option === "string" ? option : (option.name ?? ""),
+                        )
+                      : [];
+                    const current = inlineDatabaseValueText(value);
+                    const allOptions = [...new Set([...options, ...(current ? [current] : [])])];
+                    return (
+                      <td key={property.id}>
+                        {editableContent ? (
+                          <select
+                            className="cell-input"
+                            aria-label={`${property.name} row ${record.id.slice(-4)}`}
+                            value={current}
+                            onChange={(event) => void updateCell(record, property, event.target.value || null)}
+                          >
+                            <option value="">-</option>
+                            {allOptions.map((option) => (
+                              <option key={option} value={option}>
+                                {option}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="cell-chip">{current || "-"}</span>
+                        )}
+                      </td>
+                    );
+                  }
+                  const inputText = inlineDatabaseValueText(value);
+                  const inputType =
+                    property.type === "number"
+                      ? "number"
+                      : property.type === "date"
+                        ? "date"
+                        : property.type === "email"
+                          ? "email"
+                          : property.type === "url"
+                            ? "url"
+                            : "text";
+                  return (
+                    <td key={property.id}>
+                      <input
+                        key={`${record.id}:${property.id}:${record.updatedAt}:${inputText}`}
+                        className="cell-input"
+                        type={inputType}
+                        aria-label={`${property.name} row ${record.id.slice(-4)}`}
+                        defaultValue={inputText}
+                        disabled={!editableContent}
+                        onBlur={(event) => {
+                          const raw = event.target.value;
+                          if (raw === inputText) return;
+                          const next = property.type === "number" ? (raw === "" ? null : Number(raw)) : raw || null;
+                          void updateCell(record, property, next);
+                        }}
+                      />
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {editableContent ? (
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost"
+          style={{ marginTop: 6 }}
+          disabled={busy}
+          onClick={() => void addRow()}
+        >
+          <Icon name="plus" size={13} /> New row
+        </button>
       ) : null}
     </div>
   );

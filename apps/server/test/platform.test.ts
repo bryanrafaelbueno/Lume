@@ -2,7 +2,8 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 import http from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type BuiltApp, buildApp } from "../src/app";
-import { runJobTick } from "../src/services/jobs";
+import { DatabaseStorage } from "../src/lib/storage";
+import { runJobTick, runJobTickExclusive } from "../src/services/jobs";
 
 interface Session {
   cookie: string;
@@ -530,6 +531,14 @@ describe("Platform - public API /v1, OAuth 2.1 PKCE, idempotency and ETag (VFY-T
       url: downloadPath.replace(/signature=[a-f0-9]+/, "signature=deadbeef"),
     });
     expect(tampered.statusCode).toBe(403);
+    // PostgreSQL-backed object storage persists files across serverless invocations.
+    const dbStorage = new DatabaseStorage(built.ctx.db, "storage-test-secret");
+    expect(await dbStorage.exists("serverless-check")).toBe(false);
+    await dbStorage.put("serverless-check", Buffer.from("persisted"), "text/plain");
+    expect((await dbStorage.get("serverless-check")).toString("utf8")).toBe("persisted");
+    expect(await dbStorage.exists("serverless-check")).toBe(true);
+    await dbStorage.delete("serverless-check");
+    expect(await dbStorage.exists("serverless-check")).toBe(false);
   });
 });
 
@@ -1237,6 +1246,28 @@ describe("Webhooks, jobs, search, AI, admin, MCP, workers and integrations", () 
     expect(reminder.statusCode).toBe(201);
     const tick = await runJobTick(built.ctx);
     expect(tick.remindersSent).toBeGreaterThanOrEqual(1);
+    const dailyAutomation = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/automations`,
+      headers: headers(owner),
+      payload: {
+        name: "Daily reminder",
+        trigger: { type: "schedule.daily", config: { time: "00:00" } },
+        actions: [{ type: "send_notification", config: { userId: owner.userId, message: "Daily automation ran" } }],
+      },
+    });
+    expect(dailyAutomation.statusCode, dailyAutomation.body).toBe(201);
+    const scheduledTick = await runJobTickExclusive(built.ctx, { now: new Date() });
+    expect(scheduledTick.scheduledAutomations).toBeGreaterThanOrEqual(1);
+    const heartbeat = await built.app.inject({
+      method: "POST",
+      url: "/api/system/tick",
+      headers: headers(owner),
+      payload: {},
+    });
+    expect(heartbeat.statusCode, heartbeat.body).toBe(200);
+    const cron = await built.app.inject({ method: "GET", url: "/api/cron/tick" });
+    expect(cron.statusCode, cron.body).toBe(200);
   });
 
   it("covers import/export, templates, calendar, clipper and open source entitlements (VFY-TC-017/054/056)", async () => {

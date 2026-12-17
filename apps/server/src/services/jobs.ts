@@ -6,6 +6,7 @@ import { newId } from "../lib/ids";
 import { decryptSecret } from "../lib/secrets";
 import { applyRetentionPolicies } from "../modules/admin";
 import { rebuildSearchIndex } from "../modules/search";
+import { runAutomationsForEvent } from "./automationRunner";
 
 export interface JobTickResult {
   processedOutbox: number;
@@ -16,6 +17,8 @@ export interface JobTickResult {
   jobsProcessed: number;
   uploadsExpired: number;
   retentionWorkspaces: number;
+  scheduledAutomations: number;
+  skipped?: boolean;
 }
 
 /**
@@ -39,6 +42,7 @@ export async function runJobTick(
     jobsProcessed: 0,
     uploadsExpired: 0,
     retentionWorkspaces: 0,
+    scheduledAutomations: 0,
   };
 
   // 1. Outbox events: mark delivered to internal consumers (search index already updated synchronously).
@@ -236,5 +240,105 @@ export async function runJobTick(
     result.retentionWorkspaces += 1;
   }
 
+  // 7. Daily scheduled automations (UTC trigger time in config.time, default 09:00).
+  const dailyAutomations = await db.query<{
+    id: string;
+    workspace_id: string;
+    database_id: string | null;
+    page_id: string | null;
+    definition: {
+      trigger?: { type?: string; config?: { time?: unknown } };
+      [key: string]: unknown;
+    };
+  }>(
+    "SELECT id, workspace_id, database_id, page_id, definition FROM automations WHERE enabled = true AND definition->'trigger'->>'type' = 'schedule.daily'",
+  );
+  const nowMinutes = now.getUTCHours() * 60 + now.getUTCMinutes();
+  const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())).toISOString();
+  for (const automation of dailyAutomations.rows) {
+    const rawTime = automation.definition.trigger?.config?.time;
+    const match = typeof rawTime === "string" ? /^(\d{2}):(\d{2})$/.exec(rawTime) : null;
+    const scheduledMinutes = match ? Number(match[1]) * 60 + Number(match[2]) : 9 * 60;
+    if (nowMinutes < scheduledMinutes) continue;
+    const alreadyRan = await db.query(
+      "SELECT 1 FROM automation_runs WHERE automation_id = $1 AND started_at >= $2::timestamptz LIMIT 1",
+      [automation.id, dayStart],
+    );
+    if (alreadyRan.rows[0]) continue;
+    await runAutomationsForEvent(db, config, {
+      workspaceId: automation.workspace_id,
+      triggerType: "schedule.daily",
+      databaseId: automation.database_id,
+      pageId: automation.page_id,
+      actorId: null,
+    });
+    result.scheduledAutomations += 1;
+  }
+
   return result;
+}
+
+let exclusiveTickQueue: Promise<unknown> = Promise.resolve();
+const lastThrottledTick = new WeakMap<AppContext, number>();
+
+/**
+ * Runs a job tick exclusively across serverless instances using a PostgreSQL advisory lock.
+ * Returns a skipped result if another instance is already running a tick.
+ */
+export async function runJobTickExclusive(
+  ctx: AppContext,
+  options: { fetchImpl?: typeof fetch; now?: Date } = {},
+): Promise<JobTickResult> {
+  const { db } = ctx;
+  let locked = true;
+  try {
+    const lock = await db.query<{ locked: boolean }>("SELECT pg_try_advisory_lock(918273645) AS locked");
+    locked = Boolean(lock.rows[0]?.locked);
+  } catch {
+    // PGlite or a driver without advisory locks: the local queue below still serializes ticks per process.
+  }
+  if (!locked) {
+    return {
+      processedOutbox: 0,
+      webhooksDelivered: 0,
+      webhooksFailed: 0,
+      webhooksDlq: 0,
+      remindersSent: 0,
+      jobsProcessed: 0,
+      uploadsExpired: 0,
+      retentionWorkspaces: 0,
+      scheduledAutomations: 0,
+      skipped: true,
+    };
+  }
+  try {
+    return await runJobTick(ctx, options);
+  } finally {
+    if (locked) {
+      await db.query("SELECT pg_advisory_unlock(918273645)").catch(() => undefined);
+    }
+  }
+}
+
+/** Throttled tick used by serverless heartbeats and cron so concurrent callers share one run. */
+export async function runJobTickThrottled(ctx: AppContext, minIntervalMs = 10_000): Promise<JobTickResult> {
+  const last = lastThrottledTick.get(ctx) ?? 0;
+  if (Date.now() - last < minIntervalMs) {
+    return {
+      processedOutbox: 0,
+      webhooksDelivered: 0,
+      webhooksFailed: 0,
+      webhooksDlq: 0,
+      remindersSent: 0,
+      jobsProcessed: 0,
+      uploadsExpired: 0,
+      retentionWorkspaces: 0,
+      scheduledAutomations: 0,
+      skipped: true,
+    };
+  }
+  lastThrottledTick.set(ctx, Date.now());
+  const run = exclusiveTickQueue.then(() => runJobTickExclusive(ctx));
+  exclusiveTickQueue = run.catch(() => undefined);
+  return run;
 }

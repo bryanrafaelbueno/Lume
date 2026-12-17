@@ -811,6 +811,26 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
           (maxOrder.rows[0]?.max ?? -1) + 1,
         ],
       );
+      const views = await tx.query<{ id: string; config: Record<string, unknown> }>(
+        "SELECT id, config FROM views WHERE data_source_id = $1",
+        [dataSourceId],
+      );
+      for (const view of views.rows) {
+        const viewConfig = { ...(view.config ?? {}) };
+        const visible = Array.isArray(viewConfig.visibleProperties)
+          ? (viewConfig.visibleProperties as unknown[]).map(String)
+          : [];
+        if (!visible.includes(input.name)) visible.push(input.name);
+        viewConfig.visibleProperties = visible;
+        if (viewConfig.form && typeof viewConfig.form === "object") {
+          const form = { ...(viewConfig.form as Record<string, unknown>) };
+          const fields = Array.isArray(form.fields) ? (form.fields as unknown[]).map(String) : [];
+          if (!fields.includes(input.name)) fields.push(input.name);
+          form.fields = fields;
+          viewConfig.form = form;
+        }
+        await tx.query("UPDATE views SET config = $2::jsonb WHERE id = $1", [view.id, JSON.stringify(viewConfig)]);
+      }
     });
     if (access.page)
       await publishEvent(db, {

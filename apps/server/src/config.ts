@@ -16,6 +16,7 @@ export interface AppConfig {
   aiBaseUrl: string | null;
   aiModel: string;
   mailProvider: "sandbox" | "smtp" | "resend";
+  cronSecret: string | null;
   mailFrom: string;
   resendApiKey: string | null;
   resendBaseUrl: string;
@@ -26,7 +27,7 @@ export interface AppConfig {
   smtpSecure: boolean;
   logLevel: string;
   migrationsDir: string;
-  storageDriver: "local" | "s3";
+  storageDriver: "local" | "s3" | "db";
   uploadsDir: string;
   signingSecret: string;
   s3Endpoint: string | null;
@@ -63,6 +64,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     aiBaseUrl: process.env.LUME_AI_BASE_URL ?? null,
     aiModel: process.env.LUME_AI_MODEL ?? "",
     mailProvider: (process.env.LUME_MAIL_PROVIDER ?? detectedMailProvider) as AppConfig["mailProvider"],
+    cronSecret: process.env.CRON_SECRET ?? process.env.LUME_CRON_SECRET ?? null,
     mailFrom:
       process.env.LUME_MAIL_FROM ??
       (detectedMailProvider === "resend"

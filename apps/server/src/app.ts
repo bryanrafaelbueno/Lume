@@ -30,6 +30,7 @@ import { registerPageRoutes } from "./modules/pages";
 import { registerProductivityRoutes } from "./modules/productivity";
 import { registerPublicApiRoutes } from "./modules/publicApi";
 import { registerSearchRoutes } from "./modules/search";
+import { registerSystemRoutes } from "./modules/system";
 import { registerWorkspaceRoutes } from "./modules/workspaces";
 
 export interface BuildAppOptions {
@@ -208,6 +209,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   registerPublicApiRoutes(app, ctx);
   registerIntegrationRoutes(app, ctx);
   registerMailRoutes(app, ctx);
+  registerSystemRoutes(app, ctx);
 
   // Static web app (production build) when present.
   if (hasWebDist) {
