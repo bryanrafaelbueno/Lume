@@ -1387,8 +1387,8 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       );
       if (!after.rows[0]) throw errors.notFound("Reference block not found");
       const next = await db.query<{ position: string }>(
-        "SELECT position FROM blocks WHERE page_id = $1 AND archived = false AND position > $2 ORDER BY position ASC LIMIT 1",
-        [pageId, after.rows[0].position],
+        "SELECT position FROM blocks WHERE page_id = $1 AND archived = false AND parent_id IS NOT DISTINCT FROM $2 AND position > $3 ORDER BY position ASC LIMIT 1",
+        [pageId, input.parentId ?? null, after.rows[0].position],
       );
       position = generateFractionalIndex(after.rows[0].position, next.rows[0]?.position ?? null);
     } else if (input.parentId) {

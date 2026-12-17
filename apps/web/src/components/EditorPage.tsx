@@ -613,6 +613,23 @@ export function EditorPage(props: {
   }, [props.pageId, rememberVersions]);
 
   const flat = useMemo(() => flatten(detail?.blocks ?? []), [detail?.blocks]);
+  const hiddenColumnIds = useMemo(() => {
+    const hidden = new Set<string>();
+    const hideDescendants = (blocks: Block[] | undefined) => {
+      for (const child of blocks ?? []) {
+        hidden.add(child.id);
+        hideDescendants(child.children);
+      }
+    };
+    const walk = (blocks: Block[]) => {
+      for (const block of blocks) {
+        if (block.type === "column_list") hideDescendants(block.children);
+        if (block.children) walk(block.children);
+      }
+    };
+    walk(detail?.blocks ?? []);
+    return hidden;
+  }, [detail?.blocks]);
   const flatRef = useRef(flat);
   flatRef.current = flat;
   const tocHeadings = useMemo(
@@ -691,12 +708,17 @@ export function EditorPage(props: {
       .map((block) => (block.children ? { ...block, children: removeBlockFromTree(block.children, blockId) } : block));
   }
 
-  async function addBlock(afterBlockId: string | null, type = "paragraph"): Promise<void> {
+  async function addBlock(
+    afterBlockId: string | null,
+    type = "paragraph",
+    parentId: string | null = null,
+  ): Promise<void> {
     if (!canEdit) return;
     try {
       const result = await api.post<{ block: Block }>(`/api/pages/${props.pageId}/blocks`, {
         type,
         ...(afterBlockId ? { afterBlockId } : {}),
+        ...(parentId ? { parentId } : {}),
         richText: [],
       });
       setDetail((current) => (current ? { ...current, blocks: [...current.blocks, result.block] } : current));
@@ -709,7 +731,8 @@ export function EditorPage(props: {
         const tempBlock: Block = {
           id: tempId,
           pageId: props.pageId,
-          parentId: null,
+          parentId,
+
           type,
           content: {},
           richText: [],
@@ -723,6 +746,7 @@ export function EditorPage(props: {
           kind: "insert",
           type,
           ...(afterBlockId ? { afterBlockId } : {}),
+          ...(parentId ? { parentId } : {}),
         });
       } else notify(errorMessage(caught), "error");
     }
@@ -945,6 +969,22 @@ export function EditorPage(props: {
     }
   }
 
+  async function syncDuplicateBlock(block: Block): Promise<void> {
+    const sourceId = block.syncedFromBlockId ?? block.id;
+    try {
+      await api.post(`/api/pages/${props.pageId}/blocks`, {
+        type: block.type,
+        syncedFromBlockId: sourceId,
+        ...(block.id ? { afterBlockId: block.id } : {}),
+        ...(block.parentId ? { parentId: block.parentId } : {}),
+      });
+      await refreshBlocks();
+      notify("Synced block created.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
   async function selectSlashCommand(command: SlashCommand) {
     if (!slash) return;
     const current = flat.find((item) => item.block.id === slash.blockId)?.block;
@@ -974,6 +1014,50 @@ export function EditorPage(props: {
         });
         await refreshBlocks();
         props.onPagesChanged();
+        return;
+      }
+      if (command.blockType === "column_list") {
+        if (element) element.innerText = "";
+        const turned = await api.post<{ block: Block }>(`/api/blocks/${current.id}/turn-into`, {
+          type: "column_list",
+        });
+        blockVersionsRef.current.set(current.id, turned.block.version);
+        const firstColumn = await api.post<{ block: Block }>(`/api/pages/${props.pageId}/blocks`, {
+          type: "column",
+          parentId: current.id,
+          richText: [],
+        });
+        const secondColumn = await api.post<{ block: Block }>(`/api/pages/${props.pageId}/blocks`, {
+          type: "column",
+          parentId: current.id,
+          richText: [],
+        });
+        const firstParagraph = await api.post<{ block: Block }>(`/api/pages/${props.pageId}/blocks`, {
+          type: "paragraph",
+          parentId: firstColumn.block.id,
+          richText: [],
+        });
+        await api.post<{ block: Block }>(`/api/pages/${props.pageId}/blocks`, {
+          type: "paragraph",
+          parentId: secondColumn.block.id,
+          richText: [],
+        });
+        await refreshBlocks();
+        focusBlockSoon(firstParagraph.block.id);
+        return;
+      }
+      if (command.blockType === "synced_block") {
+        if (element) element.innerText = "";
+        const turned = await api.post<{ block: Block }>(`/api/blocks/${current.id}/turn-into`, {
+          type: "synced_block",
+        });
+        blockVersionsRef.current.set(current.id, turned.block.version);
+        setDetail((detailState) =>
+          detailState
+            ? { ...detailState, blocks: replaceBlockInTree(detailState.blocks, current.id, () => turned.block) }
+            : detailState,
+        );
+        focusBlockSoon(current.id);
         return;
       }
       if (command.blockType === "child_page") {
@@ -1015,7 +1099,7 @@ export function EditorPage(props: {
           .trim();
         if (element) element.innerText = cleaned;
         await updateBlock(current, { richText: cleaned ? [{ text: cleaned }] : [] });
-        await addBlock(current.id, command.blockType);
+        await addBlock(current.id, command.blockType, current.parentId ?? null);
       }
     } catch (caught) {
       notify(errorMessage(caught), "error");
@@ -1042,7 +1126,7 @@ export function EditorPage(props: {
       if (!element) return;
       element.focus();
       placeCaretAtEnd(element);
-    }, 0);
+    }, 50);
   }
 
   function onEditableKeyDown(event: ReactKeyboardEvent<HTMLDivElement>, block: Block) {
@@ -1056,7 +1140,7 @@ export function EditorPage(props: {
         if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
           if (element) element.innerText = "";
           void updateBlock(block, { type: "divider", richText: [], content: {} }).then(() =>
-            addBlock(block.id, "paragraph"),
+            addBlock(block.id, "paragraph", block.parentId ?? null),
           );
           return;
         }
@@ -1078,7 +1162,7 @@ export function EditorPage(props: {
             type: "image",
             richText: [],
             content: { url: image[2], caption: image[1] ?? "" },
-          }).then(() => addBlock(block.id, "paragraph"));
+          }).then(() => addBlock(block.id, "paragraph", block.parentId ?? null));
           return;
         }
         const equation = /^\$\$([\s\S]+)\$\$$/.exec(trimmed);
@@ -1088,11 +1172,11 @@ export function EditorPage(props: {
             type: "equation",
             richText: [],
             content: { expression: equation[1] ?? "" },
-          }).then(() => addBlock(block.id, "paragraph"));
+          }).then(() => addBlock(block.id, "paragraph", block.parentId ?? null));
           return;
         }
       }
-      void addBlock(block.id, "paragraph");
+      void addBlock(block.id, "paragraph", block.parentId ?? null);
     }
     if (event.key === "Backspace" && blockText(block) === "" && !block.children?.length) {
       event.preventDefault();
@@ -1234,7 +1318,9 @@ export function EditorPage(props: {
     syncLocalBlockText(block.id, text);
     const nextRichText = text ? spans : [];
     if (blockText(block) === text && JSON.stringify(block.richText ?? []) === JSON.stringify(nextRichText)) return;
-    void updateBlock(block, { richText: nextRichText });
+    void updateBlock(block, { richText: nextRichText }).then(() => {
+      if (block.type === "synced_block") void refreshBlocks();
+    });
   }
 
   function onEditablePaste(event: React.ClipboardEvent<HTMLDivElement>, block: Block) {
@@ -1334,6 +1420,61 @@ export function EditorPage(props: {
   const smallText = Boolean(detail.page.layout?.smallText);
   const fullWidth = Boolean(detail.page.layout?.fullWidth);
   const locked = isLocked && detail.page.accessLevel !== "full";
+  function renderBlockItem(block: Block, depth: number): ReactNode {
+    return (
+      <EditorBlock
+        key={block.id}
+        block={block}
+        depth={depth}
+        editable={canEdit && !locked && !block.syncedFromBlockId}
+        selected={activeBlockId === block.id}
+        toolbar={activeBlockId === block.id && canEdit && !locked ? formattingToolbar : null}
+        collapsed={Boolean(collapsed[block.id])}
+        onToggleCollapse={() => setCollapsed((current) => ({ ...current, [block.id]: !current[block.id] }))}
+        editableRef={(element) => {
+          if (element) editableRefs.current.set(block.id, element);
+          else editableRefs.current.delete(block.id);
+        }}
+        onFocus={() => sendCursor(block.id)}
+        onKeyDown={(event) => onEditableKeyDown(event, block)}
+        onInput={() => onEditableInput(block)}
+        onPaste={(event) => onEditablePaste(event, block)}
+        onBlur={() => onEditableBlur(block)}
+        onUpdate={(patch) => void updateBlock(block, patch)}
+        onMove={(direction) => void moveBlock(block, direction)}
+        onDuplicate={() => void duplicateBlock(block)}
+        onSyncDuplicate={() => void syncDuplicateBlock(block)}
+        onDelete={() => setConfirmDelete(block.id)}
+        onOpenMenu={() => setBlockMenu(blockMenu === block.id ? null : block.id)}
+        menuOpen={blockMenu === block.id}
+        onTurnInto={(type) => {
+          setBlockMenu(null);
+          void updateBlock(block, { type, content: {} });
+        }}
+        onUpload={(file) => void uploadMedia(block, file)}
+        workspaceId={props.workspaceId}
+        dragging={draggedBlockId === block.id}
+        dragOver={dragOverBlockId === block.id && draggedBlockId !== block.id}
+        onDragStart={() => setDraggedBlockId(block.id)}
+        onDragOver={() => {
+          if (draggedBlockId && draggedBlockId !== block.id) setDragOverBlockId(block.id);
+        }}
+        onDrop={() => {
+          const source = draggedBlockId;
+          setDraggedBlockId(null);
+          setDragOverBlockId(null);
+          if (source && source !== block.id) void moveBlockBefore(source, block.id);
+        }}
+        onDragEnd={() => {
+          setDraggedBlockId(null);
+          setDragOverBlockId(null);
+        }}
+        onRefresh={refreshBlocks}
+        renderChildBlocks={(children, nextDepth) => children.map((child) => renderBlockItem(child, nextDepth))}
+      />
+    );
+  }
+
   const formattingToolbar = (
     <div
       className={`editor-toolbar editor-toolbar-inline${toolbarBelow ? " is-below" : ""}`}
@@ -1718,56 +1859,9 @@ export function EditorPage(props: {
             {t("editor.addBlock")}
           </button>
         ) : null}
-        {flat.map(({ block, depth }) => (
-          <EditorBlock
-            key={block.id}
-            block={block}
-            depth={depth}
-            editable={canEdit && !locked && !block.syncedFromBlockId}
-            selected={activeBlockId === block.id}
-            toolbar={activeBlockId === block.id && canEdit && !locked ? formattingToolbar : null}
-            collapsed={Boolean(collapsed[block.id])}
-            onToggleCollapse={() => setCollapsed((current) => ({ ...current, [block.id]: !current[block.id] }))}
-            editableRef={(element) => {
-              if (element) editableRefs.current.set(block.id, element);
-              else editableRefs.current.delete(block.id);
-            }}
-            onFocus={() => sendCursor(block.id)}
-            onKeyDown={(event) => onEditableKeyDown(event, block)}
-            onInput={() => onEditableInput(block)}
-            onPaste={(event) => onEditablePaste(event, block)}
-            onBlur={() => onEditableBlur(block)}
-            onUpdate={(patch) => void updateBlock(block, patch)}
-            onMove={(direction) => void moveBlock(block, direction)}
-            onDuplicate={() => void duplicateBlock(block)}
-            onDelete={() => setConfirmDelete(block.id)}
-            onOpenMenu={() => setBlockMenu(blockMenu === block.id ? null : block.id)}
-            menuOpen={blockMenu === block.id}
-            onTurnInto={(type) => {
-              setBlockMenu(null);
-              void updateBlock(block, { type, content: {} });
-            }}
-            onUpload={(file) => void uploadMedia(block, file)}
-            workspaceId={props.workspaceId}
-            dragging={draggedBlockId === block.id}
-            dragOver={dragOverBlockId === block.id && draggedBlockId !== block.id}
-            onDragStart={() => setDraggedBlockId(block.id)}
-            onDragOver={() => {
-              if (draggedBlockId && draggedBlockId !== block.id) setDragOverBlockId(block.id);
-            }}
-            onDrop={() => {
-              const source = draggedBlockId;
-              setDraggedBlockId(null);
-              setDragOverBlockId(null);
-              if (source && source !== block.id) void moveBlockBefore(source, block.id);
-            }}
-            onDragEnd={() => {
-              setDraggedBlockId(null);
-              setDragOverBlockId(null);
-            }}
-            onRefresh={refreshBlocks}
-          />
-        ))}
+        {flat
+          .filter(({ block }) => !hiddenColumnIds.has(block.id))
+          .map(({ block, depth }) => renderBlockItem(block, depth))}
       </div>
       {canEdit && !locked && flat.length > 0 ? (
         <button
@@ -1965,7 +2059,9 @@ function EditorBlock(props: {
   menuOpen: boolean;
   toolbar?: ReactNode;
   onTurnInto: (type: string) => void;
+  onSyncDuplicate?: () => void;
   onUpload: (file: File) => void;
+  renderChildBlocks?: (blocks: Block[], depth: number) => ReactNode;
   dragging?: boolean;
   dragOver?: boolean;
   onDragStart?: () => void;
@@ -2250,13 +2346,29 @@ function EditorBlock(props: {
             <CustomBlockRenderer block={block} workspaceId={props.workspaceId} />
           ) : block.type === "synced_block" ? (
             <div className="block-synced">
-              {text ? (
-                <RichTextDisplay spans={block.richText} />
+              {block.syncedFromBlockId ? (
+                text ? (
+                  <RichTextDisplay spans={block.richText} />
+                ) : (
+                  <span className="small">Empty synced block</span>
+                )
               ) : (
-                <span className="small">Synced block (edit the original)</span>
+                editableNode
               )}
             </div>
-          ) : block.type === "column_list" || block.type === "column" || block.type === "tab" ? (
+          ) : block.type === "column_list" ? (
+            <div className="block-columns">
+              {(block.children ?? []).map((column) => (
+                <div key={column.id} className="block-column">
+                  {column.children && column.children.length > 0 ? (
+                    props.renderChildBlocks?.(column.children, props.depth + 1)
+                  ) : (
+                    <span className="small muted">Empty column</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : block.type === "column" || block.type === "tab" ? (
             <div className={block.type === "column" ? "block-column" : "block-columns"}>{editableNode}</div>
           ) : (
             editableNode
@@ -2293,6 +2405,9 @@ function EditorBlock(props: {
               <div style={{ borderTop: "1px solid var(--color-border-subtle)", margin: "4px 0" }} />
               <button type="button" className="menu-item" onClick={props.onDuplicate} disabled={!props.editable}>
                 <Icon name="copy" size={14} /> Duplicate block
+              </button>
+              <button type="button" className="menu-item" onClick={props.onSyncDuplicate} disabled={!props.editable}>
+                <Icon name="link" size={14} /> Sync as copy
               </button>
               <button
                 type="button"

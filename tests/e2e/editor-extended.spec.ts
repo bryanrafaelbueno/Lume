@@ -663,4 +663,81 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       });
     }
   });
+
+  test("columns layout and synced block copies", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
+    const workspaceId = ws.workspaces[0]!.id;
+    const created = await apiPost<{ page: { id: string } }>(
+      page.request,
+      `/api/workspaces/${workspaceId}/pages`,
+      { title: "Columns and sync E2E" },
+      session.csrfToken,
+    );
+    const pageId = created.page.id;
+    try {
+      await page.goto(`/app/page/${pageId}`);
+      await expect(page.getByLabel("Page title")).toHaveValue("Columns and sync E2E");
+      const first = page.locator(".block-editable").first();
+      await first.click();
+      await page.keyboard.type("/");
+      const filter = page.getByLabel("Filter commands");
+      await expect(filter).toBeVisible();
+      await filter.fill("Columns");
+      await filter.press("Enter");
+      const columns = page.locator(".block-columns .block-column");
+      await expect(columns).toHaveCount(2);
+      const leftEditable = columns.nth(0).locator(".block-editable").first();
+      const rightEditable = columns.nth(1).locator(".block-editable").first();
+      await expect(leftEditable).toBeFocused();
+      await page.keyboard.type("Left column");
+      await rightEditable.click();
+      await page.keyboard.type("Right column");
+      const leftBox = await leftEditable.boundingBox();
+      const rightBox = await rightEditable.boundingBox();
+      expect(leftBox && rightBox).toBeTruthy();
+      expect(Math.abs(leftBox!.y - rightBox!.y)).toBeLessThan(12);
+      expect(rightBox!.x).toBeGreaterThan(leftBox!.x + 40);
+      await leftEditable.click();
+      await page.keyboard.press("End");
+      await page.keyboard.press("Enter");
+      await expect(columns.nth(0).locator(".block-editable")).toHaveCount(2);
+      await page.keyboard.type("Left second");
+      await expect(columns.nth(0)).toContainText("Left second");
+      await expect(columns.nth(1)).toContainText("Right column");
+
+      await page.getByRole("button", { name: "Add block" }).click();
+      const blocks = page.locator(".block-editable");
+      await expect(blocks.last()).toBeFocused();
+      await page.keyboard.type("/");
+      const syncFilter = page.getByLabel("Filter commands");
+      await syncFilter.fill("Synced block");
+      await syncFilter.press("Enter");
+      const synced = page.locator(".block-synced");
+      await expect(synced).toHaveCount(1);
+      const source = synced.locator(".block-editable");
+      await expect(source).toBeFocused();
+      await page.keyboard.type("Shared text");
+      await source.blur();
+      await page.waitForTimeout(400);
+
+      const sourceRow = page.locator(".block-row", { has: source });
+      await sourceRow.hover();
+      await sourceRow.getByRole("button", { name: "Block options" }).click();
+      await page.getByRole("button", { name: /Sync as copy/ }).click();
+      await expect(page.getByText("Synced block created.")).toBeVisible();
+      await expect(synced).toHaveCount(2);
+      await expect(synced.nth(1)).toContainText("Shared text");
+
+      await source.click();
+      await page.keyboard.press("End");
+      await page.keyboard.type(" updated");
+      await source.blur();
+      await expect(synced.nth(1)).toContainText("Shared text updated");
+    } finally {
+      await page.request.delete(`/api/pages/${pageId}/permanent`, {
+        headers: { "x-csrf-token": session.csrfToken },
+      });
+    }
+  });
 });

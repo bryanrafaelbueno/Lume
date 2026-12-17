@@ -157,10 +157,14 @@ test.describe("VFY-TC-053/056/057/059/062/065 - Search, AI, templates, calendar,
       await expect(dailyDialog.locator("#atm-time")).toHaveValue("09:00");
       await dailyDialog.locator("#atm-action").selectOption("add_comment");
       await dailyDialog.locator("#atm-msg").fill("Automated comment");
+      await dailyDialog.getByRole("button", { name: "Add action" }).click();
+      await dailyDialog.locator("#atm-action-1").selectOption("send_notification");
+      await dailyDialog.locator("#atm-msg-1").fill("Automated notification");
       await dailyDialog.getByRole("button", { name: "Create automation" }).click();
       await expect(dailyDialog).toBeHidden();
       const dailyCard = page.locator("article.card", { hasText: "Daily automation E2E" });
       await expect(dailyCard).toContainText("schedule.daily");
+      await expect(dailyCard).toContainText("add_comment, send_notification");
 
       await page.getByRole("button", { name: "New automation" }).click();
       const recordDialog = page.getByRole("dialog", { name: "New automation" });

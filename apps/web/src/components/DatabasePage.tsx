@@ -251,13 +251,17 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
     void loadView();
   }, [loadView]);
 
-  useEffect(() => {
-    if (activeView?.type !== "form" || !activeDs) return;
+  const reloadTemplates = useCallback(() => {
+    if (!activeDs) return;
     api
       .get<{ templates: Array<{ id: string; name: string }> }>(`/api/data-sources/${activeDs.id}/templates`)
       .then((response) => setTemplates(response.templates))
       .catch(() => undefined);
-  }, [activeView, activeDs]);
+  }, [activeDs]);
+
+  useEffect(() => {
+    reloadTemplates();
+  }, [reloadTemplates]);
 
   const visibleProperties = useMemo(() => {
     const configured = activeView?.config.visibleProperties;
@@ -737,6 +741,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           canEdit={capabilities.canEditContent}
           onClose={() => setPeekRecordId(null)}
           onChanged={() => void loadView()}
+          onTemplatesChanged={reloadTemplates}
           onDelete={(id) => setDangerRecord(id)}
         />
       ) : null}
@@ -1779,6 +1784,7 @@ function RecordPeek(props: {
   canEdit: boolean;
   onClose: () => void;
   onChanged: () => void;
+  onTemplatesChanged?: () => void;
   onDelete: (id: string) => void;
 }) {
   const { notify } = useToast();
@@ -1973,6 +1979,37 @@ function RecordPeek(props: {
               }}
             >
               {saving ? <Spinner /> : "Save changes"}
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={async () => {
+                const suggested = `${values[titleProp?.name ?? ""] || "Record"} template`;
+                const name = window.prompt("Template name", suggested);
+                if (!name?.trim()) return;
+                try {
+                  const templateProperties: Record<string, unknown> = {};
+                  for (const property of props.properties) {
+                    if (isReadOnlyType(property.type)) continue;
+                    const raw = values[property.name] ?? "";
+                    if (raw === "") continue;
+                    templateProperties[property.name] =
+                      property.type === "checkbox"
+                        ? raw === "true" || raw === "Yes"
+                        : defaultPropertyValue(property, raw);
+                  }
+                  await api.post(`/api/data-sources/${data.record.dataSourceId}/templates`, {
+                    name: name.trim(),
+                    properties: templateProperties,
+                  });
+                  notify("Template saved.");
+                  props.onTemplatesChanged?.();
+                } catch (caught) {
+                  notify(errorMessage(caught), "error");
+                }
+              }}
+            >
+              <Icon name="file-text" size={14} /> Save as template
             </button>
             <button
               type="button"

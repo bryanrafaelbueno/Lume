@@ -876,6 +876,28 @@ export function TemplatesPage(props: { workspaceId: string; onChanged: () => voi
   );
 }
 
+interface AutomationActionDraft {
+  type: string;
+  message: string;
+  propertyName: string;
+  propertyValue: string;
+  url: string;
+  targetDataSourceId: string;
+  recordTitle: string;
+}
+
+function emptyAutomationAction(): AutomationActionDraft {
+  return {
+    type: "send_notification",
+    message: "",
+    propertyName: "",
+    propertyValue: "",
+    url: "",
+    targetDataSourceId: "",
+    recordTitle: "New record",
+  };
+}
+
 export function AutomationsPage(props: { workspaceId: string }) {
   const { notify } = useToast();
   const automations = useLoad<{
@@ -884,7 +906,7 @@ export function AutomationsPage(props: { workspaceId: string }) {
       name: string;
       enabled: boolean;
       databaseId: string | null;
-      definition: { trigger: { type: string }; actions: Array<{ type?: string }> };
+      definition: { trigger: { type: string; config?: Record<string, unknown> }; actions: Array<{ type?: string }> };
     }>;
   }>(`/api/workspaces/${props.workspaceId}/automations`);
   const databases = useLoad<{ databases: Array<{ id: string; name: string }> }>(
@@ -895,14 +917,8 @@ export function AutomationsPage(props: { workspaceId: string }) {
   const [triggerType, setTriggerType] = useState("record.created");
   const [databaseId, setDatabaseId] = useState("");
   const [changedProperty, setChangedProperty] = useState("");
-  const [actionType, setActionType] = useState("send_notification");
-  const [message, setMessage] = useState("");
-  const [propertyName, setPropertyName] = useState("");
-  const [propertyValue, setPropertyValue] = useState("");
-  const [url, setUrl] = useState("");
   const [scheduleTime, setScheduleTime] = useState("09:00");
-  const [targetDataSourceId, setTargetDataSourceId] = useState("");
-  const [recordTitle, setRecordTitle] = useState("New record");
+  const [actions, setActions] = useState<AutomationActionDraft[]>([emptyAutomationAction()]);
   const [dataSources, setDataSources] = useState<Array<{ id: string; name: string }>>([]);
   const [runs, setRuns] = useState<
     Array<{
@@ -919,57 +935,59 @@ export function AutomationsPage(props: { workspaceId: string }) {
   useEffect(() => {
     if (!databaseId) {
       setDataSources([]);
-      setTargetDataSourceId("");
       return;
     }
     api
       .get<{ database: { dataSources: Array<{ id: string; name: string }> } }>(`/api/databases/${databaseId}`)
       .then((result) => {
         setDataSources(result.database.dataSources);
-        setTargetDataSourceId((current) => current || result.database.dataSources[0]?.id || "");
+        const firstId = result.database.dataSources[0]?.id ?? "";
+        setActions((current) =>
+          current.map((action) => (action.targetDataSourceId ? action : { ...action, targetDataSourceId: firstId })),
+        );
       })
       .catch(() => setDataSources([]));
   }, [databaseId]);
+
+  function updateAction(index: number, patch: Partial<AutomationActionDraft>) {
+    setActions((current) => current.map((item, itemIndex) => (itemIndex === index ? { ...item, ...patch } : item)));
+  }
+
   function openCreate() {
     setName("");
     setTriggerType("record.created");
     setDatabaseId("");
     setChangedProperty("");
-    setActionType("send_notification");
-    setMessage("");
-    setPropertyName("");
-    setPropertyValue("");
-    setUrl("");
     setScheduleTime("09:00");
-    setTargetDataSourceId("");
-    setRecordTitle("New record");
+    setActions([emptyAutomationAction()]);
     setModal(true);
   }
-  async function create() {
-    let actionConfig: Record<string, unknown>;
-    switch (actionType) {
+
+  function actionConfig(draft: AutomationActionDraft): Record<string, unknown> {
+    switch (draft.type) {
       case "edit_property":
-        actionConfig = { property: propertyName, value: propertyValue };
-        break;
+        return { property: draft.propertyName, value: draft.propertyValue };
       case "send_notification":
-        actionConfig = { message };
-        break;
+        return { message: draft.message };
       case "send_webhook":
       case "open_url":
-        actionConfig = { url };
-        break;
+        return { url: draft.url };
       case "add_comment":
-        actionConfig = { text: message };
-        break;
+        return { text: draft.message };
       case "create_record":
-        actionConfig = { targetDataSourceId, title: recordTitle || "New record" };
-        break;
+        return { targetDataSourceId: draft.targetDataSourceId, title: draft.recordTitle || "New record" };
       case "run_ai":
-        actionConfig = { prompt: message };
-        break;
+        return { prompt: draft.message };
       default:
-        actionConfig = {};
+        return {};
     }
+  }
+
+  const actionsValid =
+    actions.length > 0 &&
+    actions.every((action) => action.type !== "create_record" || Boolean(action.targetDataSourceId));
+
+  async function create() {
     try {
       await api.post(`/api/workspaces/${props.workspaceId}/automations`, {
         name,
@@ -983,12 +1001,9 @@ export function AutomationsPage(props: { workspaceId: string }) {
                 ? { time: scheduleTime }
                 : {},
         },
-        actions: [{ type: actionType, config: actionConfig }],
+        actions: actions.map((action) => ({ type: action.type, config: actionConfig(action) })),
       });
       setModal(false);
-      setName("");
-      setMessage("");
-      setUrl("");
       await automations.reload();
       notify("Automation created.");
     } catch (caught) {
@@ -1120,6 +1135,7 @@ export function AutomationsPage(props: { workspaceId: string }) {
         <Modal
           title="New automation"
           onClose={() => setModal(false)}
+          wide
           footer={
             <>
               <button type="button" className="btn" onClick={() => setModal(false)}>
@@ -1128,7 +1144,7 @@ export function AutomationsPage(props: { workspaceId: string }) {
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={!name.trim() || (actionType === "create_record" && !targetDataSourceId)}
+                disabled={!name.trim() || !actionsValid}
                 onClick={() => void create()}
               >
                 Create automation
@@ -1206,106 +1222,139 @@ export function AutomationsPage(props: { workspaceId: string }) {
               ))}
             </select>
           </div>
-          <div className="field">
-            <label className="label" htmlFor="atm-action">
-              Action
-            </label>
-            <select
-              id="atm-action"
-              className="select"
-              value={actionType}
-              onChange={(event) => setActionType(event.target.value)}
-            >
-              <option value="send_notification">Send notification</option>
-              <option value="edit_property">Edit property</option>
-              <option value="send_webhook">Send webhook</option>
-              <option value="open_url">Open URL</option>
-              <option value="add_comment">Add comment</option>
-              <option value="create_record">Create record</option>
-              <option value="run_ai">Run AI</option>
-            </select>
-          </div>
-          {actionType === "edit_property" ? (
-            <div className="row">
-              <input
-                className="input"
-                placeholder="Property"
-                aria-label="Property"
-                value={propertyName}
-                onChange={(event) => setPropertyName(event.target.value)}
-              />
-              <input
-                className="input"
-                placeholder="Value (use {{trigger.Field}})"
-                aria-label="Value"
-                value={propertyValue}
-                onChange={(event) => setPropertyValue(event.target.value)}
-              />
-            </div>
-          ) : null}
-          {actionType === "create_record" ? (
-            <>
-              <div className="field">
-                <label className="label" htmlFor="atm-target-ds">
-                  Target data source
-                </label>
-                <select
-                  id="atm-target-ds"
-                  className="select"
-                  value={targetDataSourceId}
-                  onChange={(event) => setTargetDataSourceId(event.target.value)}
-                >
-                  <option value="">Select a database first</option>
-                  {dataSources.map((source) => (
-                    <option key={source.id} value={source.id}>
-                      {source.name}
-                    </option>
-                  ))}
-                </select>
-                {!databaseId ? (
-                  <span className="small">Select a database above to choose the target data source.</span>
+          <div className="stack" style={{ gap: 10 }}>
+            {actions.map((action, index) => (
+              <section key={index} className="panel stack" style={{ gap: 8 }}>
+                <div className="row-between">
+                  <strong>Action {index + 1}</strong>
+                  {actions.length > 1 ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      aria-label={`Remove action ${index + 1}`}
+                      onClick={() => setActions((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+                    >
+                      Remove
+                    </button>
+                  ) : null}
+                </div>
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label className="label" htmlFor={index === 0 ? "atm-action" : `atm-action-${index}`}>
+                    Action
+                  </label>
+                  <select
+                    id={index === 0 ? "atm-action" : `atm-action-${index}`}
+                    className="select"
+                    aria-label={`Action type ${index + 1}`}
+                    value={action.type}
+                    onChange={(event) => updateAction(index, { type: event.target.value })}
+                  >
+                    <option value="send_notification">Send notification</option>
+                    <option value="edit_property">Edit property</option>
+                    <option value="send_webhook">Send webhook</option>
+                    <option value="open_url">Open URL</option>
+                    <option value="add_comment">Add comment</option>
+                    <option value="create_record">Create record</option>
+                    <option value="run_ai">Run AI</option>
+                  </select>
+                </div>
+                {action.type === "edit_property" ? (
+                  <div className="row">
+                    <input
+                      className="input"
+                      placeholder="Property"
+                      aria-label={`Property ${index + 1}`}
+                      value={action.propertyName}
+                      onChange={(event) => updateAction(index, { propertyName: event.target.value })}
+                    />
+                    <input
+                      className="input"
+                      placeholder="Value (use {{trigger.Field}})"
+                      aria-label={`Value ${index + 1}`}
+                      value={action.propertyValue}
+                      onChange={(event) => updateAction(index, { propertyValue: event.target.value })}
+                    />
+                  </div>
                 ) : null}
-              </div>
-              <div className="field">
-                <label className="label" htmlFor="atm-record-title">
-                  Record title
-                </label>
-                <input
-                  id="atm-record-title"
-                  className="input"
-                  value={recordTitle}
-                  onChange={(event) => setRecordTitle(event.target.value)}
-                />
-              </div>
-            </>
-          ) : null}
-          {["send_notification", "add_comment", "run_ai"].includes(actionType) ? (
-            <div className="field">
-              <label className="label" htmlFor="atm-msg">
-                {actionType === "run_ai" ? "Prompt" : "Message"}
-              </label>
-              <textarea
-                id="atm-msg"
-                className="textarea"
-                value={message}
-                onChange={(event) => setMessage(event.target.value)}
-              />
+                {action.type === "create_record" ? (
+                  <>
+                    <div className="field" style={{ marginBottom: 0 }}>
+                      <label className="label" htmlFor={index === 0 ? "atm-target-ds" : `atm-target-ds-${index}`}>
+                        Target data source
+                      </label>
+                      <select
+                        id={index === 0 ? "atm-target-ds" : `atm-target-ds-${index}`}
+                        className="select"
+                        aria-label={`Target data source ${index + 1}`}
+                        value={action.targetDataSourceId}
+                        onChange={(event) => updateAction(index, { targetDataSourceId: event.target.value })}
+                      >
+                        <option value="">Select a database first</option>
+                        {dataSources.map((source) => (
+                          <option key={source.id} value={source.id}>
+                            {source.name}
+                          </option>
+                        ))}
+                      </select>
+                      {!databaseId ? (
+                        <span className="small">Select a database above to choose the target data source.</span>
+                      ) : null}
+                    </div>
+                    <div className="field" style={{ marginBottom: 0 }}>
+                      <label className="label" htmlFor={index === 0 ? "atm-record-title" : `atm-record-title-${index}`}>
+                        Record title
+                      </label>
+                      <input
+                        id={index === 0 ? "atm-record-title" : `atm-record-title-${index}`}
+                        className="input"
+                        aria-label={`Record title ${index + 1}`}
+                        value={action.recordTitle}
+                        onChange={(event) => updateAction(index, { recordTitle: event.target.value })}
+                      />
+                    </div>
+                  </>
+                ) : null}
+                {["send_notification", "add_comment", "run_ai"].includes(action.type) ? (
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <label className="label" htmlFor={index === 0 ? "atm-msg" : `atm-msg-${index}`}>
+                      {action.type === "run_ai" ? "Prompt" : "Message"}
+                    </label>
+                    <textarea
+                      id={index === 0 ? "atm-msg" : `atm-msg-${index}`}
+                      className="textarea"
+                      aria-label={`Message ${index + 1}`}
+                      value={action.message}
+                      onChange={(event) => updateAction(index, { message: event.target.value })}
+                    />
+                  </div>
+                ) : null}
+                {["send_webhook", "open_url"].includes(action.type) ? (
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <label className="label" htmlFor={index === 0 ? "atm-url" : `atm-url-${index}`}>
+                      URL
+                    </label>
+                    <input
+                      id={index === 0 ? "atm-url" : `atm-url-${index}`}
+                      className="input"
+                      aria-label={`URL ${index + 1}`}
+                      value={action.url}
+                      onChange={(event) => updateAction(index, { url: event.target.value })}
+                      placeholder="https://…"
+                    />
+                  </div>
+                ) : null}
+              </section>
+            ))}
+            <div className="row">
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setActions((current) => [...current, emptyAutomationAction()])}
+              >
+                <Icon name="plus" size={13} /> Add action
+              </button>
             </div>
-          ) : null}
-          {["send_webhook", "open_url"].includes(actionType) ? (
-            <div className="field">
-              <label className="label" htmlFor="atm-url">
-                URL
-              </label>
-              <input
-                id="atm-url"
-                className="input"
-                value={url}
-                onChange={(event) => setUrl(event.target.value)}
-                placeholder="https://…"
-              />
-            </div>
-          ) : null}
+          </div>
         </Modal>
       ) : null}
     </div>

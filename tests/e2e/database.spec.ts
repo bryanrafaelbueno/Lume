@@ -127,4 +127,65 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
     await expect(savedSettings).toBeHidden();
     await expect(page.getByRole("tab", { name: /Roadmap E2E/ })).toHaveCount(0);
   });
+
+  test("record templates can be saved from a record and used for a new record", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
+    const workspaceId = ws.workspaces[0]!.id;
+    const databases = (await (await page.request.get(`/api/workspaces/${workspaceId}/databases`)).json()) as {
+      databases: Array<{ id: string; name: string }>;
+    };
+    const projects = databases.databases.find((item) => item.name === "Projects")!;
+    const bundle = (await (await page.request.get(`/api/databases/${projects.id}`)).json()) as {
+      database: { dataSources: Array<{ id: string }> };
+    };
+    const dataSourceId = bundle.database.dataSources[0]!.id;
+    let templateId: string | null = null;
+    let createdRecordId: string | null = null;
+    try {
+      await page.locator(".sidebar .page-tree-item", { hasText: "Projects" }).click();
+      await expect(page).toHaveURL(/\/app\/db\//);
+      const row = page.getByLabel("Name of Client onboarding").locator("xpath=ancestor::tr");
+      await row.getByRole("button", { name: "Open" }).click();
+      const peek = page.getByRole("complementary", { name: "Record details" });
+      await expect(peek).toBeVisible();
+      page.once("dialog", (dialog) => void dialog.accept("Template E2E"));
+      await peek.getByRole("button", { name: /Save as template/ }).click();
+      await expect(page.getByText("Template saved.")).toBeVisible();
+      await peek.getByRole("button", { name: "Close panel" }).click();
+      await expect(peek).toBeHidden();
+
+      const templates = (await (await page.request.get(`/api/data-sources/${dataSourceId}/templates`)).json()) as {
+        templates: Array<{ id: string; name: string }>;
+      };
+      templateId = templates.templates.find((item) => item.name === "Template E2E")?.id ?? null;
+      expect(templateId).toBeTruthy();
+
+      await page.getByRole("button", { name: /New record/ }).click();
+      const dialog = page.getByRole("dialog", { name: "New record" });
+      await dialog.locator("#new-record-title").fill("From template E2E");
+      await expect(dialog.locator("#new-record-template option", { hasText: "Template E2E" })).toHaveCount(1);
+      await dialog.locator("#new-record-template").selectOption({ label: "Template E2E" });
+      await dialog.getByRole("button", { name: "Create record" }).click();
+      const createdPeek = page.getByRole("complementary", { name: "Record details" });
+      await expect(createdPeek).toContainText("From template E2E");
+      await expect(createdPeek.getByRole("spinbutton", { name: "Budget (number)" })).toHaveValue("5000");
+      const query = (await (await page.request.get(`/api/data-sources/${dataSourceId}/records?limit=100`)).json()) as {
+        records: Array<{ id: string; properties: Record<string, unknown> }>;
+      };
+      createdRecordId = query.records.find((item) => item.properties.Name === "From template E2E")?.id ?? null;
+      expect(createdRecordId).toBeTruthy();
+    } finally {
+      if (createdRecordId) {
+        await page.request.delete(`/api/records/${createdRecordId}`, {
+          headers: { "x-csrf-token": session.csrfToken },
+        });
+      }
+      if (templateId) {
+        await page.request.delete(`/api/records/${templateId}/template`, {
+          headers: { "x-csrf-token": session.csrfToken },
+        });
+      }
+    }
+  });
 });
