@@ -10,7 +10,7 @@ afterAll(async () => {
   await built.close();
 });
 
-describe("Banco — DDL baseline, PKs, FKs, índices e RLS (VFY-TC-025/127/128)", () => {
+describe("Banco - DDL baseline, PKs, FKs, índices e RLS (VFY-TC-025/127/128)", () => {
   it("aplica migração baseline com tabelas, chaves, índices e políticas RLS por workspace", async () => {
     const db = built.ctx.db;
     const migrations = await db.query<{ version: string }>("SELECT version FROM schema_migrations ORDER BY version");

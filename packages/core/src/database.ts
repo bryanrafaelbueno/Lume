@@ -735,7 +735,7 @@ export function computeRollup(fn: RollupFunction, rawValues: readonly unknown[])
 }
 
 // ---------------------------------------------------------------------------
-// Computed records (relations, rollups, formulas) — FUN-039..FUN-041, FUN-064
+// Computed records (relations, rollups, formulas) - FUN-039..FUN-041, FUN-064
 // ---------------------------------------------------------------------------
 
 export interface ComputeOptions {
@@ -996,7 +996,7 @@ export function findReferencedProperties(expression: string): string[] {
 }
 
 // ---------------------------------------------------------------------------
-// Views — FUN-048..FUN-057
+// Views - FUN-048..FUN-057
 // ---------------------------------------------------------------------------
 
 export const VIEW_TYPES = [

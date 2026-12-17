@@ -17,6 +17,8 @@ rm -rf "${WORK}"
 mkdir -p "${SRC}" "${RESTORED}"
 
 cd "${ROOT}/apps/server"
+export LUME_SEED_EMAIL="dr-$(date +%s)@lume.local"
+export LUME_SEED_PASSWORD="$(openssl rand -hex 16)"
 LUME_DATA_DIR="${SRC}" ../../node_modules/.bin/tsx src/db/migrate-cli.ts >/dev/null
 LUME_DATA_DIR="${SRC}" ../../node_modules/.bin/tsx src/db/seed-cli.ts >/dev/null
 
@@ -52,7 +54,7 @@ verify_state() {
   local label="$1"
   curl -sf "${BASE}/readyz" >/dev/null
   curl -sf -c "${COOKIES}" -H 'content-type: application/json' \
-    -d '{"email":"seed@lume.local","password":"[REDACTED_DEMO_PASSWORD]"}' \
+    -d "{\"email\":\"${LUME_SEED_EMAIL}\",\"password\":\"${LUME_SEED_PASSWORD}\"}" \
     "${BASE}/api/auth/login" >"${WORK}/login-${label}.json"
   curl -sf -b "${COOKIES}" "${BASE}/api/workspaces" >"${WORK}/workspaces-${label}.json"
   python3 - "${WORK}" "${label}" "${BASE}" <<'PY'
@@ -75,7 +77,7 @@ def get(path):
         return json.load(resp)
 pages = get(f"/api/workspaces/{ws['id']}/pages")["pages"]
 search = get(f"/api/workspaces/{ws['id']}/search?q=bem-vindo&limit=5")
-assert login["user"]["email"] == "seed@lume.local", "login inválido"
+assert login["user"]["email"] == __import__("os").environ["LUME_SEED_EMAIL"], "login inválido"
 assert ws["slug"] == "lume-demo", "workspace demo ausente"
 assert len(pages) >= 3, f"páginas insuficientes após restore: {len(pages)}"
 assert search["total"] >= 1, "busca sem resultados após restore"

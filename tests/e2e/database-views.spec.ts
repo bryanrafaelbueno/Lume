@@ -14,7 +14,7 @@ const VIEWS: Array<[type: string, label: string, selector: string]> = [
   ["form", "Formulário", "form, .form-view, .panel"],
 ];
 
-test.describe("VFY-TC-049/070 — Todas as 10 views de database renderizam e alternam", () => {
+test.describe("VFY-TC-049/070 - Todas as 10 views de database renderizam e alternam", () => {
   test("cria e abre table, board, gallery, list, calendar, timeline, chart, map, dashboard e form", async ({
     page,
   }) => {

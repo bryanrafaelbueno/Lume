@@ -415,7 +415,7 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
   });
 
   // -------------------------------------------------------------------------
-  // Workers (FUN-121) — sandboxed JS execution with timeout
+  // Workers (FUN-121) - sandboxed JS execution with timeout
   // -------------------------------------------------------------------------
   app.get("/api/workspaces/:wid/workers", async (request) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
@@ -711,7 +711,7 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
   });
 
   // -------------------------------------------------------------------------
-  // MCP server — Streamable HTTP JSON-RPC (FUN-107)
+  // MCP server - Streamable HTTP JSON-RPC (FUN-107)
   // -------------------------------------------------------------------------
   app.post("/mcp", async (request, reply) => {
     const auth = requireAuth(request);

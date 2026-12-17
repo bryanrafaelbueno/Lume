@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { openDemoApp } from "./helpers";
 
-test.describe("VFY-TC-043/044/045/050/075/077 — Editor, navegação, workspace e database UI", () => {
+test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navegação, workspace e database UI", () => {
   test("TOC, toolbar contextual, bloqueio de menu e duplicação de bloco", async ({ page }) => {
     await openDemoApp(page);
     await page.locator(".sidebar .page-tree-item", { hasText: "Bem-vindo ao Lume" }).click();

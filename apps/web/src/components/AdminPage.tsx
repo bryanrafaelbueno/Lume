@@ -164,7 +164,7 @@ function AuditTab(props: { workspaceId: string }) {
                     {event.resourceType} {event.resourceId.slice(-8)}
                   </td>
                   <td>
-                    <code className="small">{event.eventHash?.slice(0, 12) ?? "—"}</code>
+                    <code className="small">{event.eventHash?.slice(0, 12) ?? "-"}</code>
                   </td>
                 </tr>
               ))}

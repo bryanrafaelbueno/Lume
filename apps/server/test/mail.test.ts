@@ -27,7 +27,7 @@ afterAll(async () => {
   await built.close();
 });
 
-describe("Lume Mail standalone (FUN-095) — conta, sync sandbox, pastas, envio, rascunho e lixeira", () => {
+describe("Lume Mail standalone (FUN-095) - conta, sync sandbox, pastas, envio, rascunho e lixeira", () => {
   it("conecta Gmail sandbox, sincroniza caixa, busca, envia, salva rascunho, arquiva, exclui e restaura", async () => {
     const owner = await register(`mail-${Date.now()}@example.com`);
     const ws = await built.app.inject({

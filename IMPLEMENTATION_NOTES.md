@@ -8,7 +8,7 @@
 ## Arquitetura/implementação
 
 - **Banco:** `pg` para `DATABASE_URL=postgres://...`; PGlite (PostgreSQL 17.5 WASM) embutido como padrão local/teste (ADR-0002). RLS criada para todas as tabelas com `workspace_id` (61 políticas), exceto `templates` que tem política própria para templates públicos. Em PGlite (superuser) a RLS não é imposta pelo SGBD; isolamento garantido por `workspace_id` em todas as consultas e testes cross-tenant; em PostgreSQL real com papel não-superuser as políticas valem.
-- **Formula Engine (ADR-0004):** o texto do blueprint cita “88 funções”, mas as tabelas §7.1–7.5 listam 90 nomes; todos os 90 + 12 extensões propostas foram implementados. `fromTimestamp` descarta segundos/ms conforme §4. `replaceAll("Notion 123","\\d","")` produz `"Notion "` (espaço residual inerente à regex do exemplo oficial); teste ajustado para o resultado logicamente correto.
+- **Formula Engine (ADR-0004):** o texto do blueprint cita “88 funções”, mas as tabelas §7.1-7.5 listam 90 nomes; todos os 90 + 12 extensões propostas foram implementados. `fromTimestamp` descarta segundos/ms conforme §4. `replaceAll("Notion 123","\\d","")` produz `"Notion "` (espaço residual inerente à regex do exemplo oficial); teste ajustado para o resultado logicamente correto.
 - **Colaboração (ADR-0003):** batch idempotente + LWW por bloco + broadcast WS; não é CRDT caractere a caractere. Presença/cursores e revogação (close 4003) implementados.
 - **Jobs (ADR-0005):** processamento in-process via `runJobTick` (outbox, webhooks com retry/backoff/DLQ, lembretes, reindexação, retenção, expiração de uploads). Redis/OpenSearch/Redpanda presentes no Compose como perfis opcionais; adaptador de busca padrão é o índice interno PostgreSQL.
 - **Armazenamento:** local disk ou S3-compatible com SigV4 (`lib/storage.ts`); URLs de download/upload assinadas com HMAC e expiração.
@@ -35,15 +35,15 @@
 - Cobertura explícita de VFY-TC: 156/156 (70/70 P0); 57 parciais; 3 não verificados. Ver `docs/traceability.md` e `docs/CONFORMANCE_REPORT.md` para o mapa honesto.
 - Defeitos encontrados/corrigidos com E2E/axe registrados em `docs/DEFECTS.md` (DEF-IMPL-009..016).
 
-## Interface — alinhamento visual com referência (2026-12-16)
+## Interface - alinhamento visual com referência (2026-12-16)
 
 - A pedido do usuário, a UI web foi aproximada da referência enviada (workspace escuro): tema escuro neutro (#191919/#202020), sidebar com busca "Busque ou peça Ctrl+K", seções compactas ("Particular", "Produtividade", "Administração"), topbar com breadcrumb da página + selo "Particular", editor em coluna central estreita (760px) com ícone grande, título 40px, ações discretas (Favoritar/Comentários/Compartilhar/⋯), trilha de sumário à direita, botão flutuante de ajuda e rodapé de conta.
 - Identidade própria Lume preservada (nome, marca, tokens próprios, licença MIT); nenhum ativo proprietário, logo ou texto do Notion foi copiado, apenas padrões de layout/interação.
 - Tema escuro agora é o padrão quando não há preferência salva; temas claro e alto contraste continuam disponíveis e testados.
 - Suíte Playwright/axe/baseline visual re-executada e atualizada (26/26), incluindo correção de alvo de toque da trilha de sumário (axe target-size).
 
-## Design — ícones SVG, tema escuro premium e plano Yjs (2026-12-17)
+## Design - ícones SVG, tema escuro premium e plano Yjs (2026-12-17)
 
 - **Regra de projeto:** nenhum ícone de UI em caractere/emoji/seta unicode; catálogo SVG próprio em `apps/web/src/components/Icon.tsx` (`Icon`, `PageIcon`, `ReactionIcon`) e enforcement via `pnpm check:icons` no CI. Documentado em `docs/DESIGN_RULES.md`.
-- **Tema escuro premium:** canvas `#0d0e10`, sidebar `#121316`, caixas de digitação `#090a0b`, cartões `#141619`, acento azul suave `#7aa2ff`, bordas mais arredondadas (inputs 8–10px, cards 14px, modais 18px) e foco com anel suave.
+- **Tema escuro premium:** canvas `#0d0e10`, sidebar `#121316`, caixas de digitação `#090a0b`, cartões `#141619`, acento azul suave `#7aa2ff`, bordas mais arredondadas (inputs 8-10px, cards 14px, modais 18px) e foco com anel suave.
 - **Plano do projeto:** `PLAN.md` criado com regras de design e backlog; Yjs (https://yjs.dev/ · https://github.com/yjs/yjs) registrado como próximo bloco planejado para colaboração CRDT (provider WebSocket, persistência no PostgreSQL, awareness, offline/reconexão e testes 25+ clientes).

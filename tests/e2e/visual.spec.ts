@@ -3,7 +3,7 @@ import { openDemoApp } from "./helpers";
 
 const MASK = [".topbar-left .small", ".page-meta-row", ".presence-stack", ".toast-container"];
 
-test.describe("VFY-TC-067/071/078 — Baseline visual Lume (claro, escuro, alto contraste)", () => {
+test.describe("VFY-TC-067/071/078 - Baseline visual Lume (claro, escuro, alto contraste)", () => {
   test("login light e dark", async ({ page }) => {
     await page.addInitScript(() => window.localStorage.setItem("lume_theme", "light"));
     await page.goto("/app");

@@ -15,7 +15,7 @@ export function StyleguidePage() {
     <div className="page-container">
       <div className="page-header">
         <div>
-          <h1>Lume Design System — Styleguide</h1>
+          <h1>Lume Design System - Styleguide</h1>
           <p className="page-subtitle">
             Tokens semânticos, componentes e estados de UI da identidade própria Lume (claro/escuro/alto contraste).
           </p>
@@ -24,7 +24,7 @@ export function StyleguidePage() {
       </div>
 
       <section className="card" style={{ marginBottom: 16 }}>
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Cores — superfícies e texto</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Cores - superfícies e texto</h2>
         <div className="grid-3">
           {SURFACES.map((name) => (
             <div
@@ -58,7 +58,7 @@ export function StyleguidePage() {
       </section>
 
       <section className="card" style={{ marginBottom: 16 }}>
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Blocos — cores de texto e fundo</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Blocos - cores de texto e fundo</h2>
         <div className="row">
           {BLOCK_COLORS.map((color) => (
             <span
@@ -170,7 +170,7 @@ export function StyleguidePage() {
       <section className="card" style={{ marginBottom: 16 }}>
         <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Estados de UI</h2>
         <div className="grid-3">
-          <div className="empty-state">Empty state — nada por aqui ainda.</div>
+          <div className="empty-state">Empty state - nada por aqui ainda.</div>
           <div className="banner" style={{ margin: 0 }}>
             <Icon name="info" size={15} /> Banner informativo
           </div>
@@ -192,9 +192,9 @@ export function StyleguidePage() {
 
       <section className="card">
         <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Tipografia</h2>
-        <h1 style={{ marginBottom: 4 }}>H1 — Título de página</h1>
-        <h2 style={{ fontSize: "var(--text-3xl)", marginBottom: 4 }}>H2 — Seção</h2>
-        <h3 style={{ fontSize: "var(--text-2xl)", marginBottom: 4 }}>H3 — Subseção</h3>
+        <h1 style={{ marginBottom: 4 }}>H1 - Título de página</h1>
+        <h2 style={{ fontSize: "var(--text-3xl)", marginBottom: 4 }}>H2 - Seção</h2>
+        <h3 style={{ fontSize: "var(--text-2xl)", marginBottom: 4 }}>H3 - Subseção</h3>
         <p style={{ marginBottom: 4 }}>
           Corpo de texto padrão com <strong>negrito</strong>, <em>itálico</em>, <u>sublinhado</u>, <s>tachado</s> e{" "}
           <span className="rt-code">código inline</span>.

@@ -231,7 +231,7 @@ export function PublicPage(props: { slug: string }) {
           }}
           className="row-between"
         >
-          <span className="small">Feito com Lume Workspace — open source, MIT.</span>
+          <span className="small">Feito com Lume Workspace - open source, MIT.</span>
           <Link to="/app" className="btn btn-sm">
             Abrir no Lume
           </Link>

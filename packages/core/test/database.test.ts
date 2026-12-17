@@ -83,7 +83,7 @@ const records: RecordData[] = [
   },
 ];
 
-describe("Databases — VFY-TC-010 filtros, sorts, agrupamento e cálculos", () => {
+describe("Databases - VFY-TC-010 filtros, sorts, agrupamento e cálculos", () => {
   it("evaluates compound AND/OR/NOT filters", () => {
     const filter = {
       and: [
@@ -158,7 +158,7 @@ describe("Databases — VFY-TC-010 filtros, sorts, agrupamento e cálculos", () 
   });
 });
 
-describe("Databases — VFY-TC-011 validação de tipos de propriedade", () => {
+describe("Databases - VFY-TC-011 validação de tipos de propriedade", () => {
   const prop = (type: PropertyDefinition["type"], config?: Record<string, unknown>): PropertyDefinition => ({
     id: `p-${type}`,
     name: type,
@@ -219,7 +219,7 @@ describe("Databases — VFY-TC-011 validação de tipos de propriedade", () => {
   });
 });
 
-describe("Databases — VFY-TC-012 relações bidirecionais, auto-relação e rollups", () => {
+describe("Databases - VFY-TC-012 relações bidirecionais, auto-relação e rollups", () => {
   const projectProps: PropertyDefinition[] = [
     { id: "name", name: "Name", type: "title" },
     { id: "budget", name: "Budget", type: "number" },
@@ -368,7 +368,7 @@ describe("Databases — VFY-TC-012 relações bidirecionais, auto-relação e ro
   });
 });
 
-describe("Databases — VFY-TC-023 configuração e validação de views", () => {
+describe("Databases - VFY-TC-023 configuração e validação de views", () => {
   const viewProps: PropertyDefinition[] = [
     { id: "n", name: "Name", type: "title" },
     { id: "s", name: "Status", type: "status" },

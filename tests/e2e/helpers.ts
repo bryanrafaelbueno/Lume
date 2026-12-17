@@ -1,6 +1,9 @@
 import { type APIRequestContext, expect, type Page } from "@playwright/test";
 
-export const DEMO = { email: "seed@lume.local", password: "[REDACTED_DEMO_PASSWORD]" };
+export const DEMO = {
+  email: process.env.LUME_E2E_DEMO_EMAIL ?? "e2e@lume.local",
+  password: process.env.LUME_E2E_DEMO_PASSWORD ?? "",
+};
 
 export function uniqueEmail(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;

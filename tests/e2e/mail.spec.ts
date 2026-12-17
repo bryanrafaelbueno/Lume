@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { openDemoApp } from "./helpers";
 
-test.describe("FUN-095 — Lume Mail standalone (backend + UI + axe)", () => {
+test.describe("FUN-095 - Lume Mail standalone (backend + UI + axe)", () => {
   test("conecta Gmail sandbox, sincroniza, busca, lê, estrela, arquiva, envia, salva rascunho e exclui/restaura", async ({
     page,
   }) => {

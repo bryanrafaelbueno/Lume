@@ -30,7 +30,7 @@ function evalValue(expression: string, extra: Partial<EvaluationContext> = {}) {
   return evaluateFormulaOrThrow(expression, { ...baseCtx, ...extra });
 }
 
-describe("Fórmula — VFY-TC-001 parser, precedência e sintaxe", () => {
+describe("Fórmula - VFY-TC-001 parser, precedência e sintaxe", () => {
   it("resolves arithmetic precedence, parentheses, unary and right-associative power", () => {
     expect(evalValue("1 + 2 * 3")).toBe(7);
     expect(evalValue("(1 + 2) * 3")).toBe(9);
@@ -73,7 +73,7 @@ describe("Fórmula — VFY-TC-001 parser, precedência e sintaxe", () => {
   });
 });
 
-describe("Fórmula — VFY-TC-002 limites de relações, profundidade e ciclos", () => {
+describe("Fórmula - VFY-TC-002 limites de relações, profundidade e ciclos", () => {
   const page = (id: string, props: Record<string, unknown>, databaseId = "ds1") => ({
     kind: "page" as const,
     id,
@@ -118,7 +118,7 @@ describe("Fórmula — VFY-TC-002 limites de relações, profundidade e ciclos",
   });
 });
 
-describe("Fórmula — VFY-TC-003 tipagem, somente leitura e isolamento de erros", () => {
+describe("Fórmula - VFY-TC-003 tipagem, somente leitura e isolamento de erros", () => {
   it("reports runtime errors without crashing the evaluator", () => {
     const division = evaluateFormula("1 / 0", baseCtx);
     expect(division.ok).toBe(false);
@@ -151,7 +151,7 @@ describe("Fórmula — VFY-TC-003 tipagem, somente leitura e isolamento de erros
   });
 });
 
-describe("Fórmula — VFY-TC-004 catálogo de funções, aliases e extensões", () => {
+describe("Fórmula - VFY-TC-004 catálogo de funções, aliases e extensões", () => {
   it("exposes the official and proposed function catalogues", () => {
     expect(OFFICIAL_FUNCTION_NAMES.length).toBeGreaterThanOrEqual(88);
     expect(new Set(OFFICIAL_FUNCTION_NAMES).size).toBe(OFFICIAL_FUNCTION_NAMES.length);
@@ -288,7 +288,7 @@ describe("Fórmula — VFY-TC-004 catálogo de funções, aliases e extensões",
   });
 });
 
-describe("Fórmula — VFY-TC-005 vazios, nulos, coerção e erros", () => {
+describe("Fórmula - VFY-TC-005 vazios, nulos, coerção e erros", () => {
   it("handles empty/nil semantics and string concatenation coercion", () => {
     expect(evalValue("empty()")).toBeNull();
     expect(evalValue("format(empty())")).toBe("");
@@ -318,7 +318,7 @@ describe("Fórmula — VFY-TC-005 vazios, nulos, coerção e erros", () => {
   });
 });
 
-describe("Fórmula — VFY-TC-006 datas, fusos e parseDate", () => {
+describe("Fórmula - VFY-TC-006 datas, fusos e parseDate", () => {
   it("uses ISO week and weekday semantics in the configured timezone", () => {
     expect(evalValue('formatDate(parseDate("2023-01-02"), "dddd", "UTC")')).toBe("Monday");
     expect(evalValue('day(parseDate("2023-01-01"))')).toBe(7);

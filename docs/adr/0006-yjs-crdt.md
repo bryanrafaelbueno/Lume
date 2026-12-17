@@ -1,4 +1,4 @@
-# ADR-0006 — Colaboração CRDT com Yjs
+# ADR-0006 - Colaboração CRDT com Yjs
 
 Data: 2026-12-17 · Status: aceito (incremental)
 

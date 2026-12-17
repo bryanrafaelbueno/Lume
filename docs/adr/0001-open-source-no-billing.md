@@ -1,4 +1,4 @@
-# ADR-0001 — Edição open source gratuita, sem billing
+# ADR-0001 - Edição open source gratuita, sem billing
 
 - Status: Aceito (solicitação explícita do usuário em 2026-12-16)
 - Contexto: o blueprint previa `FUN-009` (planos/billing/créditos) com adaptador sandbox. O usuário definiu que o produto deve ser totalmente gratuito e open source, sem billing e recursos correlatos.

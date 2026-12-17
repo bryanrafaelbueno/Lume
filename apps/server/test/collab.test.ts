@@ -34,7 +34,7 @@ afterAll(async () => {
   await built.close();
 });
 
-describe("Colaboração — comentários, threads, reações, menções, sugestões e notificações (VFY-TC-015/052/053/057/142/143)", () => {
+describe("Colaboração - comentários, threads, reações, menções, sugestões e notificações (VFY-TC-015/052/053/057/142/143)", () => {
   it("cria comentário com menção/anexo, resposta, reação, resolve/reopen e notifica o mencionado", async () => {
     const stamp = Date.now();
     const owner = await register(`cmt-owner-${stamp}@example.com`, "Owner Comentários");

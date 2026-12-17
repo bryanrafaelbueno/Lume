@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { uniqueEmail } from "./helpers";
 
-test.describe("VFY-TC-043/044/046/051/071 — Onboarding, workspace, editor, slash, compartilhamento e lixeira", () => {
+test.describe("VFY-TC-043/044/046/051/071 - Onboarding, workspace, editor, slash, compartilhamento e lixeira", () => {
   test("cadastro gratuito, criação de workspace, página, slash command, persistência, link público e lixeira", async ({
     page,
     context,

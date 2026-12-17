@@ -46,7 +46,7 @@ export interface AiCompletionResult {
   redacted: boolean;
 }
 
-/** Open-source edition: AI usage is unlimited and free; no credit ledger or paywall (ADR-0001). */
+/** Open-source edition: usage is informational; provider costs belong to the user (no platform billing). */
 export async function getAiUsageSummary(
   db: DbClient,
   workspaceId: string,

@@ -36,7 +36,10 @@ function sessionHeaders(setupData) {
 export function setup() {
   const login = http.post(
     `${BASE}/api/auth/login`,
-    JSON.stringify({ email: "seed@lume.local", password: "[REDACTED_DEMO_PASSWORD]" }),
+    JSON.stringify({
+      email: __ENV.LUME_K6_EMAIL || "seed@lume.local",
+      password: __ENV.LUME_K6_PASSWORD || "",
+    }),
     { headers: { "content-type": "application/json" } },
   );
   if (login.status !== 200) throw new Error(`Login falhou: ${login.status} ${login.body}`);

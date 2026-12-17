@@ -1,4 +1,4 @@
-# ADR-0007 — Escopo de verificação e release `v1.0.0`
+# ADR-0007 - Escopo de verificação e release `v1.0.0`
 
 Data: 2026-12-17 · Status: aceito pelo product owner
 

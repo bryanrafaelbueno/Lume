@@ -4,7 +4,7 @@ import { openDemoApp } from "./helpers";
 
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
-test.describe("VFY-TC-068/069/074/076 — Acessibilidade estendida, reflow, RTL e foco preso", () => {
+test.describe("VFY-TC-068/069/074/076 - Acessibilidade estendida, reflow, RTL e foco preso", () => {
   test("modal prende foco com Tab, fecha com Escape e devolve foco ao gatilho", async ({ page }) => {
     await openDemoApp(page);
     await page.goto("/app/styleguide");

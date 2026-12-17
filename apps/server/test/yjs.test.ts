@@ -70,7 +70,7 @@ afterAll(async () => {
   await built.close();
 });
 
-describe("Yjs CRDT — sync via WebSocket, persistência e autorização (VFY-TC-052/137/138/140)", () => {
+describe("Yjs CRDT - sync via WebSocket, persistência e autorização (VFY-TC-052/137/138/140)", () => {
   it("converge edições concorrentes de dois clientes no mesmo Y.Text e persiste o documento", async () => {
     const stamp = Date.now();
     const owner = await register(`yjs-owner-${stamp}@example.com`, "Owner Yjs");

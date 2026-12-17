@@ -2,7 +2,7 @@ import http from "node:http";
 import { expect, test } from "@playwright/test";
 import { openDemoApp } from "./helpers";
 
-test.describe("VFY-TC-053/056/057/059/062/065 — Busca, IA, templates, calendário, admin e styleguide", () => {
+test.describe("VFY-TC-053/056/057/059/062/065 - Busca, IA, templates, calendário, admin e styleguide", () => {
   test("Command Search (Ctrl+K), busca e navegação para página", async ({ page }) => {
     await openDemoApp(page);
     await page.keyboard.press("Control+k");
@@ -87,7 +87,7 @@ test.describe("VFY-TC-053/056/057/059/062/065 — Busca, IA, templates, calendá
       expect(receivedBodies.some((body) => body.includes("pessoa@example.com"))).toBe(false);
       // Uso e políticas
       await page.getByRole("tab", { name: "Uso & políticas" }).click();
-      await expect(page.getByText("Uso de IA gratuito e ilimitado")).toBeVisible();
+      await expect(page.getByText(/custos do provedor são de responsabilidade do usuário/)).toBeVisible();
       await expect(page.getByText("provedor externo configurado")).toBeVisible();
     } finally {
       await new Promise<void>((resolve) => fakeProvider.close(() => resolve()));
@@ -134,7 +134,7 @@ test.describe("VFY-TC-053/056/057/059/062/065 — Busca, IA, templates, calendá
 
     // Styleguide Lume
     await page.goto("/app/styleguide");
-    await expect(page.getByRole("heading", { name: "Lume Design System — Styleguide" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Lume Design System - Styleguide" })).toBeVisible();
     await expect(page.getByText("color.surface.canvas")).toBeVisible();
     await page.getByRole("button", { name: "Abrir modal" }).click();
     await expect(page.getByRole("dialog", { name: "Exemplo de modal" })).toBeVisible();

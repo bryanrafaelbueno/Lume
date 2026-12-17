@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { openDemoApp } from "./helpers";
 
-test.describe("VFY-TC-047/048/049/050/070 — Database, views e form view", () => {
+test.describe("VFY-TC-047/048/049/050/070 - Database, views e form view", () => {
   test("abre database pela sidebar, cria/edita registro, alterna views, board e formulário público", async ({
     page,
     context,

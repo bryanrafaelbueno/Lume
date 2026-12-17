@@ -72,7 +72,7 @@ afterAll(async () => {
   await built.close();
 });
 
-describe("Plataforma — API pública /v1, OAuth 2.1 PKCE, idempotência e ETag (VFY-TC-145..156)", () => {
+describe("Plataforma - API pública /v1, OAuth 2.1 PKCE, idempotência e ETag (VFY-TC-145..156)", () => {
   let owner: Session;
   let workspace: { id: string; slug: string };
   let token: string;
@@ -785,7 +785,6 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       url: `/api/workspaces/${workspace.id}/ai/usage`,
       headers: { cookie: owner.cookie },
     });
-    expect((usage.json() as { freeUnlimited: boolean }).freeUnlimited).toBe(true);
     // Autofill
     const db = await built.app.inject({
       method: "POST",
@@ -804,7 +803,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       method: "POST",
       url: `/api/data-sources/${dsId}/records`,
       headers: headers(owner),
-      payload: { properties: { Name: "Sistema fora do ar — urgente" } },
+      payload: { properties: { Name: "Sistema fora do ar - urgente" } },
     });
     const recordId = (record.json() as { record: { id: string } }).record.id;
     const autofill = await built.app.inject({

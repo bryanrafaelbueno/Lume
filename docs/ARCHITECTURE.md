@@ -1,4 +1,4 @@
-# Arquitetura as built — Lume Workspace
+# Arquitetura as built - Lume Workspace
 
 ## Visão geral
 

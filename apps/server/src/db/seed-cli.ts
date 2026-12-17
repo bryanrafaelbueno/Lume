@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { PLANS } from "@lume/core";
 import { loadConfig } from "../config";
 import { hashPassword } from "../lib/auth";
@@ -10,15 +11,16 @@ const config = loadConfig();
 const db = await createDbClient({ databaseUrl: config.databaseUrl, dataDir: config.dataDir });
 try {
   await runMigrations(db, config.migrationsDir);
-  const existing = await db.query<{ id: string }>("SELECT id FROM users WHERE email = $1", ["seed@lume.local"]);
+  const seedEmail = process.env.LUME_SEED_EMAIL?.trim() || "seed@lume.local";
+  const existing = await db.query<{ id: string }>("SELECT id FROM users WHERE email = $1", [seedEmail]);
   if (existing.rows[0]) {
-    console.log(JSON.stringify({ seeded: false, reason: "demo user already exists", email: "seed@lume.local" }));
+    console.log(JSON.stringify({ seeded: false, reason: "seed user already exists", email: seedEmail }));
     process.exit(0);
   }
   const userId = newId("usr");
   const workspaceId = newId("ws");
-  const email = "seed@lume.local";
-  const password = "[REDACTED_DEMO_PASSWORD]";
+  const email = seedEmail;
+  const password = process.env.LUME_SEED_PASSWORD?.trim() || randomBytes(18).toString("base64url");
   const pageIds: string[] = [];
   const recordIds: string[] = [];
   const teamId = newId("team");
@@ -102,7 +104,7 @@ try {
         ],
       ],
       ["divider", {}, []],
-      ["quote", {}, [{ text: "Feito com Lume Design System — identidade própria, sem ativos de terceiros." }]],
+      ["quote", {}, [{ text: "Feito com Lume Design System - identidade própria, sem ativos de terceiros." }]],
     ];
     let previous: string | null = null;
     const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";

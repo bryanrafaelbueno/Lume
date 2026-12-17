@@ -431,7 +431,7 @@ function WebhooksTab(props: { workspaceId: string }) {
                       >
                         {delivery.status}
                       </span>{" "}
-                      tentativas {delivery.attempts} · HTTP {delivery.lastStatusCode ?? "—"} {delivery.lastError ?? ""}{" "}
+                      tentativas {delivery.attempts} · HTTP {delivery.lastStatusCode ?? "-"} {delivery.lastError ?? ""}{" "}
                       {delivery.status !== "delivered" ? (
                         <button
                           type="button"

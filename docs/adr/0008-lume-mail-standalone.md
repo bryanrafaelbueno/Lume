@@ -1,4 +1,4 @@
-# ADR-0008 — Lume Mail: cliente de e-mail standalone (FUN-095)
+# ADR-0008 - Lume Mail: cliente de e-mail standalone (FUN-095)
 
 Data: 2026-12-17 · Status: aceito
 

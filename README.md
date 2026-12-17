@@ -1,85 +1,140 @@
-# Lume Workspace — open source, gratuito e sem billing
+<p align="center">
+  <img src="./assets/LumeLogo.png" alt="Lume Logo" width="640"/>
+</p>
 
-![Logo Lume](assets/lume-logo.svg)
+<p align="center">
+  <b>Seu workspace colaborativo, gratuito e open source</b><br/>
+  Uma alternativa open source ao Notion para organizar páginas, projetos, tarefas, documentos e equipe. Sem assinatura, sem billing e com seus dados no seu controle.
+</p>
 
-Alternativa de workspace colaborativo construída de forma independente (Clean Room) a partir do blueprint `notion-clean-room-blueprint/`. Identidade visual própria **Lume Design System**, licença **MIT**, **sem planos pagos, checkout, faturas ou créditos**.
+<p align="center">
+  <img src="https://img.shields.io/badge/status-Released-green"/>
+  <img src="https://img.shields.io/badge/license-MIT-green"/>
+  <img src="https://img.shields.io/badge/web%20%7C%20desktop%20%7C%20mobile-online-blue"/>
+</p>
 
-## Destaques
+## O que é o Lume?
 
-- **Páginas e editor de blocos**: títulos, listas, to-dos, toggles, callout, quote, código, equação, colunas, abas, tabela simples, mídia/upload, embeds/bookmarks, child pages/databases, bloco sincronizado, botão, custom blocks; slash menu, formatação rich text, histórico/versões/diff/restore, lixeira, bloqueio, duplicação, movimentação, backlinks, favoritos, seguidores, presença via WebSocket, fila offline.
-- **Databases e 10 views**: data sources múltiplos, 23 tipos de propriedade, relations (simples/dual/auto-relação), rollups (22 funções), fórmulas, templates, sub-itens, dependências, filtros/sorts/grouping/cálculos, views table/board/gallery/list/calendar/timeline/chart/map/dashboard/form, page-level access.
-- **Formula Engine**: parser/AST/avaliador, operadores e precedência, catálogo oficial do blueprint + extensões propostas, datas/fusos, listas de ordem superior (`map/filter/find...`), limites de hops/data sources/profundidade e erros tipados.
-- **Colaboração**: edição em tempo real (WebSocket), presença/cursores, batch idempotente para offline/reconexão, comentários/threads/reações/anexos, sugestões, activity feed.
-- **Busca**: índice assíncrono reconstruível, ranking, filtros/escopos/recentes/favoritos e filtragem por ACL.
-- **Permissões**: níveis view/comment/edit/full, herança/unlink, broadest-wins, teamspaces, grupos, guests, restricted, links públicos/Sites com expiração, capabilities de tokens/conexões, RLS no PostgreSQL.
-- **Enterprise**: audit log com cadeia de hashes, export SIEM, analytics/relatórios, SSO/SAML (IdP de teste), SCIM 2.0, domínios, legal hold, retenção, sessões, postura de compliance sem alegações falsas de certificação.
-- **Automação/produtividade**: automações gatilho→ação com histórico e anti-loop, botões, lembretes, **Lume Mail (cliente de e-mail standalone Gmail/Microsoft/IMAP sandbox com pastas, busca, envio, rascunhos e lixeira)**, Calendar, Web Clipper (MV3), Templates/Marketplace gratuito, import/export (Markdown, HTML, CSV, JSON portável, ZIP, PDF), ICS.
-- **IA (opcional)**: escrita, chat/Q&A com citações e recuperação filtrada por ACL, busca conectada, autofill, meeting notes com consentimento, Custom/External Agents, Skills, conectores (inclui Gmail condicional), MCP server e controles de privacidade. A plataforma funciona sem IA; para ativar, o usuário configura sua própria API (OpenAI, Anthropic ou Ollama) em **Configurações → IA (opcional)** ou via variáveis de ambiente — a chave é criptografada em repouso e nunca é exibida depois.
-- **Developer Platform**: API `/v1` compatível (pages, blocks, databases, data sources, queries, views, comments, files, markdown, search, users, Admin API), OAuth 2.1 + PKCE, PAT/internal/service/mcp tokens, webhooks HMAC com retries/DLQ/replay, Workers sandbox, Custom Blocks, SDK TypeScript, CLI, OpenAPI 3.1.
-- **Integrações**: Slack, Google Workspace, GitHub, Microsoft 365 e Zapier/Make/n8n via adaptadores com modo sandbox e credenciais apenas por variáveis de ambiente.
-- **Clientes**: web responsiva/PWA, wrapper Electron, empacotamento Capacitor/PWA, extensão Web Clipper.
+O **Lume** é um aplicativo de workspace feito para ser uma alternativa gratuita e open source ao Notion. Ele reúne, em um só lugar:
 
-## Início rápido (sem Docker, banco embutido)
+- **Páginas e documentos** com editor visual simples, títulos, listas, tarefas, tabelas, imagens e código.
+- **Organização em bancos de dados** com visões de tabela, quadro kanban, calendário, lista, galeria e formulários.
+- **Projetos e tarefas** com prazos, responsáveis, propriedades personalizadas e acompanhamento.
+- **Colaboração em tempo real** com outras pessoas, comentários, menções e edição offline.
+- **E-mail integrado (Lume Mail)** para ler, escrever, organizar pastas e buscar mensagens no workspace.
+- **IA opcional** para ajudar na escrita e nos estudos, usando a API que você mesmo configurar.
+- **Acesso em qualquer lugar** pelo navegador, como aplicativo de computador ou no celular.
 
-Requisitos: Node.js 22+ e pnpm 12+. O servidor usa **PGlite** (PostgreSQL 17 real em WASM) quando `DATABASE_URL` não está definido.
+O Lume é um projeto independente, sem afiliação com o Notion. A licença é **MIT** e não existe plano pago, assinatura, faturamento ou limite comercial.
+
+## Prints
+
+| Editor de páginas                             | Bancos de dados                                   | Tema e componentes                                    |
+| --------------------------------------------- | ------------------------------------------------- | ----------------------------------------------------- |
+| ![Editor](./docs/screenshots/editor-dark.png) | ![Database](./docs/screenshots/database-dark.png) | ![Styleguide](./docs/screenshots/styleguide-dark.png) |
+
+Veja mais imagens em [`docs/screenshots/index.html`](./docs/screenshots/index.html).
+
+## Como começar
+
+### Usar pelo navegador
+
+Acesse **https://lume-workspace.vercel.app** e crie sua conta gratuitamente.
+
+> O site na Vercel mostra a interface do Lume. Para salvar seus dados em produção, conecte a API ao seu banco PostgreSQL seguindo [`docs/VERCEL.md`](./docs/VERCEL.md) ou use uma das opções abaixo no seu computador/servidor.
+
+### Rodar no seu computador com Docker
+
+Se você tem Docker instalado, é só copiar e colar:
 
 ```bash
+git clone https://github.com/bryanrafaelbueno/Lume
+cd Lume
+cp .env.example .env
+docker compose up --build
+```
+
+Depois abra **http://localhost:8080**, clique em **Criar uma conta gratuita** e comece a usar.
+
+### Rodar localmente para desenvolvimento
+
+```bash
+git clone https://github.com/bryanrafaelbueno/Lume
+cd Lume
 pnpm install --allow-build=esbuild
-pnpm db:migrate          # aplica infra/migrations/0001_init.sql em .data/pglite
-pnpm db:seed             # cria seed@lume.local / [REDACTED_DEMO_PASSWORD] (workspace lume-demo)
-pnpm dev                 # API em http://localhost:8787
-pnpm dev:web             # Web em http://localhost:5173 (proxy para a API)
-```
-Acesse `http://localhost:5173`, entre com `seed@lume.local` / `[REDACTED_DEMO_PASSWORD]` (ou registre uma conta).
-
-## Início rápido com Docker Compose
-
-```bash
-cp .env.example .env   # defina LUME_SIGNING_SECRET
-docker compose up --build   # web em http://localhost:8080, API em http://localhost:8787
-docker compose --profile search up -d opensearch
-docker compose --profile events up -d redpanda
-```
-Serviços: PostgreSQL 16, Redis 7, MinIO (S3), API (migra + inicia), Web (Nginx proxy), perfis opcionais OpenSearch e Redpanda. O adaptador de busca padrão é o índice interno no PostgreSQL; OpenSearch/Redpanda estão provisionados para evolução.
-
-## Comandos
-
-```bash
-pnpm lint            # Biome
-pnpm typecheck       # TypeScript estrito em todo o monorepo
-pnpm test            # Vitest (core + integração/API/segurança com PGlite real)
-pnpm build           # web (Vite) + pacotes + mobile PWA
-pnpm exec tsx scripts/validate-openapi.ts
-pnpm exec tsx scripts/check-contrast.ts
-pnpm exec tsx scripts/bench.ts
-pnpm exec playwright install chromium   # uma vez
-pnpm test:e2e        # Playwright: E2E, axe WCAG 2.2 AA, visual baseline e responsividade
+pnpm db:migrate
+pnpm db:seed
+pnpm dev       # API em http://localhost:8787
+pnpm dev:web   # site em http://localhost:5173
 ```
 
-## Prints do site
+O comando `pnpm db:seed` mostra no terminal o usuário e a senha gerados para você entrar. Você também pode criar sua própria conta na tela de cadastro.
 
-Galeria com capturas reais da aplicação web (claro/escuro/alto contraste/mobile): abra [`docs/screenshots/index.html`](docs/screenshots/index.html) ou regenere com `node scripts/capture-screenshots.mjs` com o servidor local em `:8797`.
+## O que você pode fazer no Lume
 
-## Estrutura
+### Para o dia a dia
 
-```
-apps/server     Fastify + PostgreSQL/PGlite (módulos por domínio, jobs, webhooks, realtime, MCP, OAuth)
-apps/web        React + Vite + Lume DS (PWA)
-apps/clipper    Extensão Manifest V3
-apps/desktop    Wrapper Electron
-apps/mobile     Build PWA + configuração Capacitor
-packages/core   Domínio puro (fórmula, permissões, databases, filtros, busca, import/export, planos open source)
-packages/sdk    SDK TypeScript
-packages/cli    CLI `lume`
-api/            OpenAPI 3.1 da implementação
-infra/          Migrações SQL reversíveis + schema com RLS
-docs/           Arquitetura, ADRs, runbook, conformidade, rastreabilidade
-evidence/       Relatórios de execução da release final
-```
+- Criar páginas e subpáginas para notas, documentação, estudos e planejamento.
+- Montar listas de tarefas com caixas de seleção, prazos e responsáveis.
+- Organizar projetos em tabelas, quadros kanban, calendários e linhas do tempo.
+- Criar formulários para receber respostas de outras pessoas.
+- Pesquisar rapidamente em todo o workspace com `Ctrl + K`.
+- Usar no modo escuro, claro ou alto contraste.
 
-## Limitações conhecidas e status de verificação
+### Com outras pessoas
 
-- A implementação cobre o escopo funcional descrito, mas a **verificação formal completa** (156 `VFY-TC`, 112 `SEC-TEST`, benchmarks `PER-*` em ambiente de referência, auditoria WCAG manual com leitor de tela/zoom, soak 24h; pentest externo e builds nativos mobile foram excluídos do escopo acordado) **não foi concluída** neste ambiente. Já foram executados 115 testes Vitest, 26 testes E2E Playwright com axe/baseline visual em PGlite e PostgreSQL real, RLS não-superuser, k6/Lighthouse locais, Docker Compose up/seed/login, Electron Linux build/smoke, PITR PostgreSQL 18 real, SAST/DAST/audit (0 vulnerabilidades) e checks de lint/typecheck/build/OpenAPI/contraste/ícones SVG. Veja `docs/CONFORMANCE_REPORT.md`, `IMPLEMENTATION_STATUS.md` e `HANDOFF.md`.
-- Por decisão explícita do produto (**ADR-0001**), não há billing/planos pagos/créditos pagos; `FUN-009` foi adaptado para edição open source única e `FUN-109` mantém apenas uso informativo sem paywall. `FUN-095` foi resolvido com o cliente **Lume Mail** standalone (`/app/mail`, contas Gmail/Microsoft/IMAP sandbox, pastas, busca, envio, rascunhos, lixeira/restauração, PostgreSQL/RLS e testes — ADR-0008); o conector Gmail condicional segue via adaptador de IA.
-- Integrações externas e IA externa dependem de credenciais por variável de ambiente; sem credenciais rodam em sandbox/stub determinístico. Verificações "live" ficam `BLOCKED` por ausência de credenciais.
-- Builds nativos Electron/Android/iOS estão `BLOCKED` pela ausência de toolchain (Electron SDK/Xcode/Android SDK) no ambiente Linux atual; o código e os pipelines estão no repositório. A verificação em navegador real (Chromium headless via Playwright + axe + baseline visual) foi executada localmente.
+- Convidar membros, administradores e convidados para cada workspace.
+- Editar a mesma página ao mesmo tempo e ver quem está presente.
+- Comentar, responder, mencionar pessoas e acompanhar o histórico de versões.
+- Compartilhar uma página por link público quando quiser.
+- Continuar editando mesmo sem internet; as alterações são sincronizadas depois.
+
+### Lume Mail
+
+- Conectar contas Gmail, Microsoft 365 ou IMAP.
+- Ler mensagens na caixa de entrada, enviar e-mails e salvar rascunhos.
+- Buscar por assunto, remetente ou conteúdo.
+- Marcar com estrela, arquivar, excluir e restaurar mensagens.
+
+### IA opcional
+
+A IA não vem ligada por padrão e não é gratuita nem ilimitada. Se você quiser usar os recursos de IA, configure sua própria chave de API (OpenAI, Anthropic ou Ollama) em **Configurações - IA (opcional)**. O custo do provedor escolhido é de sua responsabilidade e a chave fica criptografada no servidor.
+
+## Perguntas frequentes
+
+**O Lume é realmente gratuito?**
+Sim. O código é open source sob licença MIT. Não há planos pagos, assinatura, billing ou cobrança da plataforma.
+
+**Onde ficam meus dados?**
+Quando você roda o Lume no seu computador ou servidor, os dados ficam no seu PostgreSQL. Você controla backup, acesso e hospedagem.
+
+**Preciso de IA para usar o Lume?**
+Não. O Lume funciona normalmente sem IA. A IA é um recurso opcional que usa a API configurada por você.
+
+**Funciona no celular e no computador?**
+Sim. O Lume funciona no navegador como PWA instalável, tem aplicativo desktop Electron e build mobile com Capacitor.
+
+**Consigo usar offline?**
+Sim. O editor mantém uma fila local e sincroniza as alterações quando a conexão volta.
+
+**O Lume é uma cópia do Notion?**
+Não. É uma implementação independente, feita do zero, com identidade visual própria (Lume Design System) e sem afiliação com o Notion.
+
+**Posso hospedar no meu servidor?**
+Sim. Você pode usar Docker Compose ou PostgreSQL próprio. Veja [`docs/RUNBOOK.md`](./docs/RUNBOOK.md).
+
+## Para desenvolvedores
+
+O guia técnico completo está em [`docs/DEVELOPMENT.md`](./docs/DEVELOPMENT.md). Lá estão arquitetura, comandos, testes, API, variáveis de ambiente e opções de deploy.
+
+Documentação útil:
+
+- [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md): visão técnica da arquitetura
+- [`api/openapi.yaml`](./api/openapi.yaml): API pública
+- [`docs/RUNBOOK.md`](./docs/RUNBOOK.md): operação e manutenção
+- [`docs/CONFORMANCE_REPORT.md`](./docs/CONFORMANCE_REPORT.md): conformidade e verificação
+- [`docs/VERCEL.md`](./docs/VERCEL.md): publicação web na Vercel
+
+## Licença
+
+MIT. Lume é um projeto open source, sem billing e sem recursos pagos.

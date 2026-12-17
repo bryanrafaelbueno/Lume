@@ -34,7 +34,7 @@ import {
   verifyWebhookSignature,
 } from "../src/webhooks";
 
-describe("Blocos — VFY-TC-013 modelo, rich text, containers e slash", () => {
+describe("Blocos - VFY-TC-013 modelo, rich text, containers e slash", () => {
   it("validates every block type and container constraints", () => {
     expect(validateBlock({ type: "paragraph", richText: [{ text: "Olá" }] })).toEqual([]);
     expect(validateBlock({ type: "unknown" })[0]).toContain("não suportado");
@@ -64,7 +64,7 @@ describe("Blocos — VFY-TC-013 modelo, rich text, containers e slash", () => {
   });
 });
 
-describe("Blocos — VFY-TC-022 validação de mídia, embeds e URLs", () => {
+describe("Blocos - VFY-TC-022 validação de mídia, embeds e URLs", () => {
   it("accepts safe media URLs and rejects javascript/data protocols", () => {
     expect(validateBlock({ type: "image", content: { url: "https://example.com/a.png" } })).toEqual([]);
     expect(validateBlock({ type: "image", content: { url: "/uploads/a.png" } })).toEqual([]);
@@ -76,7 +76,7 @@ describe("Blocos — VFY-TC-022 validação de mídia, embeds e URLs", () => {
   });
 });
 
-describe("Blocos — VFY-TC-026 ordenação fracionária e rebalanceamento", () => {
+describe("Blocos - VFY-TC-026 ordenação fracionária e rebalanceamento", () => {
   it("generates keys strictly between neighbors", () => {
     let previous: string | null = null;
     const keys: string[] = [];
@@ -114,7 +114,7 @@ describe("Blocos — VFY-TC-026 ordenação fracionária e rebalanceamento", () 
   });
 });
 
-describe("Import/Export — VFY-TC-017 mapeamento e validação", () => {
+describe("Import/Export - VFY-TC-017 mapeamento e validação", () => {
   it("parses and serializes CSV including quotes and commas", () => {
     const csv = 'Name,Notes,Points\n"Alpha, Inc","Line 1\nLine 2",10\nBeta,"Say ""hi""",20\n';
     const parsed = parseCsv(csv);
@@ -213,7 +213,7 @@ describe("Import/Export — VFY-TC-017 mapeamento e validação", () => {
   });
 });
 
-describe("Busca — VFY-TC-016 ranking, filtros, escopos e ACL", () => {
+describe("Busca - VFY-TC-016 ranking, filtros, escopos e ACL", () => {
   const docs: SearchDocument[] = [
     {
       id: "p1",
@@ -290,7 +290,7 @@ describe("Busca — VFY-TC-016 ranking, filtros, escopos e ACL", () => {
   });
 });
 
-describe("Webhooks — VFY-TC-019 assinatura HMAC, timestamp e replay", () => {
+describe("Webhooks - VFY-TC-019 assinatura HMAC, timestamp e replay", () => {
   const secret = "whsec_test_secret";
   const body = JSON.stringify(
     buildWebhookEnvelope({
@@ -370,7 +370,7 @@ describe("Webhooks — VFY-TC-019 assinatura HMAC, timestamp e replay", () => {
   });
 });
 
-describe("Automações — VFY-TC-021 regras e prevenção de loops", () => {
+describe("Automações - VFY-TC-021 regras e prevenção de loops", () => {
   const automation = {
     name: "Notificar status",
     trigger: { type: "record.property_changed" as const, config: { property: "Status" } },

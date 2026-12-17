@@ -1,4 +1,4 @@
-# ADR-0003 — Colaboração: log de operações idempotente + LWW por bloco + broadcast WS
+# ADR-0003 - Colaboração: log de operações idempotente + LWW por bloco + broadcast WS
 
 - Status: Aceito
 - Contexto: o blueprint aceita CRDT ou OT; a complexidade de integrar Yjs ao modelo de blocos relacionais e às operações de API precisava de solução simples e verificável.

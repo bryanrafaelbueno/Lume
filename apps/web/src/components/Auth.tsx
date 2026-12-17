@@ -94,7 +94,7 @@ export function AuthPage(props: {
         </div>
         <h1>Seu workspace colaborativo, livre e open source.</h1>
         <p>
-          Páginas, databases, views, fórmulas, colaboração em tempo real, IA com provedor plugável e API completa — sem
+          Páginas, databases, views, fórmulas, colaboração em tempo real, IA com provedor plugável e API completa - sem
           assinaturas, sem billing, sem paywall.
         </p>
         <div className="auth-features">
@@ -108,7 +108,7 @@ export function AuthPage(props: {
             <Icon name="users" size={15} /> Colaboração e comentários
           </div>
           <div className="auth-feature">
-            <Icon name="bot" size={15} /> IA gratuita e ilimitada
+            <Icon name="bot" size={15} /> IA opcional com sua API
           </div>
           <div className="auth-feature">
             <Icon name="plug" size={15} /> API, MCP, webhooks e CLI

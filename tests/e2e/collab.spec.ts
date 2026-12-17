@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { apiPatch, apiPost, registerViaApi, uniqueEmail } from "./helpers";
 
-test.describe("VFY-TC-052/137/138/140/143/154 — Colaboração, presença, comentários e offline", () => {
+test.describe("VFY-TC-052/137/138/140/143/154 - Colaboração, presença, comentários e offline", () => {
   test("dois usuários editam a mesma página, veem presença, comentam e sincronizam fila offline", async ({
     browser,
   }) => {

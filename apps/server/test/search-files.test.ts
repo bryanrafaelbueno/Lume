@@ -38,7 +38,7 @@ afterAll(async () => {
   await built.close();
 });
 
-describe("Busca e arquivos — escopos, filtros, cursor, ACL, dedup e URL assinada (VFY-TC-029/034/053/130/135)", () => {
+describe("Busca e arquivos - escopos, filtros, cursor, ACL, dedup e URL assinada (VFY-TC-029/034/053/130/135)", () => {
   it("busca global aplica escopos/filtros/cursor e ACL entre membros", async () => {
     const stamp = Date.now();
     const owner = await register(`srch-owner-${stamp}@example.com`, "Owner Busca");

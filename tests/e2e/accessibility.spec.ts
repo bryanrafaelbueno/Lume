@@ -24,7 +24,7 @@ async function scan(page: import("@playwright/test").Page, name: string) {
   expect(serious, `Violações sérias axe em ${name}: ${JSON.stringify(serious.map((v) => v.id))}`).toEqual([]);
 }
 
-test.describe("VFY-TC-074/067/068/069/136 — Acessibilidade WCAG 2.2 AA (axe) e teclado", () => {
+test.describe("VFY-TC-074/067/068/069/136 - Acessibilidade WCAG 2.2 AA (axe) e teclado", () => {
   test("página de login é acessível por axe e teclado", async ({ page }) => {
     await page.goto("/app");
     await expect(page.getByRole("heading", { name: "Entrar" })).toBeVisible();

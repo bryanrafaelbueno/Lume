@@ -25,7 +25,7 @@ function map(...nodes: ResourceNode[]): Map<string, ResourceNode> {
   return new Map(nodes.map((item) => [item.id, item]));
 }
 
-describe("Permissões — VFY-TC-007 precedência, herança, unlink e broadest wins", () => {
+describe("Permissões - VFY-TC-007 precedência, herança, unlink e broadest wins", () => {
   const parent = node("parent", { createdBy: "owner" });
   const child = node("child", { parentId: "parent", createdBy: "owner" });
   const resources = map(parent, child);
@@ -160,7 +160,7 @@ describe("Permissões — VFY-TC-007 precedência, herança, unlink e broadest w
   });
 });
 
-describe("Permissões — VFY-TC-008 teamspaces, grupos, guests e restricted members", () => {
+describe("Permissões - VFY-TC-008 teamspaces, grupos, guests e restricted members", () => {
   const teamspace: TeamspaceInfo = {
     id: "ts1",
     isDefault: true,
@@ -290,7 +290,7 @@ describe("Permissões — VFY-TC-008 teamspaces, grupos, guests e restricted mem
   });
 });
 
-describe("Permissões — VFY-TC-009 capabilities de conexão, PAT e OAuth", () => {
+describe("Permissões - VFY-TC-009 capabilities de conexão, PAT e OAuth", () => {
   it("requires exact capability and applies implication rules", () => {
     expect(hasCapability(["read_content"], "read_content")).toBe(true);
     expect(hasCapability(["read_content"], "update_content")).toBe(false);

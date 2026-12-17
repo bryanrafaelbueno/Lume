@@ -23,7 +23,8 @@
     "test:e2e": "pnpm --filter @lume/web build && pnpm exec playwright test",
     "test:coverage": "vitest run --coverage",
     "test:e2e:visual": "pnpm --filter @lume/web build && pnpm exec playwright test tests/e2e/visual.spec.ts",
-    "check:icons": "tsx scripts/check-icons.ts"
+    "check:icons": "tsx scripts/check-icons.ts",
+    "check:text": "tsx scripts/check-text.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

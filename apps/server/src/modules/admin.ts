@@ -1595,7 +1595,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
   });
 
   // -------------------------------------------------------------------------
-  // Compliance posture (FUN-088) — factual posture, never claims certifications
+  // Compliance posture (FUN-088) - factual posture, never claims certifications
   // -------------------------------------------------------------------------
   app.get("/api/workspaces/:wid/admin/compliance", async (request) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);

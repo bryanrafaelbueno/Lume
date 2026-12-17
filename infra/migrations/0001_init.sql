@@ -1,4 +1,4 @@
--- Lume Workspace — schema inicial (Onda 0/1)
+-- Lume Workspace - schema inicial (Onda 0/1)
 -- Compatível com PostgreSQL 16+ e PGlite (Postgres 17 WASM). IDs são gerados pela aplicação.
 
 CREATE TABLE IF NOT EXISTS schema_migrations (

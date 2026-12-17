@@ -1082,7 +1082,7 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
                 <option value="html">HTML</option>
                 <option value="csv">CSV</option>
                 <option value="json">JSON portável (Lume export)</option>
-                <option value="notion-export">ZIP (Markdown/HTML/CSV — export Notion-like)</option>
+                <option value="notion-export">ZIP (Markdown/HTML/CSV - export Notion-like)</option>
               </select>
             </div>
             <div className="field">
@@ -1206,7 +1206,7 @@ function AboutTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Lume Open Source — gratuito para sempre</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Lume Open Source - gratuito para sempre</h2>
         <div className="banner">
           Edição open source sob licença MIT: sem billing, assinaturas, faturas, planos pagos ou créditos. Todos os
           recursos estão liberados.
@@ -1258,7 +1258,7 @@ function AiSettingsTab(props: { workspaceId: string }) {
           Status:{" "}
           {config.configured
             ? `configurado via ${config.source === "workspace" ? "workspace" : "servidor"} (${config.provider})`
-            : "não configurado — recursos de IA desabilitados até você informar uma API"}
+            : "não configurado - recursos de IA desabilitados até você informar uma API"}
         </div>
         <div className="field">
           <label className="label" htmlFor="ai-provider">
@@ -1307,7 +1307,7 @@ function AiSettingsTab(props: { workspaceId: string }) {
                   type="password"
                   autoComplete="off"
                   placeholder={
-                    config.hasApiKey ? "Chave salva — deixe em branco para manter" : "Informe sua chave de API"
+                    config.hasApiKey ? "Chave salva - deixe em branco para manter" : "Informe sua chave de API"
                   }
                   value={apiKey}
                   onChange={(event) => setApiKey(event.target.value)}

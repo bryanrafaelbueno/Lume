@@ -1,4 +1,4 @@
-# Runbook operacional — Lume Workspace
+# Runbook operacional - Lume Workspace
 
 ## 1. Subir localmente sem Docker (PGlite)
 
@@ -9,7 +9,7 @@ LUME_DATA_DIR=./.data pnpm db:seed
 LUME_DATA_DIR=./.data pnpm dev          # API :8787
 pnpm dev:web                            # Web :5173
 ```
-Credenciais demo: `seed@lume.local` / `[REDACTED_DEMO_PASSWORD]`. O banco fica em `.data/pglite`; uploads em `.data/uploads`.
+O `pnpm db:seed` imprime no terminal as credenciais geradas do usuário local; defina `LUME_SEED_EMAIL`/`LUME_SEED_PASSWORD` para controlar. O banco fica em `.data/pglite`; uploads em `.data/uploads`.
 
 ## 2. Subir com Docker Compose (PostgreSQL 16 + MinIO + Redis)
 
@@ -25,7 +25,7 @@ curl -fsS curl -fsS http://localhost:8787/healthz
 - Web: `http://localhost:8080` (Nginx faz proxy de `/api`, `/v1`, `/ws`, `/mcp`, `/scim`, `/openapi.yaml` para `api:8787`).
 - API: `http://localhost:8787` (migração automática no start do container).
 - Perfis opcionais: `docker compose --profile search up -d opensearch`, `--profile events up -d redpanda`.
-- Para storage S3/MinIO: `LUME_STORAGE_DRIVER=s3`, `LUME_S3_ENDPOINT=http://minio:9000`, `LUME_S3_BUCKET=lume`, chaves em `.env` (MinIO dev: `lume`/`lumeminio123` — troque em produção).
+- Para storage S3/MinIO: `LUME_STORAGE_DRIVER=s3`, `LUME_S3_ENDPOINT=http://minio:9000`, `LUME_S3_BUCKET=lume`, chaves em `.env` (MinIO dev: `lume`/`lumeminio123` - troque em produção).
 
 ## 3. Produção
 

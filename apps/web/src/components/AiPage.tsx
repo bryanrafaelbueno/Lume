@@ -966,7 +966,7 @@ function ExternalAgentsTab(props: { workspaceId: string }) {
       <section className="card">
         <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Servidor MCP</h2>
         <p className="small">
-          Endpoint Streamable HTTP: <code>{window.location.origin}/mcp</code> — JSON-RPC 2.0 com Bearer token.
+          Endpoint Streamable HTTP: <code>{window.location.origin}/mcp</code> - JSON-RPC 2.0 com Bearer token.
           Ferramentas: search_pages, fetch_page, create_page, append_blocks, list_databases, query_database,
           list_comments, create_comment, list_skills.
         </p>
@@ -980,7 +980,6 @@ function UsageTab(props: { workspaceId: string }) {
   const [usage, setUsage] = useState<{
     requests: number;
     units: number;
-    freeUnlimited: boolean;
     sessions: Array<{ id: string; title: string; units: number; createdAt: string }>;
   } | null>(null);
   const [policy, setPolicy] = useState<Record<string, boolean>>({});
@@ -1012,7 +1011,8 @@ function UsageTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <div className="banner">
-        Uso de IA gratuito e ilimitado. Nenhum crédito é cobrado ou bloqueado; você fornece sua própria API.
+        A IA usa a API configurada pelo usuário. Os custos do provedor são de responsabilidade do usuário; a plataforma
+        não intermedeia billing nem créditos de IA.
       </div>
       <div className="grid-3">
         <div className="stat-card">
@@ -1031,7 +1031,7 @@ function UsageTab(props: { workspaceId: string }) {
           <div className="small">
             {status.liveProviderConfigured
               ? "provedor externo configurado"
-              : "não configurado — configure em Configurações, aba IA (opcional)"}
+              : "não configurado - configure em Configurações, aba IA (opcional)"}
           </div>
         </div>
       </div>

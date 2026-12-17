@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { openDemoApp } from "./helpers";
 
-test.describe("VFY-TC-073/132/135 — Responsividade mobile, toque, i18n e deep link", () => {
+test.describe("VFY-TC-073/132/135 - Responsividade mobile, toque, i18n e deep link", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
   test("shell mobile: menu drawer, editor, database com scroll contido e sem overflow horizontal", async ({ page }) => {
@@ -58,7 +58,7 @@ test.describe("VFY-TC-073/132/135 — Responsividade mobile, toque, i18n e deep 
   });
 });
 
-test.describe("VFY-TC-073 — Breakpoints 480/768/1024/1280/1536 sem overflow horizontal", () => {
+test.describe("VFY-TC-073 - Breakpoints 480/768/1024/1280/1536 sem overflow horizontal", () => {
   test("home, editor e database se adaptam aos breakpoints", async ({ page }) => {
     await openDemoApp(page);
     const pageHref = await page

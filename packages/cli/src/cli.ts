@@ -6,7 +6,7 @@ const token = process.env.LUME_TOKEN ?? process.env.LUME_API_TOKEN ?? "";
 const baseUrl = process.env.LUME_BASE_URL ?? process.env.LUME_URL ?? "http://localhost:8787";
 
 function usage(): void {
-  console.log(`Lume CLI — open source
+  console.log(`Lume CLI - open source
 
 Uso: lume <comando> [opções]
 

@@ -101,7 +101,7 @@ afterAll(async () => {
   await built.close();
 });
 
-describe("Colaboração em tempo real — 25 clientes, conflito otimista e revogação (VFY-TC-137/138/141)", () => {
+describe("Colaboração em tempo real - 25 clientes, conflito otimista e revogação (VFY-TC-137/138/141)", () => {
   it("propaga presença/cursores para 25 clientes simultâneos e derruba sessões revogadas com 4003", async () => {
     const owner = await register(`ws-owner-${Date.now()}@example.com`, "Owner WS");
     const memberEmail = `ws-member-${Date.now()}@example.com`;

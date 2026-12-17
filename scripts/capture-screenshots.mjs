@@ -2,6 +2,8 @@ import { chromium } from "@playwright/test";
 
 const base = process.env.LUME_SCREENSHOT_URL ?? "http://127.0.0.1:8797";
 const out = "docs/screenshots";
+const loginEmail = process.env.LUME_SCREENSHOT_EMAIL ?? process.env.LUME_SEED_EMAIL ?? "seed@lume.local";
+const loginPassword = process.env.LUME_SCREENSHOT_PASSWORD ?? process.env.LUME_SEED_PASSWORD ?? "";
 
 const browser = await chromium.launch();
 const context = await browser.newContext({
@@ -23,7 +25,7 @@ await fontsReady();
 await page.screenshot({ path: `${out}/login-dark.png` });
 
 await page.request.post(`${base}/api/auth/login`, {
-  data: { email: "seed@lume.local", password: "[REDACTED_DEMO_PASSWORD]" },
+  data: { email: loginEmail, password: loginPassword },
 });
 
 // Home dark
@@ -82,7 +84,7 @@ const mobile = await browser.newContext({
 });
 const mobilePage = await mobile.newPage();
 await mobilePage.request.post(`${base}/api/auth/login`, {
-  data: { email: "seed@lume.local", password: "[REDACTED_DEMO_PASSWORD]" },
+  data: { email: loginEmail, password: loginPassword },
 });
 await mobilePage.goto(`${base}/app`);
 await mobilePage.locator(".sidebar").waitFor();

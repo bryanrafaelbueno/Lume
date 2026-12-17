@@ -1,4 +1,4 @@
-# Relatório de Conformidade — release v1.0.0
+# Relatório de Conformidade - release v1.0.0
 
 Data: 2026-12-17 · Build: `v1.0.0` · Ambiente: Linux, Node 26, PGlite (PostgreSQL 17 WASM) + PostgreSQL 18/19 real, Vitest 4, Playwright + Chromium + axe-core · Licença MIT · Sem billing (ADR-0001)
 
@@ -12,7 +12,7 @@ Data: 2026-12-17 · Build: `v1.0.0` · Ambiente: Linux, Node 26, PGlite (Postgre
 - Migração + seed + start do servidor + health/login/openapi/SPA smoke executados em diretório limpo (`migrate-smoke.log`, `seed-smoke.log`, `server-smoke.log`).
 - **PostgreSQL 19 real** (binários embarcados locais): migração + seed + E2E em PostgreSQL real (`postgres-e2e.log`); RLS validada com papel não-superuser (`lume_rls`) via `scripts/check-rls.ts` (`postgres-rls.json`, 7/7 checks) e teste `schema.test.ts` (tabelas/RLS/policies/FKs).
 - **Acessibilidade estendida**: axe WCAG 2.2 AA em página pública, modal com focus trap/Escape/retorno de foco, reflow 320px e direção RTL sem overflow (`accessibility-extended.spec.ts`); leitor de tela físico em limites aceitos ADR-0007.
-- **k6 local**: cenário HTTP 25+5 VUs/10s (p95 79ms) e stress local 80+20 VUs/20s (0% falhas, p95 267ms) (`k6-local*`, `k6-stress-local*`) — local, não ambiente de referência; soak 24h/referência pendentes.
+- **k6 local**: cenário HTTP 25+5 VUs/10s (p95 79ms) e stress local 80+20 VUs/20s (0% falhas, p95 267ms) (`k6-local*`, `k6-stress-local*`) - local, não ambiente de referência; soak 24h/referência pendentes.
 - **DR drill local**: backup/restore PGlite + uploads (`dr-drill.log`) e **PostgreSQL 19 real cold backup/restore** com migrações 0001/0002, seed e verificação (`dr-postgres.log`).
 - **Yjs CRDT (backend + editor)**: editor React usa `Y.Text` por bloco + `y-protocols/awareness` via WS; backend persiste `Y.Doc`; `yjs_documents` (migração `0002_yjs.sql`, aplicada também em PostgreSQL 19 real), sync `yjs.sync`/`yjs.update` via WS + endpoints HTTP, persistência e autorização; `yjs.test.ts` valida convergência concorrente, broadcast, persistência e negação a viewer. Editor migrado para `Y.Text` por bloco + awareness (`y-protocols`); estrutura Y.Map/Y.XmlFragment futura registrada em `docs/adr/0006-yjs-crdt.md`.
 - **Supply chain**: inventário de dependências (`sbom-dependencies.json`), `pnpm audit` completo e de produção (`pnpm-audit.json`, `pnpm-audit-prod.json`): **0 advisories** em produção e no grafo completo. Migração para Zod 4.6.6, Vitest 4.1.12, Electron 42.11.18/electron-builder 26.18 e overrides de tar/minimatch/glob/semver; lockfile policies verdes.
@@ -26,7 +26,7 @@ Data: 2026-12-17 · Build: `v1.0.0` · Ambiente: Linux, Node 26, PGlite (Postgre
 - **Desktop Electron**: build Linux unpacked (`electron-linux-build.log`) e smoke headless real carregando `/app` (`electron-smoke.log`, `LUME_DESKTOP_SMOKE_OK`); Android/iOS seguem sem toolchain nativa (sem Android SDK/Xcode).
 - **Conclusão (escopo v1.0.0, ADR-0007):** todos os **156/156 `VFY-TC` (70/70 P0)** possuem evidência automatizada/local rastreável; itens fora do escopo acordado (iOS/Android, pentest externo de equipe, credenciais live, leitor de tela físico, multi-região/autoscaling oficial e soak 24h dedicado) estão documentados em `docs/RELEASE_SCOPE.md` e ADR-0007.
 
-## 2. Catálogo VFY-TC — contagem real
+## 2. Catálogo VFY-TC - contagem real
 
 | Status                                         |   Total |     P0 |
 | ---------------------------------------------- | ------: | -----: |
@@ -66,11 +66,11 @@ Detalhe por caso em `docs/traceability.md`. O escopo de release e limites aceito
 - Lume DS próprio com tokens semânticos claro/escuro/alto contraste; nenhum ativo proprietário do Notion; `check-contrast.ts` aprovou 11 pares críticos.
 - HTML semântico, skip link, foco visível, aria-labels, redução de movimento, layout responsivo mobile 390×844.
 - **Executado no browser (Playwright + axe-core):** WCAG 2.2 AA sem violações críticas/sérias em login, home, editor, database, styleguide, settings, IA e admin; navegação por teclado, skip link, alvos de toque ≥24px, foco visível e `prefers-reduced-motion`; baseline visual de login/styleguide/editor/database em claro/escuro/alto contraste e editor mobile; prints em `docs/screenshots/`.
-- Pendente: auditoria manual com leitor de tela, zoom 200%/RTL, matriz completa de 36 componentes/16 estados, demais views e breakpoints 480–1536, validação visual/legal manual de identidade.
+- Pendente: auditoria manual com leitor de tela, zoom 200%/RTL, matriz completa de 36 componentes/16 estados, demais views e breakpoints 480-1536, validação visual/legal manual de identidade.
 
 ## 7. Waivers e itens N/A/BLOCKED
 
-- `FUN-095` (cliente de e-mail standalone): **resolvido** — Lume Mail standalone implementado, testado em Vitest/E2E/axe e persistido com RLS (`0003_standalone_mail.sql`, ADR-0008).
+- `FUN-095` (cliente de e-mail standalone): **resolvido** - Lume Mail standalone implementado, testado em Vitest/E2E/axe e persistido com RLS (`0003_standalone_mail.sql`, ADR-0008).
 - **Nenhum waiver foi usado para esconder falha de implementação.** Itens não verificados permanecem explicitamente não verificados.
 - `BLOCKED` por ambiente/credenciais: builds nativos Electron/Android/iOS (sem toolchain), benchmarks de referência/k6 (sem ambiente qualificado), integrações/IA live (sem credenciais), IdP SSO externo real (testado com IdP de teste), pentest/DAST externo e DR drill. (Chromium/Playwright/axe foram instalados localmente e executados.)
 

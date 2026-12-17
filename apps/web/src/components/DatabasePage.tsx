@@ -84,7 +84,7 @@ function valueToText(value: unknown): string {
       .join(", ");
   if (typeof value === "object") {
     const record = value as Record<string, unknown>;
-    if (record.start) return String(record.start) + (record.end ? ` – ${String(record.end)}` : "");
+    if (record.start) return String(record.start) + (record.end ? ` - ${String(record.end)}` : "");
     if (record.name) return String(record.name);
     if (record.error) return `#${String(record.code ?? "ERRO")}`;
     if (record.title) return String(record.title);
@@ -617,7 +617,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
                 {visibleProperties
                   .filter((prop) => prop.type !== "title")
                   .slice(0, 2)
-                  .map((prop) => `${prop.name}: ${valueToText(record.properties[prop.name]) || "—"}`)
+                  .map((prop) => `${prop.name}: ${valueToText(record.properties[prop.name]) || "-"}`)
                   .join(" · ")}
               </span>
             </button>
@@ -879,7 +879,7 @@ function TableView(props: {
                 if (isReadOnlyType(property.type)) {
                   return (
                     <td key={property.id} title={valueToText(value)}>
-                      {valueToText(value) || <span className="muted">—</span>}
+                      {valueToText(value) || <span className="muted">-</span>}
                     </td>
                   );
                 }
@@ -912,7 +912,7 @@ function TableView(props: {
                           value={current}
                           onChange={(event) => props.onUpdate(record, property, event.target.value || null)}
                         >
-                          <option value="">—</option>
+                          <option value="">-</option>
                           {[...new Set([...options, ...(current && !options.includes(current) ? [current] : [])])].map(
                             (option) => (
                               <option key={option} value={option}>
@@ -922,7 +922,7 @@ function TableView(props: {
                           )}
                         </select>
                       ) : (
-                        <span className="cell-chip">{current || "—"}</span>
+                        <span className="cell-chip">{current || "-"}</span>
                       )}
                     </td>
                   );
@@ -1029,7 +1029,7 @@ function TableView(props: {
                   }}
                 >
                   {property.name in (props.calculations ?? {})
-                    ? `${property.name}: ${String(props.calculations[property.name] ?? "—")}`
+                    ? `${property.name}: ${String(props.calculations[property.name] ?? "-")}`
                     : ""}
                 </td>
               ))}
@@ -1112,7 +1112,7 @@ function BoardView(props: {
                     .slice(0, 3)
                     .map((property) => (
                       <div key={property.id} className="small">
-                        {property.name}: {valueToText(record.properties[property.name]) || "—"}
+                        {property.name}: {valueToText(record.properties[property.name]) || "-"}
                       </div>
                     ))}
                 </div>
@@ -1158,7 +1158,7 @@ function GalleryView(props: {
               .slice(0, 3)
               .map((property) => (
                 <div key={property.id} className="small">
-                  {property.name}: {valueToText(record.properties[property.name]) || "—"}
+                  {property.name}: {valueToText(record.properties[property.name]) || "-"}
                 </div>
               ))}
           </div>
@@ -1317,7 +1317,7 @@ function TimelineView(props: {
                   left: `${Math.min(96, left)}%`,
                   width: `${Math.min(100 - Math.min(96, left), width)}%`,
                 }}
-                title={`${new Date(row.start!).toLocaleDateString("pt-BR")} – ${new Date(row.end ?? row.start!).toLocaleDateString("pt-BR")}`}
+                title={`${new Date(row.start!).toLocaleDateString("pt-BR")} - ${new Date(row.end ?? row.start!).toLocaleDateString("pt-BR")}`}
               />
             </div>
           </div>
@@ -1351,7 +1351,7 @@ function ChartView(props: { records: RecordRow[]; view: ViewDef; properties: Pro
     <div className="card">
       <div className="row-between" style={{ marginBottom: 8 }}>
         <strong>
-          {chartType === "number" ? "Indicador" : `Gráfico de ${chartType}`} — {xAxis || "—"}
+          {chartType === "number" ? "Indicador" : `Gráfico de ${chartType}`} - {xAxis || "-"}
           {yAxis ? ` × ${yAxis}` : " (contagem)"}
         </strong>
         <span className="small">{props.records.length} registro(s)</span>
@@ -1796,7 +1796,7 @@ function RecordPeek(props: {
       <div className="record-peek-body">
         {data.errors.length > 0 ? (
           <div className="banner banner-error">
-            {data.errors.map((item) => `${item.property}: ${item.code} — ${item.message}`).join(" · ")}
+            {data.errors.map((item) => `${item.property}: ${item.code} - ${item.message}`).join(" · ")}
           </div>
         ) : null}
         {props.properties.map((property) => (
@@ -1806,7 +1806,7 @@ function RecordPeek(props: {
             </label>
             {isReadOnlyType(property.type) ? (
               <div className="panel" style={{ padding: "6px 10px" }}>
-                {valueToText(data.properties[property.name]) || <span className="muted">—</span>}
+                {valueToText(data.properties[property.name]) || <span className="muted">-</span>}
               </div>
             ) : property.type === "checkbox" ? (
               <input
@@ -1824,7 +1824,7 @@ function RecordPeek(props: {
                 value={values[property.name] ?? ""}
                 onChange={(event) => setValues({ ...values, [property.name]: event.target.value })}
               >
-                <option value="">—</option>
+                <option value="">-</option>
                 {(Array.isArray(property.config.options)
                   ? (property.config.options as Array<string | { name?: string }>)
                   : []
@@ -2007,7 +2007,7 @@ function PropertyManager(props: {
   const relationProps = props.activeDs.properties.filter((property) => property.type === "relation");
   const targetProps = props.dataSources.find((ds) => ds.id === targetDs)?.properties ?? [];
   return (
-    <Modal title={`Propriedades — ${props.activeDs.name}`} onClose={props.onClose} wide>
+    <Modal title={`Propriedades - ${props.activeDs.name}`} onClose={props.onClose} wide>
       <div className="stack" style={{ marginBottom: 16 }}>
         {props.activeDs.properties.map((property) => (
           <div key={property.id} className="item-row">

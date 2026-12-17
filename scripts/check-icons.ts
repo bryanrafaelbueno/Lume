@@ -8,7 +8,7 @@ import path from "node:path";
  */
 const roots = ["apps/web/src", "apps/clipper"];
 const skipFiles = new Set(["apps/web/src/components/Icon.tsx"]);
-const allowedPunctuation = new Set("—–‘’“”…•·°ºª€£§©®™".split(""));
+const allowedPunctuation = new Set("--‘’“”…•·°ºª€£§©®™".split(""));
 const symbolPattern = /[\u2000-\u2BFF\uFF00-\uFFEF]|\uFE0F/gu;
 const violations: Array<{ file: string; line: number; char: string; codepoint: string; text: string }> = [];
 

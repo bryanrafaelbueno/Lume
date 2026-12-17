@@ -1,4 +1,10 @@
+import { randomBytes } from "node:crypto";
 import { defineConfig } from "@playwright/test";
+
+const e2eEmail = process.env.LUME_E2E_DEMO_EMAIL ?? "e2e@lume.local";
+const e2ePassword = process.env.LUME_E2E_DEMO_PASSWORD ?? randomBytes(18).toString("base64url");
+process.env.LUME_E2E_DEMO_EMAIL = e2eEmail;
+process.env.LUME_E2E_DEMO_PASSWORD = e2ePassword;
 
 export default defineConfig({
   testDir: "tests/e2e",
@@ -26,6 +32,7 @@ export default defineConfig({
     ? undefined
     : {
         command: "bash scripts/e2e-server.sh",
+        env: { ...process.env, LUME_SEED_EMAIL: e2eEmail, LUME_SEED_PASSWORD: e2ePassword },
         url: "http://127.0.0.1:8799/healthz",
         reuseExistingServer: false,
         timeout: 120_000,

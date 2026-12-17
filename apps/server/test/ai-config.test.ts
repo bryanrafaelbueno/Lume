@@ -33,7 +33,7 @@ afterAll(async () => {
   await new Promise<void>((resolve) => fakeProvider.close(() => resolve()));
 });
 
-describe("IA opcional configurável pelo usuário — sem API configurada retorna 503 (VFY-TC-059/099/109)", () => {
+describe("IA opcional configurável pelo usuário - sem API configurada retorna 503 (VFY-TC-059/099/109)", () => {
   it("funciona sem IA por padrão, exige provedor configurado e usa a API informada pelo workspace", async () => {
     const stamp = Date.now();
     const reg = await built.app.inject({

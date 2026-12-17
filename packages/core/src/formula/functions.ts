@@ -18,7 +18,7 @@ export interface FunctionRuntime {
 
 export type BuiltinFunction = (args: FormulaValue[], runtime: FunctionRuntime) => FormulaValue;
 
-/** Official catalogue as listed in 02-functional/05-formula-engine.md §7.1–7.5. */
+/** Official catalogue as listed in 02-functional/05-formula-engine.md §7.1-7.5. */
 export const OFFICIAL_FUNCTION_NAMES = [
   "if",
   "ifs",

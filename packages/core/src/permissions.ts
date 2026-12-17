@@ -1,5 +1,5 @@
 /**
- * Permission domain — FUN-002, FUN-003, FUN-004, FUN-005, FUN-075..FUN-081.
+ * Permission domain - FUN-002, FUN-003, FUN-004, FUN-005, FUN-075..FUN-081.
  * Pure functions implementing the blueprint "broadest access wins" model
  * (02-functional/06-permission-behavior.md §7.2) with optional explicit deny.
  */

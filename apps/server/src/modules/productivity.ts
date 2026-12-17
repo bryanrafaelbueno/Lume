@@ -1331,7 +1331,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
       },
       license: "MIT",
       message:
-        "Edição open source: todos os recursos são gratuitos e ilimitados; não há cobrança, assinatura ou créditos pagos.",
+        "Edição open source: sem cobrança, assinatura ou créditos pagos da plataforma; integrações/IA externas usam credenciais do usuário.",
     };
   });
 

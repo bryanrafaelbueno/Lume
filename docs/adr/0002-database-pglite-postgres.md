@@ -1,4 +1,4 @@
-# ADR-0002 — PostgreSQL real com fallback embutido PGlite
+# ADR-0002 - PostgreSQL real com fallback embutido PGlite
 
 - Status: Aceito
 - Contexto: o blueprint exige PostgreSQL 16+ com RLS; o ambiente de desenvolvimento/teste não possui Docker/PostgreSQL instalado.

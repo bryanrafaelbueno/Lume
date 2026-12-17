@@ -17,6 +17,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --allow-build=esbuild
       - run: pnpm lint
       - run: pnpm check:icons
+      - run: pnpm check:text
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build

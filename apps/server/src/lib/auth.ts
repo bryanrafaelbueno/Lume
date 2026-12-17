@@ -248,7 +248,7 @@ export async function loginUser(db: DbClient, emailRaw: string, password: string
 }
 
 // ---------------------------------------------------------------------------
-// TOTP (RFC 6238) for MFA — FUN-007 / VFY-TC-024, VFY-TC-097
+// TOTP (RFC 6238) for MFA - FUN-007 / VFY-TC-024, VFY-TC-097
 // ---------------------------------------------------------------------------
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 

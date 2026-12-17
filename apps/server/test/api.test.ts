@@ -44,7 +44,7 @@ afterAll(async () => {
   await built.close();
 });
 
-describe("API — autenticação, workspace, convites e isolamento (VFY-TC-024, 043, 100, 103)", () => {
+describe("API - autenticação, workspace, convites e isolamento (VFY-TC-024, 043, 100, 103)", () => {
   it("registra, cria workspace, lista e aplica política de senha e CSRF", async () => {
     const weak = await built.app.inject({
       method: "POST",
@@ -205,7 +205,7 @@ describe("API — autenticação, workspace, convites e isolamento (VFY-TC-024, 
   });
 });
 
-describe("API — páginas, blocos, versões, lixeira e compartilhamento (VFY-TC-026/027/033/044/046/051)", () => {
+describe("API - páginas, blocos, versões, lixeira e compartilhamento (VFY-TC-026/027/033/044/046/051)", () => {
   let session: Session;
   let workspaceId: string;
   let pageId: string;
@@ -495,7 +495,7 @@ describe("API — páginas, blocos, versões, lixeira e compartilhamento (VFY-TC
   });
 });
 
-describe("API — databases, relações, rollup, fórmulas, views e forms (VFY-TC-031/036/048/049/050/057)", () => {
+describe("API - databases, relações, rollup, fórmulas, views e forms (VFY-TC-031/036/048/049/050/057)", () => {
   let session: Session;
   let workspaceId: string;
   let projectsDb: {

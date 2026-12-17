@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { openDemoApp } from "./helpers";
 
-test.describe("VFY-TC-062/063/064/065/066 — Settings, Admin e Developer Platform no browser", () => {
+test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin e Developer Platform no browser", () => {
   test("settings: abas, teamspace, grupo, integração sandbox e import/export", async ({ page }) => {
     await openDemoApp(page);
     await page.goto("/app/settings");
@@ -61,7 +61,7 @@ test.describe("VFY-TC-062/063/064/065/066 — Settings, Admin e Developer Platfo
     await page.getByRole("tab", { name: "SSO / SAML" }).click();
     await page.getByRole("button", { name: "Configurar IdP de teste" }).click();
     await expect(page.getByRole("heading", { name: "Testar asserção SAML assinada" })).toBeVisible();
-    await page.getByLabel("E-mail da asserção de teste").fill("seed@lume.local");
+    await page.getByLabel("E-mail da asserção de teste").fill(process.env.LUME_E2E_DEMO_EMAIL ?? "e2e@lume.local");
     await page.getByRole("button", { name: "Gerar SAMLResponse" }).click();
     await expect(page.getByLabel("SAMLResponse de teste")).toBeVisible();
     await page.getByRole("tab", { name: "Postura de compliance" }).click();

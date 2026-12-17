@@ -48,7 +48,7 @@ const messages: Record<Locale, Record<string, string>> = {
     "common.history": "Histórico",
     "common.ai": "IA",
     "common.free": "Gratuito e open source",
-    "common.plan": "Edição open source — todos os recursos liberados",
+    "common.plan": "Edição open source - todos os recursos liberados",
     "auth.login": "Entrar",
     "auth.register": "Criar conta",
     "auth.email": "E-mail",
@@ -69,7 +69,7 @@ const messages: Record<Locale, Record<string, string>> = {
     "editor.addBlock": "Digite '/' para comandos",
     "editor.saving": "Salvando…",
     "editor.saved": "Salvo",
-    "editor.offline": "Offline — alterações na fila",
+    "editor.offline": "Offline - alterações na fila",
     "editor.sync": "Sincronizar fila",
     "editor.locked": "Página bloqueada",
     "db.newRecord": "Novo registro",
@@ -135,7 +135,7 @@ const messages: Record<Locale, Record<string, string>> = {
     "common.history": "History",
     "common.ai": "AI",
     "common.free": "Free and open source",
-    "common.plan": "Open source edition — every feature unlocked",
+    "common.plan": "Open source edition - every feature unlocked",
     "auth.login": "Sign in",
     "auth.register": "Create account",
     "auth.email": "Email",
@@ -156,7 +156,7 @@ const messages: Record<Locale, Record<string, string>> = {
     "editor.addBlock": "Type '/' for commands",
     "editor.saving": "Saving…",
     "editor.saved": "Saved",
-    "editor.offline": "Offline — changes queued",
+    "editor.offline": "Offline - changes queued",
     "editor.sync": "Sync queue",
     "editor.locked": "Page locked",
     "db.newRecord": "New record",
@@ -223,7 +223,7 @@ const messages: Record<Locale, Record<string, string>> = {
     "common.history": "Historial",
     "common.ai": "IA",
     "common.free": "Gratis y open source",
-    "common.plan": "Edición open source — todas las funciones disponibles",
+    "common.plan": "Edición open source - todas las funciones disponibles",
     "auth.login": "Entrar",
     "auth.register": "Crear cuenta",
     "auth.email": "Correo",
@@ -244,7 +244,7 @@ const messages: Record<Locale, Record<string, string>> = {
     "editor.addBlock": "Escribe '/' para comandos",
     "editor.saving": "Guardando…",
     "editor.saved": "Guardado",
-    "editor.offline": "Sin conexión — cambios en cola",
+    "editor.offline": "Sin conexión - cambios en cola",
     "editor.sync": "Sincronizar cola",
     "editor.locked": "Página bloqueada",
     "db.newRecord": "Nuevo registro",
@@ -317,8 +317,8 @@ export function formatDate(
   locale: Locale = currentLocale,
   options?: Intl.DateTimeFormatOptions,
 ): string {
-  if (!value) return "—";
+  if (!value) return "-";
   const date = typeof value === "string" ? new Date(value) : value;
-  if (Number.isNaN(date.getTime())) return "—";
+  if (Number.isNaN(date.getTime())) return "-";
   return new Intl.DateTimeFormat(locale, options ?? { dateStyle: "medium", timeStyle: "short" }).format(date);
 }

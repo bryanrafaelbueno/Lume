@@ -55,8 +55,8 @@ export function HomePage(props: { workspaceId: string; workspaceName: string; on
         <div>
           <h1>Bem-vindo(a) ao {props.workspaceName}</h1>
           <p className="page-subtitle">
-            Workspace open source e gratuito: páginas, databases, colaboração, IA e API sem custos ou limites
-            comerciais.
+            Workspace open source e gratuito: páginas, databases, colaboração e API sem custos; IA opcional usando sua
+            própria API comerciais.
           </p>
         </div>
         <div className="row">
@@ -80,21 +80,21 @@ export function HomePage(props: { workspaceId: string; workspaceName: string; on
         </div>
       </div>
       <div className="banner">
-        <Icon name="sparkles" size={15} /> Edição open source (MIT): todos os recursos estão liberados — sem billing,
+        <Icon name="sparkles" size={15} /> Edição open source (MIT): todos os recursos estão liberados - sem billing,
         assinaturas ou créditos pagos.
       </div>
       <div className="grid-3" style={{ marginBottom: 20 }}>
         <div className="stat-card">
           <div className="stat-label">Páginas recentes</div>
-          <div className="stat-value">{recent.data?.recent.length ?? "—"}</div>
+          <div className="stat-value">{recent.data?.recent.length ?? "-"}</div>
         </div>
         <div className="stat-card">
           <div className="stat-label">Favoritos</div>
-          <div className="stat-value">{favorites.data?.favorites.length ?? "—"}</div>
+          <div className="stat-value">{favorites.data?.favorites.length ?? "-"}</div>
         </div>
         <div className="stat-card">
           <div className="stat-label">Databases</div>
-          <div className="stat-value">{databases.data?.databases.length ?? "—"}</div>
+          <div className="stat-value">{databases.data?.databases.length ?? "-"}</div>
         </div>
       </div>
       <div className="grid-2">
@@ -1370,7 +1370,7 @@ export function CalendarPage(props: { workspaceId: string }) {
       <p className="small" style={{ marginTop: 10 }}>
         Conexões de calendário:{" "}
         {(data.data?.connections ?? []).map((connection) => `${connection.name} (${connection.status})`).join(", ") ||
-          "nenhuma — conecte Google Calendar ou Microsoft 365 em Configurações, aba Integrações (modo sandbox sem credenciais)."}{" "}
+          "nenhuma - conecte Google Calendar ou Microsoft 365 em Configurações, aba Integrações (modo sandbox sem credenciais)."}{" "}
         Itens verdes vêm de databases; clique para detalhes.
       </p>
       {modal ? (

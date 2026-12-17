@@ -769,7 +769,7 @@ export function EditorPage(props: {
       ) : null}
       {locked ? (
         <div className="banner" role="status">
-          <Icon name="lock" size={14} /> {t("editor.locked")} — somente leitura. Peça a um owner para desbloquear.
+          <Icon name="lock" size={14} /> {t("editor.locked")} - somente leitura. Peça a um owner para desbloquear.
         </div>
       ) : null}
       {tocHeadings.length > 1 ? (
@@ -1480,7 +1480,7 @@ function EditorBlock(props: {
               <Icon name="database" size={15} /> {String(block.content.title ?? "Database")}
             </Link>
           ) : block.type === "table_of_contents" ? (
-            <div className="panel small">Sumário gerado a partir de títulos H1–H3 desta página.</div>
+            <div className="panel small">Sumário gerado a partir de títulos H1-H3 desta página.</div>
           ) : block.type === "breadcrumb" ? (
             <div className="small">Trilha de navegação: workspace / página atual</div>
           ) : block.type === "table" ? (
@@ -2351,7 +2351,7 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
           </div>
           {inviteResult ? (
             <p className="small" style={{ marginTop: 8 }}>
-              Token do convite: <code>{inviteResult}</code> — link:{" "}
+              Token do convite: <code>{inviteResult}</code> - link:{" "}
               <code>
                 {window.location.origin}/invite/{inviteResult}
               </code>
@@ -2394,10 +2394,10 @@ function AiPanel(props: {
     }
   }
   return (
-    <Modal title="Assistência de IA — Lume IA" onClose={props.onClose} wide>
+    <Modal title="Assistência de IA - Lume IA" onClose={props.onClose} wide>
       <div className="banner">
-        IA gratuita e ilimitada na edição open source. O texto é enviado ao provedor configurado no servidor (stub
-        determinístico por padrão).
+        IA opcional: o texto é enviado ao provedor de IA configurado pelo usuário no workspace ou no servidor. Os custos
+        do provedor são de responsabilidade do usuário.
       </div>
       <div className="row" style={{ marginBottom: 8 }}>
         <select

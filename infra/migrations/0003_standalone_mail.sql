@@ -1,4 +1,4 @@
--- Lume Mail — cliente de e-mail standalone (FUN-095)
+-- Lume Mail - cliente de e-mail standalone (FUN-095)
 CREATE TABLE IF NOT EXISTS mail_accounts (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,

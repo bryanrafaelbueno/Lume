@@ -27,7 +27,7 @@ afterAll(async () => {
   await built.close();
 });
 
-describe("Plataforma — tokens PAT/internal/service/mcp e revogação (VFY-TC-040)", () => {
+describe("Plataforma - tokens PAT/internal/service/mcp e revogação (VFY-TC-040)", () => {
   it("cria os quatro tipos de token, autentica na API /v1 e invalida imediatamente após revogação", async () => {
     const owner = await register(`tok-${Date.now()}@example.com`);
     const wsRes = await built.app.inject({

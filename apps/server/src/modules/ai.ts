@@ -25,12 +25,12 @@ export function connectorSandboxDocuments(provider: string, query: string): Arra
   const fixtures: Record<string, Array<{ title: string; content: string; keywords: string[] }>> = {
     slack: [
       {
-        title: "#produto — decisão de roadmap",
+        title: "#produto - decisão de roadmap",
         content: "O time aprovou o roadmap do Q3 com foco em colaboração em tempo real e busca unificada.",
         keywords: ["roadmap", "produto", "q3", "colaboração"],
       },
       {
-        title: "#engenharia — incidente 42",
+        title: "#engenharia - incidente 42",
         content: "Postmortem do incidente 42: latência de webhooks corrigida com retentativas e DLQ.",
         keywords: ["incidente", "webhook", "latência"],
       },
@@ -44,28 +44,28 @@ export function connectorSandboxDocuments(provider: string, query: string): Arra
     ],
     github: [
       {
-        title: "Issue #128 — Editor de blocos",
+        title: "Issue #128 - Editor de blocos",
         content: "Implementar menu slash, arrastar e soltar e blocos sincronizados no editor.",
         keywords: ["issue", "editor", "blocos", "slash"],
       },
     ],
     gmail: [
       {
-        title: "Contrato fornecedor — renovação",
+        title: "Contrato fornecedor - renovação",
         content: "E-mail sobre renovação de contrato do fornecedor com prazo em 30 dias e reajuste de 4%.",
         keywords: ["contrato", "fornecedor", "renovação", "email"],
       },
     ],
     microsoft_365: [
       {
-        title: "Teams — reunião de diretoria",
+        title: "Teams - reunião de diretoria",
         content: "Ata da reunião de diretoria: orçamento aprovado para expansão e contratação de 5 engenheiros.",
         keywords: ["diretoria", "orçamento", "contratação"],
       },
     ],
     calendar: [
       {
-        title: "Agenda — revisão trimestral",
+        title: "Agenda - revisão trimestral",
         content: "Reunião de revisão trimestral na sexta-feira às 14h com toda a liderança.",
         keywords: ["agenda", "reunião", "trimestral", "sexta"],
       },
@@ -108,7 +108,6 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       hasApiKey: Boolean(runtime.apiKey),
       configured: runtime.configured && runtime.provider !== "none",
       source: runtime.source,
-      freeUnlimited: true,
       optional: true,
     };
   }
@@ -200,7 +199,6 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       configured: runtime.configured && runtime.provider !== "none",
       source: runtime.source,
       hasApiKey: Boolean(runtime.apiKey),
-      freeUnlimited: true,
       usage,
       policy: {
         enabled: true,
@@ -293,7 +291,6 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       action: input.action,
       provider: result.provider,
       model: result.model,
-      freeUnlimited: true,
     };
   });
 
@@ -1338,7 +1335,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
   });
 
   // -------------------------------------------------------------------------
-  // AI usage (free/unlimited, informational only)
+  // AI usage (informational only; provider billing belongs to the user)
   // -------------------------------------------------------------------------
   app.get("/api/workspaces/:wid/ai/usage", async (request) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
@@ -1356,8 +1353,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     );
     return {
       ...usage,
-      freeUnlimited: true,
-      message: "Uso de IA é gratuito e ilimitado na edição open source.",
+      message: "A IA usa a API configurada pelo usuário; os custos do provedor são de responsabilidade do usuário.",
       sessions: bySession.rows.map((row) => ({
         id: row.id,
         title: row.title,

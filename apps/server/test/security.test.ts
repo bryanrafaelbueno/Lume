@@ -52,7 +52,7 @@ afterAll(async () => {
   await built.close();
 });
 
-describe("Segurança — autenticação, sessão, MFA, senha e enumeração (VFY-TC-097, SEC-TEST-097/098)", () => {
+describe("Segurança - autenticação, sessão, MFA, senha e enumeração (VFY-TC-097, SEC-TEST-097/098)", () => {
   it("SEC-TEST-097 aplica política de senha, MFA TOTP obrigatório e reset revoga sessões", async () => {
     for (const password of ["curta1", "somenteletras", "1234567890", "password123"]) {
       const weak = await built.app.inject({
@@ -169,7 +169,7 @@ describe("Segurança — autenticação, sessão, MFA, senha e enumeração (VFY
   });
 });
 
-describe("Segurança — isolamento multi-tenant, IDOR/BOLA, capabilities, links públicos e guests (VFY-TC-100..103)", () => {
+describe("Segurança - isolamento multi-tenant, IDOR/BOLA, capabilities, links públicos e guests (VFY-TC-100..103)", () => {
   it("SEC-TEST-100/101/102 impede IDOR entre workspaces, respeita capabilities e restringe guests/links", async () => {
     const alice = await register("alice-sec@example.com", "Alice");
     const bob = await register("bob-sec@example.com", "Bob");
@@ -312,7 +312,7 @@ describe("Segurança — isolamento multi-tenant, IDOR/BOLA, capabilities, links
   });
 });
 
-describe("Segurança — uploads, SSRF, XSS, injeção, sandbox e IA (VFY-TC-104..109, 111)", () => {
+describe("Segurança - uploads, SSRF, XSS, injeção, sandbox e IA (VFY-TC-104..109, 111)", () => {
   it("SEC-TEST-104 valida upload, quarentena malware, path traversal e URL assinada", async () => {
     const owner = await register("upload-sec@example.com", "Upload Owner");
     const workspace = await createWorkspace(owner, "Upload WS");
