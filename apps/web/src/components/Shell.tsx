@@ -5,7 +5,7 @@ import { Link, navigate, useLocation } from "../navigation";
 import type { PageSummary, Workspace } from "../types";
 import type { CurrentUser } from "./Auth";
 import { Icon, LumeLogo, PageIcon } from "./Icon";
-import { Avatar, Modal } from "./ui";
+import { Avatar, errorMessage, Modal, useToast } from "./ui";
 
 export function Shell(props: {
   user: CurrentUser;
@@ -13,7 +13,7 @@ export function Shell(props: {
   workspaces: Workspace[];
   pages: PageSummary[];
   onSwitchWorkspace: (workspace: Workspace) => void;
-  onRefreshPages: () => void;
+  onRefreshPages: () => void | Promise<void>;
   onUserUpdate: (user: CurrentUser) => void;
   onLogout: () => void;
   theme: "light" | "dark" | "high";
@@ -21,6 +21,7 @@ export function Shell(props: {
   children: ReactNode;
 }) {
   const { t } = useLocale();
+  const { notify } = useToast();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [workspaceMenu, setWorkspaceMenu] = useState(false);
@@ -31,6 +32,7 @@ export function Shell(props: {
   const [databaseModal, setDatabaseModal] = useState(false);
   const [databaseName, setDatabaseName] = useState("");
   const [creatingDatabase, setCreatingDatabase] = useState(false);
+  const [deletingPageId, setDeletingPageId] = useState<string | null>(null);
   const [visibilityMenu, setVisibilityMenu] = useState(false);
   const [visibility, setVisibility] = useState<"private" | "workspace" | "public">("private");
   const [publicSlug, setPublicSlug] = useState<string | null>(null);
@@ -149,6 +151,23 @@ export function Shell(props: {
   const isActive = (path: string) =>
     location.pathname === path || (path !== "/app" && location.pathname.startsWith(`${path}/`));
   const currentPageId = /^\/app\/(?:page|db)\/([^/]+)/.exec(location.pathname)?.[1] ?? null;
+
+  async function movePageToTrash(page: PageSummary, target: string) {
+    if (deletingPageId) return;
+    setDeletingPageId(page.id);
+    try {
+      await api.delete(`/api/pages/${page.id}`);
+      notify("Moved to trash.");
+      await props.onRefreshPages();
+      if (location.pathname === target || currentPageId === page.id) {
+        navigate("/app");
+      }
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setDeletingPageId(null);
+    }
+  }
   const currentPage = currentPageId
     ? (props.pages.find(
         (page) =>
@@ -409,22 +428,38 @@ export function Shell(props: {
             {tree.map(({ page, depth }) => {
               const databaseId = typeof page.layout?.databaseId === "string" ? page.layout.databaseId : null;
               const target = databaseId ? `/app/db/${databaseId}` : `/app/page/${page.id}`;
+              const label = page.title || "Untitled";
               return (
-                <Link
-                  key={page.id}
-                  to={target}
-                  className={`page-tree-item depth-${Math.min(depth, 4)}${location.pathname === target ? " active" : ""}`}
-                  title={page.title || "Untitled"}
-                  onClick={() => setSidebarOpen(false)}
-                >
-                  <PageIcon icon={page.icon} size={15} />
-                  <span className="tree-title">{page.title || "Untitled"}</span>
-                  {page.isFavorite ? (
-                    <span aria-hidden="true" style={{ marginLeft: "auto" }}>
-                      <Icon name="star-filled" size={13} />
-                    </span>
-                  ) : null}
-                </Link>
+                <div key={page.id} className="page-tree-row">
+                  <Link
+                    to={target}
+                    className={`page-tree-item depth-${Math.min(depth, 4)}${location.pathname === target ? " active" : ""}`}
+                    title={label}
+                    onClick={() => setSidebarOpen(false)}
+                  >
+                    <PageIcon icon={page.icon} size={15} />
+                    <span className="tree-title">{label}</span>
+                    {page.isFavorite ? (
+                      <span aria-hidden="true" style={{ marginLeft: "auto" }}>
+                        <Icon name="star-filled" size={13} />
+                      </span>
+                    ) : null}
+                  </Link>
+                  <button
+                    type="button"
+                    className="icon-btn page-tree-delete"
+                    aria-label={`Move ${label} to trash`}
+                    title="Move to trash"
+                    disabled={deletingPageId === page.id}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      void movePageToTrash(page, target);
+                    }}
+                  >
+                    <Icon name="trash" size={13} />
+                  </button>
+                </div>
               );
             })}
           </div>

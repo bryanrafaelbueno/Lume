@@ -275,6 +275,13 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await expect(persistedRich.locator("s")).toHaveText("strike");
       await expect(page.locator(".block-divider")).toBeVisible();
       await expect(page.locator(".block-code .block-editable")).toContainText("const x = 1;");
+
+      const sidebarRow = page.locator(".page-tree-row", { hasText: "Markdown E2E" });
+      await sidebarRow.hover();
+      await sidebarRow.getByRole("button", { name: "Move Markdown E2E to trash" }).click();
+      await expect(page.getByText("Moved to trash.")).toBeVisible();
+      await expect(page.locator(".sidebar .page-tree-item", { hasText: "Markdown E2E" })).toHaveCount(0);
+      await expect(page).not.toHaveURL(new RegExp(pageId));
     } finally {
       await page.request.delete(`/api/pages/${pageId}/permanent`, {
         headers: { "x-csrf-token": session.csrfToken },

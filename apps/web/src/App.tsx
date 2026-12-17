@@ -398,7 +398,9 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
       workspaces={workspaces}
       pages={pages}
       onSwitchWorkspace={(next) => void switchWorkspace(next)}
-      onRefreshPages={() => void loadPages()}
+      onRefreshPages={async () => {
+        await loadPages();
+      }}
       onUserUpdate={props.onUserUpdate}
       onLogout={props.onLogout}
       theme={theme}
