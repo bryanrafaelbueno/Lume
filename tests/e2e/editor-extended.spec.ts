@@ -126,6 +126,33 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await expect(page.locator(".page-icon-btn .page-emoji")).toHaveText("\u{1F973}");
       await page.reload();
       await expect(page.locator(".page-icon-btn .page-emoji")).toHaveText("\u{1F973}");
+      await page.reload();
+      await expect(page.locator(".page-icon-btn .page-emoji")).toHaveText("\u{1F973}");
+
+      await page.getByRole("button", { name: "Change page icon" }).click();
+      dialog = page.getByRole("dialog", { name: "Choose an icon" });
+      const png = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        "base64",
+      );
+      await dialog
+        .getByLabel("Upload custom icon")
+        .setInputFiles({ name: "custom.png", mimeType: "image/png", buffer: png });
+      await expect(dialog.locator(".icon-picker-preview .page-custom-icon")).toBeVisible();
+      await dialog.getByRole("button", { name: "Use icon" }).click();
+      await expect(dialog).toBeHidden();
+      const customIcon = page.locator(".page-icon-btn .page-custom-icon");
+      await expect(customIcon).toBeVisible();
+      await expect.poll(() => customIcon.getAttribute("src")).toContain("/api/icons/file/");
+      await expect
+        .poll(() => customIcon.evaluate((element: HTMLImageElement) => element.naturalWidth))
+        .toBeGreaterThan(0);
+      await page.reload();
+      const persistedCustomIcon = page.locator(".page-icon-btn .page-custom-icon");
+      await expect(persistedCustomIcon).toBeVisible();
+      await expect
+        .poll(() => persistedCustomIcon.evaluate((element: HTMLImageElement) => element.naturalWidth))
+        .toBeGreaterThan(0);
     } finally {
       await apiPatch(page.request, `/api/pages/${pageId}`, { icon: "\u{1F44B}" }, session.csrfToken);
     }
@@ -352,33 +379,28 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       });
       expect(configured.ok(), await configured.text()).toBeTruthy();
 
+      await page.locator(".block-editable").first().click();
       await page.getByRole("button", { name: "More actions" }).click();
-      await page.getByRole("menuitem", { name: /AI/ }).click();
-      const aiDialog = page.getByRole("dialog", { name: "Lume AI" });
-      await expect(aiDialog).toBeVisible();
-      await aiDialog.getByLabel("Ask Lume AI about this page").fill("What is this page about?");
-      await aiDialog.getByRole("button", { name: "Ask", exact: true }).click();
-      await expect(aiDialog.getByText("Based on the accessible sources")).toBeVisible();
-      await expect(aiDialog.getByRole("link", { name: /AI Page E2E/ })).toBeVisible();
-      expect(receivedBodies.some((body) => body.includes("Roadmap planning notes"))).toBe(true);
-      const beforeCount = await page.locator(".block-editable").count();
-      await aiDialog.getByRole("button", { name: "Insert below" }).first().click();
-      await expect(aiDialog).toBeHidden();
-      await expect(page.locator(".block-editable")).toHaveCount(beforeCount + 1);
-      await expect(page.locator(".block-editable").last()).toContainText("roadmap planning");
+      await page.getByRole("menuitem", { name: "Edit with AI" }).click();
+      const pageAiInput = page.getByLabel("Edit with AI");
+      await expect(pageAiInput).toBeVisible();
+      await expect(page.getByRole("dialog", { name: "Lume AI" })).toHaveCount(0);
+      await pageAiInput.fill("Rewrite as a short title");
+      await pageAiInput.press("Enter");
+      await expect(page.locator(".block-editable").first()).toContainText("Rewritten by fake AI.");
+      await expect(page.getByText("AI edit applied.")).toBeVisible();
+      expect(receivedBodies.some((body) => body.includes("Rewrite as a short title"))).toBe(true);
 
-      await page.locator(".block-editable").last().click();
-      await page.getByRole("toolbar", { name: "Text formatting" }).getByRole("button", { name: "Ask AI" }).click();
-      const writeDialog = page.getByRole("dialog", { name: "Lume AI" });
-      await expect(writeDialog).toBeVisible();
-      await writeDialog.getByRole("tab", { name: "Write" }).click();
-      await writeDialog.getByLabel("AI action").selectOption("custom");
-      await writeDialog.getByLabel("Instruction").fill("Rewrite as a short title");
-      await writeDialog.getByRole("button", { name: /Generate/ }).click();
-      await expect(writeDialog.getByText("Rewritten by fake AI.")).toBeVisible();
-      await writeDialog.getByRole("button", { name: "Replace block" }).click();
-      await expect(writeDialog).toBeHidden();
-      await expect(page.locator(".block-editable").last()).toContainText("Rewritten by fake AI.");
+      await page.locator(".block-editable").first().click();
+      const toolbarAi = page
+        .getByRole("toolbar", { name: "Text formatting" })
+        .getByRole("button", { name: "Edit with AI" });
+      await expect(toolbarAi).toBeVisible();
+      await toolbarAi.click();
+      await expect(page.getByLabel("Edit with AI")).toBeVisible();
+      await expect(page.getByRole("dialog", { name: "Lume AI" })).toHaveCount(0);
+      await page.getByLabel("Edit with AI").press("Escape");
+      await expect(page.getByRole("toolbar", { name: "Selection menu" })).toHaveCount(0);
 
       await page.goto("/app/settings");
       await page.locator(".settings-nav").getByRole("button", { name: "Workspace", exact: true }).click();
@@ -935,6 +957,77 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
         headers: { "x-csrf-token": session.csrfToken },
       });
       await new Promise<void>((resolve) => fakeProvider.close(() => resolve()));
+    }
+  });
+
+  test("plus button adds blocks, block menu closes on field click, and image blocks accept links and uploads", async ({
+    page,
+  }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
+    const workspaceId = ws.workspaces[0]!.id;
+    const created = await apiPost<{ page: { id: string } }>(
+      page.request,
+      `/api/workspaces/${workspaceId}/pages`,
+      { title: "Media block E2E" },
+      session.csrfToken,
+    );
+    const pageId = created.page.id;
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    );
+    try {
+      await page.goto(`/app/page/${pageId}`);
+      await expect(page.getByLabel("Page title")).toHaveValue("Media block E2E");
+      const firstRow = page.locator(".block-row").first();
+      await firstRow.hover();
+      await firstRow.getByRole("button", { name: "Insert block below" }).click();
+      await expect(page.getByLabel("Filter commands")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByLabel("Filter commands")).toBeHidden();
+      await expect(page.locator(".block-editable")).toHaveCount(2);
+
+      const secondRow = page.locator(".block-row").nth(1);
+      await secondRow.hover();
+      await secondRow.getByRole("button", { name: "Block options" }).click();
+      await expect(page.locator(".block-options-menu")).toBeVisible();
+      await page.locator(".block-editable").first().dblclick();
+      await expect(page.locator(".block-options-menu")).toBeHidden();
+
+      const secondEditable = page.locator(".block-editable").nth(1);
+      await secondEditable.click();
+      await page.keyboard.type("/image");
+      const filter = page.getByLabel("Filter commands");
+      await expect(filter).toBeVisible();
+      await filter.fill("Image");
+      await filter.press("Enter");
+      const media = page.locator(".block-media");
+      await expect(media).toBeVisible();
+      const urlInput = media.getByLabel("Media URL");
+      const imageLink = new URL("/favicon.svg", page.url()).toString();
+      await urlInput.fill(imageLink);
+      await media.getByRole("button", { name: "Add image" }).click();
+      const image = media.locator("img");
+      await expect(image).toHaveAttribute("src", imageLink);
+      await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
+
+      await media.getByLabel("Upload image").setInputFiles({ name: "pixel.png", mimeType: "image/png", buffer: png });
+      await expect(page.getByText("File uploaded.")).toBeVisible();
+      await expect.poll(() => image.getAttribute("src")).toContain("/api/files/");
+      await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
+
+      await page.reload();
+      const persisted = page.locator(".block-media img");
+      await expect(persisted).toBeVisible();
+      await expect.poll(() => persisted.getAttribute("src")).toContain("/api/files/");
+      await expect
+        .poll(() => persisted.evaluate((element: HTMLImageElement) => element.naturalWidth))
+        .toBeGreaterThan(0);
+    } finally {
+      await page.request.delete(`/api/pages/${pageId}/permanent`, {
+        headers: { "x-csrf-token": session.csrfToken },
+      });
     }
   });
 });

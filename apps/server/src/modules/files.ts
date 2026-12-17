@@ -9,14 +9,26 @@ import { errors } from "../lib/errors";
 import { recordAudit } from "../lib/events";
 import { newId } from "../lib/ids";
 import { createStoragePort, scanFileContent, signFileAccess } from "../lib/storage";
+import { sanitizeSvg } from "./icons";
 
 export function registerFileRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, config } = ctx;
   const storage = createStoragePort(config, db);
 
   function baseUrl(request: { protocol: string; headers: Record<string, unknown> }): string {
-    const host = typeof request.headers.host === "string" ? request.headers.host : `localhost:${config.port}`;
-    return `${request.protocol}://${host}`;
+    const forwardedProto = request.headers["x-forwarded-proto"];
+    const forwardedHost = request.headers["x-forwarded-host"];
+    const protocol =
+      typeof forwardedProto === "string" && forwardedProto.trim()
+        ? forwardedProto.split(",")[0]!.trim()
+        : request.protocol;
+    const host =
+      typeof forwardedHost === "string" && forwardedHost.trim()
+        ? forwardedHost.split(",")[0]!.trim()
+        : typeof request.headers.host === "string"
+          ? request.headers.host
+          : `localhost:${config.port}`;
+    return `${protocol}://${host}`;
   }
 
   function fileJson(
@@ -329,6 +341,31 @@ export function registerFileRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (!membership) throw errors.notFound("File not found");
     if (file.status === "quarantined") throw errors.forbidden("File is quarantined");
     return { file: fileJson(file, request) };
+  });
+
+  // Public custom icon endpoint: serves only uploaded image files by unguessable ID.
+  app.get("/api/icons/file/:fileId", async (request, reply) => {
+    const { fileId } = z.object({ fileId: z.string() }).parse(request.params);
+    const row = await db.query<{
+      name: string;
+      mime_type: string;
+      storage_key: string;
+      status: string;
+      deleted_at: string | null;
+    }>("SELECT name, mime_type, storage_key, status, deleted_at FROM files WHERE id = $1", [fileId]);
+    const file = row.rows[0];
+    if (!file || file.deleted_at || file.status !== "uploaded") throw errors.notFound("Icon not found");
+    const mime = file.mime_type.toLowerCase();
+    const allowed = new Set(["image/svg+xml", "image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"]);
+    if (!allowed.has(mime)) throw errors.notFound("Icon not found");
+    let data = await storage.get(file.storage_key);
+    if (mime === "image/svg+xml") data = Buffer.from(sanitizeSvg(data.toString("utf8")), "utf8");
+    reply.header("content-type", mime === "image/jpg" ? "image/jpeg" : mime);
+    reply.header("content-disposition", "inline");
+    reply.header("cache-control", "public, max-age=86400, immutable");
+    reply.header("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+    reply.header("x-content-type-options", "nosniff");
+    return reply.send(data);
   });
 
   app.get("/api/files/:fileId/content", async (request, reply) => {

@@ -1075,6 +1075,26 @@ export function EditorPage(props: {
     }
   }, [selectionMenu, selectionMode]);
 
+  useEffect(() => {
+    if (!blockMenu) return;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest(".block-options-menu")) return;
+      if (target.closest('[aria-label="Block options"]')) return;
+      setBlockMenu(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setBlockMenu(null);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [blockMenu]);
+
   async function patchPage(patch: Record<string, unknown>) {
     if (!detail) return;
     setSaveState("saving");
@@ -1145,6 +1165,7 @@ export function EditorPage(props: {
     afterBlockId: string | null,
     type = "paragraph",
     parentId: string | null = null,
+    openSlash = false,
   ): Promise<void> {
     if (!canEdit) return;
     try {
@@ -1157,7 +1178,20 @@ export function EditorPage(props: {
       setDetail((current) => (current ? { ...current, blocks: [...current.blocks, result.block] } : current));
       await refreshBlocks();
       setActiveBlockId(result.block.id);
-      window.setTimeout(() => editableRefs.current.get(result.block.id)?.focus(), 30);
+      window.setTimeout(() => {
+        const element = editableRefs.current.get(result.block.id);
+        if (!element) return;
+        element.focus();
+        if (openSlash) {
+          const rect = element.getBoundingClientRect();
+          setSlash({
+            blockId: result.block.id,
+            query: "",
+            x: Math.min(rect.left, window.innerWidth - 360),
+            y: Math.min(rect.bottom + 4, window.innerHeight - 360),
+          });
+        }
+      }, 30);
     } catch (caught) {
       if (!navigator.onLine) {
         const tempId = `tmp-${Date.now()}`;
@@ -1276,6 +1310,40 @@ export function EditorPage(props: {
     setPanel("ai");
   }
 
+  function openInlineAiForBlock(
+    blockIdOverride?: string | null,
+    options: { allowEmpty?: boolean; prompt?: string } = {},
+  ) {
+    const blockId =
+      blockIdOverride ?? activeBlockId ?? lastBlockIdRef.current ?? flat[flat.length - 1]?.block.id ?? null;
+    if (!blockId) return;
+    const block = flat.find((item) => item.block.id === blockId)?.block ?? null;
+    const element = editableRefs.current.get(blockId);
+    const text = element ? editablePlainText(element) : block ? blockText(block) : "";
+    if (!text.trim() && !options.allowEmpty) {
+      notify("Write something first, then edit with AI.");
+      return;
+    }
+    const rect = element?.getBoundingClientRect();
+    const info: SelectionMenuState = {
+      blockId,
+      text,
+      start: 0,
+      end: text.length,
+      left: rect?.left ?? 16,
+      top: rect?.top ?? 120,
+      bottom: rect?.bottom ?? 160,
+      width: rect?.width ?? 300,
+    };
+    selectionMenuRef.current = info;
+    setSelectionMenu(info);
+    setSelectionMode("ai");
+    selectionModeRef.current = "ai";
+    setSelectionTurnOpen(false);
+    setSelectionColorOpen(false);
+    setSelectionAiPrompt(options.prompt ?? "");
+  }
+
   function openAiFromSlash() {
     if (!slash) return;
     const { blockId, query } = slash;
@@ -1288,13 +1356,7 @@ export function EditorPage(props: {
       if (block) void updateBlock(block, { richText: [] });
     }
     setSlash(null);
-    setAiContext({
-      blockId,
-      text: pageAsPlainText(),
-      tab: "write",
-      instruction,
-    });
-    setPanel("ai");
+    window.setTimeout(() => openInlineAiForBlock(blockId, { allowEmpty: true, prompt: instruction }), 0);
   }
 
   async function applyAiResult(text: string, mode: "replace" | "insert", targetBlockId: string | null) {
@@ -1610,8 +1672,10 @@ export function EditorPage(props: {
       await updateBlock(block, {
         content: { fileId: result.file.id, url: result.file.downloadUrl, caption: file.name },
       });
+      notify("File uploaded.");
     } catch (caught) {
       notify(errorMessage(caught), "error");
+      throw caught;
     }
   }
 
@@ -2154,12 +2218,13 @@ export function EditorPage(props: {
         onSyncDuplicate={() => void syncDuplicateBlock(block)}
         onDelete={() => setConfirmDelete(block.id)}
         onOpenMenu={() => setBlockMenu(blockMenu === block.id ? null : block.id)}
+        onAddBelow={() => void addBlock(block.id, "paragraph", block.parentId ?? null, true)}
         menuOpen={blockMenu === block.id}
         onTurnInto={(type) => {
           setBlockMenu(null);
           void updateBlock(block, { type, content: {} });
         }}
-        onUpload={(file) => void uploadMedia(block, file)}
+        onUpload={(file) => uploadMedia(block, file)}
         workspaceId={props.workspaceId}
         dragging={draggedBlockId === block.id}
         dragOver={dragOverBlockId === block.id && draggedBlockId !== block.id}
@@ -2213,9 +2278,9 @@ export function EditorPage(props: {
       <button
         type="button"
         className="btn btn-sm btn-ghost"
-        title="Ask AI"
-        aria-label="Ask AI"
-        onClick={() => openAiPanel("write")}
+        title="Edit with AI"
+        aria-label="Edit with AI"
+        onClick={() => openInlineAiForBlock()}
       >
         <Icon name="sparkles" size={13} />
       </button>
@@ -2450,10 +2515,10 @@ export function EditorPage(props: {
                 role="menuitem"
                 onClick={() => {
                   setMoreOpen(false);
-                  openAiPanel("ask");
+                  openInlineAiForBlock();
                 }}
               >
-                <Icon name="sparkles" size={14} /> {t("common.ai")}
+                <Icon name="sparkles" size={14} /> Edit with AI
               </button>
               {canEdit ? (
                 <button
@@ -2993,6 +3058,7 @@ export function EditorPage(props: {
       ) : null}
       {iconPickerOpen && detail ? (
         <IconPicker
+          workspaceId={props.workspaceId}
           value={detail.page.icon}
           onSelect={(value) => patchPage({ icon: value })}
           onClose={() => setIconPickerOpen(false)}
@@ -3021,6 +3087,7 @@ function EditorBlock(props: {
   onDuplicate: () => void;
   onDelete: () => void;
   onOpenMenu: () => void;
+  onAddBelow?: () => void;
   menuOpen: boolean;
   toolbar?: ReactNode;
   onTurnInto: (type: string) => void;
@@ -3138,6 +3205,16 @@ function EditorBlock(props: {
       >
         {props.toolbar}
         <div className="block-handle">
+          <button
+            type="button"
+            className="icon-btn block-add-btn"
+            aria-label="Insert block below"
+            title="Insert block below"
+            disabled={!props.editable}
+            onClick={props.onAddBelow}
+          >
+            <Icon name="plus" size={14} />
+          </button>
           <span
             className="icon-btn block-drag-handle"
             role="button"
@@ -3156,26 +3233,6 @@ function EditorBlock(props: {
           >
             <Icon name="grip" size={14} />
           </span>
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="Move block up"
-            title="Move up"
-            disabled={!props.editable}
-            onClick={() => props.onMove(-1)}
-          >
-            <Icon name="arrow-up" size={13} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="Move block down"
-            title="Move down"
-            disabled={!props.editable}
-            onClick={() => props.onMove(1)}
-          >
-            <Icon name="arrow-down" size={13} />
-          </button>
           <button
             type="button"
             className="icon-btn"
@@ -3354,7 +3411,7 @@ function EditorBlock(props: {
             editableNode
           )}
           {props.menuOpen ? (
-            <div className="menu" style={{ top: 30, left: 0, zIndex: 40 }}>
+            <div className="menu block-options-menu" style={{ top: 30, left: 0, zIndex: 40 }}>
               <div className="menu-label">Turn into</div>
               {SLASH_COMMANDS.filter(
                 (command) =>
@@ -3415,68 +3472,157 @@ function MediaBlock(props: {
   block: Block;
   editable: boolean;
   workspaceId: string;
-  onUpload: (file: File) => void;
+  onUpload: (file: File) => void | Promise<void>;
   onUpdate: (patch: { content?: Record<string, unknown>; richText?: RichTextSpan[] }) => void;
   onInput: () => void;
   onBlur: () => void;
   editableRef: (element: HTMLDivElement | null) => void;
 }) {
+  const { notify } = useToast();
   const url = typeof props.block.content.url === "string" ? props.block.content.url : "";
   const fileId = typeof props.block.content.fileId === "string" ? props.block.content.fileId : null;
   const [resolvedUrl, setResolvedUrl] = useState(url);
+  const [urlDraft, setUrlDraft] = useState(url);
+  const [urlError, setUrlError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+
   useEffect(() => {
-    if (url) {
-      setResolvedUrl(url);
-      return;
-    }
+    setUrlDraft(url);
+  }, [url]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoadError(false);
     if (fileId) {
       api
         .get<{ file: { downloadUrl: string | null } }>(`/api/files/${fileId}`)
         .then((result) => {
+          if (cancelled) return;
           if (result.file.downloadUrl) setResolvedUrl(result.file.downloadUrl);
         })
-        .catch(() => undefined);
+        .catch(() => {
+          if (!cancelled) setResolvedUrl(url);
+        });
+    } else {
+      setResolvedUrl(url);
     }
+    return () => {
+      cancelled = true;
+    };
   }, [url, fileId]);
+
+  function applyUrl() {
+    const trimmed = urlDraft.trim();
+    if (trimmed && !isSafeUrl(trimmed)) {
+      setUrlError("Enter a valid URL starting with https://");
+      return;
+    }
+    setUrlError(null);
+    if (trimmed === url && !(trimmed && fileId)) return;
+    props.onUpdate({
+      content: {
+        url: trimmed || null,
+        fileId: trimmed === url ? fileId : null,
+        ...(trimmed === url ? {} : { caption: props.block.content.caption ?? "" }),
+      },
+    });
+  }
+
+  const isImage = props.block.type === "image";
   return (
     <div className="block-media">
-      <div className="row" style={{ marginBottom: 6 }}>
+      <div className="row" style={{ marginBottom: 6, flexWrap: "wrap" }}>
         <input
           className="input input-sm"
+          style={{ flex: 1, minWidth: 200 }}
           aria-label="Media URL"
-          placeholder="https://…"
-          defaultValue={url}
-          disabled={!props.editable}
-          onBlur={(event) => {
-            if (event.target.value !== url) props.onUpdate({ content: { url: event.target.value } });
+          placeholder="Paste a link (https://…)"
+          value={urlDraft}
+          disabled={!props.editable || uploading}
+          onChange={(event) => {
+            setUrlDraft(event.target.value);
+            if (urlError) setUrlError(null);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              applyUrl();
+            }
           }}
         />
         {props.editable ? (
-          <label className="btn btn-sm" style={{ cursor: "pointer" }}>
-            <Icon name="upload" size={14} /> Upload file
+          <button type="button" className="btn btn-sm" disabled={uploading} onClick={applyUrl}>
+            {isImage ? "Add image" : "Add link"}
+          </button>
+        ) : null}
+        {props.editable ? (
+          <label
+            className="btn btn-sm"
+            style={{ cursor: uploading ? "default" : "pointer", opacity: uploading ? 0.6 : 1 }}
+          >
+            <Icon name="upload" size={14} /> {uploading ? "Uploading…" : "Upload file"}
             <input
               type="file"
               className="sr-only"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file) props.onUpload(file);
+              aria-label={isImage ? "Upload image" : "Upload file"}
+              disabled={uploading}
+              onChange={async (event) => {
+                const input = event.currentTarget;
+                const file = input.files?.[0];
+                if (!file) return;
+                setUploading(true);
+                setUrlError(null);
+                try {
+                  await props.onUpload(file);
+                } catch {
+                  // The upload helper already shows the error toast.
+                } finally {
+                  setUploading(false);
+                  input.value = "";
+                }
               }}
             />
           </label>
         ) : null}
       </div>
-      {props.block.type === "image" && resolvedUrl ? (
-        <img src={resolvedUrl} alt={String(props.block.content.caption ?? "Image")} />
+      {urlError ? (
+        <p className="small" role="alert" style={{ color: "var(--color-danger-fg)", marginBottom: 6 }}>
+          {urlError}
+        </p>
       ) : null}
-      {props.block.type === "video" && resolvedUrl ? <video controls src={resolvedUrl} /> : null}
-      {props.block.type === "audio" && resolvedUrl ? <audio controls src={resolvedUrl} /> : null}
+      {isImage && resolvedUrl ? (
+        loadError ? (
+          <p className="small" style={{ margin: 0 }}>
+            Could not load this image. Check the link or upload the file instead.
+          </p>
+        ) : (
+          <img
+            src={resolvedUrl}
+            alt={String(props.block.content.caption || "Image")}
+            loading="lazy"
+            onError={() => setLoadError(true)}
+          />
+        )
+      ) : null}
+      {isImage && !resolvedUrl && props.editable ? (
+        <p className="small" style={{ margin: 0 }}>
+          Paste an image link or upload a file to place it on the page.
+        </p>
+      ) : null}
+      {props.block.type === "video" && resolvedUrl ? (
+        <video controls src={resolvedUrl} onError={() => notify("Could not load this video.", "error")} />
+      ) : null}
+      {props.block.type === "audio" && resolvedUrl ? (
+        <audio controls src={resolvedUrl} onError={() => notify("Could not load this audio.", "error")} />
+      ) : null}
       {["file", "pdf"].includes(props.block.type) ? (
         resolvedUrl ? (
           <a href={resolvedUrl} target="_blank" rel="noopener noreferrer">
             <Icon name="paperclip" size={14} /> {String(props.block.content.caption || "Open file")}
           </a>
         ) : (
-          <span className="small">File not uploaded.</span>
+          <span className="small">No file yet. Paste a link or upload a file.</span>
         )
       ) : null}
     </div>

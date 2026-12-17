@@ -1324,7 +1324,7 @@ p {
   gap: 0;
   opacity: 0;
   flex-shrink: 0;
-  width: 42px;
+  width: 68px;
   justify-content: flex-end;
   padding-top: 3px;
 }
@@ -4240,4 +4240,29 @@ input[type="file"]::file-selector-button:hover {
   border-radius: 999px;
   background: var(--color-accent);
   transition: width 0.2s ease;
+}
+
+.icon-picker-custom {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.icon-picker-upload {
+  cursor: pointer;
+}
+
+.icon-picker-upload.is-busy {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.icon-picker-upload-error {
+  color: var(--color-danger-fg);
+}
+
+.page-custom-icon {
+  border-radius: 4px;
 }

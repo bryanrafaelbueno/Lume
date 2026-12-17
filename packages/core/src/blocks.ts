@@ -555,8 +555,8 @@ export function validateBlock(block: {
       } else if (!isSafeUrl(url)) {
         errors.push("Unsafe URL: only http(s), mailto and local paths are allowed");
       }
-    } else if (typeof content.fileId !== "string") {
-      errors.push("Media block requires a URL or fileId");
+    } else if (content.fileId !== undefined && content.fileId !== null && typeof content.fileId !== "string") {
+      errors.push("fileId must be a string");
     }
   }
   if (block.type === "code" && typeof content.code === "string" && content.code.length > 200_000) {

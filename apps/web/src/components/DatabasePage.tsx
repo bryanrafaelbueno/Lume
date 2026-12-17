@@ -760,6 +760,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
       {iconPickerOpen && pageInfo ? (
         <IconPicker
           title="Choose database icon"
+          workspaceId={props.workspaceId}
           value={pageInfo.icon}
           onSelect={async (icon) => {
             await api.patch(`/api/pages/${pageInfo.id}`, { icon });

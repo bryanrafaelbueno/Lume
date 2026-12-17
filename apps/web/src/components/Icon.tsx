@@ -599,11 +599,18 @@ export function pageIconName(value: string | null | undefined): IconName {
 }
 
 export interface ParsedPageIcon {
-  kind: "icon" | "emoji" | "brand";
+  kind: "icon" | "emoji" | "brand" | "custom";
   name: IconName | null;
   emoji: string | null;
   brandUrl: string | null;
   tint: string | null;
+  customFileId?: string | null;
+}
+
+export const CUSTOM_ICON_PREFIX = "custom:";
+
+export function encodeCustomIcon(fileId: string): string {
+  return `${CUSTOM_ICON_PREFIX}${fileId}`;
 }
 
 export const BRAND_ICON_PREFIX = "brand:";
@@ -626,6 +633,13 @@ export function brandIconProxyUrl(url: string, color: string | null, theme = cur
 
 export function parsePageIcon(value: string | null | undefined): ParsedPageIcon {
   const raw = (value ?? "").trim();
+  if (raw.startsWith(CUSTOM_ICON_PREFIX)) {
+    const fileId = raw.slice(CUSTOM_ICON_PREFIX.length).trim();
+    if (/^fil_[A-Za-z0-9]+$/.test(fileId)) {
+      return { kind: "custom", name: null, emoji: null, brandUrl: null, tint: null, customFileId: fileId };
+    }
+    return { kind: "icon", name: "file-text", emoji: null, brandUrl: null, tint: null };
+  }
   if (raw.startsWith(BRAND_ICON_PREFIX)) {
     const rest = raw.slice(BRAND_ICON_PREFIX.length);
     const separator = rest.lastIndexOf("|");
@@ -670,6 +684,24 @@ export function PageIcon(props: { icon?: string | null; size?: number; className
       >
         {parsed.emoji}
       </span>
+    );
+  }
+  if (parsed.kind === "custom" && parsed.customFileId) {
+    const size = props.size ?? 16;
+    return (
+      <img
+        className={`${className} page-custom-icon`}
+        src={`/api/icons/file/${encodeURIComponent(parsed.customFileId)}`}
+        width={size}
+        height={size}
+        style={{ width: size, height: size, objectFit: "contain" }}
+        alt={props.emojiLabel ?? ""}
+        role={props.emojiLabel ? "img" : undefined}
+        aria-hidden={props.emojiLabel ? undefined : true}
+        loading="lazy"
+        decoding="async"
+        draggable={false}
+      />
     );
   }
   if (parsed.kind === "brand" && parsed.brandUrl) {

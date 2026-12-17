@@ -1,6 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
+import { api } from "../api";
 import emojiData from "../iconEmojis.json";
-import { brandIconProxyUrl, encodeBrandIcon, ICON_NAMES, Icon, type IconName, PageIcon, parsePageIcon } from "./Icon";
+import {
+  brandIconProxyUrl,
+  encodeBrandIcon,
+  encodeCustomIcon,
+  ICON_NAMES,
+  Icon,
+  type IconName,
+  PageIcon,
+  parsePageIcon,
+} from "./Icon";
 import { Modal } from "./ui";
 
 interface EmojiItem {
@@ -304,6 +314,7 @@ const EMOJI_SEARCH = EMOJI_ITEMS.map((item) => ({
 export function IconPicker(props: {
   value?: string | null;
   title?: string;
+  workspaceId: string;
   onSelect: (value: string) => void | Promise<void>;
   onClose: () => void;
 }) {
@@ -319,6 +330,9 @@ export function IconPicker(props: {
   const [catalogError, setCatalogError] = useState(false);
   const [catalogReload, setCatalogReload] = useState(0);
   const [brandLimit, setBrandLimit] = useState(MAX_BRAND_ICONS);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [customName, setCustomName] = useState("");
 
   useEffect(() => {
     if (brandCatalog) return;
@@ -388,6 +402,7 @@ export function IconPicker(props: {
   const selectedEmoji = parsedDraft.kind === "emoji" ? parsedDraft.emoji : null;
 
   const previewLabel = useMemo(() => {
+    if (parsedDraft.kind === "custom") return customName || "Custom icon";
     if (parsedDraft.kind === "emoji") {
       return EMOJI_BY_CHAR.get(parsedDraft.emoji ?? "")?.name ?? parsedDraft.emoji ?? "Emoji";
     }
@@ -396,7 +411,7 @@ export function IconPicker(props: {
       return match?.title ?? "Brand icon";
     }
     return ICON_KEYWORDS[parsedDraft.name ?? "file-text"]?.split(" ")[0] ?? parsedDraft.name ?? "file-text";
-  }, [brandCatalog, parsedDraft]);
+  }, [brandCatalog, customName, parsedDraft]);
 
   function selectBrand(icon: BrandIcon) {
     setDraft(encodeBrandIcon(icon.url, tint));
@@ -416,6 +431,35 @@ export function IconPicker(props: {
       setDraft(encodeBrandIcon(parsedDraft.brandUrl, value));
     } else if (parsedDraft.kind === "icon" && parsedDraft.name) {
       setDraft(value ? `${value}|${parsedDraft.name}` : parsedDraft.name);
+    }
+  }
+
+  async function uploadCustomIcon(file: File) {
+    const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
+    const allowedExtensions = ["svg", "png", "jpg", "jpeg", "webp", "gif"];
+    const allowedTypes = ["image/svg+xml", "image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"];
+    if (!allowedTypes.includes(file.type.toLowerCase()) && !allowedExtensions.includes(extension)) {
+      setUploadError("Choose an SVG, PNG or JPG image.");
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setUploadError("Custom icons must be 2 MB or smaller.");
+      return;
+    }
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const result = await api.upload<{ file: { id: string; name: string } }>(
+        `/api/workspaces/${encodeURIComponent(props.workspaceId)}/files`,
+        file,
+      );
+      setDraft(encodeCustomIcon(result.file.id));
+      setCustomName(file.name);
+      setQuery("");
+    } catch (caught) {
+      setUploadError(caught instanceof Error ? caught.message : "Could not upload this icon.");
+    } finally {
+      setUploading(false);
     }
   }
 
@@ -475,6 +519,30 @@ export function IconPicker(props: {
             <button type="button" className="icon-picker-clear" aria-label="Clear search" onClick={() => setQuery("")}>
               <Icon name="x" size={13} />
             </button>
+          ) : null}
+        </div>
+
+        <div className="icon-picker-custom">
+          <label className={`btn btn-sm icon-picker-upload${uploading ? " is-busy" : ""}`}>
+            <Icon name="upload" size={14} /> {uploading ? "Uploading…" : "Upload custom icon"}
+            <input
+              type="file"
+              className="sr-only"
+              aria-label="Upload custom icon"
+              accept=".svg,.png,.jpg,.jpeg,image/svg+xml,image/png,image/jpeg"
+              disabled={uploading}
+              onChange={(event) => {
+                const input = event.currentTarget;
+                const file = input.files?.[0];
+                if (file) void uploadCustomIcon(file).finally(() => (input.value = ""));
+              }}
+            />
+          </label>
+          <span className="small">SVG, PNG or JPG · up to 2 MB</span>
+          {uploadError ? (
+            <span className="small icon-picker-upload-error" role="alert">
+              {uploadError}
+            </span>
           ) : null}
         </div>
 

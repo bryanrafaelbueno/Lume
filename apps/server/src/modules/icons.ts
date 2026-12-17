@@ -149,7 +149,7 @@ export function prepareSvgForDisplay(svg: string, color: string | null, theme: "
   return ensureSvgNamespace(svg.replace(/currentColor/g, theme === "dark" ? "#e5e7eb" : "#334155"));
 }
 
-function sanitizeSvg(svg: string): string {
+export function sanitizeSvg(svg: string): string {
   return svg.replace(/<script\b[\s\S]*?<\/script>/gi, "").replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
 }
 

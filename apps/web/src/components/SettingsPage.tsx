@@ -373,6 +373,7 @@ function WorkspaceTab(props: {
           {iconPickerOpen ? (
             <IconPicker
               title="Choose workspace icon"
+              workspaceId={props.workspaceId}
               value={icon}
               onSelect={(value) => setIcon(value)}
               onClose={() => setIconPickerOpen(false)}

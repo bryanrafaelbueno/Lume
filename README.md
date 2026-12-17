@@ -76,7 +76,8 @@ The `pnpm db:seed` command prints the generated user and password in the termina
 
 - Create pages, subpages and inline databases for notes, documentation, tables with formulas, study and planning.
 - Reorder blocks with drag and drop, create side-by-side column layouts, switchable tabs and synced block copies, configure interactive buttons, and mention workspace members in comments.
-- Select text to open a formatting toolbar with block types, text colors, bold, italic, underline, strikethrough, code, links, comments and AI skills (Improve writing, Proofread, Explain, Reformat) plus an inline **Edit with AI** prompt.
+- Hover a block to add a new block below from the plus button, or use the slash menu with real icons for every block.
+- Select text to open a formatting toolbar with block types, text colors, bold, italic, underline, strikethrough, code, links, comments and AI skills (Improve writing, Proofread, Explain, Reformat) plus an inline **Edit with AI** prompt. AI editing stays inline on the page: select text and edit without opening another screen.
 - Use the slash menu with icons for every block type: headings 1 to 4, lists, to-do, toggle, callout, quote, divider, code, equation, columns, tabs, synced blocks, simple tables, PDF, image, video, audio, file, embed, bookmark, link preview, subpage, database, all 10 database views, table of contents, breadcrumb, buttons and AI.
 - Build interactive dashboards with database row buttons (increment, decrement, reset, set value, toggle checkbox), progress-bar formula properties and page buttons that add records to a database.
 - Save database records as reusable record templates, manage or delete templates from the database toolbar, and pick them when creating new records.
@@ -88,7 +89,7 @@ The `pnpm db:seed` command prints the generated user and password in the termina
 - Create forms to collect responses from other people.
 - Search across the whole workspace quickly with `Ctrl + K`.
 - Use dark, light or high contrast themes.
-- Pick icons for pages, databases and workspaces from the built-in library and the SVGL + theSVG brand catalog (like Delta.tools), with search, categories, colors and emojis.
+- Pick icons for pages, databases and workspaces from the built-in library and the SVGL + theSVG brand catalog (like Delta.tools), with search, categories, colors, emojis and custom uploaded SVG, PNG or JPG icons.
 - Pick where a page lives with the visibility selector: **Private**, **Workspace** or **Public**.
 - Lume opens the last visited page when you return to a workspace.
 

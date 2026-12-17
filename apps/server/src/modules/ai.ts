@@ -417,7 +417,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         action: z
           .enum(["improve", "fix", "summarize", "translate", "tone", "continue", "explain", "reformat", "custom"])
           .default("improve"),
-        text: z.string().min(1).max(20_000),
+        text: z.string().max(20_000),
         tone: z.enum(["formal", "casual", "confident", "friendly"]).optional(),
         language: z.string().max(40).optional(),
         instruction: z.string().trim().min(1).max(2000).optional(),
@@ -425,6 +425,9 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       .parse(request.body);
     if (input.action === "custom" && !input.instruction) {
       throw errors.validation("Provide an instruction for the custom AI action.");
+    }
+    if (input.action !== "custom" && !input.text.trim()) {
+      throw errors.validation("Provide text for the AI action.");
     }
     const toneLabel = input.tone ?? "formal";
     const instructionMap: Record<string, string> = {
