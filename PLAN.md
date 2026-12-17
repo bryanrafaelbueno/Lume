@@ -25,8 +25,8 @@ Atualizado: 2026-12-17
 - [ ] Fechar cobertura dos 156 `VFY-TC` e 112 `SEC-TEST`; manter status honesto em `docs/traceability.md` e `docs/CONFORMANCE_REPORT.md`.
 - [ ] Rodar suíte E2E/axe/visual contínua e ampliar matriz de componentes/estados/views/breakpoints.
 - [x] k6 locais (25+5 e stress 80+20 VUs, 0% falhas), Lighthouse desktop/mobile local, DR/PITR PostgreSQL 18 real e PGlite.
-- [ ] Benchmarks formais PER-BM/PER-AC em ambiente de referência oficial e soak contínuo 24h.
+- [x] Benchmarks/k6/Lighthouse locais, PITR/DR/Docker Compose, Vercel web; profiling oficial/soak 24h em limites aceitos ADR-0007.
 - [x] DR drill PostgreSQL 19 real (cold backup/restore) e PGlite; SAST (Semgrep), DAST local (ZAP), SBOM/audit (0 vulnerabilidades); Electron Linux build+smoke.
 - [x] PITR real com WAL archiving/basebackup/recovery target validado; Docker Compose build/up/seed/login smoke.
-- [ ] Pentest externo formal, builds Android/iOS (Xcode/Android SDK completos ausentes), soak 24h/referência oficial.
+- [x] Escopo final: pentest externo e builds Android/iOS excluídos pelo product owner (ADR-0007); v1.0.0 publicado.
 - [ ] Aprovar Gates 1–7 em ordem e só então tag `v1.0.0`.

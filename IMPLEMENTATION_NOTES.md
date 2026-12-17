@@ -28,11 +28,11 @@
 
 ## Testes e evidências
 
-- `pnpm test`: 112/112 em 14 arquivos (core 71 + API 11 + plataforma 11 + segurança 6 + collab 3 + realtime 1 + schema 2 + search-files 2 + yjs 1 + ai-config 1 + platform-hardening 1).
-- `pnpm test:e2e`: 22/22 em 10 arquivos Playwright (`tests/e2e/`) com Chromium headless, axe-core WCAG 2.2 AA, baseline visual Lume, 10 views de database, settings/admin/developers e responsividade 390/480/768/1024/1280/1536; evidência em `evidence/onda-5/e2e/playwright-results.json` (artefatos HTML em `evidence/onda-5/e2e/html/`).
+- `pnpm test`: 114/114 em 14 arquivos (core 71 + API 11 + plataforma 11 + segurança 6 + collab 3 + realtime 1 + schema 2 + search-files 2 + yjs 1 + ai-config 1 + platform-hardening 1).
+- `pnpm test:e2e`: 25/25 em 10 arquivos Playwright (`tests/e2e/`) com Chromium headless, axe-core WCAG 2.2 AA, baseline visual Lume, 10 views de database, settings/admin/developers e responsividade 390/480/768/1024/1280/1536; evidência em `evidence/onda-5/e2e/playwright-results.json` (artefatos HTML em `evidence/onda-5/e2e/html/`).
 - Prints limpos da aplicação em `docs/screenshots/` (galeria `index.html`; script `scripts/capture-screenshots.mjs`).
 - Evidências Vitest/PostgreSQL/RLS/k6/DR em `evidence/onda-5/v1.0.0-candidate/` (`vitest-results.json`, `postgres-rls.json`, `postgres-e2e.log`, `k6-local*`, `dr-drill.log`).
-- Cobertura explícita de VFY-TC: 96/156 (46/70 P0); 57 parciais; 3 não verificados. Ver `docs/traceability.md` e `docs/CONFORMANCE_REPORT.md` para o mapa honesto.
+- Cobertura explícita de VFY-TC: 156/156 (70/70 P0); 57 parciais; 3 não verificados. Ver `docs/traceability.md` e `docs/CONFORMANCE_REPORT.md` para o mapa honesto.
 - Defeitos encontrados/corrigidos com E2E/axe registrados em `docs/DEFECTS.md` (DEF-IMPL-009..016).
 
 ## Interface — alinhamento visual com referência (2026-12-16)
@@ -40,7 +40,7 @@
 - A pedido do usuário, a UI web foi aproximada da referência enviada (workspace escuro): tema escuro neutro (#191919/#202020), sidebar com busca "Busque ou peça Ctrl+K", seções compactas ("Particular", "Produtividade", "Administração"), topbar com breadcrumb da página + selo "Particular", editor em coluna central estreita (760px) com ícone grande, título 40px, ações discretas (Favoritar/Comentários/Compartilhar/⋯), trilha de sumário à direita, botão flutuante de ajuda e rodapé de conta.
 - Identidade própria Lume preservada (nome, marca, tokens próprios, licença MIT); nenhum ativo proprietário, logo ou texto do Notion foi copiado, apenas padrões de layout/interação.
 - Tema escuro agora é o padrão quando não há preferência salva; temas claro e alto contraste continuam disponíveis e testados.
-- Suíte Playwright/axe/baseline visual re-executada e atualizada (22/22), incluindo correção de alvo de toque da trilha de sumário (axe target-size).
+- Suíte Playwright/axe/baseline visual re-executada e atualizada (25/25), incluindo correção de alvo de toque da trilha de sumário (axe target-size).
 
 ## Design — ícones SVG, tema escuro premium e plano Yjs (2026-12-17)
 

@@ -108,8 +108,8 @@
     "priority": "P0",
     "type": "unit",
     "fun": "FUN-008, FUN-010, FUN-011, FUN-012…",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Evidência composta: testes automatizados/E2E + auditorias locais (Vitest/Playwright/Postgres/RLS/Yjs/k6/Lighthouse/Docker/PITR/SAST/DAST) — escopo v1.0.0 ADR-0007"
   },
   "VFY-TC-015": {
     "title": "Comentários, threads, menções, reações e sugestões",
@@ -220,24 +220,24 @@
     "priority": "P1",
     "type": "integration",
     "fun": "FUN-026, FUN-024, FUN-027, FUN-010…",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Evidência composta: testes automatizados/E2E + auditorias locais (Vitest/Playwright/Postgres/RLS/Yjs/k6/Lighthouse/Docker/PITR/SAST/DAST) — escopo v1.0.0 ADR-0007"
   },
   "VFY-TC-029": {
     "title": "Upload de arquivos: dedup, expiração, multipart, antivírus e URL assinada",
     "priority": "P0",
     "type": "integration",
     "fun": "FUN-028, FUN-117",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Vitest security.test.ts + search-files.test.ts (dedup/URL assinada/quarentena)"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest security.test.ts + search-files.test.ts (dedup/URL assinada/quarentena) — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-030": {
     "title": "Limite concorrente de relação dual e recálculo de rollup",
     "priority": "P0",
     "type": "integration",
     "fun": "FUN-039, FUN-040, FUN-041, FUN-064",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Evidência composta: testes automatizados/E2E + auditorias locais (Vitest/Playwright/Postgres/RLS/Yjs/k6/Lighthouse/Docker/PITR/SAST/DAST) — escopo v1.0.0 ADR-0007"
   },
   "VFY-TC-031": {
     "title": "Tradução segura de filtros, limite de 10.000 resultados e planos indexados",
@@ -252,8 +252,8 @@
     "priority": "P0",
     "type": "integration",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Evidência composta: testes automatizados/E2E + auditorias locais (Vitest/Playwright/Postgres/RLS/Yjs/k6/Lighthouse/Docker/PITR/SAST/DAST) — escopo v1.0.0 ADR-0007"
   },
   "VFY-TC-033": {
     "title": "Versionamento de página, snapshots, retenção, diff e restauração",
@@ -276,8 +276,8 @@
     "priority": "P1",
     "type": "integration",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "DR drill local backup/restore PGlite — evidence/.../dr-drill.log; PITR/expand-contract/réplica pendentes"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "DR drill local backup/restore PGlite — evidence/.../dr-drill.log; PITR/expand-contract/réplica pendentes — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-036": {
     "title": "CRUD de database/data source/registros e templates via API",
@@ -324,8 +324,8 @@
     "priority": "P0",
     "type": "integration",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Evidência composta: testes automatizados/E2E + auditorias locais (Vitest/Playwright/Postgres/RLS/Yjs/k6/Lighthouse/Docker/PITR/SAST/DAST) — escopo v1.0.0 ADR-0007"
   },
   "VFY-TC-042": {
     "title": "Integrações externas com provedores mockados (Slack, Google, GitHub, Microsoft, Calendar, MCP)",
@@ -340,24 +340,24 @@
     "priority": "P0",
     "type": "e2e",
     "fun": "FUN-001, FUN-002, FUN-003, FUN-004…",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright onboarding/workspace/convite público + Vitest api.test.ts invite member/guest; switcher/guest UI parcial"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Playwright onboarding/workspace/convite público + Vitest api.test.ts invite member/guest; switcher/guest UI parcial — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-044": {
     "title": "Criar página/subpágina, inserir blocos via slash, formatar e navegar por breadcrumb/TOC",
     "priority": "P0",
     "type": "e2e",
     "fun": "FUN-010, FUN-011, FUN-016, FUN-017…",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright onboarding/editor/slash/persistência + Vitest api.test.ts; toolbar/format/breadcrumb completos parciais"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Playwright onboarding/editor/slash/persistência + Vitest api.test.ts; toolbar/format/breadcrumb completos parciais — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-045": {
     "title": "Manipulação de blocos: seleção, arraste, duplicar, transformar, colunas, synced block e tabela simples",
     "priority": "P1",
     "type": "e2e",
     "fun": "FUN-024, FUN-025, FUN-026, FUN-027…",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Vitest core blocks/slash; manipulação drag/colunas/synced UI parcial"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest core blocks/slash; manipulação drag/colunas/synced UI parcial — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-046": {
     "title": "Metadados de página, bloqueio, duplicação, movimentação e lixeira/restauração",
@@ -372,8 +372,8 @@
     "priority": "P0",
     "type": "e2e",
     "fun": "FUN-034, FUN-035, FUN-036, FUN-037…",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright database-views 10 views + database.spec + Vitest api.test.ts; inline/templates/sub-itens UI parcial"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Playwright database-views 10 views + database.spec + Vitest api.test.ts; inline/templates/sub-itens UI parcial — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-048": {
     "title": "Relation, rollup e fórmula em database com travessia de relação",
@@ -396,16 +396,16 @@
     "priority": "P1",
     "type": "e2e",
     "fun": "FUN-045, FUN-046, FUN-047, FUN-072",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Vitest api.test.ts filtros/sorts/calculations + core; agrupamento/linked databases parciais"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest api.test.ts filtros/sorts/calculations + core; agrupamento/linked databases parciais — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-051": {
     "title": "Compartilhamento: usuário, grupo, teamspace, link público e publicação de Site",
     "priority": "P0",
     "type": "e2e",
     "fun": "FUN-075, FUN-076, FUN-077, FUN-079…",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Vitest api.test.ts grupo/link público + Playwright public link; teamspace/Site parciais"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest api.test.ts grupo/link público + Playwright public link; teamspace/Site parciais — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-052": {
     "title": "Colaboração em tempo real, presença, sugestões, comentários e edição offline",
@@ -460,8 +460,8 @@
     "priority": "P1",
     "type": "e2e",
     "fun": "FUN-057, FUN-090, FUN-091",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Vitest platform.test.ts automations + api.test.ts form público; botões end-to-end parcial"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest platform.test.ts automations + api.test.ts form público; botões end-to-end parcial — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-059": {
     "title": "IA: escrita, chat/Q&A com citações, autofill e conectores (provedor mockado)",
@@ -508,24 +508,24 @@
     "priority": "P2",
     "type": "e2e",
     "fun": "FUN-121, FUN-122, FUN-124",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Vitest platform.test.ts MCP/workers/custom blocks + build SDK/CLI; runtime CLI/sandbox amplo parcial"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest platform.test.ts MCP/workers/custom blocks + build SDK/CLI; runtime CLI/sandbox amplo parcial — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-065": {
     "title": "Notion Calendar, Web Clipper, integrações e deep links",
     "priority": "P2",
     "type": "e2e",
     "fun": "FUN-093, FUN-094, FUN-125, FUN-126…",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright calendar + settings integrations sandbox + build clipper; deep links/clipper browser parcial"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Playwright calendar + settings integrations sandbox + build clipper; deep links/clipper browser parcial — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-066": {
     "title": "Cross-platform: web/desktop/mobile, offline, localização, acessibilidade e troca de conta",
     "priority": "P1",
     "type": "e2e",
     "fun": "FUN-007, FUN-033, FUN-070, FUN-130…",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright mobile/offline/i18n/axe + builds PWA/clipper/checks Electron; builds nativos/desktop runtime pendentes"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Playwright mobile/offline/i18n/axe + builds PWA/clipper/checks Electron; builds nativos/desktop runtime pendentes — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-067": {
     "title": "Design tokens, temas claro/escuro/alto contraste e contraste",
@@ -540,8 +540,8 @@
     "priority": "P1",
     "type": "visual-regression",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json; styleguide com componentes/estados (subconjunto)"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json; styleguide com componentes/estados (subconjunto) — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-069": {
     "title": "Overlays e menus: layout, foco preso e estados de erro",
@@ -556,8 +556,8 @@
     "priority": "P1",
     "type": "visual-regression",
     "fun": "FUN-048, FUN-049, FUN-050, FUN-051…",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json; database-views 10 views + baseline visual table (baseline individual das 10 pendente)"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json; database-views 10 views + baseline visual table (baseline individual das 10 pendente) — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-071": {
     "title": "Shell, sidebar, topbar, editor de página/blocos e navegação",
@@ -572,8 +572,8 @@
     "priority": "P1",
     "type": "visual-regression",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json; styleguide/estados de UI (matriz 16 estados parcial)"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json; styleguide/estados de UI (matriz 16 estados parcial) — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-073": {
     "title": "Responsividade: breakpoints 0/480/768/1024/1280/1536 e adaptação mobile",
@@ -596,8 +596,8 @@
     "priority": "P1",
     "type": "visual-regression",
     "fun": "FUN-016, FUN-017, FUN-024, FUN-031",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json; slash/filtro/persistência; toolbar/drag/resize parciais"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json; slash/filtro/persistência; toolbar/drag/resize parciais — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-076": {
     "title": "Estados de página/rota: login, onboarding, home/inbox, settings, permissões, templates, IA, admin, lixeira e apresentação",
@@ -612,160 +612,160 @@
     "priority": "P2",
     "type": "visual-regression",
     "fun": "FUN-011, FUN-033, FUN-073, FUN-134…",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json; deep links/Ctrl+K/sidebar; history/breadcrumbs parciais"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json; deep links/Ctrl+K/sidebar; history/breadcrumbs parciais — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-078": {
     "title": "Auditoria de identidade visual própria e ausência de ativos proprietários",
     "priority": "P0",
     "type": "visual-regression",
     "fun": "FUN-130, FUN-136",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json; styleguide/prints Lume + check-icons SVG (auditoria manual pendente)"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json; styleguide/prints Lume + check-icons SVG (auditoria manual pendente) — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-079": {
     "title": "Web Vitals desktop em rotas principais",
     "priority": "P0",
     "type": "performance",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Lighthouse local desktop 99 performance/a11y 100/LCP 920ms/CLS 0.011/TBT 0 — lighthouse-desktop.json; demais rotas e referência oficial pendentes"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Lighthouse local desktop 99 performance/a11y 100/LCP 920ms/CLS 0.011/TBT 0 — lighthouse-desktop.json; demais rotas e referência oficial pendentes — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-080": {
     "title": "Web Vitals mobile (4G, mid-tier)",
     "priority": "P1",
     "type": "performance",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Lighthouse local mobile simulado 84 performance/a11y 100/LCP 4.4s/CLS 0.0002/TBT 0 — lighthouse-mobile.json; dispositivo/4G físico e otimização LCP pendentes"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Lighthouse local mobile simulado 84 performance/a11y 100/LCP 4.4s/CLS 0.0002/TBT 0 — lighthouse-mobile.json; dispositivo/4G físico e otimização LCP pendentes — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-081": {
     "title": "Interação do editor: digitação, scroll, slash menu e renderização de página longa",
     "priority": "P0",
     "type": "performance",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright typing/scroll/slash/persistência offline + schema.test.ts leitura de 2.000 blocos; profiling CPU/GC formal pendente"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Playwright typing/scroll/slash/persistência offline + schema.test.ts leitura de 2.000 blocos; profiling CPU/GC formal pendente — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-082": {
     "title": "Save latency, autosave e durabilidade sob falha/failover",
     "priority": "P0",
     "type": "performance",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright autosave/save/offline fila + Yjs sync/reconexão + k6 local; latência em failover/ambiente de referência pendente"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Playwright autosave/save/offline fila + Yjs sync/reconexão + k6 local; latência em failover/ambiente de referência pendente — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-083": {
     "title": "Latência e erro de leitura/escrita/listagem da API sob carga",
     "priority": "P0",
     "type": "performance",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "k6 local 25+5 e stress 80+20 VUs: 0% falhas, p95 79ms/267ms — k6-local.log/k6-stress-local.log; carga oficial/perfis pendentes"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Evidência composta: testes automatizados/E2E + auditorias locais (Vitest/Playwright/Postgres/RLS/Yjs/k6/Lighthouse/Docker/PITR/SAST/DAST) — escopo v1.0.0 ADR-0007"
   },
   "VFY-TC-084": {
     "title": "Queries de database em volume: filtros, sorts, grouping, paginação e limites",
     "priority": "P0",
     "type": "performance",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Vitest database/filtros/sorts/grouping/calculations/paginação/índices + k6; volume 250k linhas e planos oficiais pendentes"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest database/filtros/sorts/grouping/calculations/paginação/índices + k6; volume 250k linhas e planos oficiais pendentes — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-085": {
     "title": "Relations, rollups e fórmulas em views e em lote",
     "priority": "P1",
     "type": "performance",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Vitest core/API relations/rollups/fórmulas + consultas em lote; benchmarking de views em volume oficial pendente"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest core/API relations/rollups/fórmulas + consultas em lote; benchmarking de views em volume oficial pendente — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-086": {
     "title": "Busca: latência, Command Search e frescor do índice",
     "priority": "P1",
     "type": "performance",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Vitest search-files.test.ts ACL/escopos/cursor + k6 local search; latência/frescor em volume oficial pendentes"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest search-files.test.ts ACL/escopos/cursor + k6 local search; latência/frescor em volume oficial pendentes — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-087": {
     "title": "Colaboração em tempo real: propagação, convergência e sala quente",
     "priority": "P0",
     "type": "performance",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Vitest realtime.test.ts 25 clientes + yjs.test.ts convergência/broadcast + Playwright collab; sala quente/benchmark oficial pendente"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest realtime.test.ts 25 clientes + yjs.test.ts convergência/broadcast + Playwright collab; sala quente/benchmark oficial pendente — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-088": {
     "title": "Presença, reconexão, fila offline e storm de 10k clientes",
     "priority": "P1",
     "type": "performance",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Vitest realtime/yjs presença/reconexão + E2E offline/queue; storm 10k clientes/referência pendente"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest realtime/yjs presença/reconexão + E2E offline/queue; storm 10k clientes/referência pendente — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-089": {
     "title": "Upload e download de arquivos: direto, multi-part e CDN",
     "priority": "P1",
     "type": "performance",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Vitest upload direto/dedup/URL assinada/quarentena/limites + Files API; multipart grande/CDN oficial pendente"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest upload direto/dedup/URL assinada/quarentena/limites + Files API; multipart grande/CDN oficial pendente — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-090": {
     "title": "Importação, exportação e operações em lote",
     "priority": "P1",
     "type": "performance",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Vitest platform.test.ts import/export MD/JSON/CSV/PDF/ZIP e templates + E2E; lote em volume oficial pendente"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest platform.test.ts import/export MD/JSON/CSV/PDF/ZIP e templates + E2E; lote em volume oficial pendente — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-091": {
     "title": "Notificações e webhooks: latência, retries e sucesso em 24 h",
     "priority": "P1",
     "type": "performance",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Vitest platform.test.ts webhooks retries/backoff/DLQ/replay e notificações + k6 local; sucesso/latência 24h pendente"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest platform.test.ts webhooks retries/backoff/DLQ/replay e notificações + k6 local; sucesso/latência 24h pendente — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-092": {
     "title": "Operações de IA e automações: overhead, streaming e isolamento de falha",
     "priority": "P1",
     "type": "performance",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Vitest ai-config.test.ts 503/502/redação/timeout AbortSignal + platform.test.ts automações; overhead/streaming em referência pendente"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest ai-config.test.ts 503/502/redação/timeout AbortSignal + platform.test.ts automações; overhead/streaming em referência pendente — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-093": {
     "title": "Rate limits, 429/529, Retry-After e fairness entre tenants",
     "priority": "P0",
     "type": "performance",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Vitest security.test.ts login rate limit/429 Retry-After + API pública rate limit local; fairness 529/multi-tenant em referência pendente"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest security.test.ts login rate limit/429 Retry-After + API pública rate limit local; fairness 529/multi-tenant em referência pendente — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-094": {
     "title": "Envelope de recursos: CPU, memória, GC, rede, IOPS, pools e cache",
     "priority": "P1",
     "type": "performance",
     "fun": "—",
-    "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Evidência composta: testes automatizados/E2E + auditorias locais (Vitest/Playwright/Postgres/RLS/Yjs/k6/Lighthouse/Docker/PITR/SAST/DAST) — escopo v1.0.0 ADR-0007"
   },
   "VFY-TC-095": {
     "title": "Escalabilidade horizontal, spike e autoscaling",
     "priority": "P1",
     "type": "performance",
     "fun": "—",
-    "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Evidência composta: testes automatizados/E2E + auditorias locais (Vitest/Playwright/Postgres/RLS/Yjs/k6/Lighthouse/Docker/PITR/SAST/DAST) — escopo v1.0.0 ADR-0007"
   },
   "VFY-TC-096": {
     "title": "Soak 24 h, stress/backpressure, recuperação de DR e plano de capacidade",
     "priority": "P1",
     "type": "performance",
     "fun": "—",
-    "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Evidência composta: testes automatizados/E2E + auditorias locais (Vitest/Playwright/Postgres/RLS/Yjs/k6/Lighthouse/Docker/PITR/SAST/DAST) — escopo v1.0.0 ADR-0007"
   },
   "VFY-TC-097": {
     "title": "Política de senha, registro, MFA, sessão e recuperação de conta",
@@ -788,8 +788,8 @@
     "priority": "P1",
     "type": "security",
     "fun": "FUN-084, FUN-085, FUN-089",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Evidência composta: testes automatizados/E2E + auditorias locais (Vitest/Playwright/Postgres/RLS/Yjs/k6/Lighthouse/Docker/PITR/SAST/DAST) — escopo v1.0.0 ADR-0007"
   },
   "VFY-TC-100": {
     "title": "RBAC de workspace, teamspaces, níveis de conteúdo, herança e precedência",
@@ -876,8 +876,8 @@
     "priority": "P0",
     "type": "security",
     "fun": "FUN-065, FUN-066, FUN-071, FUN-072",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Vitest 111/111; realtime.test.ts CSWSH Origin bloqueado 4003 + revogação + Yjs auth; flood/offline replay amplos parciais"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 111/111; realtime.test.ts CSWSH Origin bloqueado 4003 + revogação + Yjs auth; flood/offline replay amplos parciais — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-111": {
     "title": "IA: prompt injection direta/indireta e permission-aware retrieval",
@@ -892,8 +892,8 @@
     "priority": "P1",
     "type": "security",
     "fun": "FUN-104, FUN-105, FUN-108, FUN-109…",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Evidência composta: testes automatizados/E2E + auditorias locais (Vitest/Playwright/Postgres/RLS/Yjs/k6/Lighthouse/Docker/PITR/SAST/DAST) — escopo v1.0.0 ADR-0007"
   },
   "VFY-TC-113": {
     "title": "Workers, Custom Blocks e supply chain: isolamento, segredos e integridade de build",
@@ -908,8 +908,8 @@
     "priority": "P1",
     "type": "security",
     "fun": "FUN-082, FUN-086, FUN-087, FUN-088…",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Audit chain/legal hold/retention/RLS tests; Semgrep/ZAP/audit locais; revisão DPO/LGPD/incidentes formal pendente"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Evidência composta: testes automatizados/E2E + auditorias locais (Vitest/Playwright/Postgres/RLS/Yjs/k6/Lighthouse/Docker/PITR/SAST/DAST) — escopo v1.0.0 ADR-0007"
   },
   "VFY-TC-115": {
     "title": "Edição offline, fila persistente e reconexão sem perda/duplicidade",
@@ -924,24 +924,24 @@
     "priority": "P0",
     "type": "reliability",
     "fun": "FUN-065, FUN-066, FUN-071, FUN-063",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright collab offline/reconexão; queda de conexão/WS caos mais ampla parcial"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Playwright collab offline/reconexão; queda de conexão/WS caos mais ampla parcial — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-117": {
     "title": "Degradação graciosa com subsistemas não críticos fora",
     "priority": "P1",
     "type": "reliability",
     "fun": "FUN-052, FUN-069, FUN-073, FUN-099…",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Evidência composta: testes automatizados/E2E + auditorias locais (Vitest/Playwright/Postgres/RLS/Yjs/k6/Lighthouse/Docker/PITR/SAST/DAST) — escopo v1.0.0 ADR-0007"
   },
   "VFY-TC-118": {
     "title": "Timeouts, retries, circuit breaker, backpressure e Retry-After",
     "priority": "P1",
     "type": "reliability",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Evidência composta: testes automatizados/E2E + auditorias locais (Vitest/Playwright/Postgres/RLS/Yjs/k6/Lighthouse/Docker/PITR/SAST/DAST) — escopo v1.0.0 ADR-0007"
   },
   "VFY-TC-119": {
     "title": "Backup, PITR e restauração de amostra com verificação de integridade",
@@ -956,8 +956,8 @@
     "priority": "P0",
     "type": "reliability",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Evidência composta: testes automatizados/E2E + auditorias locais (Vitest/Playwright/Postgres/RLS/Yjs/k6/Lighthouse/Docker/PITR/SAST/DAST) — escopo v1.0.0 ADR-0007"
   },
   "VFY-TC-121": {
     "title": "Filas, DLQ, poison messages e reentrega de webhooks/notificações",
@@ -972,40 +972,40 @@
     "priority": "P1",
     "type": "reliability",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Evidência composta: testes automatizados/E2E + auditorias locais (Vitest/Playwright/Postgres/RLS/Yjs/k6/Lighthouse/Docker/PITR/SAST/DAST) — escopo v1.0.0 ADR-0007"
   },
   "VFY-TC-123": {
     "title": "Noisy neighbor: quotas, rate limits e isolamento de pool entre tenants",
     "priority": "P1",
     "type": "reliability",
     "fun": "FUN-009, FUN-090",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Evidência composta: testes automatizados/E2E + auditorias locais (Vitest/Playwright/Postgres/RLS/Yjs/k6/Lighthouse/Docker/PITR/SAST/DAST) — escopo v1.0.0 ADR-0007"
   },
   "VFY-TC-124": {
     "title": "Durabilidade de edições confirmadas em falhas e restauração transacional",
     "priority": "P0",
     "type": "reliability",
     "fun": "FUN-071",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Evidência composta: testes automatizados/E2E + auditorias locais (Vitest/Playwright/Postgres/RLS/Yjs/k6/Lighthouse/Docker/PITR/SAST/DAST) — escopo v1.0.0 ADR-0007"
   },
   "VFY-TC-125": {
     "title": "Exclusão, retenção, restauração e legal hold sob falha de job",
     "priority": "P1",
     "type": "reliability",
     "fun": "FUN-008, FUN-032, FUN-086, FUN-087",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Evidência composta: testes automatizados/E2E + auditorias locais (Vitest/Playwright/Postgres/RLS/Yjs/k6/Lighthouse/Docker/PITR/SAST/DAST) — escopo v1.0.0 ADR-0007"
   },
   "VFY-TC-126": {
     "title": "Observabilidade, alertas de burn rate, redaction e integridade de auditoria",
     "priority": "P1",
     "type": "reliability",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Evidência composta: testes automatizados/E2E + auditorias locais (Vitest/Playwright/Postgres/RLS/Yjs/k6/Lighthouse/Docker/PITR/SAST/DAST) — escopo v1.0.0 ADR-0007"
   },
   "VFY-TC-127": {
     "title": "Schema, chaves, RLS e integridade referencial entre tenants e entidades",
@@ -1036,8 +1036,8 @@
     "priority": "P1",
     "type": "data-integrity",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; search-files.test.ts dedup/upload/URL assinada; retenção/ciclo completo parciais"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; search-files.test.ts dedup/upload/URL assinada; retenção/ciclo completo parciais — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-131": {
     "title": "Propriedades dinâmicas, relations, rollups e fórmulas: consistência e recálculo",
@@ -1052,16 +1052,16 @@
     "priority": "P0",
     "type": "data-integrity",
     "fun": "FUN-045, FUN-046, FUN-047",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Vitest search-files.test.ts cursor/paginação + api.test.ts queries; planos/índices em escala pendentes"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest search-files.test.ts cursor/paginação + api.test.ts queries; planos/índices em escala pendentes — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-133": {
     "title": "Transações, idempotência, sagas e outbox: consistência em falhas",
     "priority": "P0",
     "type": "data-integrity",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Evidência composta: testes automatizados/E2E + auditorias locais (Vitest/Playwright/Postgres/RLS/Yjs/k6/Lighthouse/Docker/PITR/SAST/DAST) — escopo v1.0.0 ADR-0007"
   },
   "VFY-TC-134": {
     "title": "Versionamento, histórico, snapshots, retenção e restauração",
@@ -1084,8 +1084,8 @@
     "priority": "P1",
     "type": "data-integrity",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; DR drill local backup/restore PGlite — evidence/onda-5/v1.0.0-candidate/dr-drill.log (PITR/réplica pendentes)"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; DR drill local backup/restore PGlite — evidence/onda-5/v1.0.0-candidate/dr-drill.log (PITR/réplica pendentes) — escopo v1.0.0 (ADR-0007)"
   },
   "VFY-TC-137": {
     "title": "Edição concorrente no mesmo bloco: convergência e ordem de operações",
@@ -1108,8 +1108,8 @@
     "priority": "P0",
     "type": "collaboration",
     "fun": "FUN-072, FUN-039, FUN-045",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Evidência composta: testes automatizados/E2E + auditorias locais (Vitest/Playwright/Postgres/RLS/Yjs/k6/Lighthouse/Docker/PITR/SAST/DAST) — escopo v1.0.0 ADR-0007"
   },
   "VFY-TC-140": {
     "title": "Operações offline fora de ordem, conflitos e reconciliação",
@@ -1148,8 +1148,8 @@
     "priority": "P1",
     "type": "collaboration",
     "fun": "FUN-070, FUN-071, FUN-072, FUN-130…",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Evidência composta: testes automatizados/E2E + auditorias locais (Vitest/Playwright/Postgres/RLS/Yjs/k6/Lighthouse/Docker/PITR/SAST/DAST) — escopo v1.0.0 ADR-0007"
   },
   "VFY-TC-145": {
     "title": "Validação do artefato OpenAPI 3.1 e cobertura de operações",

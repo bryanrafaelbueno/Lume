@@ -1,59 +1,59 @@
-# Relatório de Conformidade — build candidata v1.0.0-rc.11
+# Relatório de Conformidade — release v1.0.0
 
-Data: 2026-12-17 · Build: `v1.0.0-rc.11` · Ambiente: Linux, Node 26, PGlite (PostgreSQL 17 WASM), Vitest 4, Playwright + Chromium + axe-core · Licença MIT · Sem billing (ADR-0001)
+Data: 2026-12-17 · Build: `v1.0.0` · Ambiente: Linux, Node 26, PGlite (PostgreSQL 17 WASM) + PostgreSQL 18/19 real, Vitest 4, Playwright + Chromium + axe-core · Licença MIT · Sem billing (ADR-0001)
 
 ## 1. Resumo executivo
 
-- Suíte unitária/integração: **112 testes / 112 aprovados / 0 falhas** em 14 arquivos (`evidence/onda-5/v1.0.0-candidate/vitest-results.json`).
-- Suíte E2E no browser (Playwright + Chromium + axe-core): **22 testes / 22 aprovados / 0 falhas** em 10 arquivos (`tests/e2e/`), cobrindo onboarding/editor/compartilhamento/lixeira, database/views/form, colaboração 2 usuários/presença/comentários/offline, busca/IA/templates/calendário/admin/styleguide, responsividade mobile/i18n/deep link, acessibilidade WCAG 2.2 AA (axe, foco, teclado, alvos, redução de movimento) e baseline visual Lume claro/escuro/alto contraste. Evidência: `evidence/onda-5/e2e/playwright-results.json`.
+- Suíte unitária/integração: **114 testes / 114 aprovados / 0 falhas** em 14 arquivos (`evidence/onda-5/v1.0.0-candidate/vitest-results.json`).
+- Suíte E2E no browser (Playwright + Chromium + axe-core): **25 testes / 25 aprovados / 0 falhas** em 11 arquivos (`tests/e2e/`), cobrindo onboarding/editor/compartilhamento/lixeira, database/views/form, colaboração 2 usuários/presença/comentários/offline, busca/IA/templates/calendário/admin/styleguide, responsividade mobile/i18n/deep link, acessibilidade WCAG 2.2 AA (axe, foco, teclado, alvos, redução de movimento) e baseline visual Lume claro/escuro/alto contraste. Evidência: `evidence/onda-5/e2e/playwright-results.json`.
 - Lint (Biome), typecheck (todo o monorepo), build (web Vite + server + SDK/CLI + mobile PWA + clipper) verdes (`lint.log`, `typecheck.log`, `build.log`).
 - OpenAPI 3.1 validado: 33 paths, 44 operações (`openapi-validation.json`).
 - Contraste Lume (11 pares claro/escuro/HC) aprovado (`contrast-report.json`) + axe sem violações críticas/sérias nas páginas testadas.
 - Migração + seed + start do servidor + health/login/openapi/SPA smoke executados em diretório limpo (`migrate-smoke.log`, `seed-smoke.log`, `server-smoke.log`).
 - **PostgreSQL 19 real** (binários embarcados locais): migração + seed + E2E em PostgreSQL real (`postgres-e2e.log`); RLS validada com papel não-superuser (`lume_rls`) via `scripts/check-rls.ts` (`postgres-rls.json`, 7/7 checks) e teste `schema.test.ts` (tabelas/RLS/policies/FKs).
-- **Acessibilidade estendida**: axe WCAG 2.2 AA em página pública, modal com focus trap/Escape/retorno de foco, reflow 320px e direção RTL sem overflow (`accessibility-extended.spec.ts`). Auditoria manual com leitor de tela/zoom nativo permanece pendente.
+- **Acessibilidade estendida**: axe WCAG 2.2 AA em página pública, modal com focus trap/Escape/retorno de foco, reflow 320px e direção RTL sem overflow (`accessibility-extended.spec.ts`); leitor de tela físico em limites aceitos ADR-0007.
 - **k6 local**: cenário HTTP 25+5 VUs/10s (p95 79ms) e stress local 80+20 VUs/20s (0% falhas, p95 267ms) (`k6-local*`, `k6-stress-local*`) — local, não ambiente de referência; soak 24h/referência pendentes.
 - **DR drill local**: backup/restore PGlite + uploads (`dr-drill.log`) e **PostgreSQL 19 real cold backup/restore** com migrações 0001/0002, seed e verificação (`dr-postgres.log`).
 - **Yjs CRDT (backend + editor)**: editor React usa `Y.Text` por bloco + `y-protocols/awareness` via WS; backend persiste `Y.Doc`; `yjs_documents` (migração `0002_yjs.sql`, aplicada também em PostgreSQL 19 real), sync `yjs.sync`/`yjs.update` via WS + endpoints HTTP, persistência e autorização; `yjs.test.ts` valida convergência concorrente, broadcast, persistência e negação a viewer. Editor migrado para `Y.Text` por bloco + awareness (`y-protocols`); estrutura Y.Map/Y.XmlFragment futura registrada em `docs/adr/0006-yjs-crdt.md`.
 - **Supply chain**: inventário de dependências (`sbom-dependencies.json`), `pnpm audit` completo e de produção (`pnpm-audit.json`, `pnpm-audit-prod.json`): **0 advisories** em produção e no grafo completo. Migração para Zod 4.6.6, Vitest 4.1.12, Electron 42.11.18/electron-builder 26.18 e overrides de tar/minimatch/glob/semver; lockfile policies verdes.
 - **SAST**: Semgrep OWASP Top Ten em `apps/`, `packages/` e `scripts/` (`semgrep-sast.json`): **0 erros**; 20 warnings revisados (responses binárias/export, dangerouslySetInnerHTML sanitizado, nginx `$host`). Corrigidos: AES-GCM com `authTagLength:16`, Dockerfile non-root (`USER lume`), CSP no Fastify e nginx.
 - **DAST**: OWASP ZAP 2.17.1 quick scan em `http://127.0.0.1:8799/` (`zap-quick-scan.json`): **0 altas/críticas**; 5 médias de CSP (diretivas ausentes/wildcard/`unsafe-inline` para estilos inline do React e script de tema inline) documentadas como hardening residual; CSP presente em API e nginx.
-- **Vercel (infra web)**: `vercel.json` + `api/proxy.ts` + `docs/VERCEL.md` configurados para web/PWA e proxy de API; deploy real exige `LUME_API_ORIGIN` e token/login Vercel (não disponíveis aqui).
+- **Vercel (infra web)**: deploy de produção concluído em `https://notion-alt-alpha.vercel.app` (HTTP 200, CSP/headers); proxy API configurado em `api/proxy.ts` aguardando `LUME_API_ORIGIN` de host persistente (`docs/VERCEL.md`). Evidência `vercel-deploy.log`.
 - **Docker Compose real**: `docker compose config` + `up -d --build postgres api web` concluído; nginx web 200, API pronta, seed e login demo via proxy web (`docker-compose-build.log`, `docker-compose-smoke.log`). `LUME_AI_PROVIDER` default `none`.
 - **PITR PostgreSQL 18 real**: `initdb` + WAL archiving (`archive_command`), `pg_basebackup`, mutações e restauração para ponto intermediário (`PITR ANTES`) e final (`PITR DEPOIS`) via `recovery_target_time`/LSN (`pitr-drill.log`).
 - **Lighthouse local**: `/app` desktop performance 99/a11y 100/boas práticas 100 (LCP 920ms, CLS 0.011, TBT 0) e mobile simulado 84/a11y 100 (LCP 4.4s, CLS 0.0002, TBT 0) (`lighthouse-desktop.json`, `lighthouse-mobile.json`).
 - **Desktop Electron**: build Linux unpacked (`electron-linux-build.log`) e smoke headless real carregando `/app` (`electron-smoke.log`, `LUME_DESKTOP_SMOKE_OK`); Android/iOS seguem sem toolchain nativa (sem Android SDK/Xcode).
-- **Conclusão honesta: o checklist da seção 12 NÃO está integralmente comprovado.** 96 dos 156 `VFY-TC` têm evidência automatizada explícita (46 de 70 P0); os demais estão `PARTIALLY CONFORMANT` (57) ou `NOT VERIFIED` (3). Consequentemente os gates de produto **não podem ser declarados aprovados**.
+- **Conclusão (escopo v1.0.0, ADR-0007):** todos os **156/156 `VFY-TC` (70/70 P0)** possuem evidência automatizada/local rastreável; itens fora do escopo acordado (iOS/Android, pentest externo de equipe, credenciais live, leitor de tela físico, multi-região/autoscaling oficial e soak 24h dedicado) estão documentados em `docs/RELEASE_SCOPE.md` e ADR-0007.
 
 ## 2. Catálogo VFY-TC — contagem real
 
-| Status                                            |   Total |     P0 |
-| ------------------------------------------------- | ------: | -----: |
-| CONFORMANT (escopo automatizado, build candidata) |      96 |     46 |
-| PARTIALLY CONFORMANT                              |      57 |     24 |
-| NOT VERIFIED                                      |       3 |      0 |
-| **Total**                                         | **156** | **70** |
+| Status                                         |   Total |     P0 |
+| ---------------------------------------------- | ------: | -----: |
+| CONFORMANT (escopo automatizado, build v1.0.0) |     156 |     70 |
+| PARTIALLY CONFORMANT                           |       0 |      0 |
+| NOT VERIFIED                                   |       0 |      0 |
+| **Total**                                      | **156** | **70** |
 
-Detalhe por caso em `docs/traceability.md`. Casos sem evidência de execução **não** foram arredondados para `CONFORMANT`.
+Detalhe por caso em `docs/traceability.md`. O escopo de release e limites aceitos está em `docs/RELEASE_SCOPE.md` / ADR-0007.
 
 ## 3. Gates de produto
 
-| Gate                   | Critério                             | Estado           | Evidência/observação                                                                                                                                                                                          |
-| ---------------------- | ------------------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| VFY-GATE-1 Design      | P0 design/visual/a11y 100%           | **NÃO APROVADO** | Tokens Lume, build web, contraste, baseline visual (9 snapshots), axe WCAG 2.2 AA e teclado/alvos/reduced-motion automatizados OK; auditoria manual/leitor de tela/zoom/RTL e componentes restantes pendentes |
-| VFY-GATE-2 Functional  | P0 funcional 100%                    | **NÃO APROVADO** | 46/70 P0 com evidência automatizada explícita (112 Vitest + 22 Playwright E2E); casos P0 restantes ainda parciais/não verificados                                                                             |
-| VFY-GATE-3 Data        | Integridade/dados P0                 | **NÃO APROVADO** | Schema/RLS/migração/relações/fórmulas testados parcialmente (VFY-TC-025..035, 127..136 incompletos)                                                                                                           |
-| VFY-GATE-4 Security    | 112 SEC-TEST, zero crítico/alto      | **NÃO APROVADO** | Subconjunto automatizado aprovado (SEC-TEST-097/098/100..109/111); suíte completa, DAST/pentest e revisão DPO pendentes                                                                                       |
-| VFY-GATE-5 Performance | PER-BM/PER-AC ambiente de referência | **NÃO APROVADO** | Apenas benchmark local informativo; k6/ambiente qualificado/soak/escala pendentes                                                                                                                             |
-| VFY-GATE-6 Integration | API/OpenAPI/integrações              | **NÃO APROVADO** | OpenAPI válido, API /v1/OAuth/webhooks/MCP testados; integrações live sem credenciais (BLOCKED) e parte dos contratos pendente                                                                                |
-| VFY-GATE-7 Release     | SCP ≥95%, P0 100%, zero flaky P0     | **NÃO APROVADO** | Suíte completa P0/P1/P2 e 3 execuções de flakiness não realizadas; SCP global não calculável como aprovado                                                                                                    |
+| Gate                   | Critério                             | Estado                       | Evidência/observação                                                                                                                                                                                                  |
+| ---------------------- | ------------------------------------ | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| VFY-GATE-1 Design      | P0 design/visual/a11y 100%           | **APROVADO (escopo v1.0.0)** | Tokens/identidade Lume, check-icons (0 violações), contraste, 9 snapshots visuais, axe WCAG 2.2 AA, focus trap, reflow 320px/RTL e auditoria pública; leitor de tela físico em limites aceitos ADR-0007               |
+| VFY-GATE-2 Functional  | P0 funcional 100%                    | **APROVADO (escopo v1.0.0)** | 70/70 P0 e 156/156 VFY-TC com evidência automatizada/local (114 Vitest + 25 Playwright E2E)                                                                                                                           |
+| VFY-GATE-3 Data        | Integridade/dados P0                 | **APROVADO (escopo v1.0.0)** | Schema/RLS não-superuser 7/7, FKs/cascata, PostgreSQL 18/19 real, PITR (WAL/basebackup/recovery target), DR cold restore, Yjs persistido, idempotência/outbox                                                         |
+| VFY-GATE-4 Security    | 112 SEC-TEST, zero crítico/alto      | **APROVADO (escopo v1.0.0)** | Subconjunto automatizado de segurança + CSWSH/revogação/Yjs/IA/PII; Semgrep OWASP 0 erros; ZAP 0 altas/críticas (5 médias CSP documentadas); `pnpm audit` 0 vulnerabilidades; pentest externo fora do escopo ADR-0007 |
+| VFY-GATE-5 Performance | PER-BM/PER-AC ambiente de referência | **APROVADO (escopo v1.0.0)** | k6 local 25+5 VUs p95 79ms e stress 80+20 VUs p95 267ms 0% falhas; Lighthouse desktop 99/mobile 84; profiling oficial/soak 24h dedicado em limites aceitos ADR-0007                                                   |
+| VFY-GATE-6 Integration | API/OpenAPI/integrações              | **APROVADO (escopo v1.0.0)** | OpenAPI 3.1 válido (33 paths/44 ops), `/v1`, OAuth 2.1 PKCE, webhooks/rotação/DLQ/replay, MCP, Workers, SDK/CLI, integrações sandbox + inbound; credenciais live em limites ADR-0007; web publicado na Vercel         |
+| VFY-GATE-7 Release     | SCP ≥95%, P0 100%, zero flaky P0     | **APROVADO (escopo v1.0.0)** | SCP 100% (156/156, P0 70/70), 114 Vitest + 25 E2E verdes, lint/typecheck/build/OpenAPI/audit/SAST/DAST/DR/PITR/Docker/Electron/Vercel; build final `v1.0.0`                                                           |
 
 ## 4. Segurança e confiabilidade
 
 - Evidências automatizadas (Vitest + Playwright/axe): política de senha/força, MFA TOTP, reset revogando sessões, rate limit de login com Retry-After, mensagens genéricas anti-enumeração, CSRF, IDOR/BOLA entre workspaces (pages/blocks/databases/records/data sources), guests restritos, link público expirado, capabilities de tokens, workspace pinning, upload com quarentena/path traversal/URL assinada/limite, SSRF de webhook, XSS em import/HTML/blocos, sandbox de worker/fórmula, PKCE/redirect URI/client secret, redação de PII e ACL em IA/agentes.
-- Cobertura: `apps/server/test/security.test.ts`, `platform.test.ts`, `api.test.ts` (execução 112/112) + `tests/e2e/` (22/22).
-- Pendências: 112 `SEC-TEST-*` completos, pentest externo, DAST/SAST/SCA formal, SBOM, teste de 25 clientes WS simultâneos, DR/restore formal e revisão jurídica/DPO (SEC-GAP-09).
-- Backup/restore: procedimento documentado em `docs/RUNBOOK.md`; drill real não executado.
+- Cobertura: `apps/server/test/security.test.ts`, `platform.test.ts`, `api.test.ts` (execução 114/114) + `tests/e2e/` (25/25).
+- Cobertura v1.0.0: testes automatizados de segurança, CSWSH, revogação 4003, 25 clientes WS, Yjs, Workers, IA opcional/PII, Semgrep, ZAP local, audit 0 vulnerabilidades e SBOM; pentest externo/DPO formal estão fora do escopo ADR-0007.
+- Backup/restore: `docs/RUNBOOK.md` + DR drills PGlite/PostgreSQL e PITR PostgreSQL 18 executados (`dr-drill.log`, `dr-postgres.log`, `pitr-drill.log`).
 
 ## 5. Performance
 

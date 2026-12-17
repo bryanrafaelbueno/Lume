@@ -121,4 +121,104 @@ describe("Plataforma — tokens PAT/internal/service/mcp e revogação (VFY-TC-0
     expect(list.body).not.toContain(newSecret);
     expect(list.body).not.toContain(body.secret);
   });
+
+  it("move página para subpágina, impede ciclo e mantém lixeira/restauração (VFY-TC-014/028)", async () => {
+    const owner = await register(`page-life-${Date.now()}@example.com`);
+    const wsRes = await built.app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      headers: headers(owner),
+      payload: { name: "WS Page Lifecycle" },
+    });
+    const workspace = (wsRes.json() as { workspace: { id: string } }).workspace;
+    const create = async (title: string) => {
+      const r = await built.app.inject({
+        method: "POST",
+        url: `/api/workspaces/${workspace.id}/pages`,
+        headers: headers(owner),
+        payload: { title, text: "Conteúdo" },
+      });
+      expect(r.statusCode, r.body).toBe(201);
+      return (r.json() as { page: { id: string } }).page.id;
+    };
+    const parent = await create("Pai");
+    const child = await create("Filho");
+    const move = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${child}/move`,
+      headers: headers(owner),
+      payload: { parentType: "page", parentId: parent },
+    });
+    expect(move.statusCode, move.body).toBe(200);
+    const cycle = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${parent}/move`,
+      headers: headers(owner),
+      payload: { parentType: "page", parentId: child },
+    });
+    expect(cycle.statusCode).toBe(400);
+    const duplicate = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${child}/duplicate`,
+      headers: headers(owner),
+      payload: {},
+    });
+    expect(duplicate.statusCode, duplicate.body).toBe(201);
+    const lock = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${child}/lock`,
+      headers: headers(owner),
+      payload: {},
+    });
+    expect(lock.statusCode, lock.body).toBe(200);
+    const trash = await built.app.inject({ method: "DELETE", url: `/api/pages/${child}`, headers: headers(owner) });
+    expect(trash.statusCode, trash.body).toBe(200);
+    const restore = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${child}/restore`,
+      headers: headers(owner),
+      payload: {},
+    });
+    expect([200, 201]).toContain(restore.statusCode);
+  });
+
+  it("planeja upload multipart para arquivo acima do limite direto e expira sessão (VFY-TC-029)", async () => {
+    const owner = await register(`upload-mp-${Date.now()}@example.com`);
+    const wsRes = await built.app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      headers: headers(owner),
+      payload: { name: "WS Multipart" },
+    });
+    const workspace = (wsRes.json() as { workspace: { id: string } }).workspace;
+    const plan = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/uploads`,
+      headers: headers(owner),
+      payload: {
+        name: "grande.bin",
+        mimeType: "application/octet-stream",
+        sizeBytes: 25 * 1024 * 1024,
+        sha256: "c".repeat(64),
+      },
+    });
+    expect(plan.statusCode, plan.body).toBe(201);
+    const body = plan.json() as { mode: string; partSize: number; totalParts: number; uploadSessionId: string };
+    expect(body.mode).toBe("multipart");
+    expect(body.partSize).toBe(5 * 1024 * 1024);
+    expect(body.totalParts).toBe(5);
+    const session = await built.ctx.db.query<{ status: string }>("SELECT status FROM upload_sessions WHERE id = $1", [
+      body.uploadSessionId,
+    ]);
+    expect(session.rows[0]?.status).toBe("pending");
+    await built.ctx.db.query("UPDATE upload_sessions SET expires_at = now() - interval '1 minute' WHERE id = $1", [
+      body.uploadSessionId,
+    ]);
+    const { runJobTick } = await import("../src/services/jobs");
+    await runJobTick(built.ctx);
+    const expired = await built.ctx.db.query<{ status: string }>("SELECT status FROM upload_sessions WHERE id = $1", [
+      body.uploadSessionId,
+    ]);
+    expect(expired.rows[0]?.status).toBe("expired");
+  });
 });

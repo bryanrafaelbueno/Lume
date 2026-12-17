@@ -12,10 +12,10 @@ Como o Lume usa Fastify persistente, PostgreSQL com RLS, WebSocket/Yjs e workers
    - `LUME_API_ORIGIN=https://api.<seu-dominio>` (Fastify persistente com `DATABASE_URL` PostgreSQL, `LUME_SIGNING_SECRET`, `LUME_PUBLIC_URL=https://<dominio>`, `LUME_WEB_ORIGIN=https://<dominio>`).
    - IA é opcional: `LUME_AI_PROVIDER=none` por padrão ou configurada pelo usuário em Configurações → IA (opcional) no workspace.
 4. WebSocket `/ws`: no cliente, use `VITE_API_WS_ORIGIN=wss://api.<seu-dominio>` (ou proxy de borda compatível com WS); a Vercel Functions HTTP não mantém WS.
-5. Deploy: `pnpm dlx vercel --prod` (requer `VERCEL_TOKEN`/login; não há token neste ambiente).
+5. Deploy realizado: **https://notion-alt-alpha.vercel.app** (projeto `notion-alt`, produção; `vercel-deploy.log`). Configure `LUME_API_ORIGIN` para a API persistente.
 
 ## Verificação local
 
 - `pnpm --filter @lume/web build` gera `apps/web/dist`.
 - O proxy pode ser testado localmente com `LUME_API_ORIGIN=http://127.0.0.1:8787`.
-- `vercel.json` validado pelo Schema Store/`vercel build` quando autenticado; deploy real fica pendente de credencial Vercel do usuário.
+- `vercel.json` validado; deploy de produção ativo na Vercel (`vercel-deploy.log`).
