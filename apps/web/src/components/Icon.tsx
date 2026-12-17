@@ -399,6 +399,85 @@ const ICONS = {
       <path d="M9.6 9.3a2.5 2.5 0 1 1 4.2 1.9c-.9.7-1.8 1.2-1.8 2.5M12 16.8h.01" />
     </>
   ),
+  "heading-1": (
+    <>
+      <path d="M4.5 6v12M11.5 6v12M4.5 12h7" />
+      <path d="M15.5 10l2-1.5V18" />
+    </>
+  ),
+  "heading-2": (
+    <>
+      <path d="M4.5 6v12M10.5 6v12M4.5 12h6" />
+      <path d="M14.5 10.2a2 2 0 1 1 3.4 1.4L14.5 16h4.2" />
+    </>
+  ),
+  "heading-3": (
+    <>
+      <path d="M4.5 6v12M10.5 6v12M4.5 12h6" />
+      <path d="M14.5 9h4l-2.2 3a2.3 2.3 0 1 1-1.7 4" />
+    </>
+  ),
+  "heading-4": (
+    <>
+      <path d="M4 6v12M9.5 6v12M4 12h5.5" />
+      <path d="M14.5 6.5l4 6.5M18.5 6.5l-4 6.5M14 18h5" />
+    </>
+  ),
+  "numbered-list": (
+    <>
+      <path d="M4.2 5.8h1v3.1M3.6 14.8c0-1.3 1.9-1.2 1.9-.2 0 .8-1.9 1.3-1.9 2.1h2.1" />
+      <path d="M9.5 7h10.5M9.5 12h10.5M9.5 17h10.5" />
+    </>
+  ),
+  "todo-list": (
+    <>
+      <rect x="3.5" y="4.5" width="5" height="5" rx="1.2" />
+      <path d="M4.7 7l1 1 1.6-1.8M11.5 7H20M3.5 14h5M11.5 14H20M3.5 18h5M11.5 18H20" />
+    </>
+  ),
+  "toggle-list": <path d="M4.5 8l3 2.5-3 2.5M11 10.5h8.5M4.5 16.5h.01M9.5 16.5h10M4.5 19.5h.01M9.5 19.5h10" />,
+  quote: <path d="M5 8h4.5v4.5H6.5c0 2 .7 3.1 2.3 3.8M14 8h4.5v4.5h-3c0 2 .7 3.1 2.3 3.8" />,
+  sigma: <path d="M17.5 6.5H6.5l5.5 5.5-5.5 5.5h11" />,
+  columns: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+      <path d="M12 4.5v15" />
+    </>
+  ),
+  tabs: (
+    <>
+      <rect x="3.5" y="7" width="17" height="12.5" rx="2" />
+      <path d="M8 7V4.5h8V7M8 12h8M8 16h5" />
+    </>
+  ),
+  synced: (
+    <>
+      <rect x="4.5" y="4.5" width="15" height="15" rx="2.5" />
+      <path d="M9 9.5L7 11.5l2 2M15 14.5l2-2-2-2M7.2 11.5h9.6" />
+    </>
+  ),
+  video: (
+    <>
+      <rect x="3.5" y="6" width="12" height="12" rx="2" />
+      <path d="M15.5 10.5l5-3v9l-5-3z" />
+    </>
+  ),
+  audio: <path d="M5 10v4M8.5 7v10M12 4.5v15M15.5 8.5v7M19 10.5v3" />,
+  embed: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+      <path d="M9.5 9l-2.5 3 2.5 3M14.5 9l2.5 3-2.5 3" />
+    </>
+  ),
+  bookmark: <path d="M6.5 4h11v16l-5.5-3.5L6.5 20z" />,
+  toc: <path d="M5 6h14M8.5 12h10.5M8.5 18h8M4.5 12h.01M4.5 18h.01" />,
+  breadcrumb: <path d="M5.5 7.5L10 12l-4.5 4.5M12.5 7.5L17 12l-4.5 4.5" />,
+  button: (
+    <>
+      <rect x="3.5" y="8" width="17" height="8" rx="4" />
+      <path d="M8.5 12h7" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof ICONS;

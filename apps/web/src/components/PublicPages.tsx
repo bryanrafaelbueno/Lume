@@ -58,6 +58,12 @@ function PublicBlocks(props: { blocks: Block[]; depth?: number }) {
               <PublicRichText spans={block.richText} />
             </h4>
           );
+        if (block.type === "heading_4")
+          return (
+            <h5 key={block.id} className="block-heading-4" {...common}>
+              <PublicRichText spans={block.richText} />
+            </h5>
+          );
         if (block.type === "divider") return <hr key={block.id} />;
         if (block.type === "code")
           return (

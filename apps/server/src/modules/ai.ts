@@ -414,7 +414,9 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     await requireAiMember(wid, auth.userId);
     const input = z
       .object({
-        action: z.enum(["improve", "fix", "summarize", "translate", "tone", "continue", "custom"]).default("improve"),
+        action: z
+          .enum(["improve", "fix", "summarize", "translate", "tone", "continue", "explain", "reformat", "custom"])
+          .default("improve"),
         text: z.string().min(1).max(20_000),
         tone: z.enum(["formal", "casual", "confident", "friendly"]).optional(),
         language: z.string().max(40).optional(),
@@ -432,6 +434,9 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       translate: `Translate the following text to ${input.language ?? "English"}.`,
       tone: `Rewrite the following text in a ${toneLabel} tone.`,
       continue: "Continue writing the following text coherently.",
+      explain: "Explain the following text clearly and concisely.",
+      reformat:
+        "Reformat the following text so it is clean, well-structured and easy to read while preserving the meaning.",
       custom: input.instruction ?? "",
     };
     const result = await generateAiCompletion(db, config, {

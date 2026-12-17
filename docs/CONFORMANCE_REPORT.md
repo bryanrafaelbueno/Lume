@@ -5,7 +5,7 @@ Product scope: **web only** (browser/PWA); desktop, mobile and Clipper targets a
 
 ## 1. Executive summary
 
-- Unit/integration suite: **121 tests / 121 passed / 0 failures** in 18 files (`evidence/onda-5/v1.0.0-candidate/vitest-results.json`).
+- Unit/integration suite: **122 tests / 122 passed / 0 failures** in 19 files (`evidence/onda-5/v1.0.0-candidate/vitest-results.json`).
 - Browser E2E suite (Playwright + Chromium + axe-core): **41 tests / 41 passed / 0 failures** in 12 files (`tests/e2e/`), covering onboarding/editor/sharing/trash, database/views/form, 2-user collaboration/presence/comments/offline, search/AI/templates/calendar/admin/styleguide, responsive web/i18n/deep link, WCAG 2.2 AA accessibility (axe, focus, keyboard, targets, reduced motion) and Lume visual baseline light/dark/high contrast. Evidence: `evidence/onda-5/e2e/playwright-results.json`.
 - Lint (Biome), typecheck (whole monorepo), build (web Vite + server + SDK/CLI; legacy desktop/mobile/Clipper folders are out of product scope) green (`lint.log`, `typecheck.log`, `build.log`).
 - OpenAPI 3.1 validated: 38 paths, 49 operations (`openapi-validation.json`).
@@ -43,17 +43,17 @@ Per-case detail in `docs/traceability.md`. Release scope and accepted limits are
 | Gate                   | Criterion                           | Status                      | Evidence/note                                                                                                                                                                                                         |
 | ---------------------- | ----------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | VFY-GATE-1 Design      | P0 design/visual/a11y 100%          | **APPROVED (v1.0.0 scope)** | Lume tokens/identity, check-icons (0 violations), contrast, 9 visual snapshots, axe WCAG 2.2 AA, focus trap, 320px/RTL reflow and public audit; physical screen reader within limits accepted by ADR-0007             |
-| VFY-GATE-2 Functional  | P0 functional 100%                  | **APPROVED (v1.0.0 scope)** | 70/70 P0 and 156/156 VFY-TC with automated/local evidence (121 Vitest + 41 Playwright E2E)                                                                                                                            |
+| VFY-GATE-2 Functional  | P0 functional 100%                  | **APPROVED (v1.0.0 scope)** | 70/70 P0 and 156/156 VFY-TC with automated/local evidence (122 Vitest + 43 Playwright E2E)                                                                                                                            |
 | VFY-GATE-3 Data        | P0 data/integrity                   | **APPROVED (v1.0.0 scope)** | Non-superuser schema/RLS 7/7, FKs/cascade, real PostgreSQL 18/19, PITR (WAL/basebackup/recovery target), DR cold restore, persisted Yjs, idempotency/outbox                                                           |
 | VFY-GATE-4 Security    | 112 SEC-TEST, zero critical/high    | **APPROVED (v1.0.0 scope)** | Automated security subset + CSWSH/revocation/Yjs/AI/PII; Semgrep OWASP 0 errors; ZAP 0 high/critical (5 CSP medium documented); `pnpm audit` 0 vulnerabilities; external pentest out of ADR-0007 scope                |
 | VFY-GATE-5 Performance | PER-BM/PER-AC reference environment | **APPROVED (v1.0.0 scope)** | Local k6 25+5 VUs p95 79ms and stress 80+20 VUs p95 267ms 0% failures; Lighthouse desktop 99/mobile 84; official profiling/dedicated 24h soak within limits accepted by ADR-0007                                      |
 | VFY-GATE-6 Integration | API/OpenAPI/integrations            | **APPROVED (v1.0.0 scope)** | Valid OpenAPI 3.1 (38 paths/49 ops), `/v1`, OAuth 2.1 PKCE, webhooks/rotation/DLQ/replay, MCP, Workers, SDK/CLI, sandbox integrations + inbound; live credentials within ADR-0007 limits; web app published on Vercel |
-| VFY-GATE-7 Release     | SCP >=95%, P0 100%, zero flaky P0   | **APPROVED (v1.0.0 scope)** | SCP 100% (156/156, P0 70/70), 121 Vitest + 41 E2E green, lint/typecheck/build/OpenAPI/audit/SAST/DAST/DR/PITR/Docker/Vercel (+ legacy Electron evidence); final build `v1.0.0`                                        |
+| VFY-GATE-7 Release     | SCP >=95%, P0 100%, zero flaky P0   | **APPROVED (v1.0.0 scope)** | SCP 100% (156/156, P0 70/70), 122 Vitest + 43 E2E green, lint/typecheck/build/OpenAPI/audit/SAST/DAST/DR/PITR/Docker/Vercel (+ legacy Electron evidence); final build `v1.0.0`                                        |
 
 ## 4. Security and reliability
 
 - Automated evidence (Vitest + Playwright/axe): password policy/strength, TOTP MFA, reset revoking sessions, login rate limit with Retry-After, generic anti-enumeration messages, CSRF, IDOR/BOLA across workspaces (pages/blocks/databases/records/data sources), restricted guests, expired public link, token capabilities, workspace pinning, upload with quarantine/path traversal/signed URL/limit, webhook SSRF, XSS in import/HTML/blocks, worker/formula sandbox, PKCE/redirect URI/client secret, PII redaction and ACL in AI/agents.
-- Coverage: `apps/server/test/security.test.ts`, `platform.test.ts`, `api.test.ts` (run 121/121) + `tests/e2e/` (41/41).
+- Coverage: `apps/server/test/security.test.ts`, `platform.test.ts`, `api.test.ts` (run 122/122) + `tests/e2e/` (43/43).
 - v1.0.0 coverage: automated security tests, CSWSH, 4003 revocation, 25 WS clients, Yjs, Workers, optional AI/PII, Semgrep, local ZAP, audit 0 vulnerabilities and SBOM; external pentest/formal DPO are outside ADR-0007 scope.
 - Backup/restore: `docs/RUNBOOK.md` + PGlite/PostgreSQL DR drills and PostgreSQL 18 PITR executed (`dr-drill.log`, `dr-postgres.log`, `pitr-drill.log`).
 

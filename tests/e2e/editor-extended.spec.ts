@@ -784,4 +784,157 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       });
     }
   });
+
+  test("selection toolbar, inline AI edit and slash menu icons with full block catalog", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
+    const workspaceId = ws.workspaces[0]!.id;
+    const receivedBodies: string[] = [];
+    const fakeProvider = http.createServer((req, res) => {
+      let body = "";
+      req.on("data", (chunk) => {
+        body += chunk;
+      });
+      req.on("end", () => {
+        receivedBodies.push(body);
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ choices: [{ message: { content: "Edited by AI." } }] }));
+      });
+    });
+    await new Promise<void>((resolve) => fakeProvider.listen(0, "127.0.0.1", () => resolve()));
+    const address = fakeProvider.address();
+    if (!address || typeof address === "string") throw new Error("Fake AI provider has no port");
+    const created = await apiPost<{ page: { id: string } }>(
+      page.request,
+      `/api/workspaces/${workspaceId}/pages`,
+      { title: "Selection and slash E2E" },
+      session.csrfToken,
+    );
+    const pageId = created.page.id;
+    const selectText = async (locator: ReturnType<typeof page.locator>, text: string) => {
+      await locator.evaluate((element, target) => {
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        let node = walker.nextNode();
+        while (node) {
+          const index = (node.textContent ?? "").indexOf(target);
+          if (index >= 0) {
+            const range = document.createRange();
+            range.setStart(node, index);
+            range.setEnd(node, index + target.length);
+            const selection = window.getSelection();
+            selection?.removeAllRanges();
+            selection?.addRange(range);
+            document.dispatchEvent(new Event("selectionchange"));
+            return;
+          }
+          node = walker.nextNode();
+        }
+      }, text);
+    };
+    try {
+      await page.goto(`/app/page/${pageId}`);
+      await expect(page.getByLabel("Page title")).toHaveValue("Selection and slash E2E");
+      const firstEditable = page.locator(".block-editable").first();
+      await firstEditable.click();
+      await page.keyboard.type("/");
+      const filter = page.getByLabel("Filter commands");
+      await expect(filter).toBeVisible();
+      await expect(page.locator(".slash-menu .slash-icon svg").first()).toBeVisible();
+      expect(await page.locator(".slash-menu .slash-icon svg").count()).toBeGreaterThanOrEqual(20);
+      await filter.fill("PDF");
+      await expect(page.locator(".slash-menu").getByRole("option", { name: /PDF/ })).toBeVisible();
+      await filter.fill("Board view");
+      await expect(page.locator(".slash-menu").getByRole("option", { name: /Board view/ })).toBeVisible();
+      await filter.fill("Heading 4");
+      await filter.press("Enter");
+      const heading4 = page.locator('[aria-label="Block heading_4"]');
+      await expect(heading4).toBeVisible();
+      await expect(heading4).toBeFocused();
+      await page.keyboard.type("Dashboard title");
+      await expect(heading4).toContainText("Dashboard title");
+
+      const headingId = await heading4.getAttribute("data-block-id");
+      await apiPost(
+        page.request,
+        `/api/pages/${pageId}/blocks`,
+        { type: "paragraph", text: "Hello world from Lume", afterBlockId: headingId },
+        session.csrfToken,
+      );
+      await page.reload();
+      const paragraph = page.locator('[aria-label="Block paragraph"]');
+      await expect(paragraph).toContainText("Hello world from Lume");
+      await selectText(paragraph, "Hello");
+      const selectionToolbar = page.getByRole("toolbar", { name: "Selection menu" });
+      await expect(selectionToolbar).toBeVisible();
+      for (const label of [
+        "Text color",
+        "Bold",
+        "Italic",
+        "Underline",
+        "Strikethrough",
+        "Inline code",
+        "Link",
+        "Clear formatting",
+      ]) {
+        await expect(selectionToolbar.getByRole("button", { name: label, exact: true })).toBeVisible();
+      }
+      await expect(selectionToolbar.getByRole("button", { name: "Comment" })).toBeVisible();
+      for (const skill of ["Improve writing", "Proofread", "Explain", "Reformat"]) {
+        await expect(selectionToolbar.getByRole("menuitem", { name: skill })).toBeVisible();
+      }
+      await expect(selectionToolbar.getByRole("button", { name: "Edit with AI" })).toBeVisible();
+
+      await selectionToolbar.getByRole("button", { name: "Bold", exact: true }).click();
+      await expect(paragraph.locator("strong")).toHaveText("Hello");
+      await selectionToolbar.getByRole("button", { name: "Text color", exact: true }).click();
+      await selectionToolbar.getByRole("button", { name: "Text color blue" }).click();
+      await expect(paragraph.locator('[data-color="blue"]')).toContainText("Hello");
+
+      await selectionToolbar.getByRole("button", { name: /Turn into Text/ }).click();
+      await page.getByRole("menuitem", { name: "Heading 2", exact: true }).click();
+      await expect(selectionToolbar).toBeHidden();
+      const heading2 = page.locator('[aria-label="Block heading_2"]');
+      await expect(heading2).toContainText("Hello world from Lume");
+
+      await selectText(heading2, "Hello");
+      await expect(selectionToolbar).toBeVisible();
+      await selectionToolbar.getByRole("button", { name: "Comment" }).click();
+      const commentsDialog = page.getByRole("dialog", { name: "Comments" });
+      await expect(commentsDialog).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(commentsDialog).toBeHidden();
+
+      const configured = await page.request.put(`/api/workspaces/${workspaceId}/ai/config`, {
+        headers: { "x-csrf-token": session.csrfToken },
+        data: {
+          provider: "openai",
+          apiKey: "sk-selection-e2e",
+          baseUrl: `http://127.0.0.1:${address.port}/v1`,
+          model: "gpt-selection-e2e",
+        },
+      });
+      expect(configured.ok(), await configured.text()).toBeTruthy();
+      await selectText(heading2, "Hello");
+      await expect(selectionToolbar).toBeVisible();
+      await selectionToolbar.getByRole("button", { name: "Edit with AI" }).click();
+      const aiInput = page.getByLabel("Edit with AI");
+      await expect(aiInput).toBeVisible();
+      await aiInput.fill("Make it short");
+      await aiInput.press("Enter");
+      await expect(heading2).toContainText("Edited by AI.");
+      await expect(page.getByRole("toolbar", { name: "Selection menu" })).toBeHidden();
+      expect(receivedBodies.some((body) => body.includes("Make it short") && body.includes("Hello"))).toBe(true);
+    } finally {
+      await page.request
+        .put(`/api/workspaces/${workspaceId}/ai/config`, {
+          headers: { "x-csrf-token": session.csrfToken },
+          data: { provider: "none" },
+        })
+        .catch(() => undefined);
+      await page.request.delete(`/api/pages/${pageId}/permanent`, {
+        headers: { "x-csrf-token": session.csrfToken },
+      });
+      await new Promise<void>((resolve) => fakeProvider.close(() => resolve()));
+    }
+  });
 });

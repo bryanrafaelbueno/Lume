@@ -167,7 +167,7 @@ export function markdownToBlocks(markdown: string): ParsedBlock[] {
       continue;
     }
     if (/^#{1,6}\s+/.test(line)) {
-      const level = Math.min(3, line.match(/^#+/)?.[0].length ?? 1);
+      const level = Math.min(4, line.match(/^#+/)?.[0].length ?? 1);
       const type = `heading_${level}` as BlockType;
       blocks.push({
         type,
@@ -300,6 +300,9 @@ export function blocksToMarkdown(blocks: readonly (BlockRecord | ParsedBlock)[])
       case "heading_3":
         lines.push(`### ${spansToMarkdown(block.richText)}`);
         break;
+      case "heading_4":
+        lines.push(`#### ${spansToMarkdown(block.richText)}`);
+        break;
       case "bulleted_list_item":
         lines.push(`- ${spansToMarkdown(block.richText)}`);
         break;
@@ -372,7 +375,7 @@ export function htmlToBlocks(html: string): ParsedBlock[] {
       continue;
     }
     if (/^h[1-6]$/.test(tag)) {
-      const level = Math.min(Number(tag.slice(1)), 3);
+      const level = Math.min(Number(tag.slice(1)), 4);
       blocks.push({
         type: `heading_${level}` as BlockType,
         richText: parseInlineMarkdown(text),
@@ -504,6 +507,8 @@ export function blocksToHtml(blocks: readonly (BlockRecord | ParsedBlock)[]): st
           return `<h2>${inner}</h2>`;
         case "heading_3":
           return `<h3>${inner}</h3>`;
+        case "heading_4":
+          return `<h4>${inner}</h4>`;
         case "bulleted_list_item":
           return `<ul><li>${inner}</li></ul>`;
         case "numbered_list_item":

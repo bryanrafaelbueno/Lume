@@ -15,6 +15,7 @@ import { recordAudit } from "../lib/events";
 import { newId } from "../lib/ids";
 import { runAutomationsForEvent } from "../services/automationRunner";
 import { getPageRow, rebuildPageDerivedData, updateBlockRow } from "../services/pageService";
+import { createRecordInternal } from "./databases";
 
 const triggerSchema = z.object({
   type: z.enum([
@@ -491,6 +492,37 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext):
             actorId: auth.userId,
           });
           results.push({ type: action.type, result: runs });
+          break;
+        }
+        case "add_record": {
+          const databaseId = String(config.databaseId ?? "").trim();
+          if (!databaseId) throw errors.validation("add_record requires a database");
+          const databaseRow = await db.query<{ id: string }>(
+            "SELECT id FROM databases WHERE id = $1 AND workspace_id = $2 AND archived_at IS NULL",
+            [databaseId, page.workspace_id],
+          );
+          if (!databaseRow.rows[0]) throw errors.notFound("Database not found");
+          const sourceRow = await db.query<{ id: string }>(
+            "SELECT id FROM data_sources WHERE database_id = $1 AND workspace_id = $2 ORDER BY position LIMIT 1",
+            [databaseId, page.workspace_id],
+          );
+          const sourceId = sourceRow.rows[0]?.id;
+          if (!sourceId) throw errors.notFound("Database data source not found");
+          const titleColumn = await db.query<{ name: string }>(
+            `SELECT dp.name FROM database_properties dp
+             WHERE dp.data_source_id = $1 AND dp.type = 'title' LIMIT 1`,
+            [sourceId],
+          );
+          const titleName = titleColumn.rows[0]?.name ?? "Name";
+          const title = String(config.title ?? "New record");
+          const created = await createRecordInternal(ctx, {
+            workspaceId: page.workspace_id,
+            dataSourceId: sourceId,
+            properties: { [titleName]: title },
+            createdBy: auth.userId,
+            actorId: auth.userId,
+          });
+          results.push({ type: action.type, result: { recordId: created.record.id, pageId: created.page.id } });
           break;
         }
         case "duplicate_page": {

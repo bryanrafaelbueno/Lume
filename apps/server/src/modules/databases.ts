@@ -1243,6 +1243,114 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     };
   });
 
+  app.post("/api/records/:recordId/buttons/:propertyId", async (request) => {
+    const { recordId, propertyId } = z.object({ recordId: z.string(), propertyId: z.string() }).parse(request.params);
+    const { record, access } = await requireRecordPageAccess(ctx, request, recordId, "edit_content");
+    if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Record is locked");
+    const { database, properties } = await loadDataSource(db, record.data_source_id);
+    const button = properties.find((property) => property.id === propertyId || property.name === propertyId);
+    if (!button || button.type !== "button") throw errors.notFound("Button property not found");
+    const cfg = button.config ?? {};
+    const action = String(cfg.action ?? "increment");
+    const targetName = String(cfg.targetProperty ?? cfg.targetPropertyId ?? "");
+    const target = properties.find((property) => property.name === targetName || property.id === targetName);
+    if (!target) throw errors.validation("Button target property not found");
+    const current = record.properties[target.name];
+    let nextRaw: unknown;
+    if (action === "increment" || action === "decrement") {
+      if (target.type !== "number") {
+        throw errors.validation("Increment and decrement buttons require a number property");
+      }
+      const step = Number(cfg.step ?? 1);
+      if (!Number.isFinite(step) || step <= 0) throw errors.validation("Button step must be a positive number");
+      const base = typeof current === "number" ? current : Number(current ?? 0) || 0;
+      let next = base + (action === "increment" ? step : -step);
+      if (typeof cfg.min === "number") next = Math.max(cfg.min, next);
+      if (typeof cfg.max === "number") next = Math.min(cfg.max, next);
+      nextRaw = next;
+    } else if (action === "reset") {
+      if (target.type === "number") nextRaw = Number(cfg.resetTo ?? 0);
+      else if (target.type === "checkbox") nextRaw = false;
+      else nextRaw = null;
+    } else if (action === "set_value") {
+      nextRaw = cfg.value;
+      if (target.type === "number") {
+        const numeric = typeof nextRaw === "string" ? Number(nextRaw) : Number(nextRaw);
+        if (!Number.isFinite(numeric)) throw errors.validation("Button value must be a number");
+        nextRaw = numeric;
+      } else if (target.type === "checkbox") {
+        nextRaw = nextRaw === true || nextRaw === "true";
+      } else {
+        nextRaw = nextRaw === undefined || nextRaw === null ? "" : String(nextRaw);
+      }
+    } else if (action === "toggle") {
+      if (target.type !== "checkbox") throw errors.validation("Toggle buttons require a checkbox property");
+      nextRaw = !current;
+    } else {
+      throw errors.validation(`Unsupported button action: ${action}`);
+    }
+    if (target.type === "button") throw errors.validation("Buttons cannot target another button property");
+    const validated = await validateRecordInput(db, record.workspace_id, properties, { [target.name]: nextRaw });
+    const nextProperties = { ...record.properties, ...validated };
+    const updated = await db.query<RecordRow>(
+      "UPDATE records SET properties = $2::jsonb, updated_by = $3, updated_at = now() WHERE id = $1 RETURNING *",
+      [recordId, JSON.stringify(nextProperties), access.userId],
+    );
+    const changedProperties = Object.keys(validated);
+    await syncRelationProperties(db, {
+      workspaceId: record.workspace_id,
+      sourceDataSourceId: record.data_source_id,
+      sourceRecordId: recordId,
+      changedProperties: nextProperties,
+      previousProperties: record.properties,
+    });
+    if (record.page_id) {
+      const page = await getPageRow(db, record.page_id);
+      await rebuildPageDerivedData(db, page);
+    }
+    for (const key of changedProperties) {
+      if (Object.is(record.properties[key], nextProperties[key])) continue;
+      await runAutomationsForEvent(db, ctx.config, {
+        workspaceId: record.workspace_id,
+        triggerType: "record.property_changed",
+        databaseId: database.id,
+        pageId: record.page_id,
+        recordId,
+        record: nextProperties,
+        previous: record.properties,
+        changedProperty: key,
+        actorId: access.userId,
+      });
+    }
+    await publishEvent(db, {
+      workspaceId: record.workspace_id,
+      type: "page.content_updated",
+      aggregateType: "record",
+      aggregateId: recordId,
+      payload: { id: recordId, dataSourceId: record.data_source_id, changed: changedProperties },
+    });
+    if (record.page_id) {
+      realtime.broadcastPage(record.page_id, {
+        type: "record.updated",
+        recordId,
+        properties: updated.rows[0]!.properties,
+      });
+      realtime.broadcastWorkspace(record.workspace_id, {
+        type: "database.records_changed",
+        databaseId: database.id,
+        dataSourceId: record.data_source_id,
+        recordId,
+      });
+    }
+    const computed = await computeSourceRows(db, record.workspace_id, record.data_source_id);
+    const page = record.page_id ? await getPageRow(db, record.page_id) : null;
+    return {
+      record: recordJson(updated.rows[0]!, page),
+      properties: computed.rendered.get(recordId) ?? updated.rows[0]!.properties,
+      etag: updated.rows[0]!.updated_at,
+    };
+  });
+
   app.delete("/api/records/:recordId", async (request) => {
     const { recordId } = z.object({ recordId: z.string() }).parse(request.params);
     const { record } = await requireRecordPageAccess(ctx, request, recordId, "edit_content");

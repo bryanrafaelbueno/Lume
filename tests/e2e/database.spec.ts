@@ -235,6 +235,96 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
     }
   });
 
+  test("dashboard database row buttons and progress formula", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
+    const workspaceId = ws.workspaces[0]!.id;
+    const created = await page.request.post(`/api/workspaces/${workspaceId}/databases`, {
+      headers: { "x-csrf-token": session.csrfToken },
+      data: {
+        name: "Study Dashboard E2E",
+        properties: [
+          { name: "Name", type: "title" },
+          { name: "Questions", type: "number" },
+          { name: "Goal", type: "number" },
+          { name: "Status", type: "status", config: { options: ["Not started", "In progress", "Done"] } },
+          {
+            name: "Progress",
+            type: "formula",
+            config: { expression: 'prop("Questions") / prop("Goal") * 100', display: "progress" },
+          },
+          { name: "Add", type: "button", config: { action: "increment", targetProperty: "Questions", step: 1 } },
+          { name: "Subtract", type: "button", config: { action: "decrement", targetProperty: "Questions", step: 1 } },
+          { name: "Reset", type: "button", config: { action: "reset", targetProperty: "Questions" } },
+        ],
+      },
+    });
+    expect(created.ok(), await created.text()).toBeTruthy();
+    const createdBody = (await created.json()) as {
+      database: { database: { id: string }; pageId: string | null; dataSources: Array<{ id: string }> };
+    };
+    const databaseId = createdBody.database.database.id;
+    const dataSourceId = createdBody.database.dataSources[0]!.id;
+    const pageId = createdBody.database.pageId;
+    try {
+      const record = await page.request.post(`/api/data-sources/${dataSourceId}/records`, {
+        headers: { "x-csrf-token": session.csrfToken },
+        data: { properties: { Name: "Math", Questions: 0, Goal: 10, Status: "Not started" } },
+      });
+      expect(record.ok(), await record.text()).toBeTruthy();
+      await page.goto(`/app/db/${databaseId}`);
+      await expect(page.getByRole("cell", { name: "Math", exact: true })).toBeVisible();
+      await expect(page.getByRole("progressbar", { name: "Progress of Math" })).toHaveAttribute("aria-valuenow", "0");
+      await page.getByRole("button", { name: "Add of Math" }).click();
+      await expect(page.getByLabel("Questions of Math")).toHaveValue("1");
+      await expect(page.getByRole("progressbar", { name: "Progress of Math" })).toHaveAttribute("aria-valuenow", "10");
+      await page.getByRole("button", { name: "Add of Math" }).click();
+      await expect(page.getByLabel("Questions of Math")).toHaveValue("2");
+      await expect(page.getByRole("progressbar", { name: "Progress of Math" })).toHaveAttribute("aria-valuenow", "20");
+      await page.getByRole("button", { name: "Subtract of Math" }).click();
+      await expect(page.getByLabel("Questions of Math")).toHaveValue("1");
+      await page.getByRole("button", { name: "Reset of Math" }).click();
+      await expect(page.getByLabel("Questions of Math")).toHaveValue("0");
+      await expect(page.getByRole("progressbar", { name: "Progress of Math" })).toHaveAttribute("aria-valuenow", "0");
+
+      // Create a row button and a progress formula from the Properties UI.
+      await page.getByRole("button", { name: "Properties", exact: true }).click();
+      const properties = page.getByRole("dialog", { name: /Properties - / });
+      await expect(properties).toBeVisible();
+      await properties.getByLabel("New property name").fill("Boost");
+      await properties.getByLabel("Property type").selectOption("button");
+      await properties.getByLabel("Button action").selectOption("increment");
+      await properties.getByLabel("Button target property").selectOption("Questions");
+      await properties.getByRole("button", { name: "Add property" }).click();
+      await expect(page.getByText("Property created.").first()).toBeVisible();
+      await expect(properties.locator(".property-row").last()).toContainText("+1 Questions");
+
+      await properties.getByLabel("New property name").fill("Completion");
+      await properties.getByLabel("Property type").selectOption("formula");
+      await properties.getByLabel("Formula expression").fill('prop("Questions") / prop("Goal") * 100');
+      await properties.getByLabel(/Show as progress bar/).check();
+      await properties.getByRole("button", { name: "Add property" }).click();
+      await expect(page.getByRole("progressbar", { name: "Completion of Math" })).toBeVisible();
+      await properties.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(properties).toBeHidden();
+      await page.getByRole("button", { name: "Boost of Math" }).click();
+      await expect(page.getByLabel("Questions of Math")).toHaveValue("1");
+      await expect(page.getByRole("progressbar", { name: "Completion of Math" })).toHaveAttribute(
+        "aria-valuenow",
+        "10",
+      );
+    } finally {
+      if (pageId) {
+        await page.request.delete(`/api/pages/${pageId}/permanent`, {
+          headers: { "x-csrf-token": session.csrfToken },
+        });
+      }
+      await page.request.delete(`/api/databases/${databaseId}`, {
+        headers: { "x-csrf-token": session.csrfToken },
+      });
+    }
+  });
+
   test("database properties can be reordered by drag and drop", async ({ page }) => {
     const session = await openDemoApp(page);
     const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };

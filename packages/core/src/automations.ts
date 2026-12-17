@@ -241,7 +241,8 @@ export interface ButtonAction {
     | "run_automation"
     | "duplicate_page"
     | "archive_page"
-    | "delete_page";
+    | "delete_page"
+    | "add_record";
   config: Record<string, unknown>;
 }
 

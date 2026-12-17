@@ -95,6 +95,32 @@ function valueToText(value: unknown): string {
   return String(value);
 }
 
+function buttonPropertyLabel(property: PropertyDef): string {
+  const config = property.config ?? {};
+  if (typeof config.label === "string" && config.label.trim()) return config.label.trim();
+  const action = String(config.action ?? "increment");
+  const step = Number(config.step ?? 1);
+  if (action === "increment") return `+${Number.isFinite(step) ? step : 1}`;
+  if (action === "decrement") return `-${Number.isFinite(step) ? step : 1}`;
+  if (action === "reset") return "Reset";
+  if (action === "toggle") return "Toggle";
+  if (action === "set_value") return String(config.value ?? "Set");
+  return "Run";
+}
+
+function buttonConfigSummary(property: PropertyDef): string {
+  const config = property.config ?? {};
+  const action = String(config.action ?? "increment");
+  const target = String(config.targetProperty ?? "").trim() || "property";
+  if (action === "increment" || action === "decrement") {
+    return `${action === "increment" ? "+" : "-"}${Number(config.step ?? 1)} ${target}`;
+  }
+  if (action === "reset") return `Reset ${target}`;
+  if (action === "toggle") return `Toggle ${target}`;
+  if (action === "set_value") return `Set ${target} to ${String(config.value ?? "")}`;
+  return `${action} ${target}`.trim();
+}
+
 function isReadOnlyType(type: string): boolean {
   return [
     "formula",
@@ -325,6 +351,15 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
   async function updateRecordProperty(record: RecordRow, property: PropertyDef, value: unknown) {
     try {
       await api.patch(`/api/records/${record.id}`, { properties: { [property.name]: value } });
+      await loadView();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
+  async function runRecordButton(record: RecordRow, property: PropertyDef) {
+    try {
+      await api.post(`/api/records/${record.id}/buttons/${property.id}`, {});
       await loadView();
     } catch (caught) {
       notify(errorMessage(caught), "error");
@@ -581,6 +616,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           canEdit={capabilities.canEditContent}
           onOpen={setPeekRecordId}
           onUpdate={updateRecordProperty}
+          onRunButton={runRecordButton}
           onAdd={() => setNewRecordOpen(true)}
           calculations={result?.calculations ?? {}}
           groups={result?.groups ?? []}
@@ -884,10 +920,12 @@ function TableView(props: {
   viewConfig: Record<string, unknown>;
   onOpen: (id: string) => void;
   onUpdate: (record: RecordRow, property: PropertyDef, value: unknown) => void;
+  onRunButton: (record: RecordRow, property: PropertyDef) => Promise<void>;
   onAdd: () => void;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [runningButton, setRunningButton] = useState<string | null>(null);
   return (
     <div className="table-scroll">
       <table className="data-table">
@@ -935,6 +973,51 @@ function TableView(props: {
               {props.properties.map((property) => {
                 const value = record.properties[property.name];
                 const key = `${record.id}:${property.id}`;
+                if (property.type === "formula" && property.config.display === "progress") {
+                  const numeric = typeof value === "number" ? value : Number(value);
+                  if (Number.isFinite(numeric)) {
+                    const percent = Math.max(0, Math.min(100, numeric));
+                    return (
+                      <td key={property.id}>
+                        <div className="cell-progress" title={`${Math.round(numeric)}%`}>
+                          <div
+                            className="cell-progress-track"
+                            role="progressbar"
+                            aria-label={`${property.name} of ${props.titleOf(record)}`}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-valuenow={Math.round(percent)}
+                          >
+                            <div className="cell-progress-fill" style={{ width: `${percent}%` }} />
+                          </div>
+                          <span className="small">{Math.round(numeric)}%</span>
+                        </div>
+                      </td>
+                    );
+                  }
+                }
+                if (property.type === "button") {
+                  return (
+                    <td key={property.id}>
+                      <button
+                        type="button"
+                        className="btn btn-sm cell-action-btn"
+                        aria-label={`${property.name} of ${props.titleOf(record)}`}
+                        disabled={!props.canEdit || runningButton === key}
+                        onClick={async () => {
+                          setRunningButton(key);
+                          try {
+                            await props.onRunButton(record, property);
+                          } finally {
+                            setRunningButton(null);
+                          }
+                        }}
+                      >
+                        {buttonPropertyLabel(property)}
+                      </button>
+                    </td>
+                  );
+                }
                 if (isReadOnlyType(property.type)) {
                   return (
                     <td key={property.id} title={valueToText(value)}>
@@ -2099,6 +2182,21 @@ function PropertyManager(props: {
   const [rollupFunction, setRollupFunction] = useState("count");
   const [editingFormulaId, setEditingFormulaId] = useState<string | null>(null);
   const [formulaDraft, setFormulaDraft] = useState("");
+  const [formulaProgress, setFormulaProgress] = useState(false);
+  const [formulaProgressDraft, setFormulaProgressDraft] = useState(false);
+  const [buttonAction, setButtonAction] = useState("increment");
+  const [buttonTarget, setButtonTarget] = useState("");
+  const [buttonStep, setButtonStep] = useState("1");
+  const [buttonValue, setButtonValue] = useState("");
+  const [buttonLabel, setButtonLabel] = useState("");
+  const [editingButtonId, setEditingButtonId] = useState<string | null>(null);
+  const [buttonDraft, setButtonDraft] = useState({
+    action: "increment",
+    target: "",
+    step: "1",
+    value: "",
+    label: "",
+  });
   const [draggingPropertyId, setDraggingPropertyId] = useState<string | null>(null);
   const draggingPropertyRef = useRef<string | null>(null);
   const [reordering, setReordering] = useState(false);
@@ -2109,7 +2207,19 @@ function PropertyManager(props: {
         .split(",")
         .map((item) => item.trim())
         .filter(Boolean);
-    if (type === "formula") config.expression = expression;
+    if (type === "formula") {
+      config.expression = expression;
+      config.display = formulaProgress ? "progress" : "number";
+    }
+    if (type === "button") {
+      config.action = buttonAction;
+      config.targetProperty = buttonTarget;
+      if (buttonAction === "increment" || buttonAction === "decrement") {
+        config.step = Number(buttonStep) || 1;
+      }
+      if (buttonAction === "set_value") config.value = buttonValue;
+      if (buttonLabel.trim()) config.label = buttonLabel.trim();
+    }
     if (type === "relation") {
       config.dataSourceId = targetDs || props.activeDs.id;
       config.type = "dual_property";
@@ -2130,6 +2240,12 @@ function PropertyManager(props: {
       setName("");
       setOptions("");
       setExpression("");
+      setFormulaProgress(false);
+      setButtonAction("increment");
+      setButtonTarget("");
+      setButtonStep("1");
+      setButtonValue("");
+      setButtonLabel("");
       props.onChanged();
     } catch (caught) {
       notify(errorMessage(caught), "error");
@@ -2259,13 +2375,26 @@ function PropertyManager(props: {
                     value={formulaDraft}
                     onChange={(event) => setFormulaDraft(event.target.value)}
                   />
+                  <select
+                    className="select input-sm"
+                    style={{ width: "auto" }}
+                    aria-label={`Formula display for ${property.name}`}
+                    value={formulaProgressDraft ? "progress" : "number"}
+                    onChange={(event) => setFormulaProgressDraft(event.target.value === "progress")}
+                  >
+                    <option value="number">Number</option>
+                    <option value="progress">Progress bar (0-100)</option>
+                  </select>
                   <button
                     type="button"
                     className="btn btn-sm btn-primary"
                     onClick={async () => {
                       try {
                         await api.patch(`/api/database-properties/${property.id}`, {
-                          config: { expression: formulaDraft },
+                          config: {
+                            expression: formulaDraft,
+                            display: formulaProgressDraft ? "progress" : "number",
+                          },
                         });
                         notify("Formula updated.");
                         setEditingFormulaId(null);
@@ -2302,6 +2431,123 @@ function PropertyManager(props: {
                       onClick={() => {
                         setEditingFormulaId(property.id);
                         setFormulaDraft(String(property.config.expression ?? ""));
+                        setFormulaProgressDraft(property.config.display === "progress");
+                      }}
+                    >
+                      Edit
+                    </button>
+                  ) : null}
+                </>
+              )
+            ) : null}
+            {property.type === "button" ? (
+              editingButtonId === property.id ? (
+                <div className="row" style={{ gap: 4, flex: 1, justifyContent: "flex-end", flexWrap: "wrap" }}>
+                  <select
+                    className="select input-sm"
+                    style={{ width: "auto" }}
+                    aria-label={`Button action for ${property.name}`}
+                    value={buttonDraft.action}
+                    onChange={(event) => setButtonDraft({ ...buttonDraft, action: event.target.value })}
+                  >
+                    <option value="increment">Increment</option>
+                    <option value="decrement">Decrement</option>
+                    <option value="reset">Reset</option>
+                    <option value="set_value">Set value</option>
+                    <option value="toggle">Toggle checkbox</option>
+                  </select>
+                  <select
+                    className="select input-sm"
+                    style={{ width: "auto" }}
+                    aria-label={`Button target for ${property.name}`}
+                    value={buttonDraft.target}
+                    onChange={(event) => setButtonDraft({ ...buttonDraft, target: event.target.value })}
+                  >
+                    <option value="">Target property…</option>
+                    {props.activeDs.properties
+                      .filter((item) => !["button", "formula", "rollup"].includes(item.type))
+                      .map((item) => (
+                        <option key={item.id} value={item.name}>
+                          {item.name}
+                        </option>
+                      ))}
+                  </select>
+                  {["increment", "decrement"].includes(buttonDraft.action) ? (
+                    <input
+                      className="input input-sm"
+                      style={{ width: 70 }}
+                      type="number"
+                      min={0.01}
+                      step="any"
+                      aria-label={`Button step for ${property.name}`}
+                      value={buttonDraft.step}
+                      onChange={(event) => setButtonDraft({ ...buttonDraft, step: event.target.value })}
+                    />
+                  ) : null}
+                  {buttonDraft.action === "set_value" ? (
+                    <input
+                      className="input input-sm"
+                      style={{ width: 110 }}
+                      aria-label={`Button value for ${property.name}`}
+                      value={buttonDraft.value}
+                      onChange={(event) => setButtonDraft({ ...buttonDraft, value: event.target.value })}
+                    />
+                  ) : null}
+                  <input
+                    className="input input-sm"
+                    style={{ width: 110 }}
+                    placeholder="Button label"
+                    aria-label={`Button label for ${property.name}`}
+                    value={buttonDraft.label}
+                    onChange={(event) => setButtonDraft({ ...buttonDraft, label: event.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={async () => {
+                      const config: Record<string, unknown> = {
+                        action: buttonDraft.action,
+                        targetProperty: buttonDraft.target,
+                      };
+                      if (["increment", "decrement"].includes(buttonDraft.action)) {
+                        config.step = Number(buttonDraft.step) || 1;
+                      }
+                      if (buttonDraft.action === "set_value") config.value = buttonDraft.value;
+                      if (buttonDraft.label.trim()) config.label = buttonDraft.label.trim();
+                      try {
+                        await api.patch(`/api/database-properties/${property.id}`, { config });
+                        notify("Button updated.");
+                        setEditingButtonId(null);
+                        props.onChanged();
+                      } catch (caught) {
+                        notify(errorMessage(caught), "error");
+                      }
+                    }}
+                  >
+                    Save
+                  </button>
+                  <button type="button" className="btn btn-sm" onClick={() => setEditingButtonId(null)}>
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <span className="small">{buttonConfigSummary(property)}</span>
+                  {props.canEdit ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      aria-label={`Edit button ${property.name}`}
+                      onClick={() => {
+                        const cfg = property.config ?? {};
+                        setEditingButtonId(property.id);
+                        setButtonDraft({
+                          action: String(cfg.action ?? "increment"),
+                          target: String(cfg.targetProperty ?? ""),
+                          step: String(cfg.step ?? 1),
+                          value: String(cfg.value ?? ""),
+                          label: String(cfg.label ?? ""),
+                        });
                       }}
                     >
                       Edit
@@ -2387,6 +2633,78 @@ function PropertyManager(props: {
                 Reference properties with prop(&quot;Name&quot;) and use functions like if, and, or, sum, round, format,
                 concat, length, dateAdd and toNumber.
               </p>
+              <label className="checkbox-row" style={{ marginTop: 6 }}>
+                <input
+                  type="checkbox"
+                  checked={formulaProgress}
+                  onChange={(event) => setFormulaProgress(event.target.checked)}
+                />{" "}
+                Show as progress bar (value from 0 to 100)
+              </label>
+            </div>
+          ) : null}
+          {type === "button" ? (
+            <div className="stack" style={{ marginTop: 8, gap: 8 }}>
+              <div className="row">
+                <select
+                  className="select"
+                  style={{ width: "auto" }}
+                  aria-label="Button action"
+                  value={buttonAction}
+                  onChange={(event) => setButtonAction(event.target.value)}
+                >
+                  <option value="increment">Increment</option>
+                  <option value="decrement">Decrement</option>
+                  <option value="reset">Reset</option>
+                  <option value="set_value">Set value</option>
+                  <option value="toggle">Toggle checkbox</option>
+                </select>
+                <select
+                  className="select"
+                  style={{ width: "auto" }}
+                  aria-label="Button target property"
+                  value={buttonTarget}
+                  onChange={(event) => setButtonTarget(event.target.value)}
+                >
+                  <option value="">Target property…</option>
+                  {props.activeDs.properties
+                    .filter((item) => !["button", "formula", "rollup"].includes(item.type))
+                    .map((item) => (
+                      <option key={item.id} value={item.name}>
+                        {item.name}
+                      </option>
+                    ))}
+                </select>
+                {["increment", "decrement"].includes(buttonAction) ? (
+                  <input
+                    className="input"
+                    style={{ maxWidth: 90 }}
+                    type="number"
+                    min={0.01}
+                    step="any"
+                    aria-label="Button step"
+                    value={buttonStep}
+                    onChange={(event) => setButtonStep(event.target.value)}
+                  />
+                ) : null}
+                {buttonAction === "set_value" ? (
+                  <input
+                    className="input"
+                    style={{ maxWidth: 140 }}
+                    aria-label="Button value"
+                    value={buttonValue}
+                    onChange={(event) => setButtonValue(event.target.value)}
+                  />
+                ) : null}
+              </div>
+              <input
+                className="input"
+                style={{ maxWidth: 220 }}
+                placeholder="Button label (optional)"
+                aria-label="Button label (optional)"
+                value={buttonLabel}
+                onChange={(event) => setButtonLabel(event.target.value)}
+              />
             </div>
           ) : null}
           {type === "relation" ? (

@@ -66,6 +66,7 @@ const COLLAB_EDITABLE_TYPES = new Set([
   "heading_1",
   "heading_2",
   "heading_3",
+  "heading_4",
   "quote",
   "callout",
   "to_do",
@@ -609,7 +610,9 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
                   ? "block-heading-2"
                   : block.type === "heading_3"
                     ? "block-heading-3"
-                    : "";
+                    : block.type === "heading_4"
+                      ? "block-heading-4"
+                      : "";
             const extraClass =
               block.type === "quote"
                 ? "block-quote"

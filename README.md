@@ -76,6 +76,9 @@ The `pnpm db:seed` command prints the generated user and password in the termina
 
 - Create pages, subpages and inline databases for notes, documentation, tables with formulas, study and planning.
 - Reorder blocks with drag and drop, create side-by-side column layouts, switchable tabs and synced block copies, configure interactive buttons, and mention workspace members in comments.
+- Select text to open a formatting toolbar with block types, text colors, bold, italic, underline, strikethrough, code, links, comments and AI skills (Improve writing, Proofread, Explain, Reformat) plus an inline **Edit with AI** prompt.
+- Use the slash menu with icons for every block type: headings 1 to 4, lists, to-do, toggle, callout, quote, divider, code, equation, columns, tabs, synced blocks, simple tables, PDF, image, video, audio, file, embed, bookmark, link preview, subpage, database, all 10 database views, table of contents, breadcrumb, buttons and AI.
+- Build interactive dashboards with database row buttons (increment, decrement, reset, set value, toggle checkbox), progress-bar formula properties and page buttons that add records to a database.
 - Save database records as reusable record templates, manage or delete templates from the database toolbar, and pick them when creating new records.
 - Reorder database properties by drag and drop or up/down controls, with the new order saved to views.
 - Customize database views with saved filters, sorts, hidden properties, column calculations and rename or delete views.
