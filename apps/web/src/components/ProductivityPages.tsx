@@ -486,10 +486,9 @@ export function InboxPage(props: { workspaceId: string }) {
           </div>
           <h2 style={{ fontSize: "var(--text-lg)", margin: "20px 0 8px" }}>Reminders</h2>
           <div className="panel" style={{ marginBottom: 10 }}>
-            <div className="row">
+            <div className="reminder-form">
               <input
-                className="input"
-                style={{ flex: 1 }}
+                className="input reminder-title"
                 placeholder="Reminder title"
                 aria-label="Reminder title"
                 value={title}
@@ -497,7 +496,6 @@ export function InboxPage(props: { workspaceId: string }) {
               />
               <input
                 className="input"
-                style={{ width: 210 }}
                 type="datetime-local"
                 aria-label="Reminder date and time"
                 value={remindAt}
@@ -505,7 +503,6 @@ export function InboxPage(props: { workspaceId: string }) {
               />
               <select
                 className="select"
-                style={{ width: "auto" }}
                 aria-label="Recurrence"
                 value={recurrence}
                 onChange={(event) => setRecurrence(event.target.value)}

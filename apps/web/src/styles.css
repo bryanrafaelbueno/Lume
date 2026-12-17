@@ -1050,6 +1050,32 @@ p {
   flex-wrap: wrap;
 }
 
+.reminder-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content max-content;
+  align-items: center;
+  gap: var(--space-2);
+}
+.reminder-form .input,
+.reminder-form .select {
+  width: 100%;
+  min-width: 0;
+}
+.reminder-form .reminder-title {
+  grid-column: 1 / -1;
+}
+.reminder-form .select {
+  width: auto;
+}
+@media (max-width: 620px) {
+  .reminder-form {
+    grid-template-columns: 1fr;
+  }
+  .reminder-form .select {
+    width: 100%;
+  }
+}
+
 .list-reset {
   list-style: none;
   margin: 0;

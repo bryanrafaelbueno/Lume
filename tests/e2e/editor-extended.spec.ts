@@ -164,6 +164,8 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
 
       await page.locator(".sidebar-link", { hasText: "Inbox" }).click();
       await expect(page.getByRole("heading", { name: "Inbox and activity" })).toBeVisible();
+      const reminderTitleBox = await page.getByLabel("Reminder title").boundingBox();
+      expect(reminderTitleBox?.width ?? 0).toBeGreaterThan(220);
       const activitySection = page.locator("section").filter({ has: page.getByRole("heading", { name: "Activity" }) });
       await expect(activitySection.getByText(/created the page/).first()).toBeVisible();
       await expect(activitySection.getByText(/Activity Project/).first()).toBeVisible();
