@@ -24,6 +24,7 @@ import { Link, navigate } from "../navigation";
 import type { Block, DatabaseBundle, PageSummary, PropertyDef, RecordRow, RichTextSpan } from "../types";
 import { Icon, type IconName, PageIcon, REACTION_EMOJIS, ReactionIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
+import { PageAiDrawer } from "./PageAiDrawer";
 import {
   Avatar,
   ConfirmDialog,
@@ -531,6 +532,7 @@ export function EditorPage(props: {
   } | null>(null);
   const [blockMenu, setBlockMenu] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [pageAiOpen, setPageAiOpen] = useState(false);
   const [panel, setPanel] = useState<"comments" | "history" | "share" | "ai" | "backlinks" | null>(null);
   const [aiContext, setAiContext] = useState<{
     blockId: string | null;
@@ -1074,6 +1076,18 @@ export function EditorPage(props: {
       window.setTimeout(() => selectionAiInputRef.current?.focus(), 0);
     }
   }, [selectionMenu, selectionMode]);
+
+  useEffect(() => {
+    if (!slash) return;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest(".slash-menu")) return;
+      setSlash(null);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [slash]);
 
   useEffect(() => {
     if (!blockMenu) return;
@@ -2515,7 +2529,7 @@ export function EditorPage(props: {
                 role="menuitem"
                 onClick={() => {
                   setMoreOpen(false);
-                  openInlineAiForBlock();
+                  setPageAiOpen(true);
                 }}
               >
                 <Icon name="sparkles" size={14} /> Edit with AI
@@ -2819,6 +2833,19 @@ export function EditorPage(props: {
             setPanel(null);
           }}
           onClose={() => setPanel(null)}
+        />
+      ) : null}
+      {pageAiOpen ? (
+        <PageAiDrawer
+          pageId={props.pageId}
+          workspaceId={props.workspaceId}
+          pageTitle={title}
+          canEdit={canEdit && !locked}
+          onClose={() => setPageAiOpen(false)}
+          onApplied={async () => {
+            await refreshBlocks();
+            props.onPagesChanged();
+          }}
         />
       ) : null}
       {selectionMenu ? (
@@ -3486,10 +3513,15 @@ function MediaBlock(props: {
   const [urlError, setUrlError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [editing, setEditing] = useState(() => Boolean(props.editable && !url && !fileId));
 
   useEffect(() => {
     setUrlDraft(url);
   }, [url]);
+
+  useEffect(() => {
+    if (url || fileId) setEditing(false);
+  }, [url, fileId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -3519,7 +3551,10 @@ function MediaBlock(props: {
       return;
     }
     setUrlError(null);
-    if (trimmed === url && !(trimmed && fileId)) return;
+    if (trimmed === url && !(trimmed && fileId)) {
+      if (trimmed) setEditing(false);
+      return;
+    }
     props.onUpdate({
       content: {
         url: trimmed || null,
@@ -3527,103 +3562,153 @@ function MediaBlock(props: {
         ...(trimmed === url ? {} : { caption: props.block.content.caption ?? "" }),
       },
     });
+    if (trimmed) setEditing(false);
   }
 
   const isImage = props.block.type === "image";
-  return (
-    <div className="block-media">
-      <div className="row" style={{ marginBottom: 6, flexWrap: "wrap" }}>
-        <input
-          className="input input-sm"
-          style={{ flex: 1, minWidth: 200 }}
-          aria-label="Media URL"
-          placeholder="Paste a link (https://…)"
-          value={urlDraft}
-          disabled={!props.editable || uploading}
-          onChange={(event) => {
-            setUrlDraft(event.target.value);
-            if (urlError) setUrlError(null);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              applyUrl();
-            }
-          }}
-        />
-        {props.editable ? (
-          <button type="button" className="btn btn-sm" disabled={uploading} onClick={applyUrl}>
-            {isImage ? "Add image" : "Add link"}
-          </button>
+  const hasMedia = Boolean(resolvedUrl || fileId);
+  const showEditor = props.editable && (editing || !hasMedia);
+  const cleanPreview =
+    hasMedia && !showEditor ? (
+      <div className="block-media-clean-wrap">
+        {isImage ? (
+          loadError ? (
+            <p className="small" style={{ margin: 0 }}>
+              Could not load this image. Use Change to try another link or upload the file.
+            </p>
+          ) : (
+            <img
+              className="block-media-clean"
+              src={resolvedUrl}
+              alt={String(props.block.content.caption || "Image")}
+              loading="lazy"
+              onError={() => setLoadError(true)}
+            />
+          )
+        ) : null}
+        {props.block.type === "video" && resolvedUrl ? (
+          <video
+            className="block-media-clean"
+            controls
+            src={resolvedUrl}
+            onError={() => notify("Could not load this video.", "error")}
+          />
+        ) : null}
+        {props.block.type === "audio" && resolvedUrl ? (
+          <audio controls src={resolvedUrl} onError={() => notify("Could not load this audio.", "error")} />
+        ) : null}
+        {["file", "pdf"].includes(props.block.type) ? (
+          <a className="block-media-file-link" href={resolvedUrl} target="_blank" rel="noopener noreferrer">
+            <Icon name="paperclip" size={15} /> {String(props.block.content.caption || "Open file")}
+          </a>
         ) : null}
         {props.editable ? (
-          <label
-            className="btn btn-sm"
-            style={{ cursor: uploading ? "default" : "pointer", opacity: uploading ? 0.6 : 1 }}
+          <button
+            type="button"
+            className="block-media-change"
+            aria-label={`Change ${isImage ? "image" : "media"}`}
+            onClick={() => setEditing(true)}
           >
-            <Icon name="upload" size={14} /> {uploading ? "Uploading…" : "Upload file"}
+            Change
+          </button>
+        ) : null}
+      </div>
+    ) : null;
+
+  return (
+    <div className={hasMedia && !showEditor ? "block-media-host" : "block-media"}>
+      {showEditor ? (
+        <>
+          <div className="row" style={{ marginBottom: 6, flexWrap: "wrap" }}>
             <input
-              type="file"
-              className="sr-only"
-              aria-label={isImage ? "Upload image" : "Upload file"}
-              disabled={uploading}
-              onChange={async (event) => {
-                const input = event.currentTarget;
-                const file = input.files?.[0];
-                if (!file) return;
-                setUploading(true);
-                setUrlError(null);
-                try {
-                  await props.onUpload(file);
-                } catch {
-                  // The upload helper already shows the error toast.
-                } finally {
-                  setUploading(false);
-                  input.value = "";
+              className="input input-sm"
+              style={{ flex: 1, minWidth: 200 }}
+              aria-label="Media URL"
+              placeholder="Paste a link (https://…)"
+              value={urlDraft}
+              disabled={!props.editable || uploading}
+              onChange={(event) => {
+                setUrlDraft(event.target.value);
+                if (urlError) setUrlError(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  applyUrl();
                 }
               }}
             />
-          </label>
-        ) : null}
-      </div>
-      {urlError ? (
-        <p className="small" role="alert" style={{ color: "var(--color-danger-fg)", marginBottom: 6 }}>
-          {urlError}
-        </p>
-      ) : null}
-      {isImage && resolvedUrl ? (
-        loadError ? (
-          <p className="small" style={{ margin: 0 }}>
-            Could not load this image. Check the link or upload the file instead.
-          </p>
-        ) : (
-          <img
-            src={resolvedUrl}
-            alt={String(props.block.content.caption || "Image")}
-            loading="lazy"
-            onError={() => setLoadError(true)}
-          />
-        )
-      ) : null}
-      {isImage && !resolvedUrl && props.editable ? (
-        <p className="small" style={{ margin: 0 }}>
-          Paste an image link or upload a file to place it on the page.
-        </p>
-      ) : null}
-      {props.block.type === "video" && resolvedUrl ? (
-        <video controls src={resolvedUrl} onError={() => notify("Could not load this video.", "error")} />
-      ) : null}
-      {props.block.type === "audio" && resolvedUrl ? (
-        <audio controls src={resolvedUrl} onError={() => notify("Could not load this audio.", "error")} />
-      ) : null}
-      {["file", "pdf"].includes(props.block.type) ? (
-        resolvedUrl ? (
-          <a href={resolvedUrl} target="_blank" rel="noopener noreferrer">
-            <Icon name="paperclip" size={14} /> {String(props.block.content.caption || "Open file")}
-          </a>
-        ) : (
-          <span className="small">No file yet. Paste a link or upload a file.</span>
-        )
+            {props.editable ? (
+              <button type="button" className="btn btn-sm" disabled={uploading} onClick={applyUrl}>
+                {isImage ? "Add image" : "Add link"}
+              </button>
+            ) : null}
+            {props.editable ? (
+              <label
+                className="btn btn-sm"
+                style={{ cursor: uploading ? "default" : "pointer", opacity: uploading ? 0.6 : 1 }}
+              >
+                <Icon name="upload" size={14} /> {uploading ? "Uploading…" : "Upload file"}
+                <input
+                  type="file"
+                  className="sr-only"
+                  aria-label={isImage ? "Upload image" : "Upload file"}
+                  disabled={uploading}
+                  onChange={async (event) => {
+                    const input = event.currentTarget;
+                    const file = input.files?.[0];
+                    if (!file) return;
+                    setUploading(true);
+                    setUrlError(null);
+                    try {
+                      await props.onUpload(file);
+                      setEditing(false);
+                    } catch {
+                      // The upload helper already shows the error toast.
+                    } finally {
+                      setUploading(false);
+                      input.value = "";
+                    }
+                  }}
+                />
+              </label>
+            ) : null}
+            {hasMedia && props.editable ? (
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditing(false)}>
+                Cancel
+              </button>
+            ) : null}
+          </div>
+          {urlError ? (
+            <p className="small" role="alert" style={{ color: "var(--color-danger-fg)", marginBottom: 6 }}>
+              {urlError}
+            </p>
+          ) : null}
+          {isImage && resolvedUrl ? (
+            loadError ? (
+              <p className="small" style={{ margin: 0 }}>
+                Could not load this image. Check the link or upload the file instead.
+              </p>
+            ) : (
+              <img
+                src={resolvedUrl}
+                alt={String(props.block.content.caption || "Image")}
+                loading="lazy"
+                onError={() => setLoadError(true)}
+              />
+            )
+          ) : null}
+          {isImage && !resolvedUrl && props.editable ? (
+            <p className="small" style={{ margin: 0 }}>
+              Paste an image link or upload a file to place it on the page.
+            </p>
+          ) : null}
+        </>
+      ) : (
+        cleanPreview
+      )}
+      {!showEditor && !hasMedia ? (
+        <span className="small">{["file", "pdf"].includes(props.block.type) ? "No file yet." : "No media yet."}</span>
       ) : null}
     </div>
   );

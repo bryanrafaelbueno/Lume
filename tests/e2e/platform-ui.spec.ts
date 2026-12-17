@@ -54,6 +54,48 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
     await expect(page.getByRole("heading", { name: "Lume", exact: true })).toBeVisible();
   });
 
+  test("workspace icon uploads update the sidebar immediately", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as {
+      workspaces: Array<{ id: string; icon: string }>;
+    };
+    const workspace = ws.workspaces[0]!;
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    );
+    try {
+      await page.goto("/app/settings");
+      await page.locator(".settings-nav").getByRole("button", { name: "Workspace", exact: true }).click();
+      await page.getByRole("button", { name: "Change workspace icon" }).click();
+      const dialog = page.getByRole("dialog", { name: "Choose workspace icon" });
+      await expect(dialog).toBeVisible();
+      await dialog
+        .getByLabel("Upload custom icon")
+        .setInputFiles({ name: "workspace.png", mimeType: "image/png", buffer: png });
+      await expect(dialog.locator(".icon-picker-preview .page-custom-icon")).toBeVisible();
+      await dialog.getByRole("button", { name: "Use icon" }).click();
+      await expect(dialog).toBeHidden();
+      const sidebarIcon = page.locator(".workspace-switcher .page-custom-icon");
+      await expect(sidebarIcon).toBeVisible();
+      await expect.poll(() => sidebarIcon.getAttribute("src")).toContain("/api/icons/file/");
+      await expect
+        .poll(() => sidebarIcon.evaluate((element: HTMLImageElement) => element.naturalWidth))
+        .toBeGreaterThan(0);
+      await page.reload();
+      const persisted = page.locator(".workspace-switcher .page-custom-icon");
+      await expect(persisted).toBeVisible();
+      await expect
+        .poll(() => persisted.evaluate((element: HTMLImageElement) => element.naturalWidth))
+        .toBeGreaterThan(0);
+    } finally {
+      await page.request.patch(`/api/workspaces/${workspace.id}`, {
+        headers: { "x-csrf-token": session.csrfToken },
+        data: { icon: workspace.icon },
+      });
+    }
+  });
+
   test("admin: all enterprise sections and test IdP", async ({ page }) => {
     await openDemoApp(page);
     await page.goto("/app/admin");

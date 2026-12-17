@@ -1,4 +1,10 @@
-import { canPerform, generateFractionalIndex, type RichTextSpan, rebalancePositions } from "@lume/core";
+import {
+  canPerform,
+  generateFractionalIndex,
+  markdownToBlocks,
+  type RichTextSpan,
+  rebalancePositions,
+} from "@lume/core";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../context";
@@ -1335,6 +1341,76 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
   // -------------------------------------------------------------------------
   // Blocks (FUN-016..FUN-031)
   // -------------------------------------------------------------------------
+  app.post("/api/pages/:pageId/ai/apply", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const access = await requireEditUnlocked(db, request, pageId);
+    const input = z
+      .object({
+        markdown: z.string().min(1).max(100_000),
+        mode: z.enum(["replace", "append"]).default("replace"),
+      })
+      .parse(request.body);
+    const parsed = markdownToBlocks(input.markdown) as Array<{
+      type: string;
+      content?: Record<string, unknown>;
+      richText?: RichTextSpan[];
+    }>;
+    if (parsed.length === 0) throw errors.validation("Markdown did not contain any blocks");
+    for (const item of parsed) {
+      validateBlockPayload({
+        type: item.type,
+        content: item.content ?? {},
+        richText: item.richText ?? [],
+      });
+    }
+    const existing = await db.query<{ position: string }>(
+      "SELECT position FROM blocks WHERE page_id = $1 AND archived = false ORDER BY position",
+      [pageId],
+    );
+    let previousPosition = input.mode === "append" ? (existing.rows[existing.rows.length - 1]?.position ?? null) : null;
+    const created: BlockRow[] = [];
+    await db.transaction(async (tx) => {
+      if (input.mode === "replace") {
+        await tx.query(
+          "UPDATE blocks SET archived = true, updated_at = now() WHERE page_id = $1 AND archived = false",
+          [pageId],
+        );
+      }
+      for (const item of parsed) {
+        const position = generateFractionalIndex(previousPosition, null);
+        previousPosition = position;
+        const inserted = await tx.query<BlockRow>(
+          `INSERT INTO blocks (id, workspace_id, page_id, parent_id, type, content, rich_text, position, created_by)
+           VALUES ($1, $2, $3, NULL, $4, $5::jsonb, $6::jsonb, $7, $8) RETURNING *`,
+          [
+            newId("blk"),
+            access.workspace.id,
+            pageId,
+            item.type,
+            JSON.stringify(item.content ?? {}),
+            JSON.stringify(item.richText ?? []),
+            position,
+            access.userId,
+          ],
+        );
+        created.push(inserted.rows[0]!);
+      }
+    });
+    await maybeSnapshotPage(db, access.page, access.userId);
+    await rebuildPageDerivedData(db, access.page);
+    await db.query("UPDATE pages SET updated_at = now(), updated_by = $2 WHERE id = $1", [pageId, access.userId]);
+    realtime.broadcastPage(pageId, { type: "blocks.invalidated", pageId, actorId: access.userId });
+    await recordAudit(db, {
+      workspaceId: access.workspace.id,
+      actorId: access.userId,
+      action: "page.ai_markdown_applied",
+      resourceType: "page",
+      resourceId: pageId,
+      metadata: { mode: input.mode, blocks: created.length },
+    });
+    return { ok: true, mode: input.mode, blocks: created.length };
+  });
+
   app.post("/api/pages/:pageId/blocks", async (request, reply) => {
     const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
     const access = await requireEditUnlocked(db, request, pageId);

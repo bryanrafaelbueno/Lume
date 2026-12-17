@@ -31,7 +31,7 @@ pnpm check:icons     # forbids character/emoji icons; everything uses our own SV
 pnpm check:text      # forbids em-dash/en-dash in project text
 pnpm typecheck       # strict TypeScript across the whole monorepo
 pnpm test            # 122 Vitest tests (core + integration/API/security/Yjs/mail)
-pnpm test:e2e        # 44 Playwright + axe + visual tests
+pnpm test:e2e        # 45 Playwright + axe + visual tests
 pnpm build           # web/PWA + server + SDK + CLI (+ legacy client builds)
 pnpm exec tsx scripts/validate-openapi.ts
 pnpm exec tsx scripts/check-contrast.ts

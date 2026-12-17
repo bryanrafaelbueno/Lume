@@ -163,5 +163,48 @@ describe("Dashboard databases - row buttons, progress formulas and add-record bu
       headers: { cookie: session.cookie },
     });
     expect(JSON.stringify(list.json())).toContain("Log entry");
+
+    const replaced = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/ai/apply`,
+      headers,
+      payload: { markdown: "# Plan\n\n- One\n- Two", mode: "replace" },
+    });
+    expect(replaced.statusCode, replaced.body).toBe(200);
+    expect(replaced.json()).toMatchObject({ ok: true, mode: "replace", blocks: 3 });
+    const pageAfterReplace = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageId}`,
+      headers: { cookie: session.cookie },
+    });
+    expect(pageAfterReplace.statusCode, pageAfterReplace.body).toBe(200);
+    const blocksAfterReplace = (pageAfterReplace.json() as { blocks: Array<{ type: string }> }).blocks;
+    expect(blocksAfterReplace.map((block) => block.type)).toEqual([
+      "heading_1",
+      "bulleted_list_item",
+      "bulleted_list_item",
+    ]);
+    expect(JSON.stringify(blocksAfterReplace)).toContain("Plan");
+    const appended = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/ai/apply`,
+      headers,
+      payload: { markdown: "## Extra\n\n1. First", mode: "append" },
+    });
+    expect(appended.statusCode, appended.body).toBe(200);
+    expect(appended.json()).toMatchObject({ ok: true, mode: "append", blocks: 2 });
+    const pageAfterAppend = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageId}`,
+      headers: { cookie: session.cookie },
+    });
+    const blocksAfterAppend = (pageAfterAppend.json() as { blocks: Array<{ type: string }> }).blocks;
+    expect(blocksAfterAppend.map((block) => block.type)).toEqual([
+      "heading_1",
+      "bulleted_list_item",
+      "bulleted_list_item",
+      "heading_2",
+      "numbered_list_item",
+    ]);
   });
 });

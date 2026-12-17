@@ -317,7 +317,20 @@ function WorkspaceTab(props: {
   const [importStatus, setImportStatus] = useState<string | null>(null);
   useEffect(() => {
     setSettings(props.workspace.settings ?? {});
+    setIcon(props.workspace.icon);
+    setName(props.workspace.name);
   }, [props.workspace]);
+  async function applyWorkspaceIcon(value: string) {
+    setIcon(value);
+    try {
+      const result = await api.patch<{ workspace: Workspace }>(`/api/workspaces/${props.workspaceId}`, { icon: value });
+      props.onWorkspaceUpdate(result.workspace);
+      notify("Workspace icon updated.");
+    } catch (caught) {
+      setIcon(props.workspace.icon);
+      notify(errorMessage(caught), "error");
+    }
+  }
   const flags: Array<[string, string]> = [
     ["disableGuests", "Disable guests"],
     ["disablePublicLinks", "Disable public links, Sites, and forms"],
@@ -375,7 +388,7 @@ function WorkspaceTab(props: {
               title="Choose workspace icon"
               workspaceId={props.workspaceId}
               value={icon}
-              onSelect={(value) => setIcon(value)}
+              onSelect={(value) => applyWorkspaceIcon(value)}
               onClose={() => setIconPickerOpen(false)}
             />
           ) : null}
