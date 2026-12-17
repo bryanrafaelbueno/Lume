@@ -29,8 +29,8 @@
 
 ## Tests and evidence
 
-- `pnpm test`: 117/117 in 16 files (core 71 + API 11 + platform 11 + security 6 + collab 3 + realtime 1 + schema 2 + search-files 2 + yjs 1 + ai-config 2 + platform-hardening 1).
-- `pnpm test:e2e`: 29/29 in 10 Playwright files (`tests/e2e/`) with headless Chromium, axe-core WCAG 2.2 AA, Lume visual baseline, 10 database views, settings/admin/developers and responsive 390/480/768/1024/1280/1536; evidence in `evidence/onda-5/e2e/playwright-results.json` (HTML artifacts in `evidence/onda-5/e2e/html/`).
+- `pnpm test`: 118/118 in 16 files (core 71 + API 11 + platform 11 + security 6 + collab 3 + realtime 1 + schema 2 + search-files 2 + yjs 1 + ai-config 2 + platform-hardening 1).
+- `pnpm test:e2e`: 30/30 in 10 Playwright files (`tests/e2e/`) with headless Chromium, axe-core WCAG 2.2 AA, Lume visual baseline, 10 database views, settings/admin/developers and responsive 390/480/768/1024/1280/1536; evidence in `evidence/onda-5/e2e/playwright-results.json` (HTML artifacts in `evidence/onda-5/e2e/html/`).
 - Clean app screenshots in `docs/screenshots/` (gallery `index.html`; script `scripts/capture-screenshots.mjs`).
 - Vitest/PostgreSQL/RLS/k6/DR evidence in `evidence/onda-5/v1.0.0-candidate/` (`vitest-results.json`, `postgres-rls.json`, `postgres-e2e.log`, `k6-local*`, `dr-drill.log`).
 - Explicit VFY-TC coverage: 156/156 (70/70 P0); 57 partial; 3 not verified. See `docs/traceability.md` and `docs/CONFORMANCE_REPORT.md` for the honest map.
@@ -41,7 +41,7 @@
 - At the user's request, the web UI was brought closer to the provided reference (dark workspace): neutral dark theme (#191919/#202020), sidebar with the search prompt "Search or press Ctrl+K", compact sections ("Private", "Productivity", "Administration"), topbar with page breadcrumb + "Private" badge, editor in a narrow central column (760px) with a large icon, 40px title, discreet actions (Favorite/Comments/Share/⋯), table-of-contents rail on the right, floating help button and account footer. The app reopens the last visited page for the workspace and offers a visibility selector (Private/Workspace/Public).
 - Lume's own identity is preserved (name, brand, own tokens, MIT license); no proprietary asset, logo or text from Notion was copied, only layout/interaction patterns.
 - Dark theme is now the default when there is no saved preference; light and high contrast themes remain available and tested.
-- Playwright/axe/visual baseline suite re-run and updated (29/29), including a fix to the table-of-contents rail touch target (axe target-size).
+- Playwright/axe/visual baseline suite re-run and updated (30/30), including a fix to the table-of-contents rail touch target (axe target-size).
 
 ## Design - SVG icons, premium dark theme and Yjs plan (2026-12-17)
 

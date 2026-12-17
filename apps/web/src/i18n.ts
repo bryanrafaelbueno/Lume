@@ -11,7 +11,7 @@ const ENGLISH_MESSAGES: Record<string, string> = {
   "visibility.workspace": "Workspace",
   "visibility.workspaceHint": "Everyone in the workspace",
   "visibility.public": "Public",
-  "visibility.publicHint": "Anyone with the link",
+  "visibility.publicHint": "Anyone with the link can edit live",
   "nav.inbox": "Inbox",
   "nav.calendar": "Calendar",
   "nav.templates": "Templates",

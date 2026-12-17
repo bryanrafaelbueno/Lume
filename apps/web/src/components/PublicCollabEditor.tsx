@@ -1,0 +1,587 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
+import * as Y from "yjs";
+import { Link } from "../navigation";
+import type { Block, RichTextSpan } from "../types";
+import { Icon, LumeLogo, PageIcon } from "./Icon";
+import { Avatar } from "./ui";
+
+export interface PublicPageData {
+  page: {
+    id: string;
+    title: string;
+    icon: string | null;
+    cover: string | null;
+    updatedAt: string;
+    publicSlug: string;
+    publicLevel: string;
+    canEdit: boolean;
+  };
+  blocks: Block[];
+  children: Array<{ id: string; title: string; icon: string | null; slug: string | null }>;
+  workspaceName: string;
+}
+
+function PublicRichText(props: { spans: RichTextSpan[] }) {
+  return (
+    <>
+      {(props.spans ?? []).map((span, index) => {
+        const className = [
+          span.annotations?.bold ? "rt-bold" : "",
+          span.annotations?.italic ? "rt-italic" : "",
+          span.annotations?.underline ? "rt-underline" : "",
+          span.annotations?.strikethrough ? "rt-strike" : "",
+          span.annotations?.code ? "rt-code" : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
+        const content = className ? <span className={className}>{span.text}</span> : span.text;
+        return span.link?.url ? (
+          <a key={index} href={span.link.url} target="_blank" rel="noopener noreferrer">
+            {content}
+          </a>
+        ) : (
+          <span key={index}>{content}</span>
+        );
+      })}
+    </>
+  );
+}
+
+function flattenPublicBlocks(blocks: Block[], depth = 0): Array<{ block: Block; depth: number }> {
+  const result: Array<{ block: Block; depth: number }> = [];
+  for (const block of blocks) {
+    result.push({ block, depth });
+    if (block.children && block.children.length > 0) result.push(...flattenPublicBlocks(block.children, depth + 1));
+  }
+  return result;
+}
+
+function publicBlockText(block: Block): string {
+  return (block.richText ?? []).map((span) => span.text).join("");
+}
+
+const COLLAB_EDITABLE_TYPES = new Set([
+  "paragraph",
+  "heading_1",
+  "heading_2",
+  "heading_3",
+  "quote",
+  "callout",
+  "to_do",
+  "bulleted_list_item",
+  "numbered_list_item",
+  "code",
+  "toggle",
+]);
+
+const GUEST_COLORS = ["#38bdf8", "#f472b6", "#4ade80", "#fbbf24", "#a78bfa", "#fb7185"];
+
+function guestColor(id: string): string {
+  let hash = 0;
+  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return GUEST_COLORS[hash % GUEST_COLORS.length]!;
+}
+
+export function PublicCollabEditor(props: { slug: string; initial: PublicPageData }) {
+  const { slug, initial } = props;
+  const flatBlocks = useMemo(() => flattenPublicBlocks(initial.blocks), [initial.blocks]);
+  const identity = useMemo(() => {
+    try {
+      let id = window.sessionStorage.getItem("lume_guest_id") ?? "";
+      if (!/^[A-Za-z0-9_-]{6,80}$/.test(id)) {
+        const random =
+          typeof crypto !== "undefined" && "randomUUID" in crypto
+            ? crypto.randomUUID().replace(/-/g, "").slice(0, 12)
+            : Math.random().toString(36).slice(2, 12);
+        id = `guest_${random}`;
+        window.sessionStorage.setItem("lume_guest_id", id);
+      }
+      let name = window.sessionStorage.getItem("lume_guest_name") ?? "";
+      if (!name) {
+        name = `Guest ${id.slice(-4).toUpperCase()}`;
+        window.sessionStorage.setItem("lume_guest_name", name);
+      }
+      return { id, name, userId: `public_${id}`, color: guestColor(id) };
+    } catch {
+      const id = `guest_${Date.now().toString(36).slice(-8)}`;
+      return { id, name: `Guest ${id.slice(-4).toUpperCase()}`, userId: `public_${id}`, color: guestColor(id) };
+    }
+  }, []);
+  const [presence, setPresence] = useState<
+    Array<{ userId: string; name: string; color: string; cursor?: { blockId?: string } }>
+  >([]);
+  const [selfUserId, setSelfUserId] = useState(identity.userId);
+  const [connection, setConnection] = useState<"connecting" | "online" | "offline" | "forbidden">("connecting");
+  const [saveState, setSaveState] = useState<"saved" | "saving" | "error">("saved");
+  const [linkCopied, setLinkCopied] = useState(false);
+  const ydocRef = useRef<Y.Doc | null>(null);
+  const awarenessRef = useRef<Awareness | null>(null);
+  const socketRef = useRef<WebSocket | null>(null);
+  const editableRefs = useRef(new Map<string, HTMLElement>());
+  const textsRef = useRef(new Map<string, string>());
+  const savedTextsRef = useRef(new Map<string, string>());
+  const saveTimersRef = useRef(new Map<string, number>());
+  if (textsRef.current.size === 0) {
+    for (const { block } of flatBlocks) {
+      const text = publicBlockText(block);
+      textsRef.current.set(block.id, text);
+      savedTextsRef.current.set(block.id, text);
+    }
+  }
+
+  const toBase64 = (bytes: Uint8Array) => {
+    let binary = "";
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return window.btoa(binary);
+  };
+  const fromBase64 = (value: string) => {
+    const binary = window.atob(value);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    return bytes;
+  };
+
+  function syncLocalText(blockId: string, nextText: string) {
+    const doc = ydocRef.current;
+    if (!doc) return;
+    const ytext = doc.getText(`block:${blockId}`);
+    const previous = ytext.toString();
+    if (previous === nextText) return;
+    let start = 0;
+    while (start < previous.length && start < nextText.length && previous[start] === nextText[start]) start += 1;
+    let oldEnd = previous.length;
+    let newEnd = nextText.length;
+    while (oldEnd > start && newEnd > start && previous[oldEnd - 1] === nextText[newEnd - 1]) {
+      oldEnd -= 1;
+      newEnd -= 1;
+    }
+    doc.transact(() => {
+      if (oldEnd > start) ytext.delete(start, oldEnd - start);
+      if (newEnd > start) ytext.insert(start, nextText.slice(start, newEnd));
+    });
+  }
+
+  const applySharedTexts = useCallback(
+    (doc: Y.Doc) => {
+      for (const { block } of flatBlocks) {
+        const element = editableRefs.current.get(block.id);
+        const ytext = doc.getText(`block:${block.id}`);
+        const shared = ytext.toString();
+        const local = textsRef.current.get(block.id) ?? "";
+        if (!element) {
+          if (shared && shared !== local) textsRef.current.set(block.id, shared);
+          continue;
+        }
+        if (document.activeElement === element) {
+          if (shared && shared !== local) textsRef.current.set(block.id, shared);
+          continue;
+        }
+        if (shared && shared !== local) {
+          textsRef.current.set(block.id, shared);
+          element.innerText = shared;
+        }
+      }
+    },
+    [flatBlocks],
+  );
+
+  // Fill editable elements with the initial block text once mounted.
+  useEffect(() => {
+    for (const { block } of flatBlocks) {
+      const element = editableRefs.current.get(block.id);
+      if (element && !element.innerText) element.innerText = textsRef.current.get(block.id) ?? "";
+    }
+  }, [flatBlocks]);
+
+  // Yjs document, awareness and public WebSocket room (same room as workspace editors).
+  useEffect(() => {
+    const doc = new Y.Doc();
+    const awareness = new Awareness(doc);
+    ydocRef.current = doc;
+    awarenessRef.current = awareness;
+    awareness.setLocalStateField("user", { id: identity.userId, name: identity.name, color: identity.color });
+    let closed = false;
+    let reconnectTimer: number | null = null;
+
+    const onDocUpdate = (update: Uint8Array, origin: unknown) => {
+      if (origin === "remote") return;
+      const socket = socketRef.current;
+      if (socket && socket.readyState === 1) {
+        socket.send(JSON.stringify({ type: "yjs.update", update: toBase64(update) }));
+      }
+    };
+    const onAwarenessUpdate = (changes: { added: number[]; updated: number[]; removed: number[] }, origin: unknown) => {
+      if (origin === "remote") return;
+      const socket = socketRef.current;
+      if (!socket || socket.readyState !== 1) return;
+      const changed = [...changes.added, ...changes.updated, ...changes.removed];
+      if (changed.length === 0) return;
+      socket.send(
+        JSON.stringify({ type: "yjs.awareness", update: toBase64(encodeAwarenessUpdate(awareness, changed)) }),
+      );
+    };
+    doc.on("update", onDocUpdate);
+    awareness.on("update", onAwarenessUpdate);
+
+    const connect = () => {
+      if (closed) return;
+      const protocol = window.location.protocol === "https:" ? "wss" : "ws";
+      const params = new URLSearchParams({
+        pageId: initial.page.id,
+        slug,
+        guestId: identity.id,
+        guestName: identity.name,
+      });
+      const socket = new WebSocket(`${protocol}://${window.location.host}/ws?${params.toString()}`);
+      socketRef.current = socket;
+      socket.onopen = () => {
+        setConnection("online");
+        socket.send(JSON.stringify({ type: "yjs.sync", stateVector: toBase64(Y.encodeStateVector(doc)) }));
+      };
+      socket.onmessage = (event) => {
+        try {
+          const message = JSON.parse(String(event.data)) as {
+            type?: string;
+            userId?: string;
+            presence?: typeof presence;
+            update?: string;
+            error?: string;
+          };
+          if ((message.type === "yjs.sync" || message.type === "yjs.update") && message.update) {
+            Y.applyUpdate(doc, fromBase64(message.update), "remote");
+            if (message.type === "yjs.sync") {
+              // Reconcile any local edits made while offline.
+              socket.send(JSON.stringify({ type: "yjs.update", update: toBase64(Y.encodeStateAsUpdate(doc)) }));
+            }
+            applySharedTexts(doc);
+            return;
+          }
+          if (message.type === "yjs.awareness" && message.update) {
+            applyAwarenessUpdate(awareness, fromBase64(message.update), "remote");
+            return;
+          }
+          if (message.type === "yjs.error" && message.error === "update_rejected") {
+            setConnection("forbidden");
+            return;
+          }
+          if (message.type === "hello") {
+            if (message.userId) setSelfUserId(message.userId);
+            setPresence(message.presence ?? []);
+          } else if (message.type === "presence.update") {
+            setPresence(message.presence ?? []);
+          }
+        } catch {
+          // ignore malformed frames
+        }
+      };
+      socket.onclose = (event) => {
+        if (closed) return;
+        if (event.code === 4003 || event.code === 4001) {
+          setConnection("forbidden");
+          return;
+        }
+        setConnection("offline");
+        reconnectTimer = window.setTimeout(connect, 2500);
+      };
+      socket.onerror = () => socket.close();
+    };
+    connect();
+
+    return () => {
+      closed = true;
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      socketRef.current?.close();
+      for (const timer of saveTimersRef.current.values()) window.clearTimeout(timer);
+      saveTimersRef.current.clear();
+      awareness.off("update", onAwarenessUpdate);
+      doc.off("update", onDocUpdate);
+      awareness.destroy();
+      doc.destroy();
+      ydocRef.current = null;
+      awarenessRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initial.page.id, slug, identity.id, identity.name, identity.userId, identity.color, applySharedTexts]);
+
+  async function persistBlockText(blockId: string, text: string) {
+    if (savedTextsRef.current.get(blockId) === text) return;
+    setSaveState("saving");
+    try {
+      const response = await fetch(
+        `/api/public/pages/${encodeURIComponent(slug)}/blocks/${encodeURIComponent(blockId)}`,
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ text }),
+        },
+      );
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      savedTextsRef.current.set(blockId, text);
+      setSaveState("saved");
+    } catch {
+      setSaveState("error");
+    }
+  }
+
+  function scheduleSave(blockId: string, text: string) {
+    const existing = saveTimersRef.current.get(blockId);
+    if (existing) window.clearTimeout(existing);
+    const timer = window.setTimeout(() => {
+      saveTimersRef.current.delete(blockId);
+      void persistBlockText(blockId, text);
+    }, 650);
+    saveTimersRef.current.set(blockId, timer);
+  }
+
+  function sendCursor(blockId: string) {
+    awarenessRef.current?.setLocalStateField("cursor", { blockId });
+    const socket = socketRef.current;
+    if (socket && socket.readyState === 1) socket.send(JSON.stringify({ type: "presence.cursor", blockId }));
+  }
+
+  function onBlockInput(blockId: string, element: HTMLElement) {
+    if (connection === "forbidden") return;
+    const text = element.innerText;
+    textsRef.current.set(blockId, text);
+    syncLocalText(blockId, text);
+    scheduleSave(blockId, text);
+  }
+
+  function onBlockBlur(blockId: string, element: HTMLElement) {
+    if (connection === "forbidden") return;
+    const text = element.innerText;
+    const existing = saveTimersRef.current.get(blockId);
+    if (existing) {
+      window.clearTimeout(existing);
+      saveTimersRef.current.delete(blockId);
+    }
+    textsRef.current.set(blockId, text);
+    syncLocalText(blockId, text);
+    void persistBlockText(blockId, text);
+  }
+
+  const publicUrl = `${window.location.origin}/p/${initial.page.publicSlug || slug}`;
+  const peers = presence.filter((item) => item.userId !== selfUserId);
+  const selfPresence = presence.find((item) => item.userId === selfUserId);
+  const myName = selfPresence?.name ?? identity.name;
+  const editable = connection !== "forbidden";
+  let bulletCounter = 0;
+
+  return (
+    <main className="public-page">
+      <div className="public-page-inner">
+        <header className="public-page-header">
+          <div className="brand">
+            <span className="brand-mark" style={{ background: "transparent" }}>
+              <LumeLogo size={24} title="Lume" />
+            </span>
+            <span>{initial.workspaceName || "Lume Workspace"}</span>
+          </div>
+          <div className="row">
+            <span className="badge badge-success">Live collaborative editing</span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                void navigator.clipboard?.writeText(publicUrl).catch(() => undefined);
+                setLinkCopied(true);
+              }}
+            >
+              {linkCopied ? "Copied!" : "Copy link"}
+            </button>
+          </div>
+        </header>
+        <div className="public-collab-status row-between">
+          <div className="row">
+            <span className={`badge ${connection === "online" ? "badge-success" : "badge-muted"}`}>
+              {connection === "online"
+                ? "Yjs live"
+                : connection === "connecting"
+                  ? "Connecting…"
+                  : connection === "offline"
+                    ? "Reconnecting…"
+                    : "Editing disabled"}
+            </span>
+            <span className="small">
+              {saveState === "saving" ? "Saving…" : saveState === "error" ? "Save failed" : "Saved"}
+            </span>
+            <span className="small">
+              You are {myName}
+              {peers.length > 0 ? ` · ${peers.length} other${peers.length === 1 ? "" : "s"} editing` : ""}
+            </span>
+          </div>
+          {peers.length > 0 ? (
+            <div className="presence-stack" aria-label="People editing now">
+              {peers.slice(0, 6).map((peer) => (
+                <Avatar
+                  key={peer.userId}
+                  name={peer.name}
+                  color={peer.color}
+                  className="presence-avatar"
+                  title={`${peer.name} is editing`}
+                />
+              ))}
+            </div>
+          ) : null}
+        </div>
+        {connection === "forbidden" ? (
+          <div className="banner banner-error" role="status">
+            This public link no longer allows live editing.
+          </div>
+        ) : null}
+        {initial.page.cover ? (
+          <div
+            className="editor-cover"
+            style={{ backgroundImage: `url("${initial.page.cover}")`, marginBottom: 20 }}
+            role="img"
+            aria-label="Cover"
+          />
+        ) : null}
+        <div className="public-page-icon">
+          <PageIcon icon={initial.page.icon} size={56} />
+        </div>
+        <h1>{initial.page.title || "Untitled"}</h1>
+        <article className="stack" style={{ gap: 6 }}>
+          {flatBlocks.map(({ block, depth }) => {
+            const style = { marginLeft: depth * 20 };
+            if (block.type === "divider") return <hr key={block.id} style={style} />;
+            if (block.type === "image" && typeof block.content.url === "string")
+              return (
+                <figure key={block.id} style={style}>
+                  <img
+                    src={block.content.url}
+                    alt={String(block.content.caption ?? "")}
+                    style={{ maxWidth: "100%", borderRadius: 8 }}
+                  />
+                  <figcaption className="small">{String(block.content.caption ?? "")}</figcaption>
+                </figure>
+              );
+            if (block.type === "bookmark" || block.type === "embed" || block.type === "link_preview")
+              return (
+                <p key={block.id} style={style}>
+                  <a href={String(block.content.url ?? "#")} target="_blank" rel="noopener noreferrer">
+                    <Icon name="link" size={14} /> {String(block.content.title ?? block.content.url ?? "")}
+                  </a>
+                </p>
+              );
+            if (block.type === "equation")
+              return (
+                <p key={block.id} className="block-equation" style={style}>
+                  {String(block.content.expression ?? publicBlockText(block))}
+                </p>
+              );
+            if (block.type === "to_do")
+              return (
+                <p key={block.id} style={style} className="row">
+                  <input type="checkbox" disabled checked={Boolean(block.content.checked)} />
+                  <span
+                    ref={(element) => {
+                      if (element) editableRefs.current.set(block.id, element);
+                      else editableRefs.current.delete(block.id);
+                    }}
+                    className="block-editable public-collab-editable"
+                    contentEditable={editable}
+                    suppressContentEditableWarning
+                    role="textbox"
+                    aria-label={`Edit ${block.type}`}
+                    onInput={(event) => onBlockInput(block.id, event.currentTarget)}
+                    onFocus={() => sendCursor(block.id)}
+                    onBlur={(event) => onBlockBlur(block.id, event.currentTarget)}
+                  />
+                </p>
+              );
+            if (!COLLAB_EDITABLE_TYPES.has(block.type))
+              return publicBlockText(block) ? (
+                <p key={block.id} style={style}>
+                  <PublicRichText spans={block.richText} />
+                </p>
+              ) : null;
+            const headingClass =
+              block.type === "heading_1"
+                ? "block-heading-1"
+                : block.type === "heading_2"
+                  ? "block-heading-2"
+                  : block.type === "heading_3"
+                    ? "block-heading-3"
+                    : "";
+            const extraClass =
+              block.type === "quote"
+                ? "block-quote"
+                : block.type === "callout"
+                  ? "block-callout"
+                  : block.type === "code"
+                    ? "block-code public-collab-code"
+                    : "";
+            const prefix =
+              block.type === "bulleted_list_item"
+                ? "• "
+                : block.type === "numbered_list_item"
+                  ? `${(bulletCounter += 1)}. `
+                  : "";
+            const editableNode = (
+              <div
+                ref={(element) => {
+                  if (element) editableRefs.current.set(block.id, element);
+                  else editableRefs.current.delete(block.id);
+                }}
+                className={`block-editable public-collab-editable ${headingClass} ${extraClass}`}
+                contentEditable={editable}
+                suppressContentEditableWarning
+                role="textbox"
+                aria-label={`Edit ${block.type}`}
+                onInput={(event) => onBlockInput(block.id, event.currentTarget)}
+                onFocus={() => sendCursor(block.id)}
+                onBlur={(event) => onBlockBlur(block.id, event.currentTarget)}
+              />
+            );
+            if (prefix)
+              return (
+                <div key={block.id} style={style} className="row" data-collab-prefix={prefix}>
+                  <span aria-hidden="true">{prefix}</span>
+                  {editableNode}
+                </div>
+              );
+            return (
+              <div key={block.id} style={style}>
+                {editableNode}
+              </div>
+            );
+          })}
+        </article>
+        {initial.children.length > 0 ? (
+          <section
+            style={{
+              marginTop: 28,
+              borderTop: "1px solid var(--color-border-subtle)",
+              paddingTop: 16,
+            }}
+          >
+            <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Subpages</h2>
+            <div className="stack">
+              {initial.children.map((child) => (
+                <Link key={child.id} to={`/p/${child.slug ?? child.id}`} className="card">
+                  <PageIcon icon={child.icon} size={15} /> {child.title}
+                </Link>
+              ))}
+            </div>
+          </section>
+        ) : null}
+        <footer
+          style={{
+            marginTop: 32,
+            paddingTop: 16,
+            borderTop: "1px solid var(--color-border-subtle)",
+          }}
+          className="row-between"
+        >
+          <span className="small">Made with Lume Workspace - open source, MIT. Live multiplayer powered by Yjs.</span>
+          <Link to="/app" className="btn btn-sm">
+            Open in Lume
+          </Link>
+        </footer>
+      </div>
+    </main>
+  );
+}

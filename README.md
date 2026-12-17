@@ -20,7 +20,7 @@
 - **Pages and documents** with a simple visual editor for headings, lists, tasks, tables, images and code.
 - **Databases and views** with table, kanban board, calendar, list, gallery, timeline, chart, map, dashboard and form views.
 - **Projects and tasks** with due dates, assignees, custom properties and progress tracking.
-- **Real-time collaboration** with other people, comments, mentions, presence, CRDT sync with Yjs and offline editing.
+- **Real-time collaboration** with other people, comments, mentions, presence, CRDT sync with Yjs, offline editing and live collaborative editing on public links.
 - **Integrated email (Lume Mail)** to read, write, organize folders and search messages inside the workspace.
 - **Optional AI** to help with writing and research, using the API you configure yourself (OpenAI, Anthropic or Ollama).
 - **Access from anywhere** in your browser as an installable PWA, with light, dark and high contrast themes.
@@ -89,7 +89,7 @@ The `pnpm db:seed` command prints the generated user and password in the termina
 - Invite members, admins and guests to each workspace.
 - Edit the same page at the same time and see who is present.
 - Comment, reply, mention people and follow the version history.
-- Share a page via public link whenever you want.
+- Share a page via public link with real-time Yjs multiplayer editing for anyone with the link.
 - Keep editing even without internet; changes sync when the connection returns.
 
 ### Lume Mail

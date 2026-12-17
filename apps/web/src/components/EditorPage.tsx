@@ -654,7 +654,10 @@ export function EditorPage(props: {
         if (previous) editableRefs.current.get(previous.id)?.focus();
       });
     }
-    if (event.key === "Escape") setSlash(null);
+    if (event.key === "Escape") {
+      setSlash(null);
+      setActiveBlockId(null);
+    }
   }
 
   function onEditableInput(block: Block) {
@@ -681,6 +684,7 @@ export function EditorPage(props: {
   }
 
   function onEditableBlur(block: Block) {
+    setActiveBlockId((current) => (current === block.id ? null : current));
     const element = editableRefs.current.get(block.id);
     if (!element || !canEdit) return;
     const text = element.innerText;
@@ -1035,7 +1039,12 @@ export function EditorPage(props: {
       </div>
 
       {canEdit && !locked && activeBlockId ? (
-        <div className="editor-toolbar" role="toolbar" aria-label="Text formatting">
+        <div
+          className="editor-toolbar"
+          role="toolbar"
+          aria-label="Text formatting"
+          onMouseDown={(event) => event.preventDefault()}
+        >
           <button type="button" className="btn btn-sm btn-ghost" title="Bold" onClick={() => applyFormat("bold")}>
             <strong>B</strong>
           </button>
@@ -2130,7 +2139,12 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
             aria-label="General access"
             disabled={!access.canShare}
             value={access.generalAccess.type}
-            onChange={(event) => void saveAccess({ generalAccess: event.target.value })}
+            onChange={(event) => {
+              const value = event.target.value;
+              void saveAccess(
+                value === "public" ? { generalAccess: "public", publicLevel: "edit" } : { generalAccess: value },
+              );
+            }}
           >
             <option value="private">Only invited people</option>
             <option value="workspace">Everyone in the workspace</option>
@@ -2147,9 +2161,15 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
             >
               <option value="view">View</option>
               <option value="comment">Comment</option>
+              <option value="edit">Edit live</option>
             </select>
           ) : null}
         </div>
+        {access.generalAccess.type === "public" ? (
+          <p className="small" style={{ marginTop: 6 }}>
+            Anyone with this link can edit together in real time with Yjs when the level is Edit live.
+          </p>
+        ) : null}
         {publicUrl ? (
           <div className="row" style={{ marginTop: 8 }}>
             <code className="code-block" style={{ flex: 1 }}>

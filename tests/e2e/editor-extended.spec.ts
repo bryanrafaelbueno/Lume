@@ -22,6 +22,7 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
     await expect(page.getByText(/Select text in the block/)).toBeVisible();
     await page.locator(".page-title-input").click();
     await expect(page.getByLabel("Page title")).toBeFocused();
+    await expect(page.getByRole("toolbar", { name: "Text formatting" })).toBeHidden();
   });
 
   test("workspace switcher, history, deep links and AI tab in settings", async ({ page }) => {
@@ -82,6 +83,8 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
     await trigger.click();
     await page.getByRole("menuitemradio", { name: /Public/ }).click();
     await expect(trigger).toContainText("Public");
+    await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
+    await expect(page.locator(".visibility-link")).toContainText("/p/");
     await page.reload();
     await expect(page.getByRole("button", { name: /Page visibility/ })).toContainText("Public");
     await page.getByRole("button", { name: /Page visibility/ }).click();

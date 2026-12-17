@@ -28,6 +28,7 @@ export interface PageSummary {
   accessLevel?: string;
   isFavorite?: boolean;
   publicSlug?: string | null;
+  publicLevel?: string;
   generalAccess?: string;
   position?: string;
   trashedAt?: string | null;

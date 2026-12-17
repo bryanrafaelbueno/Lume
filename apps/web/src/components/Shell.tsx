@@ -33,6 +33,8 @@ export function Shell(props: {
   const [creatingDatabase, setCreatingDatabase] = useState(false);
   const [visibilityMenu, setVisibilityMenu] = useState(false);
   const [visibility, setVisibility] = useState<"private" | "workspace" | "public">("private");
+  const [publicSlug, setPublicSlug] = useState<string | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [savingVisibility, setSavingVisibility] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
@@ -159,15 +161,29 @@ export function Shell(props: {
     if (!currentPage) return;
     const next = currentPage.generalAccess;
     if (next === "private" || next === "workspace" || next === "public") setVisibility(next);
+    setPublicSlug(currentPage.publicSlug ?? null);
   }, [currentPage]);
 
+  useEffect(() => {
+    if (!visibilityMenu) setLinkCopied(false);
+  }, [visibilityMenu]);
+
   async function changeVisibility(next: "private" | "workspace" | "public") {
-    setVisibilityMenu(false);
     if (!currentPage || next === visibility) return;
     setSavingVisibility(true);
     try {
-      await api.put(`/api/pages/${currentPage.id}/access`, { generalAccess: next });
+      const payload = next === "public" ? { generalAccess: "public", publicLevel: "edit" } : { generalAccess: next };
+      const result = await api.put<{ generalAccess?: { slug?: string | null } }>(
+        `/api/pages/${currentPage.id}/access`,
+        payload,
+      );
       setVisibility(next);
+      if (next === "public") {
+        setPublicSlug(result.generalAccess?.slug ?? publicSlug);
+        setVisibilityMenu(true);
+      } else {
+        setVisibilityMenu(false);
+      }
       props.onRefreshPages();
     } catch (error) {
       window.alert(error instanceof Error ? error.message : "Failed to change visibility");
@@ -541,6 +557,36 @@ export function Shell(props: {
                   </button>
                   {visibilityMenu ? (
                     <div className="menu visibility-menu" role="menu" aria-label={t("visibility.aria")}>
+                      {visibility === "public" && publicSlug ? (
+                        <div className="visibility-link">
+                          <span className="small">Anyone with this link can edit live</span>
+                          <code title={`${window.location.origin}/p/${publicSlug}`}>
+                            {window.location.origin}/p/{publicSlug}
+                          </code>
+                          <div className="row">
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              onClick={() => {
+                                void navigator.clipboard
+                                  ?.writeText(`${window.location.origin}/p/${publicSlug}`)
+                                  .catch(() => undefined);
+                                setLinkCopied(true);
+                              }}
+                            >
+                              {linkCopied ? "Copied!" : "Copy link"}
+                            </button>
+                            <a
+                              className="btn btn-sm"
+                              href={`/p/${publicSlug}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              Open
+                            </a>
+                          </div>
+                        </div>
+                      ) : null}
                       {visibilityOptions.map((option) => (
                         <button
                           key={option.value}

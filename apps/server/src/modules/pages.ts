@@ -5,6 +5,7 @@ import type { AppContext } from "../context";
 import {
   type AccessResult,
   buildWorkspaceAccessMap,
+  findEditablePublicPage,
   type PageRow,
   requirePageAccess,
   requirePageView,
@@ -1070,7 +1071,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     const input = z
       .object({
         generalAccess: z.enum(["private", "workspace", "public"]).optional(),
-        publicLevel: z.enum(["view", "comment"]).optional(),
+        publicLevel: z.enum(["view", "comment", "edit"]).optional(),
         publicExpiresAt: z.string().nullable().optional(),
         unlinkFromParent: z.boolean().optional(),
         unlinkFromTeamspace: z.boolean().optional(),
@@ -1296,6 +1297,8 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         cover: page.cover,
         updatedAt: page.updated_at,
         publicSlug: page.public_slug,
+        publicLevel: page.public_level,
+        canEdit: page.general_access === "public" && page.public_level === "edit",
         accessLevel: access.level,
         layout: page.layout,
       },
@@ -1305,6 +1308,28 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         (await db.query<{ name: string }>("SELECT name FROM workspaces WHERE id = $1", [page.workspace_id])).rows[0]
           ?.name ?? "",
     };
+  });
+
+  app.patch("/api/public/pages/:slug/blocks/:blockId", async (request) => {
+    const { slug, blockId } = z.object({ slug: z.string(), blockId: z.string() }).parse(request.params);
+    const input = z.object({ text: z.string().max(50_000) }).parse(request.body);
+    const target = await findEditablePublicPage(db, slug);
+    if (!target) throw errors.notFound("Public page not found");
+    const blockResult = await db.query<BlockRow>(
+      "SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND workspace_id = $3 AND archived = false",
+      [blockId, target.page.id, target.page.workspace_id],
+    );
+    const block = blockResult.rows[0];
+    if (!block) throw errors.notFound("Block not found");
+    const updated = await updateBlockRow(db, block, { richText: input.text ? [{ text: input.text }] : [] }, null);
+    await rebuildPageDerivedData(db, target.page);
+    realtime.broadcastPage(target.page.id, {
+      type: "block.updated",
+      blockId,
+      pageId: target.page.id,
+      actorId: "public",
+    });
+    return { block: blockJson(updated) };
   });
 
   // -------------------------------------------------------------------------

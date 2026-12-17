@@ -3,7 +3,7 @@ import type { WebSocket } from "ws";
 import * as Y from "yjs";
 import { z } from "zod";
 import type { AppContext } from "../context";
-import { requirePageAccess, requirePageView } from "../lib/access";
+import { findEditablePublicPage, requirePageAccess, requirePageView } from "../lib/access";
 import { requireAuth, resolveAuth } from "../lib/auth";
 import { errors } from "../lib/errors";
 import { createNotification, publishEvent, recordAudit } from "../lib/events";
@@ -22,12 +22,31 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
     if (cached) return cached;
     const doc = new Y.Doc();
     const existing = await db.query<{ state: string }>("SELECT state FROM yjs_documents WHERE page_id = $1", [pageId]);
+    let hasDocumentState = false;
     if (existing.rows[0]?.state) {
       try {
-        Y.applyUpdate(doc, decodeYjs(existing.rows[0].state));
+        const decoded = decodeYjs(existing.rows[0].state);
+        Y.applyUpdate(doc, decoded);
+        hasDocumentState = decoded.byteLength > 2;
       } catch {
         // corrupted state is ignored and will be rewritten on the next update
       }
+    }
+    if (!hasDocumentState) {
+      // Seed the shared document from the current block texts so every collaborator
+      // (including public link guests) starts from the same Y.Text baseline.
+      const blockRows = await db.query<{ id: string; rich_text: unknown }>(
+        "SELECT id, rich_text FROM blocks WHERE page_id = $1 AND workspace_id = $2 AND archived = false ORDER BY position",
+        [pageId, workspaceId],
+      );
+      doc.transact(() => {
+        for (const row of blockRows.rows) {
+          const spans = Array.isArray(row.rich_text) ? (row.rich_text as Array<{ text?: unknown }>) : [];
+          const text = spans.map((span) => (typeof span?.text === "string" ? span.text : "")).join("");
+          if (text) doc.getText(`block:${row.id}`).insert(0, text);
+        }
+      });
+      await persistYDoc(pageId, workspaceId, doc);
     }
     yjsDocs.set(pageId, doc);
     return doc;
@@ -851,11 +870,33 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
         return;
       }
     }
-    const query = z.object({ workspaceId: z.string().optional(), pageId: z.string().optional() }).parse(request.query);
+    const query = z
+      .object({
+        workspaceId: z.string().optional(),
+        pageId: z.string().optional(),
+        slug: z.string().max(200).optional(),
+        guestId: z.string().max(80).optional(),
+        guestName: z.string().max(60).optional(),
+      })
+      .parse(request.query);
     const auth = await resolveAuth(db, request);
+    let publicGuest: { slug: string; id: string } | null = null;
     if (!auth) {
-      socket.close(4001, "unauthorized");
-      return;
+      if (!query.pageId || !query.slug) {
+        socket.close(4001, "unauthorized");
+        return;
+      }
+      const publicTarget = await findEditablePublicPage(db, query.slug).catch(() => null);
+      if (!publicTarget || publicTarget.page.id !== query.pageId) {
+        socket.close(4003, "forbidden");
+        return;
+      }
+      publicGuest = {
+        slug: query.slug,
+        id: /^[A-Za-z0-9_-]{6,80}$/.test(query.guestId ?? "")
+          ? query.guestId!
+          : `guest_${Math.random().toString(36).slice(2, 12)}`,
+      };
     }
     if (!query.pageId && !query.workspaceId) {
       socket.close(4000, "missing_scope");
@@ -863,46 +904,71 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
     }
     let pageId = query.pageId ?? null;
     let workspaceId = query.workspaceId ?? null;
-    try {
-      if (pageId) {
-        const page = await getPageRow(db, pageId);
-        workspaceId = page.workspace_id;
-        await requirePageAccess(db, {
-          workspaceId: page.workspace_id,
-          auth,
-          pageId,
-          action: "view",
-        });
-      } else if (workspaceId) {
-        if (auth.kind === "token" && auth.workspaceId && auth.workspaceId !== workspaceId) throw errors.notFound();
-        const member = await db.query(
-          "SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 AND status = 'active' AND (expires_at IS NULL OR expires_at > now())",
-          [workspaceId, auth.userId],
-        );
-        if (!member.rows[0]) throw errors.notFound();
-        const pageRows = await db.query<{ id: string }>(
-          "SELECT id FROM pages WHERE workspace_id = $1 AND deleted_at IS NULL LIMIT 1",
-          [workspaceId],
-        );
-        pageId = pageRows.rows[0]?.id ?? `workspace:${workspaceId}`;
+    if (!publicGuest) {
+      try {
+        if (pageId) {
+          const page = await getPageRow(db, pageId);
+          workspaceId = page.workspace_id;
+          await requirePageAccess(db, {
+            workspaceId: page.workspace_id,
+            auth: auth!,
+            pageId,
+            action: "view",
+          });
+        } else if (workspaceId) {
+          if (auth!.kind === "token" && auth!.workspaceId && auth!.workspaceId !== workspaceId) throw errors.notFound();
+          const member = await db.query(
+            "SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 AND status = 'active' AND (expires_at IS NULL OR expires_at > now())",
+            [workspaceId, auth!.userId],
+          );
+          if (!member.rows[0]) throw errors.notFound();
+          const pageRows = await db.query<{ id: string }>(
+            "SELECT id FROM pages WHERE workspace_id = $1 AND deleted_at IS NULL LIMIT 1",
+            [workspaceId],
+          );
+          pageId = pageRows.rows[0]?.id ?? `workspace:${workspaceId}`;
+        }
+      } catch {
+        socket.close(4003, "forbidden");
+        return;
       }
-    } catch {
-      socket.close(4003, "forbidden");
-      return;
     }
-    const userRow = await db.query<{ name: string; avatar_color: string }>(
-      "SELECT name, avatar_color FROM users WHERE id = $1",
-      [auth.userId],
-    );
-    const client: RealtimeClient = {
-      socket,
-      userId: auth.userId,
-      userName: userRow.rows[0]?.name ?? "User",
-      workspaceId: workspaceId!,
-      pageId: pageId!,
-      color: userRow.rows[0]?.avatar_color ?? "#2352D8",
-      alive: true,
-    };
+    let client: RealtimeClient;
+    if (publicGuest) {
+      const publicTarget = await findEditablePublicPage(db, publicGuest.slug).catch(() => null);
+      if (!publicTarget || publicTarget.page.id !== pageId) {
+        socket.close(4003, "forbidden");
+        return;
+      }
+      workspaceId = publicTarget.page.workspace_id;
+      const palette = ["#38bdf8", "#f472b6", "#4ade80", "#fbbf24", "#a78bfa", "#fb7185"];
+      let hash = 0;
+      for (const char of publicGuest.id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+      const preferredName = (query.guestName ?? "").trim().slice(0, 40);
+      client = {
+        socket,
+        userId: `public_${publicGuest.id}`,
+        userName: preferredName || `Guest ${publicGuest.id.slice(-4).toUpperCase()}`,
+        workspaceId: workspaceId!,
+        pageId: pageId!,
+        color: palette[hash % palette.length]!,
+        alive: true,
+      };
+    } else {
+      const userRow = await db.query<{ name: string; avatar_color: string }>(
+        "SELECT name, avatar_color FROM users WHERE id = $1",
+        [auth!.userId],
+      );
+      client = {
+        socket,
+        userId: auth!.userId,
+        userName: userRow.rows[0]?.name ?? "User",
+        workspaceId: workspaceId!,
+        pageId: pageId!,
+        color: userRow.rows[0]?.avatar_color ?? "#2352D8",
+        alive: true,
+      };
+    }
     realtime.join(client);
     socket.send(
       JSON.stringify({
@@ -957,12 +1023,17 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
         const updateText = message.update;
         void (async () => {
           try {
-            await requirePageAccess(db, {
-              workspaceId: client.workspaceId,
-              auth,
-              pageId: client.pageId,
-              action: "edit_content",
-            });
+            if (publicGuest) {
+              const current = await findEditablePublicPage(db, publicGuest.slug);
+              if (!current || current.page.id !== client.pageId) throw errors.forbidden();
+            } else {
+              await requirePageAccess(db, {
+                workspaceId: client.workspaceId,
+                auth: auth!,
+                pageId: client.pageId,
+                action: "edit_content",
+              });
+            }
             const update = decodeYjs(updateText);
             const doc = await getYDoc(client.pageId, client.workspaceId);
             Y.applyUpdate(doc, update);

@@ -793,3 +793,25 @@ export async function buildWorkspaceAccessMap(
     levels,
   };
 }
+
+/** Resolves a public page slug that currently allows live collaborative editing. */
+export async function findEditablePublicPage(
+  db: DbClient,
+  slug: string,
+): Promise<{ page: PageRow; workspace: WorkspaceRow } | null> {
+  const result = await db.query<PageRow>(
+    "SELECT * FROM pages WHERE public_slug = $1 AND general_access = 'public' AND deleted_at IS NULL AND in_trash = false LIMIT 1",
+    [slug],
+  );
+  const page = result.rows[0];
+  if (!page || page.public_level !== "edit") return null;
+  if (page.public_expires_at && new Date(page.public_expires_at).getTime() < Date.now()) return null;
+  let workspace: WorkspaceRow;
+  try {
+    workspace = await getWorkspace(db, page.workspace_id);
+  } catch {
+    return null;
+  }
+  if (workspace.settings.disablePublicLinks === true) return null;
+  return { page, workspace };
+}

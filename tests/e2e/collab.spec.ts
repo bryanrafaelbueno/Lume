@@ -101,4 +101,73 @@ test.describe("VFY-TC-052/137/138/140/143/154 - Collaboration, presence, comment
     await contextMember.close();
     void apiPatch;
   });
+
+  test("public link guests edit together live with Yjs and changes persist", async ({ browser }) => {
+    const ownerContext = await browser.newContext();
+    const ownerPage = await ownerContext.newPage();
+    const owner = await registerViaApi(ownerPage.request, uniqueEmail("public-owner"), "Public Owner");
+    const workspace = await apiPost<{ workspace: { id: string } }>(
+      ownerPage.request,
+      "/api/workspaces",
+      { name: "Public Collab WS" },
+      owner.csrfToken,
+    );
+    const page = await apiPost<{ page: { id: string } }>(
+      ownerPage.request,
+      `/api/workspaces/${workspace.workspace.id}/pages`,
+      { title: "Public Collab Page", text: "Initial live text" },
+      owner.csrfToken,
+    );
+    const access = await ownerPage.request.put(`/api/pages/${page.page.id}/access`, {
+      data: { generalAccess: "public", publicLevel: "edit" },
+      headers: { "x-csrf-token": owner.csrfToken },
+    });
+    expect(access.ok(), await access.text()).toBeTruthy();
+    const accessBody = (await access.json()) as { generalAccess: { slug: string; level: string } };
+    expect(accessBody.generalAccess.level).toBe("edit");
+    const slug = accessBody.generalAccess.slug;
+
+    const guestContext1 = await browser.newContext();
+    const guestContext2 = await browser.newContext();
+    const guestPage1 = await guestContext1.newPage();
+    const guestPage2 = await guestContext2.newPage();
+    await Promise.all([guestPage1.goto(`/p/${slug}`), guestPage2.goto(`/p/${slug}`)]);
+    await expect(guestPage1.getByRole("heading", { level: 1 })).toContainText("Public Collab Page");
+    await expect(guestPage1.getByText("Yjs live")).toBeVisible();
+    await expect(guestPage1.getByRole("button", { name: "Copy link" })).toBeVisible();
+    const guest1Block = guestPage1.locator(".public-collab-editable").first();
+    const guest2Block = guestPage2.locator(".public-collab-editable").first();
+    await expect(guest1Block).toContainText("Initial live text");
+    await expect(guest2Block).toContainText("Initial live text");
+
+    await guest1Block.click();
+    await guestPage1.keyboard.press("End");
+    await guestPage1.keyboard.type(" + guest collaboration");
+    await expect(guest2Block).toContainText("guest collaboration", { timeout: 10_000 });
+    await expect(guestPage2.getByText(/other editing/)).toBeVisible();
+
+    await expect
+      .poll(
+        async () => {
+          const response = await guestPage2.request.get(`/api/public/pages/${slug}`);
+          return JSON.stringify((await response.json()).blocks);
+        },
+        { timeout: 10_000 },
+      )
+      .toContain("guest collaboration");
+
+    const viewOnly = await ownerPage.request.put(`/api/pages/${page.page.id}/access`, {
+      data: { generalAccess: "public", publicLevel: "view" },
+      headers: { "x-csrf-token": owner.csrfToken },
+    });
+    expect(viewOnly.ok(), await viewOnly.text()).toBeTruthy();
+    const forbiddenPatch = await guestPage2.request.patch(`/api/public/pages/${slug}/blocks/any`, {
+      data: { text: "blocked" },
+    });
+    expect(forbiddenPatch.ok()).toBeFalsy();
+
+    await guestContext1.close();
+    await guestContext2.close();
+    await ownerContext.close();
+  });
 });

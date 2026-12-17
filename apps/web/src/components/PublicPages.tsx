@@ -5,6 +5,7 @@ import { Link, navigate } from "../navigation";
 import type { Block, RichTextSpan } from "../types";
 import { PublicFormEmbed } from "./DatabasePage";
 import { Icon, LumeLogo, PageIcon } from "./Icon";
+import { PublicCollabEditor, type PublicPageData } from "./PublicCollabEditor";
 import { ErrorBanner, errorMessage, LoadingBlock } from "./ui";
 
 function PublicRichText(props: { spans: RichTextSpan[] }) {
@@ -145,6 +146,8 @@ export function PublicPage(props: { slug: string }) {
       cover: string | null;
       updatedAt: string;
       publicSlug: string;
+      publicLevel: string;
+      canEdit: boolean;
     };
     blocks: Block[];
     children: Array<{ id: string; title: string; icon: string | null; slug: string | null }>;
@@ -178,6 +181,7 @@ export function PublicPage(props: { slug: string }) {
         </div>
       </main>
     );
+  if (data.page.canEdit) return <PublicCollabEditor slug={props.slug} initial={data as PublicPageData} />;
   return (
     <main className="public-page">
       <div className="public-page-inner">
