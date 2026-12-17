@@ -1,6 +1,6 @@
 # Relatório de Conformidade - release v1.0.0
 
-Data: 2026-12-17 · Build: `v1.0.0` · Ambiente: Linux, Node 26, PGlite (PostgreSQL 17 WASM) + PostgreSQL 18/19 real, Vitest 4, Playwright + Chromium + axe-core · Licença MIT · Sem billing (ADR-0001)
+Data: 2026-12-17 · Build: `v1.0.0` · Ambiente: Linux, Node 26, PGlite (PostgreSQL 17 WASM) + PostgreSQL 18/19 real, Vitest 4, Playwright + Chromium + axe-core · Licença MIT
 
 ## 1. Resumo executivo
 

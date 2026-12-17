@@ -1335,7 +1335,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
   });
 
   // -------------------------------------------------------------------------
-  // AI usage (informational only; provider billing belongs to the user)
+  // AI usage (informational only; provider costs belong to the user)
   // -------------------------------------------------------------------------
   app.get("/api/workspaces/:wid/ai/usage", async (request) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);

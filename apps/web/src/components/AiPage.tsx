@@ -1011,8 +1011,8 @@ function UsageTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <div className="banner">
-        A IA usa a API configurada pelo usuário. Os custos do provedor são de responsabilidade do usuário; a plataforma
-        não intermedeia billing nem créditos de IA.
+        A IA usa a API configurada pelo usuário. Os custos do provedor são de responsabilidade do usuário; o Lume não
+        intermedeia o pagamento.
       </div>
       <div className="grid-3">
         <div className="stat-card">

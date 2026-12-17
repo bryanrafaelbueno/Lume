@@ -39,7 +39,7 @@ PostgreSQL 16+ (RLS por workspace) · storage local/S3 SigV4 · jobs/outbox em t
 
 ## Decisões principais (ADRs)
 
-- `docs/adr/0001-open-source-no-billing.md`: edição única gratuita MIT; remove billing/planos pagos/créditos pagos.
+- `docs/adr/0001-open-source-edition.md`: edição única gratuita sob licença MIT.
 - `docs/adr/0002-database-pglite-postgres.md`: porta `DbClient` com PostgreSQL real (`pg`) e PGlite (Postgres 17 WASM) para dev/testes sem Docker; DDL e RLS compartilhados.
 - `docs/adr/0003-collaboration-lww-oplog.md`: serialização por linha de página + log idempotente de operações (`collab_ops`) + broadcast WS; LWW por bloco, reconciliação por estado canônico.
 - `docs/adr/0004-formula-engine.md`: parser recursivo descendente e avaliador próprios; extensões propostas sempre disponíveis na edição open source; sem `random()`.

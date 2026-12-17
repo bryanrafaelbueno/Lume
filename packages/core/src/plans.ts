@@ -1,7 +1,6 @@
 /**
- * Open-source edition: single free tier with every feature enabled.
- * Billing/paid plans/credit paywalls were explicitly removed by product decision
- * (ADR-0001). Limits below are technical safety limits, not commercial quotas.
+ * Open-source edition: single free tier under MIT.
+ * Limits below are technical safety limits (ADR-0001).
  */
 
 export type PlanId = "free" | "plus" | "business" | "enterprise" | "community";
@@ -100,7 +99,7 @@ export function getPlanLimits(plan: string | null | undefined): PlanLimits {
   return COMMUNITY_LIMITS;
 }
 
-/** Kept for API compatibility; upgrades are meaningless in the open-source edition. */
+/** Kept for API compatibility; there is a single open-source edition. */
 export function canUpgrade(_from: PlanId, _to: PlanId): boolean {
   return false;
 }
@@ -136,7 +135,7 @@ export interface CreditEntry {
   createdAt: string;
 }
 
-/** Usage counters are informational only; there is no paywall or credit consumption. */
+/** Usage counters are informational only. */
 export function computeCreditBalance(entries: readonly CreditEntry[]): number {
   return entries.reduce((total, entry) => total + entry.amount, 0);
 }

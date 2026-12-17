@@ -1,10 +1,10 @@
 # Release Notes - v1.0.0 (estável)
 
-Data: 2026-12-16 · Licença: MIT · Edição: Open Source (sem billing)
+Data: 2026-12-16 · Licença: MIT · Edição: Open Source
 
 ## Funcionalidades entregues por domínio
 
-- **A. Workspace & Account (FUN-001-009):** criação/configuração de workspace, membros/convites/guests, papéis, teamspaces, notificações/inbox, perfil/preferências/tema/idioma/fuso, MFA TOTP, sessões, lixeira, planos substituídos por edição open source única (ADR-0001).
+- **A. Workspace & Account (FUN-001-009):** criação/configuração de workspace, membros/convites/guests, papéis, teamspaces, notificações/inbox, perfil/preferências/tema/idioma/fuso, MFA TOTP, sessões, lixeira e edição open source única (ADR-0001).
 - **B. Pages & Blocks (FUN-010-033):** páginas/subpáginas, metadados/layout, duplicar/mover, lock, editor com tipos de bloco, slash commands, rich text, menções/links, TOC/breadcrumb/backlinks, listas/to-dos/toggles, callouts/quotes/dividers, código, equações, colunas, abas, synced blocks, tabela simples, mídia/upload, embeds/bookmarks, manipulação de blocos, versões/diff/restore, atalhos/Command Search, fila offline.
 - **C. Databases & Views (FUN-034-057):** databases, multi data source, registros/páginas, 23 tipos de propriedade, relations, rollups, fórmulas, templates, sub-itens, dependências, filtros/sorts/grouping/cálculos e 10 views (table, board, gallery, list, calendar, timeline, chart, map, dashboard, form).
 - **D. Formula Engine (FUN-058-064):** parser/AST/avaliador, tipos/coerção, operadores/precedência, funções oficiais + extensões, condicionais preguiçosas, null/erros, recálculo, limites de relação e ciclos.
@@ -20,7 +20,7 @@ Data: 2026-12-16 · Licença: MIT · Edição: Open Source (sem billing)
 
 ## Breaking changes / decisões
 
-- **Sem billing:** removidos checkout, assinaturas, faturas, planos pagos, créditos pagos e templates pagos (ADR-0001).
+- **Open source:** projeto sob licença MIT (ADR-0001).
 - Token de API público `/v1`: PATCH em pages/blocks/data_sources exige `If-Match` (428/412); versões aceitas `2026-12-01`, `2026-03-11`, `2025-09-03`.
 
 ## Limitações conhecidas / verificação pendente (não concluído para Gate 7)

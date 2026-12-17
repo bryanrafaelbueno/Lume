@@ -4,9 +4,6 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DATA_DIR="${LUME_E2E_DATA_DIR:-/tmp/lume-e2e-data}"
 rm -rf "$DATA_DIR"
 mkdir -p "$DATA_DIR"
-cd "$ROOT/apps/server"
-LUME_DATA_DIR="$DATA_DIR" ../../node_modules/.bin/tsx src/db/migrate-cli.ts >/dev/null
-LUME_DATA_DIR="$DATA_DIR" ../../node_modules/.bin/tsx src/db/seed-cli.ts >/dev/null
 export LUME_DATA_DIR="$DATA_DIR"
 export PORT="${LUME_E2E_PORT:-8799}"
 export HOST=127.0.0.1
@@ -21,4 +18,7 @@ export LUME_SIGNING_SECRET="e2e-signing-secret-fixed"
 export LUME_ALLOW_PRIVATE_WEBHOOKS=1
 export LUME_LOGIN_RATE_LIMIT=1000
 export LUME_REGISTER_RATE_LIMIT=1000
+cd "$ROOT/apps/server"
+../../node_modules/.bin/tsx src/db/migrate-cli.ts >/dev/null
+../../node_modules/.bin/tsx src/db/seed-cli.ts >/dev/null
 exec ../../node_modules/.bin/tsx src/index.ts

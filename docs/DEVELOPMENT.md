@@ -51,7 +51,7 @@ pnpm exec tsx scripts/bench.ts
 | `LUME_STORAGE_DRIVER`                                    | `local` (padrão) ou `s3` (MinIO/S3)                                                                 |
 | `LUME_SEED_EMAIL` / `LUME_SEED_PASSWORD`                 | opcional: controla credenciais do seed local; se omitido gera senha aleatória e imprime no terminal |
 
-A IA é opcional: sem provedor configurado os endpoints retornam `503 ai_not_configured`. O custo do provedor é do usuário; a plataforma não intermedeia billing nem créditos de IA.
+A IA é opcional: sem provedor configurado os endpoints retornam `503 ai_not_configured`. O custo do provedor é do usuário; o Lume não intermedeia o pagamento.
 
 ## Verificação e release
 

@@ -1101,14 +1101,21 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
                 <label className="label" htmlFor="imp-content">
                   Conteúdo
                 </label>
-                <textarea
-                  id="imp-content"
-                  className="textarea"
-                  rows={8}
-                  value={content}
-                  onChange={(event) => setContent(event.target.value)}
-                  placeholder="Cole aqui o Markdown, HTML, CSV ou JSON…"
-                />
+                <div className="import-editor">
+                  <div className="import-editor-bar" aria-hidden="true">
+                    <span className="import-editor-dot" />
+                    <span className="import-editor-format">{format}</span>
+                    <span className="import-editor-count">{content.length.toLocaleString("pt-BR")} caracteres</span>
+                  </div>
+                  <textarea
+                    id="imp-content"
+                    className="textarea import-editor-input"
+                    rows={8}
+                    value={content}
+                    onChange={(event) => setContent(event.target.value)}
+                    placeholder="Cole aqui o Markdown, HTML, CSV ou JSON…"
+                  />
+                </div>
               </div>
             ) : null}
             {!["notion-export"].includes(format) ? (
@@ -1206,11 +1213,8 @@ function AboutTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Lume Open Source - gratuito para sempre</h2>
-        <div className="banner">
-          Edição open source sob licença MIT: sem billing, assinaturas, faturas, planos pagos ou créditos. Todos os
-          recursos estão liberados.
-        </div>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Lume Open Source</h2>
+        <div className="banner">Projeto open source sob licença MIT.</div>
         {info ? <pre className="code-block">{JSON.stringify(info, null, 2)}</pre> : <LoadingBlock />}
       </section>
     </div>

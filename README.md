@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>Seu workspace colaborativo, gratuito e open source</b><br/>
-  Uma alternativa open source ao Notion para organizar páginas, projetos, tarefas, documentos e equipe. Sem assinatura, sem billing e com seus dados no seu controle.
+  Uma alternativa open source ao Notion para organizar páginas, projetos, tarefas, documentos e equipe. Seus dados ficam no seu controle.
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@ O **Lume** é um aplicativo de workspace feito para ser uma alternativa gratuita
 - **IA opcional** para ajudar na escrita e nos estudos, usando a API que você mesmo configurar.
 - **Acesso em qualquer lugar** pelo navegador, como aplicativo de computador ou no celular.
 
-O Lume é um projeto independente, sem afiliação com o Notion. A licença é **MIT** e não existe plano pago, assinatura, faturamento ou limite comercial.
+O Lume é um projeto independente, sem afiliação com o Notion. A licença é **MIT** e o uso é gratuito.
 
 ## Prints
 
@@ -103,7 +103,7 @@ A IA não vem ligada por padrão e não é gratuita nem ilimitada. Se você quis
 ## Perguntas frequentes
 
 **O Lume é realmente gratuito?**
-Sim. O código é open source sob licença MIT. Não há planos pagos, assinatura, billing ou cobrança da plataforma.
+Sim. O Lume é open source sob licença MIT e pode ser usado gratuitamente.
 
 **Onde ficam meus dados?**
 Quando você roda o Lume no seu computador ou servidor, os dados ficam no seu PostgreSQL. Você controla backup, acesso e hospedagem.
@@ -137,4 +137,4 @@ Documentação útil:
 
 ## Licença
 
-MIT. Lume é um projeto open source, sem billing e sem recursos pagos.
+MIT. Projeto open source e gratuito.

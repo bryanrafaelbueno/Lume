@@ -1,4 +1,4 @@
-# IMPLEMENTATION STATUS - Lume Workspace (open source, sem billing)
+# IMPLEMENTATION STATUS - Lume Workspace (open source)
 
 Atualizado: 2026-12-17 · Build candidata: `v1.0.0`
 

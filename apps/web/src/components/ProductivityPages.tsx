@@ -55,8 +55,7 @@ export function HomePage(props: { workspaceId: string; workspaceName: string; on
         <div>
           <h1>Bem-vindo(a) ao {props.workspaceName}</h1>
           <p className="page-subtitle">
-            Workspace open source e gratuito: páginas, databases, colaboração e API sem custos; IA opcional usando sua
-            própria API comerciais.
+            Workspace open source e gratuito: páginas, databases, colaboração e API; IA opcional usando sua própria API.
           </p>
         </div>
         <div className="row">
@@ -78,10 +77,6 @@ export function HomePage(props: { workspaceId: string; workspaceName: string; on
             <Icon name="plus" size={15} /> Nova página
           </button>
         </div>
-      </div>
-      <div className="banner">
-        <Icon name="sparkles" size={15} /> Edição open source (MIT): todos os recursos estão liberados - sem billing,
-        assinaturas ou créditos pagos.
       </div>
       <div className="grid-3" style={{ marginBottom: 20 }}>
         <div className="stat-card">
@@ -755,7 +750,7 @@ export function TemplatesPage(props: { workspaceId: string; onChanged: () => voi
       <div className="page-header">
         <div>
           <h1>Templates e Marketplace</h1>
-          <p className="page-subtitle">Todos os templates são gratuitos na edição open source.</p>
+          <p className="page-subtitle">Todos os templates são gratuitos.</p>
         </div>
         <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
           <Icon name="plus" size={15} /> Publicar template

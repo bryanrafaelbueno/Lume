@@ -6,7 +6,7 @@ Atualizado: 2026-12-17
 
 - **Ícones:** nenhum ícone de UI em caractere/emoji; todos em SVG próprios/derivados de catálogo (`apps/web/src/components/Icon.tsx`). Emojis só como conteúdo quando estritamente necessário - minimalismo visual.
 - **Identidade:** Lume DS próprio, tema escuro profundo/premium, bordas arredondadas sutis, superfícies de digitação mais escuras; sem ativos proprietários de terceiros.
-- **Open source sem billing:** decisão do usuário registrada em ADR-0001 (sem checkout/planos pagos/créditos).
+- **Open source:** edição gratuita sob licença MIT, registrada em ADR-0001.
 
 ## Próximo bloco planejado - Colaboração CRDT com Yjs
 

@@ -24,6 +24,6 @@
   pnpm dev  # API :8787 (PGlite) ; pnpm dev:web  # :5173
   ```
 - **Bloqueios/credenciais necessárias:** Docker/PostgreSQL server/Electron/Android SDK/Xcode/k6 ausentes no ambiente; credenciais externas (Slack/GitHub/Google/Microsoft/IdP real/provedor de IA) ausentes → adaptadores sandbox/stub testados; verificação live `BLOCKED`. (Chromium/Playwright/axe já instalados e executados.)
-- **Decisões recentes:** ADR-0001 (open source sem billing, decisão do usuário), ADR-0002 (PGlite/Postgres), ADR-0003 (colaboração LWW+oplog+WS), ADR-0004 (Formula Engine), ADR-0005 (jobs/outbox). Detalhes em `IMPLEMENTATION_NOTES.md`.
+- **Decisões recentes:** ADR-0001 (edição open source gratuita, decisão do usuário), ADR-0002 (PGlite/Postgres), ADR-0003 (colaboração LWW+oplog+WS), ADR-0004 (Formula Engine), ADR-0005 (jobs/outbox). Detalhes em `IMPLEMENTATION_NOTES.md`.
 - **Defeitos corrigidos no browser:** ver `docs/DEFECTS.md` DEF-IMPL-009..016 (slash command, contraste/axe, menu mobile, modal, persistência, query boolean, heading público, rota de database).
 - **Riscos/atenções:** não declarar Gate 7 aprovado até cumprir os itens acima; 156/156 VFY-TC têm evidência automatizada explícita (70/70 P0); 0 parciais e 0 não verificados; auditoria de segurança/performance/acessibilidade manual formal pendente. **Release v1.0.0 concluído no escopo ADR-0007.** Yjs CRDT entregue no backend e editor (`Y.Text` por bloco + awareness via WS); evolução de containers para `Y.Map`/`Y.XmlFragment` e demais pendências em `PLAN.md`.

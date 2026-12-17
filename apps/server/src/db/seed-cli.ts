@@ -78,7 +78,7 @@ try {
         {},
         [
           {
-            text: "Este é um workspace demo open source, gratuito e sem billing. Explore o editor de blocos, databases, views, IA, automações e a API.",
+            text: "Este é um workspace demo open source e gratuito. Explore o editor de blocos, databases, views, IA, automações e a API.",
           },
         ],
       ],

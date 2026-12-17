@@ -3,7 +3,7 @@ info:
   title: Lume Workspace API
   version: 1.0.0
   description: |
-    API independente e compatível do Lume Workspace (edição open source, licença MIT, sem billing).
+    API independente e compatível do Lume Workspace (edição open source, licença MIT).
     Autenticação por Bearer token (PAT, internal connection, service token, OAuth 2.1) e sessão por cookie para rotas /api.
     Versões aceitas no header Notion-Version: 2026-12-01 (padrão), 2026-03-11, 2025-09-03.
   license:

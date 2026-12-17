@@ -93,10 +93,7 @@ export function AuthPage(props: {
           <span style={{ fontSize: "1.2rem" }}>Lume Workspace</span>
         </div>
         <h1>Seu workspace colaborativo, livre e open source.</h1>
-        <p>
-          Páginas, databases, views, fórmulas, colaboração em tempo real, IA com provedor plugável e API completa - sem
-          assinaturas, sem billing, sem paywall.
-        </p>
+        <p>Páginas, databases, views, fórmulas, colaboração em tempo real, IA com provedor plugável e API completa.</p>
         <div className="auth-features">
           <div className="auth-feature">
             <Icon name="file-text" size={15} /> Editor de blocos completo
@@ -134,7 +131,7 @@ export function AuthPage(props: {
           </h2>
           <p className="muted" style={{ marginBottom: 16, fontSize: "var(--text-sm)" }}>
             {mode === "register"
-              ? "Crie uma conta gratuita. Todos os recursos são liberados."
+              ? "Crie uma conta gratuita."
               : mode === "login"
                 ? "Entre para acessar seus workspaces."
                 : mode === "forgot"

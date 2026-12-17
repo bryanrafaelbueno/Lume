@@ -46,7 +46,7 @@ export interface AiCompletionResult {
   redacted: boolean;
 }
 
-/** Open-source edition: usage is informational; provider costs belong to the user (no platform billing). */
+/** Open-source edition: usage is informational; provider costs belong to the user. */
 export async function getAiUsageSummary(
   db: DbClient,
   workspaceId: string,

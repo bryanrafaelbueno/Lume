@@ -20,7 +20,7 @@ test.describe("VFY-TC-043/044/046/051/071 - Onboarding, workspace, editor, slash
     await page.locator("#first-ws").fill("Workspace E2E");
     await page.getByRole("button", { name: "Criar workspace" }).click();
     await expect(page.getByRole("heading", { name: /Bem-vindo\(a\) ao Workspace E2E/ })).toBeVisible();
-    await expect(page.getByText("Edição open source (MIT)")).toBeVisible();
+    await expect(page.getByText(/Workspace open source e gratuito/)).toBeVisible();
     await expect(page.getByText("Workspace E2E").first()).toBeVisible();
 
     // Criar página pela topbar

@@ -2745,6 +2745,117 @@ p {
     box-shadow 120ms ease,
     background 120ms ease;
 }
+.input,
+.select {
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 10px;
+}
+.textarea {
+  padding: 10px 12px;
+  border-radius: 10px;
+  line-height: 1.6;
+}
+.input:hover,
+.select:hover,
+.textarea:hover {
+  border-color: var(--color-border-strong);
+}
+
+/* Editor de importação (Markdown/HTML/CSV/JSON) */
+.import-editor {
+  border: 1px solid var(--color-border-default);
+  border-radius: 12px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--color-accent-default) 7%, transparent), transparent 46%),
+    var(--color-surface-sunken);
+  overflow: hidden;
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+.import-editor:hover {
+  border-color: var(--color-border-strong);
+}
+.import-editor:focus-within {
+  border-color: var(--color-border-focus);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--color-border-focus) 18%, transparent),
+    0 10px 24px rgba(0, 0, 0, 0.14);
+}
+.import-editor-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: color-mix(in srgb, var(--color-surface-base) 55%, transparent);
+  font-size: 11px;
+  line-height: 1;
+}
+.import-editor-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #58b0ff, #9b8cff);
+  box-shadow: 0 0 10px rgba(88, 176, 255, 0.55);
+}
+.import-editor-format {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+  color: var(--color-text-secondary);
+}
+.import-editor-count {
+  margin-left: auto;
+  color: var(--color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.import-editor .import-editor-input {
+  display: block;
+  width: 100%;
+  min-height: 176px;
+  padding: 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.65;
+  resize: vertical;
+}
+.import-editor .import-editor-input:hover,
+.import-editor .import-editor-input:focus {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+input[type="file"] {
+  max-width: 100%;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+input[type="file"]::file-selector-button {
+  margin-right: 10px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border-default);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
+}
+input[type="file"]::file-selector-button:hover {
+  background: var(--color-surface-hover);
+  border-color: var(--color-border-strong);
+}
 .input:focus,
 .select:focus,
 .textarea:focus {
@@ -2788,9 +2899,26 @@ p {
 [data-theme="dark"] .input,
 [data-theme="dark"] .select,
 [data-theme="dark"] .textarea {
-  background: #090a0c;
-  border-color: #25282e;
+  background: #0d0f13;
+  border-color: #2a2e37;
   color: var(--color-text-primary);
+}
+[data-theme="dark"] .import-editor {
+  border-color: #2b303a;
+  background: linear-gradient(180deg, rgba(122, 162, 255, 0.075), transparent 42%), #0a0c10;
+}
+[data-theme="dark"] .import-editor-bar {
+  border-bottom-color: rgba(255, 255, 255, 0.055);
+  background: rgba(255, 255, 255, 0.022);
+}
+[data-theme="dark"] .import-editor-format {
+  color: #c3d2f2;
+}
+[data-theme="dark"] .import-editor-count {
+  color: #7f8794;
+}
+[data-theme="dark"] .import-editor .import-editor-input {
+  background: transparent;
 }
 [data-theme="dark"] .input::placeholder,
 [data-theme="dark"] .textarea::placeholder {
@@ -2807,6 +2935,14 @@ p {
   background: #070809;
   border-color: #7aa2ff;
   box-shadow: 0 0 0 3px rgba(122, 162, 255, 0.14);
+}
+[data-theme="dark"] .import-editor .import-editor-input,
+[data-theme="dark"] .import-editor .import-editor-input:hover,
+[data-theme="dark"] .import-editor .import-editor-input:focus {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  outline: none;
 }
 [data-theme="dark"] .card {
   background: #141619;

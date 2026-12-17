@@ -207,8 +207,8 @@ export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void 
         {
           from: "Financeiro",
           email: "financeiro@lume.local",
-          subject: "Nota fiscal e recibo",
-          body: "Sua nota fiscal do plano open source foi emitida com valor zero. Nenhum billing é cobrado na edição Lume MIT.",
+          subject: "Resumo mensal da equipe",
+          body: "Segue o resumo mensal para revisão da equipe. Esta é uma mensagem de demonstração do modo sandbox do Lume Mail.",
           labels: ["financeiro"],
         },
       ];

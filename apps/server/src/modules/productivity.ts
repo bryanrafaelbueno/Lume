@@ -209,9 +209,8 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
         priceCents: z.number().int().min(0).max(1_000_000).default(0),
       })
       .parse(request.body);
-    // Open-source marketplace (ADR-0001): all templates are free; paid flags are not supported.
-    if (input.isPaid)
-      throw errors.validation("Marketplace pago não é suportado na edição open source; publique templates gratuitos");
+    // Open-source marketplace (ADR-0001): public templates are free.
+    if (input.isPaid) throw errors.validation("Publique apenas templates gratuitos.");
     if (input.payload.blocks) {
       for (const block of input.payload.blocks) {
         const errorsList = validateBlockPayload({
@@ -1312,7 +1311,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
   });
 
   // -------------------------------------------------------------------------
-  // Open-source entitlements (ADR-0001: no billing, no paid plans, no credit paywall)
+  // Open-source entitlements (ADR-0001)
   // -------------------------------------------------------------------------
   app.get("/api/workspaces/:wid/entitlements", async (request) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
@@ -1330,8 +1329,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
         blockLimit: null,
       },
       license: "MIT",
-      message:
-        "Edição open source: sem cobrança, assinatura ou créditos pagos da plataforma; integrações/IA externas usam credenciais do usuário.",
+      message: "Projeto open source sob licença MIT. Integrações e IA externas usam credenciais do usuário.",
     };
   });
 
