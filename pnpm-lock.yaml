@@ -206,6 +206,9 @@ importers:
       embedded-postgres:
         specifier: 19.0.0-beta.20
         version: 19.0.0-beta.20
+      esbuild:
+        specifier: ^0.25.12
+        version: 0.25.12
       lighthouse:
         specifier: ^13.8.0
         version: 13.8.0(supports-color@7.2.0)

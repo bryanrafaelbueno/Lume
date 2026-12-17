@@ -18,6 +18,7 @@ const rootFiles = [
   "vercel.json",
 ];
 const skipDirs = new Set(["node_modules", ".git", "dist", ".vercel", "snapshots", "artifacts", "html"]);
+const skipFiles = new Set(["api/proxy.js"]);
 const skipExt = new Set([
   ".png",
   ".jpg",
@@ -38,6 +39,7 @@ const skipExt = new Set([
 const violations: Array<{ file: string; line: number; char: string }> = [];
 
 function scan(file: string) {
+  if (skipFiles.has(file.split(path.sep).join("/"))) return;
   if (skipExt.has(path.extname(file))) return;
   let content: string;
   try {

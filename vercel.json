@@ -3,29 +3,73 @@
   "version": 2,
   "framework": "vite",
   "installCommand": "pnpm install --frozen-lockfile --allow-build=esbuild --allow-build=@embedded-postgres/linux-x64 --allow-build=electron-winstaller",
-  "buildCommand": "pnpm --filter @lume/web build",
+  "buildCommand": "pnpm --filter @lume/web build && node scripts/build-vercel-api.mjs",
   "outputDirectory": "apps/web/dist",
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/proxy?path=$1" },
-    { "source": "/v1/(.*)", "destination": "/api/proxy?path=$1" },
-    { "source": "/mcp", "destination": "/api/proxy?path=mcp" },
-    { "source": "/scim/(.*)", "destination": "/api/proxy?path=scim/$1" },
-    { "source": "/p/(.*)", "destination": "/index.html" },
-    { "source": "/f/(.*)", "destination": "/index.html" },
-    { "source": "/app/(.*)", "destination": "/index.html" }
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/proxy?path=api/$1"
+    },
+    {
+      "source": "/v1/(.*)",
+      "destination": "/api/proxy?path=v1/$1"
+    },
+    {
+      "source": "/mcp",
+      "destination": "/api/proxy?path=mcp"
+    },
+    {
+      "source": "/scim/(.*)",
+      "destination": "/api/proxy?path=scim/$1"
+    },
+    {
+      "source": "/healthz",
+      "destination": "/api/proxy?path=healthz"
+    },
+    {
+      "source": "/readyz",
+      "destination": "/api/proxy?path=readyz"
+    },
+    {
+      "source": "/p/(.*)",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/f/(.*)",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/app/(.*)",
+      "destination": "/index.html"
+    }
   ],
   "headers": [
     {
       "source": "/(.*)",
       "headers": [
-        { "key": "X-Content-Type-Options", "value": "nosniff" },
-        { "key": "X-Frame-Options", "value": "DENY" },
-        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
         {
           "key": "Content-Security-Policy",
           "value": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' wss: https:; font-src 'self' data:; frame-src 'self' blob:; base-uri 'self'; form-action 'self'"
         }
       ]
     }
-  ]
+  ],
+  "functions": {
+    "api/proxy.js": {
+      "maxDuration": 60,
+      "memory": 1024
+    }
+  }
 }

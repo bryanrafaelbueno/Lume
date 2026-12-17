@@ -41,7 +41,7 @@ Veja mais imagens em [`docs/screenshots/index.html`](./docs/screenshots/index.ht
 
 Acesse **https://lume-workspace.vercel.app** e crie sua conta gratuitamente.
 
-> O site na Vercel mostra a interface do Lume. Para salvar seus dados em produção, conecte a API ao seu banco PostgreSQL seguindo [`docs/VERCEL.md`](./docs/VERCEL.md) ou use uma das opções abaixo no seu computador/servidor.
+> O site em produção usa a API serverless na própria Vercel com PostgreSQL Neon persistente (veja [`docs/VERCEL.md`](./docs/VERCEL.md)). Para rodar no seu computador ou servidor, use uma das opções abaixo.
 
 ### Rodar no seu computador com Docker
 

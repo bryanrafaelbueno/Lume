@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
 import { Pool, type PoolClient } from "pg";
 
 export interface QueryResult<T = Record<string, unknown>> {
@@ -101,6 +101,7 @@ export async function createDbClient(options: {
     await client.query("SELECT 1");
     return client;
   }
+  const { PGlite } = await import("@electric-sql/pglite");
   if (options.memory) {
     return new PGliteDbClient(new PGlite());
   }

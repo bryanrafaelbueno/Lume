@@ -1,7 +1,7 @@
 {
   "name": "Lume Workspace",
   "short_name": "Lume",
-  "description": "Workspace colaborativo open source com p\u00e1ginas, databases, IA e integra\u00e7\u00f5es.",
+  "description": "Workspace colaborativo open source com páginas, databases, IA e integrações.",
   "start_url": "/app",
   "display": "standalone",
   "background_color": "#0d0e10",
@@ -24,7 +24,7 @@
       "src": "/favicon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "maskable"
+      "purpose": "any"
     }
   ]
 }

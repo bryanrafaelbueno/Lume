@@ -62,6 +62,6 @@ A IA é opcional: sem provedor configurado os endpoints retornam `503 ai_not_con
 
 ## Deploy
 
-- Web/PWA: Vercel em `https://lume-workspace.vercel.app` (ver `docs/VERCEL.md`).
-- API persistente: Docker Compose ou host com PostgreSQL; definir `LUME_API_ORIGIN` na Vercel para o proxy `/api`.
+- Web/PWA + API HTTP: Vercel em `https://lume-workspace.vercel.app` usando Fastify empacotado em `api/proxy.js` e PostgreSQL Neon persistente via `DATABASE_URL` (ver `docs/VERCEL.md`).
+- WebSocket/Yjs, workers in-process e uploads persistentes: usar host com processo persistente (Docker Compose ou Railway/Fly.io/Render) apontando o cliente para `VITE_API_WS_ORIGIN`.
 - Docker: `docker compose up --build` (web `:8080`, API `:8787`, PostgreSQL, Redis, MinIO).
