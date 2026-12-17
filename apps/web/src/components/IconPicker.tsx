@@ -1,10 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import emojiData from "../iconEmojis.json";
-import { ICON_NAMES, Icon, type IconName, PageIcon, parsePageIcon } from "./Icon";
+import { brandIconProxyUrl, encodeBrandIcon, ICON_NAMES, Icon, type IconName, PageIcon, parsePageIcon } from "./Icon";
 import { Modal } from "./ui";
-
-type IconCategoryId = "basic" | "media" | "data" | "work" | "people" | "security" | "tech";
-type PickerTabId = "all" | IconCategoryId | "emojis";
 
 interface EmojiItem {
   char: string;
@@ -14,23 +11,28 @@ interface EmojiItem {
   categoryLabel: string;
 }
 
+interface BrandIcon {
+  id: number;
+  title: string;
+  categories: string[];
+  url: string;
+  source: "svgl" | "thesvg";
+  aliases?: string[];
+}
+
+interface BrandCatalog {
+  icons: BrandIcon[];
+  categories: Array<{ category: string; total: number }>;
+  total: number;
+}
+
 const EMOJI_CATEGORIES = emojiData.categories as Array<{
   id: string;
   label: string;
   items: Array<{ char: string; name: string; keywords: string }>;
 }>;
 
-const ICON_CATEGORY_LABELS: Record<IconCategoryId, string> = {
-  basic: "Basic",
-  media: "Media",
-  data: "Data",
-  work: "Work",
-  people: "People",
-  security: "Security",
-  tech: "Tech",
-};
-
-const ICON_GROUPS: Record<IconCategoryId, IconName[]> = {
+const ICON_GROUPS: Record<string, IconName[]> = {
   basic: [
     "file",
     "file-text",
@@ -208,19 +210,21 @@ const ICON_KEYWORDS: Partial<Record<IconName, string>> = {
   plug: "connector integration",
 };
 
+// Same palette as Delta.tools' icon picker: original colors plus monochrome tints.
 const COLORS: Array<{ value: string | null; label: string }> = [
-  { value: null, label: "Default color" },
-  { value: "#f8fafc", label: "White" },
-  { value: "#f87171", label: "Red" },
-  { value: "#fb923c", label: "Orange" },
-  { value: "#fbbf24", label: "Yellow" },
+  { value: null, label: "Original colors" },
+  { value: "#ffffff", label: "White" },
+  { value: "#ff5c5c", label: "Red" },
+  { value: "#ff9f43", label: "Orange" },
+  { value: "#ffd166", label: "Yellow" },
   { value: "#4ade80", label: "Green" },
-  { value: "#2dd4bf", label: "Mint" },
-  { value: "#38bdf8", label: "Cyan" },
-  { value: "#7aa2ff", label: "Blue" },
-  { value: "#a78bfa", label: "Purple" },
+  { value: "#00d4aa", label: "Teal" },
+  { value: "#38bdf8", label: "Sky" },
+  { value: "#818cf8", label: "Indigo" },
+  { value: "#a78bfa", label: "Violet" },
   { value: "#f472b6", label: "Pink" },
-  { value: "#94a3b8", label: "Gray" },
+  { value: "#f97316", label: "Coral" },
+  { value: "#94a3b8", label: "Slate" },
 ];
 
 const EMOJI_ITEMS: EmojiItem[] = EMOJI_CATEGORIES.flatMap((category) =>
@@ -233,6 +237,49 @@ const EMOJI_ITEMS: EmojiItem[] = EMOJI_CATEGORIES.flatMap((category) =>
 
 const EMOJI_BY_CHAR = new Map(EMOJI_ITEMS.map((item) => [item.char, item]));
 
+const CATALOG_CACHE_KEY = "lume_icon_catalog_v1";
+const CATALOG_CACHE_TTL = 10 * 60 * 1000;
+const MAX_BRAND_ICONS = 240;
+
+let memoryCatalog: { at: number; data: BrandCatalog } | null = null;
+
+function readCachedCatalog(): BrandCatalog | null {
+  if (memoryCatalog && Date.now() - memoryCatalog.at < CATALOG_CACHE_TTL) return memoryCatalog.data;
+  try {
+    const raw = window.localStorage.getItem(CATALOG_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { at?: number; data?: BrandCatalog };
+    if (!parsed.at || !parsed.data || Date.now() - parsed.at > CATALOG_CACHE_TTL) return null;
+    if (!Array.isArray(parsed.data.icons)) return null;
+    memoryCatalog = { at: parsed.at, data: parsed.data };
+    return parsed.data;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedCatalog(data: BrandCatalog): void {
+  memoryCatalog = { at: Date.now(), data };
+  try {
+    window.localStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify({ at: Date.now(), data }));
+  } catch {
+    // Storage full or private mode: keep the in-memory cache only.
+  }
+}
+
+async function fetchBrandCatalog(force = false): Promise<BrandCatalog> {
+  if (!force) {
+    const cached = readCachedCatalog();
+    if (cached) return cached;
+  }
+  const response = await fetch("/api/icons/catalog", { headers: { accept: "application/json" } });
+  if (!response.ok) throw new Error(`Icon catalog HTTP ${response.status}`);
+  const data = (await response.json()) as BrandCatalog;
+  if (!Array.isArray(data.icons) || !Array.isArray(data.categories)) throw new Error("Invalid icon catalog");
+  writeCachedCatalog(data);
+  return data;
+}
+
 function normalize(value: string): string {
   return value
     .normalize("NFD")
@@ -242,17 +289,11 @@ function normalize(value: string): string {
 }
 
 const ICON_ENTRIES = ICON_NAMES.filter((name) => name !== "lume")
-  .map((name) => {
-    const category =
-      (Object.keys(ICON_GROUPS) as IconCategoryId[]).find((id) => ICON_GROUPS[id].includes(name)) ?? "basic";
-    const label = ICON_KEYWORDS[name]?.split(" ")[0] ?? name.replace(/-/g, " ");
-    return {
-      name,
-      category,
-      label,
-      search: normalize(`${name.replace(/-/g, " ")} ${label} ${ICON_KEYWORDS[name] ?? ""}`),
-    };
-  })
+  .map((name) => ({
+    name,
+    label: ICON_KEYWORDS[name]?.split(" ")[0] ?? name.replace(/-/g, " "),
+    search: normalize(`${name.replace(/-/g, " ")} ${ICON_KEYWORDS[name] ?? ""}`),
+  }))
   .sort((a, b) => a.name.localeCompare(b.name));
 
 const EMOJI_SEARCH = EMOJI_ITEMS.map((item) => ({
@@ -269,53 +310,99 @@ export function IconPicker(props: {
   const initial = useMemo(() => parsePageIcon(props.value), [props.value]);
   const [draft, setDraft] = useState<string>(() => (props.value?.trim() ? props.value : "file-text"));
   const [tint, setTint] = useState<string | null>(initial.tint);
-  const [tab, setTab] = useState<PickerTabId>(initial.kind === "emoji" ? "emojis" : "all");
+  const [tab, setTab] = useState<string>(initial.kind === "emoji" ? "emojis" : "all");
   const [emojiCategory, setEmojiCategory] = useState<string>("all");
   const [query, setQuery] = useState("");
   const [applying, setApplying] = useState(false);
+  const [brandCatalog, setBrandCatalog] = useState<BrandCatalog | null>(() => readCachedCatalog());
+  const [catalogLoading, setCatalogLoading] = useState(!brandCatalog);
+  const [catalogError, setCatalogError] = useState(false);
+  const [catalogReload, setCatalogReload] = useState(0);
+  const [brandLimit, setBrandLimit] = useState(MAX_BRAND_ICONS);
+
+  useEffect(() => {
+    if (brandCatalog) return;
+    let cancelled = false;
+    setCatalogLoading(true);
+    setCatalogError(false);
+    fetchBrandCatalog(catalogReload > 0)
+      .then((data) => {
+        if (cancelled) return;
+        setBrandCatalog(data);
+      })
+      .catch(() => {
+        if (!cancelled) setCatalogError(true);
+      })
+      .finally(() => {
+        if (!cancelled) setCatalogLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [brandCatalog, catalogReload]);
+
+  useEffect(() => {
+    setBrandLimit(MAX_BRAND_ICONS);
+  }, [tab, query]);
 
   const parsedDraft = parsePageIcon(draft);
   const normalizedQuery = normalize(query);
 
-  const iconResults = useMemo(
-    () =>
-      ICON_ENTRIES.filter((entry) => {
-        if (tab !== "all" && tab !== "emojis" && entry.category !== tab) return false;
-        if (tab === "emojis") return false;
-        return !normalizedQuery || entry.search.includes(normalizedQuery);
-      }),
-    [tab, normalizedQuery],
-  );
+  const tabs = useMemo(() => {
+    const entries: Array<{ id: string; label: string; count: number }> = [
+      { id: "all", label: "All", count: brandCatalog?.total ?? 0 },
+      { id: "emojis", label: "Emojis", count: EMOJI_ITEMS.length },
+      { id: "lume", label: "Lume", count: ICON_ENTRIES.length },
+    ];
+    for (const category of brandCatalog?.categories ?? []) {
+      entries.push({ id: category.category, label: category.category, count: category.total });
+    }
+    return entries;
+  }, [brandCatalog]);
 
-  const emojiResults = useMemo(
-    () =>
-      EMOJI_SEARCH.filter(({ item, search }) => {
-        if (tab !== "all" && tab !== "emojis") return false;
-        if (tab === "emojis" && emojiCategory !== "all" && item.categoryId !== emojiCategory) return false;
-        return !normalizedQuery || search.includes(normalizedQuery);
-      }),
-    [tab, emojiCategory, normalizedQuery],
-  );
+  const brandResults = useMemo(() => {
+    if (tab === "emojis" || tab === "lume") return [];
+    const source = brandCatalog?.icons ?? [];
+    return source.filter((icon) => {
+      if (tab !== "all" && !icon.categories.includes(tab)) return false;
+      if (!normalizedQuery) return true;
+      return normalize(`${icon.title} ${(icon.aliases ?? []).join(" ")}`).includes(normalizedQuery);
+    });
+  }, [brandCatalog, tab, normalizedQuery]);
 
-  const totalCount = ICON_ENTRIES.length + EMOJI_ITEMS.length;
-  const tabs: Array<{ id: PickerTabId; label: string; count: number }> = [
-    { id: "all", label: "All", count: totalCount },
-    ...(Object.keys(ICON_GROUPS) as IconCategoryId[]).map((id) => ({
-      id,
-      label: ICON_CATEGORY_LABELS[id],
-      count: ICON_ENTRIES.filter((entry) => entry.category === id).length,
-    })),
-    { id: "emojis", label: "Emojis", count: EMOJI_ITEMS.length },
-  ];
+  const lumeResults = useMemo(() => {
+    if (tab !== "lume") return [];
+    return ICON_ENTRIES.filter((entry) => !normalizedQuery || entry.search.includes(normalizedQuery));
+  }, [tab, normalizedQuery]);
 
+  const emojiResults = useMemo(() => {
+    if (tab !== "emojis") return [];
+    return EMOJI_SEARCH.filter(({ item, search }) => {
+      if (emojiCategory !== "all" && item.categoryId !== emojiCategory) return false;
+      return !normalizedQuery || search.includes(normalizedQuery);
+    });
+  }, [tab, emojiCategory, normalizedQuery]);
+
+  const selectedBrandUrl = parsedDraft.kind === "brand" ? parsedDraft.brandUrl : null;
   const selectedIconName = parsedDraft.kind === "icon" ? parsedDraft.name : null;
   const selectedEmoji = parsedDraft.kind === "emoji" ? parsedDraft.emoji : null;
-  const previewLabel =
-    parsedDraft.kind === "emoji"
-      ? (EMOJI_BY_CHAR.get(parsedDraft.emoji ?? "")?.name ?? parsedDraft.emoji ?? "Emoji")
-      : (ICON_KEYWORDS[parsedDraft.name ?? "file-text"]?.split(" ")[0] ?? parsedDraft.name ?? "file-text");
 
-  function selectIcon(name: IconName) {
+  const previewLabel = useMemo(() => {
+    if (parsedDraft.kind === "emoji") {
+      return EMOJI_BY_CHAR.get(parsedDraft.emoji ?? "")?.name ?? parsedDraft.emoji ?? "Emoji";
+    }
+    if (parsedDraft.kind === "brand") {
+      const match = brandCatalog?.icons.find((icon) => icon.url === parsedDraft.brandUrl);
+      return match?.title ?? "Brand icon";
+    }
+    return ICON_KEYWORDS[parsedDraft.name ?? "file-text"]?.split(" ")[0] ?? parsedDraft.name ?? "file-text";
+  }, [brandCatalog, parsedDraft]);
+
+  function selectBrand(icon: BrandIcon) {
+    setDraft(encodeBrandIcon(icon.url, tint));
+  }
+
+  function selectLume(name: IconName) {
     setDraft(tint ? `${tint}|${name}` : name);
   }
 
@@ -325,7 +412,9 @@ export function IconPicker(props: {
 
   function selectColor(value: string | null) {
     setTint(value);
-    if (parsedDraft.kind === "icon" && parsedDraft.name) {
+    if (parsedDraft.kind === "brand" && parsedDraft.brandUrl) {
+      setDraft(encodeBrandIcon(parsedDraft.brandUrl, value));
+    } else if (parsedDraft.kind === "icon" && parsedDraft.name) {
       setDraft(value ? `${value}|${parsedDraft.name}` : parsedDraft.name);
     }
   }
@@ -336,7 +425,14 @@ export function IconPicker(props: {
     void Promise.resolve(props.onSelect(draft || "file-text")).finally(() => props.onClose());
   }
 
-  const empty = iconResults.length === 0 && emojiResults.length === 0;
+  const brandIconsVisible = brandResults.slice(0, brandLimit);
+  const remainingBrandIcons = brandResults.length - brandIconsVisible.length;
+  const empty =
+    tab === "emojis"
+      ? emojiResults.length === 0
+      : tab === "lume"
+        ? lumeResults.length === 0
+        : !catalogLoading && !catalogError && brandResults.length === 0;
 
   return (
     <Modal
@@ -374,7 +470,6 @@ export function IconPicker(props: {
             data-autofocus
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            autoFocus
           />
           {query ? (
             <button type="button" className="icon-picker-clear" aria-label="Clear search" onClick={() => setQuery("")}>
@@ -395,7 +490,7 @@ export function IconPicker(props: {
                 if (item.id === "emojis") setEmojiCategory("all");
               }}
             >
-              {item.label} <span className="icon-picker-count">{item.count}</span>
+              {item.label} {item.count > 0 ? <span className="icon-picker-count">{item.count}</span> : null}
             </button>
           ))}
         </div>
@@ -426,9 +521,9 @@ export function IconPicker(props: {
           <div className="icon-picker-colors" role="group" aria-label="Icon color">
             {COLORS.map((color) => (
               <button
-                key={color.value ?? "auto"}
+                key={color.value ?? "original"}
                 type="button"
-                className={`icon-picker-swatch${color.value === null ? " auto" : ""}${
+                className={`icon-picker-swatch${color.value === null ? " original" : ""}${
                   tint === color.value ? " active" : ""
                 }`}
                 style={color.value ? { backgroundColor: color.value } : undefined}
@@ -442,36 +537,14 @@ export function IconPicker(props: {
         )}
 
         <div className="icon-picker-grid" role="group" aria-label="Available icons">
-          {empty ? (
-            <div className="icon-picker-empty">
-              <Icon name="search" size={20} />
-              <span>No icons found for “{query}”.</span>
-            </div>
-          ) : (
-            <>
-              {iconResults.map((entry) => {
-                const selected = parsedDraft.kind === "icon" && selectedIconName === entry.name;
-                return (
-                  <button
-                    key={entry.name}
-                    type="button"
-                    className={`icon-picker-cell${selected ? " selected" : ""}`}
-                    aria-label={`Select ${entry.label}`}
-                    aria-pressed={selected}
-                    title={entry.label}
-                    onClick={() => selectIcon(entry.name)}
-                    onDoubleClick={() => {
-                      selectIcon(entry.name);
-                      void Promise.resolve(props.onSelect(tint ? `${tint}|${entry.name}` : entry.name)).finally(() =>
-                        props.onClose(),
-                      );
-                    }}
-                  >
-                    <PageIcon icon={tint ? `${tint}|${entry.name}` : entry.name} size={22} />
-                  </button>
-                );
-              })}
-              {emojiResults.map(({ item }) => {
+          {tab === "emojis" ? (
+            emojiResults.length === 0 ? (
+              <div className="icon-picker-empty">
+                <Icon name="search" size={20} />
+                <span>No icons found for “{query}”.</span>
+              </div>
+            ) : (
+              emojiResults.map(({ item }) => {
                 const selected = selectedEmoji === item.char;
                 return (
                   <button
@@ -480,7 +553,7 @@ export function IconPicker(props: {
                     className={`icon-picker-cell emoji${selected ? " selected" : ""}`}
                     aria-label={`Select emoji ${item.name}`}
                     aria-pressed={selected}
-                    title={`${item.name}`}
+                    title={item.name}
                     onClick={() => selectEmoji(item)}
                     onDoubleClick={() => {
                       selectEmoji(item);
@@ -492,7 +565,93 @@ export function IconPicker(props: {
                     </span>
                   </button>
                 );
+              })
+            )
+          ) : tab === "lume" ? (
+            lumeResults.length === 0 ? (
+              <div className="icon-picker-empty">
+                <Icon name="search" size={20} />
+                <span>No icons found for “{query}”.</span>
+              </div>
+            ) : (
+              lumeResults.map((entry) => {
+                const selected = parsedDraft.kind === "icon" && selectedIconName === entry.name;
+                return (
+                  <button
+                    key={entry.name}
+                    type="button"
+                    className={`icon-picker-cell${selected ? " selected" : ""}`}
+                    aria-label={`Select ${entry.label}`}
+                    aria-pressed={selected}
+                    title={entry.label}
+                    onClick={() => selectLume(entry.name)}
+                    onDoubleClick={() => {
+                      selectLume(entry.name);
+                      void Promise.resolve(props.onSelect(tint ? `${tint}|${entry.name}` : entry.name)).finally(() =>
+                        props.onClose(),
+                      );
+                    }}
+                  >
+                    <PageIcon icon={tint ? `${tint}|${entry.name}` : entry.name} size={24} />
+                  </button>
+                );
+              })
+            )
+          ) : catalogLoading && !brandCatalog ? (
+            <div className="icon-picker-empty">
+              <span>Loading icons…</span>
+            </div>
+          ) : catalogError && !brandCatalog ? (
+            <div className="icon-picker-empty">
+              <span>Could not load the brand icon catalog.</span>
+              <button type="button" className="btn btn-sm" onClick={() => setCatalogReload((value) => value + 1)}>
+                Retry
+              </button>
+            </div>
+          ) : empty ? (
+            <div className="icon-picker-empty">
+              <Icon name="search" size={20} />
+              <span>No icons found for “{query}”.</span>
+            </div>
+          ) : (
+            <>
+              {brandIconsVisible.map((icon) => {
+                const selected = parsedDraft.kind === "brand" && selectedBrandUrl === icon.url;
+                return (
+                  <button
+                    key={`${icon.source}:${icon.id}`}
+                    type="button"
+                    className={`icon-picker-cell brand${selected ? " selected" : ""}`}
+                    aria-label={`Select ${icon.title}`}
+                    aria-pressed={selected}
+                    title={icon.title}
+                    onClick={() => selectBrand(icon)}
+                    onDoubleClick={() => {
+                      selectBrand(icon);
+                      void Promise.resolve(props.onSelect(encodeBrandIcon(icon.url, tint))).finally(() =>
+                        props.onClose(),
+                      );
+                    }}
+                  >
+                    <img
+                      src={brandIconProxyUrl(icon.url, tint)}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      draggable={false}
+                    />
+                  </button>
+                );
               })}
+              {remainingBrandIcons > 0 ? (
+                <button
+                  type="button"
+                  className="icon-picker-more"
+                  onClick={() => setBrandLimit((value) => value + MAX_BRAND_ICONS)}
+                >
+                  Show more ({remainingBrandIcons} remaining)
+                </button>
+              ) : null}
             </>
           )}
         </div>

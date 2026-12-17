@@ -513,25 +513,55 @@ export function pageIconName(value: string | null | undefined): IconName {
 }
 
 export interface ParsedPageIcon {
-  kind: "icon" | "emoji";
+  kind: "icon" | "emoji" | "brand";
   name: IconName | null;
   emoji: string | null;
+  brandUrl: string | null;
   tint: string | null;
+}
+
+export const BRAND_ICON_PREFIX = "brand:";
+
+export function encodeBrandIcon(url: string, color: string | null): string {
+  return `${BRAND_ICON_PREFIX}${encodeURIComponent(url)}${color ? `|${color.toLowerCase()}` : ""}`;
+}
+
+export function brandIconProxyUrl(url: string, color: string | null): string {
+  const params = new URLSearchParams({ url });
+  if (color) params.set("color", color);
+  return `/api/icons/svg?${params.toString()}`;
 }
 
 export function parsePageIcon(value: string | null | undefined): ParsedPageIcon {
   const raw = (value ?? "").trim();
+  if (raw.startsWith(BRAND_ICON_PREFIX)) {
+    const rest = raw.slice(BRAND_ICON_PREFIX.length);
+    const separator = rest.lastIndexOf("|");
+    const tint =
+      separator > 0 && /^#[0-9a-fA-F]{6}$/.test(rest.slice(separator + 1))
+        ? rest.slice(separator + 1).toLowerCase()
+        : null;
+    const encoded = tint ? rest.slice(0, separator) : rest;
+    try {
+      const brandUrl = decodeURIComponent(encoded).trim();
+      if (brandUrl) return { kind: "brand", name: null, emoji: null, brandUrl, tint };
+    } catch {
+      // Invalid brand payload falls through to the default icon.
+    }
+    return { kind: "icon", name: "file-text", emoji: null, brandUrl: null, tint };
+  }
   const tintMatch = /^#([0-9a-fA-F]{6})\|(.+)$/.exec(raw);
   const tint = tintMatch ? `#${tintMatch[1]!.toLowerCase()}` : null;
   const body = tintMatch ? tintMatch[2]!.trim() : raw;
   if (body.startsWith("emoji:")) {
     const emoji = body.slice(6).trim();
-    if (emoji) return { kind: "emoji", name: null, emoji, tint };
-    return { kind: "icon", name: "sparkles", emoji: null, tint };
+    if (emoji) return { kind: "emoji", name: null, emoji, brandUrl: null, tint };
+    return { kind: "icon", name: "sparkles", emoji: null, brandUrl: null, tint };
   }
-  if (isIconName(body)) return { kind: "icon", name: body, emoji: null, tint };
-  if (body && PAGE_ICON_ALIASES[body]) return { kind: "icon", name: PAGE_ICON_ALIASES[body]!, emoji: null, tint };
-  return { kind: "icon", name: "file-text", emoji: null, tint };
+  if (isIconName(body)) return { kind: "icon", name: body, emoji: null, brandUrl: null, tint };
+  if (body && PAGE_ICON_ALIASES[body])
+    return { kind: "icon", name: PAGE_ICON_ALIASES[body]!, emoji: null, brandUrl: null, tint };
+  return { kind: "icon", name: "file-text", emoji: null, brandUrl: null, tint };
 }
 
 export function PageIcon(props: { icon?: string | null; size?: number; className?: string; emojiLabel?: string }) {
@@ -548,6 +578,24 @@ export function PageIcon(props: { icon?: string | null; size?: number; className
       >
         {parsed.emoji}
       </span>
+    );
+  }
+  if (parsed.kind === "brand" && parsed.brandUrl) {
+    const size = props.size ?? 16;
+    return (
+      <img
+        className={`${className} page-brand-icon`}
+        src={brandIconProxyUrl(parsed.brandUrl, parsed.tint)}
+        width={size}
+        height={size}
+        style={{ width: size, height: size, objectFit: "contain" }}
+        alt={props.emojiLabel ?? ""}
+        role={props.emojiLabel ? "img" : undefined}
+        aria-hidden={props.emojiLabel ? undefined : true}
+        loading="lazy"
+        decoding="async"
+        draggable={false}
+      />
     );
   }
   return (

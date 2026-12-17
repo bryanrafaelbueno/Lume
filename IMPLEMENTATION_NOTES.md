@@ -29,7 +29,7 @@
 
 ## Tests and evidence
 
-- `pnpm test`: 116/116 in 15 files (core 71 + API 11 + platform 11 + security 6 + collab 3 + realtime 1 + schema 2 + search-files 2 + yjs 1 + ai-config 2 + platform-hardening 1).
+- `pnpm test`: 117/117 in 16 files (core 71 + API 11 + platform 11 + security 6 + collab 3 + realtime 1 + schema 2 + search-files 2 + yjs 1 + ai-config 2 + platform-hardening 1).
 - `pnpm test:e2e`: 29/29 in 10 Playwright files (`tests/e2e/`) with headless Chromium, axe-core WCAG 2.2 AA, Lume visual baseline, 10 database views, settings/admin/developers and responsive 390/480/768/1024/1280/1536; evidence in `evidence/onda-5/e2e/playwright-results.json` (HTML artifacts in `evidence/onda-5/e2e/html/`).
 - Clean app screenshots in `docs/screenshots/` (gallery `index.html`; script `scripts/capture-screenshots.mjs`).
 - Vitest/PostgreSQL/RLS/k6/DR evidence in `evidence/onda-5/v1.0.0-candidate/` (`vitest-results.json`, `postgres-rls.json`, `postgres-e2e.log`, `k6-local*`, `dr-drill.log`).

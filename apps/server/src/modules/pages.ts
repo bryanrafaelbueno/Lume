@@ -217,7 +217,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         title: z.string().max(300).default(""),
         parentType: z.enum(["workspace", "page", "database", "data_source"]).default("workspace"),
         parentId: z.string().nullable().optional(),
-        icon: z.string().max(32).nullable().optional(),
+        icon: z.string().max(2048).nullable().optional(),
         cover: z.string().nullable().optional(),
         teamspaceId: z.string().nullable().optional(),
         layout: z.record(z.string(), z.unknown()).optional(),
@@ -372,7 +372,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     const input = z
       .object({
         title: z.string().max(300).optional(),
-        icon: z.string().max(32).nullable().optional(),
+        icon: z.string().max(2048).nullable().optional(),
         cover: z.string().nullable().optional(),
         layout: z.record(z.string(), z.unknown()).optional(),
         isArchived: z.boolean().optional(),

@@ -101,15 +101,16 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await page.getByRole("button", { name: "Change page icon" }).click();
       let dialog = page.getByRole("dialog", { name: "Choose an icon" });
       await expect(dialog).toBeVisible();
+      await dialog.getByRole("button", { name: /^Lume/ }).click();
       await dialog.getByLabel("Search icons").fill("rocket");
       await dialog.getByRole("button", { name: "Select rocket" }).click();
-      await dialog.getByRole("button", { name: "Blue" }).click();
+      await dialog.getByRole("button", { name: "Indigo" }).click();
       await dialog.getByRole("button", { name: "Use icon" }).click();
       await expect(dialog).toBeHidden();
-      await expect(page.locator(".page-icon-btn svg")).toHaveCSS("color", "rgb(122, 162, 255)");
+      await expect(page.locator(".page-icon-btn svg")).toHaveCSS("color", "rgb(129, 140, 248)");
       await page.reload();
       await expect(page.getByLabel("Page title")).toHaveValue("Welcome to Lume");
-      await expect(page.locator(".page-icon-btn svg")).toHaveCSS("color", "rgb(122, 162, 255)");
+      await expect(page.locator(".page-icon-btn svg")).toHaveCSS("color", "rgb(129, 140, 248)");
 
       await page.getByRole("button", { name: "Change page icon" }).click();
       dialog = page.getByRole("dialog", { name: "Choose an icon" });
@@ -151,6 +152,7 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await titlePatch;
       await page.getByRole("button", { name: "Change page icon" }).click();
       const dialog = page.getByRole("dialog", { name: "Choose an icon" });
+      await dialog.getByRole("button", { name: /^Lume/ }).click();
       await dialog.getByLabel("Search icons").fill("rocket");
       await dialog.getByRole("button", { name: "Select rocket" }).click();
       await dialog.getByRole("button", { name: "Use icon" }).click();

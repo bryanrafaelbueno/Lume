@@ -80,7 +80,7 @@ The `pnpm db:seed` command prints the generated user and password in the termina
 - Create forms to collect responses from other people.
 - Search across the whole workspace quickly with `Ctrl + K`.
 - Use dark, light or high contrast themes.
-- Pick icons for pages, databases and workspaces with search, categories, colors and emojis.
+- Pick icons for pages, databases and workspaces from the built-in library and the SVGL + theSVG brand catalog (like Delta.tools), with search, categories, colors and emojis.
 - Pick where a page lives with the visibility selector: **Private**, **Workspace** or **Public**.
 - Lume opens the last visited page when you return to a workspace.
 

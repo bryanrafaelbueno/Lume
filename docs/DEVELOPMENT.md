@@ -30,7 +30,7 @@ pnpm lint            # Biome
 pnpm check:icons     # forbids character/emoji icons; everything uses our own SVG
 pnpm check:text      # forbids em-dash/en-dash in project text
 pnpm typecheck       # strict TypeScript across the whole monorepo
-pnpm test            # 116 Vitest tests (core + integration/API/security/Yjs/mail)
+pnpm test            # 117 Vitest tests (core + integration/API/security/Yjs/mail)
 pnpm test:e2e        # 29 Playwright + axe + visual tests
 pnpm build           # web/PWA + server + SDK + CLI (+ legacy client builds)
 pnpm exec tsx scripts/validate-openapi.ts

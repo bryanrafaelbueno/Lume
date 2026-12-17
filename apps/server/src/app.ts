@@ -23,6 +23,7 @@ import { registerCollabRoutes } from "./modules/collab";
 import { registerDatabaseRoutes } from "./modules/databases";
 import { registerDeveloperRoutes } from "./modules/developer";
 import { registerFileRoutes } from "./modules/files";
+import { registerIconRoutes } from "./modules/icons";
 import { registerIntegrationRoutes } from "./modules/integrations";
 import { registerMailRoutes } from "./modules/mail";
 import { registerPageRoutes } from "./modules/pages";
@@ -131,6 +132,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
     if (request.method === "OPTIONS") return;
     if (
       request.url.startsWith("/api/public/") ||
+      request.url.startsWith("/api/icons/") ||
       request.url.startsWith("/api/auth/sso/") ||
       request.url.startsWith("/api/auth/saml/") ||
       request.url.startsWith("/scim/v2/") ||
@@ -190,6 +192,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
     reply.send(metrics.render());
   });
 
+  registerIconRoutes(app);
   registerAuthRoutes(app, ctx);
   registerWorkspaceRoutes(app, ctx);
   registerPageRoutes(app, ctx);
