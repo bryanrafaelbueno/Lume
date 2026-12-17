@@ -83,4 +83,42 @@ describe("Plataforma — tokens PAT/internal/service/mcp e revogação (VFY-TC-0
     const again = await built.app.inject({ method: "DELETE", url: `/api/tokens/${pat.id}`, headers: headers(owner) });
     expect(again.statusCode).toBe(404);
   });
+
+  it("rotaciona segredo de webhook e invalida o segredo anterior (VFY-TC-037)", async () => {
+    const owner = await register(`wh-rot-${Date.now()}@example.com`);
+    const wsRes = await built.app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      headers: headers(owner),
+      payload: { name: "WS Webhook Rot" },
+    });
+    const workspace = (wsRes.json() as { workspace: { id: string } }).workspace;
+    const created = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/webhooks`,
+      headers: headers(owner),
+      payload: { url: "https://example.com/hook", events: ["page.created"], description: "teste rotação" },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const body = created.json() as { webhook: { id: string }; secret: string };
+    const rotated = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/webhooks/${body.webhook.id}/rotate-secret`,
+      headers: headers(owner),
+      payload: {},
+    });
+    expect(rotated.statusCode, rotated.body).toBe(200);
+    const newSecret = (rotated.json() as { secret: string }).secret;
+    expect(newSecret).not.toBe(body.secret);
+    expect(newSecret.startsWith("whsec_")).toBe(true);
+    // Listagem nunca expõe segredo em claro (apenas metadados).
+    const list = await built.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspace.id}/webhooks`,
+      headers: headers(owner),
+    });
+    expect(list.statusCode).toBe(200);
+    expect(list.body).not.toContain(newSecret);
+    expect(list.body).not.toContain(body.secret);
+  });
 });

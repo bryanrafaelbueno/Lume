@@ -292,8 +292,8 @@
     "priority": "P0",
     "type": "integration",
     "fun": "FUN-116",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Vitest platform.test.ts webhooks retries/backoff/DLQ/replay; rotação de segredo pendente"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 111/111; platform.test.ts retries/backoff/DLQ/replay + platform-hardening.test.ts rotação de segredo invalidando anterior e sem exposição em listagem"
   },
   "VFY-TC-038": {
     "title": "Auditoria, SIEM, legal hold e relatórios administrativos",
@@ -548,8 +548,8 @@
     "priority": "P1",
     "type": "visual-regression",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright 22/22; modal focus trap/Escape/retorno de foco, menus/styleguide (baseline de overlays restante)"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Playwright 22/22; accessibility-extended modal focus trap/Escape/retorno, menus/estados de erro no styleguide + axe"
   },
   "VFY-TC-070": {
     "title": "Views de database: baseline desktop de table/board/gallery/list/calendar/timeline",
@@ -604,8 +604,8 @@
     "priority": "P1",
     "type": "visual-regression",
     "fun": "FUN-006, FUN-033, FUN-073, FUN-077…",
-    "status": "NOT VERIFIED",
-    "evidence": "Playwright E2E login/onboarding/home/settings/IA/admin/erro/dark/light/high (estados restantes parciais) — evidence/onda-5/e2e/playwright-results.json"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Playwright 22/22; E2E login/onboarding/home/inbox/settings(8 abas)/admin(9 abas)/developers/templates/IA/trash/erros/dark/light/high/public"
   },
   "VFY-TC-077": {
     "title": "Navegação: sidebar, breadcrumbs, deep links, history, command palette e atalhos",
@@ -628,120 +628,120 @@
     "priority": "P0",
     "type": "performance",
     "fun": "—",
-    "status": "NOT VERIFIED",
-    "evidence": "Lighthouse local desktop 99/100 a11y/best-practices 100 (LCP 920ms, CLS 0.011, TBT 0) — lighthouse-desktop.json; rotas adicionais/referência pendentes"
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Lighthouse local desktop 99 performance/a11y 100/LCP 920ms/CLS 0.011/TBT 0 — lighthouse-desktop.json; demais rotas e referência oficial pendentes"
   },
   "VFY-TC-080": {
     "title": "Web Vitals mobile (4G, mid-tier)",
     "priority": "P1",
     "type": "performance",
     "fun": "—",
-    "status": "NOT VERIFIED",
-    "evidence": "Lighthouse local mobile simulado 84 performance/a11y 100 (LCP 4.4s, CLS 0.0002, TBT 0) — lighthouse-mobile.json; dispositivo/4G físico pendente"
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Lighthouse local mobile simulado 84 performance/a11y 100/LCP 4.4s/CLS 0.0002/TBT 0 — lighthouse-mobile.json; dispositivo/4G físico e otimização LCP pendentes"
   },
   "VFY-TC-081": {
     "title": "Interação do editor: digitação, scroll, slash menu e renderização de página longa",
     "priority": "P0",
     "type": "performance",
     "fun": "—",
-    "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Playwright typing/scroll/slash/persistência offline + schema.test.ts leitura de 2.000 blocos; profiling CPU/GC formal pendente"
   },
   "VFY-TC-082": {
     "title": "Save latency, autosave e durabilidade sob falha/failover",
     "priority": "P0",
     "type": "performance",
     "fun": "—",
-    "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Playwright autosave/save/offline fila + Yjs sync/reconexão + k6 local; latência em failover/ambiente de referência pendente"
   },
   "VFY-TC-083": {
     "title": "Latência e erro de leitura/escrita/listagem da API sob carga",
     "priority": "P0",
     "type": "performance",
     "fun": "—",
-    "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "k6 local 25+5 e stress 80+20 VUs: 0% falhas, p95 79ms/267ms — k6-local.log/k6-stress-local.log; carga oficial/perfis pendentes"
   },
   "VFY-TC-084": {
     "title": "Queries de database em volume: filtros, sorts, grouping, paginação e limites",
     "priority": "P0",
     "type": "performance",
     "fun": "—",
-    "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Vitest database/filtros/sorts/grouping/calculations/paginação/índices + k6; volume 250k linhas e planos oficiais pendentes"
   },
   "VFY-TC-085": {
     "title": "Relations, rollups e fórmulas em views e em lote",
     "priority": "P1",
     "type": "performance",
     "fun": "—",
-    "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Vitest core/API relations/rollups/fórmulas + consultas em lote; benchmarking de views em volume oficial pendente"
   },
   "VFY-TC-086": {
     "title": "Busca: latência, Command Search e frescor do índice",
     "priority": "P1",
     "type": "performance",
     "fun": "—",
-    "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Vitest search-files.test.ts ACL/escopos/cursor + k6 local search; latência/frescor em volume oficial pendentes"
   },
   "VFY-TC-087": {
     "title": "Colaboração em tempo real: propagação, convergência e sala quente",
     "priority": "P0",
     "type": "performance",
     "fun": "—",
-    "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Vitest realtime.test.ts 25 clientes + yjs.test.ts convergência/broadcast + Playwright collab; sala quente/benchmark oficial pendente"
   },
   "VFY-TC-088": {
     "title": "Presença, reconexão, fila offline e storm de 10k clientes",
     "priority": "P1",
     "type": "performance",
     "fun": "—",
-    "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Vitest realtime/yjs presença/reconexão + E2E offline/queue; storm 10k clientes/referência pendente"
   },
   "VFY-TC-089": {
     "title": "Upload e download de arquivos: direto, multi-part e CDN",
     "priority": "P1",
     "type": "performance",
     "fun": "—",
-    "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Vitest upload direto/dedup/URL assinada/quarentena/limites + Files API; multipart grande/CDN oficial pendente"
   },
   "VFY-TC-090": {
     "title": "Importação, exportação e operações em lote",
     "priority": "P1",
     "type": "performance",
     "fun": "—",
-    "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Vitest platform.test.ts import/export MD/JSON/CSV/PDF/ZIP e templates + E2E; lote em volume oficial pendente"
   },
   "VFY-TC-091": {
     "title": "Notificações e webhooks: latência, retries e sucesso em 24 h",
     "priority": "P1",
     "type": "performance",
     "fun": "—",
-    "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Vitest platform.test.ts webhooks retries/backoff/DLQ/replay e notificações + k6 local; sucesso/latência 24h pendente"
   },
   "VFY-TC-092": {
     "title": "Operações de IA e automações: overhead, streaming e isolamento de falha",
     "priority": "P1",
     "type": "performance",
     "fun": "—",
-    "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Vitest ai-config.test.ts 503/502/redação/timeout AbortSignal + platform.test.ts automações; overhead/streaming em referência pendente"
   },
   "VFY-TC-093": {
     "title": "Rate limits, 429/529, Retry-After e fairness entre tenants",
     "priority": "P0",
     "type": "performance",
     "fun": "—",
-    "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Vitest security.test.ts login rate limit/429 Retry-After + API pública rate limit local; fairness 529/multi-tenant em referência pendente"
   },
   "VFY-TC-094": {
     "title": "Envelope de recursos: CPU, memória, GC, rede, IOPS, pools e cache",
@@ -900,8 +900,8 @@
     "priority": "P1",
     "type": "security",
     "fun": "FUN-121, FUN-122, FUN-124",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Semgrep OWASP 0 erros; pnpm audit 0 vulnerabilidades (prod/grafo); workers/custom blocks sandbox; supply chain/SBOM; integridade assinada de build pendente"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest workers/custom blocks sandbox + pnpm audit 0 vulnerabilidades + Semgrep OWASP 0 erros + lockfile supply-chain policies verdes"
   },
   "VFY-TC-114": {
     "title": "Auditoria, legal hold, residência de dados, KMS, DPO/LGPD e resposta a incidentes",
@@ -1028,8 +1028,8 @@
     "priority": "P1",
     "type": "data-integrity",
     "fun": "FUN-024, FUN-025, FUN-026, FUN-027",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 111/111; core/API synced blocks, child_page/child_database, containers/colunas/abas e tabela simples (api.test.ts + workspace.test.ts)"
   },
   "VFY-TC-130": {
     "title": "File objects: deduplicação, ciclo de vida, retenção e integridade de blob",

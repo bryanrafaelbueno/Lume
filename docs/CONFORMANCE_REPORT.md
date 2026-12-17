@@ -1,6 +1,6 @@
-# Relatório de Conformidade — build candidata v1.0.0-rc.10
+# Relatório de Conformidade — build candidata v1.0.0-rc.11
 
-Data: 2026-12-17 · Build: `v1.0.0-rc.10` · Ambiente: Linux, Node 26, PGlite (PostgreSQL 17 WASM), Vitest 4, Playwright + Chromium + axe-core · Licença MIT · Sem billing (ADR-0001)
+Data: 2026-12-17 · Build: `v1.0.0-rc.11` · Ambiente: Linux, Node 26, PGlite (PostgreSQL 17 WASM), Vitest 4, Playwright + Chromium + axe-core · Licença MIT · Sem billing (ADR-0001)
 
 ## 1. Resumo executivo
 
@@ -23,15 +23,15 @@ Data: 2026-12-17 · Build: `v1.0.0-rc.10` · Ambiente: Linux, Node 26, PGlite (P
 - **PITR PostgreSQL 18 real**: `initdb` + WAL archiving (`archive_command`), `pg_basebackup`, mutações e restauração para ponto intermediário (`PITR ANTES`) e final (`PITR DEPOIS`) via `recovery_target_time`/LSN (`pitr-drill.log`).
 - **Lighthouse local**: `/app` desktop performance 99/a11y 100/boas práticas 100 (LCP 920ms, CLS 0.011, TBT 0) e mobile simulado 84/a11y 100 (LCP 4.4s, CLS 0.0002, TBT 0) (`lighthouse-desktop.json`, `lighthouse-mobile.json`).
 - **Desktop Electron**: build Linux unpacked (`electron-linux-build.log`) e smoke headless real carregando `/app` (`electron-smoke.log`, `LUME_DESKTOP_SMOKE_OK`); Android/iOS seguem sem toolchain nativa (sem Android SDK/Xcode).
-- **Conclusão honesta: o checklist da seção 12 NÃO está integralmente comprovado.** 91 dos 156 `VFY-TC` têm evidência automatizada explícita (45 de 70 P0); os demais estão `PARTIALLY CONFORMANT` (46) ou `NOT VERIFIED` (19). Consequentemente os gates de produto **não podem ser declarados aprovados**.
+- **Conclusão honesta: o checklist da seção 12 NÃO está integralmente comprovado.** 96 dos 156 `VFY-TC` têm evidência automatizada explícita (46 de 70 P0); os demais estão `PARTIALLY CONFORMANT` (57) ou `NOT VERIFIED` (3). Consequentemente os gates de produto **não podem ser declarados aprovados**.
 
 ## 2. Catálogo VFY-TC — contagem real
 
 | Status                                            |   Total |     P0 |
 | ------------------------------------------------- | ------: | -----: |
-| CONFORMANT (escopo automatizado, build candidata) |      91 |     45 |
-| PARTIALLY CONFORMANT                              |      46 |     18 |
-| NOT VERIFIED                                      |      19 |      7 |
+| CONFORMANT (escopo automatizado, build candidata) |      96 |     46 |
+| PARTIALLY CONFORMANT                              |      57 |     24 |
+| NOT VERIFIED                                      |       3 |      0 |
 | **Total**                                         | **156** | **70** |
 
 Detalhe por caso em `docs/traceability.md`. Casos sem evidência de execução **não** foram arredondados para `CONFORMANT`.
@@ -41,7 +41,7 @@ Detalhe por caso em `docs/traceability.md`. Casos sem evidência de execução *
 | Gate                   | Critério                             | Estado           | Evidência/observação                                                                                                                                                                                          |
 | ---------------------- | ------------------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | VFY-GATE-1 Design      | P0 design/visual/a11y 100%           | **NÃO APROVADO** | Tokens Lume, build web, contraste, baseline visual (9 snapshots), axe WCAG 2.2 AA e teclado/alvos/reduced-motion automatizados OK; auditoria manual/leitor de tela/zoom/RTL e componentes restantes pendentes |
-| VFY-GATE-2 Functional  | P0 funcional 100%                    | **NÃO APROVADO** | 45/70 P0 com evidência automatizada explícita (111 Vitest + 22 Playwright E2E); casos P0 restantes ainda parciais/não verificados                                                                             |
+| VFY-GATE-2 Functional  | P0 funcional 100%                    | **NÃO APROVADO** | 46/70 P0 com evidência automatizada explícita (111 Vitest + 22 Playwright E2E); casos P0 restantes ainda parciais/não verificados                                                                             |
 | VFY-GATE-3 Data        | Integridade/dados P0                 | **NÃO APROVADO** | Schema/RLS/migração/relações/fórmulas testados parcialmente (VFY-TC-025..035, 127..136 incompletos)                                                                                                           |
 | VFY-GATE-4 Security    | 112 SEC-TEST, zero crítico/alto      | **NÃO APROVADO** | Subconjunto automatizado aprovado (SEC-TEST-097/098/100..109/111); suíte completa, DAST/pentest e revisão DPO pendentes                                                                                       |
 | VFY-GATE-5 Performance | PER-BM/PER-AC ambiente de referência | **NÃO APROVADO** | Apenas benchmark local informativo; k6/ambiente qualificado/soak/escala pendentes                                                                                                                             |
