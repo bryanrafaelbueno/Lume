@@ -19,8 +19,7 @@ test.describe("VFY-TC-043/044/046/051/071 - Onboarding, workspace, editor, slash
     await expect(page.getByRole("heading", { name: "Crie seu primeiro workspace" })).toBeVisible();
     await page.locator("#first-ws").fill("Workspace E2E");
     await page.getByRole("button", { name: "Criar workspace" }).click();
-    await expect(page.getByRole("heading", { name: /Bem-vindo\(a\) ao Workspace E2E/ })).toBeVisible();
-    await expect(page.getByText(/Workspace open source e gratuito/)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Comece com uma página em branco" })).toBeVisible();
     await expect(page.getByText("Workspace E2E").first()).toBeVisible();
 
     // Criar página pela topbar
@@ -93,12 +92,14 @@ test.describe("VFY-TC-043/044/046/051/071 - Onboarding, workspace, editor, slash
     await expect(page.getByText("Página E2E").first()).toBeVisible();
     await page.getByRole("button", { name: "Restaurar" }).click();
     await expect(page.getByText("Página restaurada.")).toBeVisible();
-    await page.locator(".sidebar-link", { hasText: "Início" }).click();
-    await expect(page).toHaveURL(/\/app$/);
-    await expect(page.getByRole("link", { name: /Página E2E/ }).first()).toBeVisible();
+    await expect(page.locator(".sidebar .page-tree-item", { hasText: "Página E2E" })).toBeVisible();
 
-    // Página acessível via rota direta e editor contínuo
-    await page.goto(`/app/page/${pageId}`);
+    // /app reabre direto na última página visitada (inclusive após reiniciar)
+    await page.locator(".sidebar .brand").click();
+    await expect(page).toHaveURL(new RegExp(`/app/page/${pageId}$`));
+    await expect(page.getByLabel("Título da página")).toHaveValue("Página E2E");
+    await page.goto("/app");
+    await expect(page).toHaveURL(new RegExp(`/app/page/${pageId}$`));
     await expect(page.getByLabel("Título da página")).toHaveValue("Página E2E");
   });
 });

@@ -104,6 +104,105 @@
     "workers": 1,
     "webServer": {
       "command": "bash scripts/e2e-server.sh",
+      "env": {
+        "SHELL": "/bin/fish",
+        "npm_command": "exec",
+        "HYPRLAND_CMD": "Hyprland --watchdog-fd 4",
+        "XDG_CONFIG_DIRS": "/etc/xdg",
+        "OPENCODE_EXPERIMENTAL_FILEWATCHER": "true",
+        "no_proxy": "127.0.0.1,localhost,::1",
+        "XDG_MENU_PREFIX": "hyprland-",
+        "XDG_BACKEND": "wayland",
+        "AI_AGENT": "opencode",
+        "NODE": "/usr/bin/node",
+        "VSSCRIPT_PATH": "/usr/lib/python3.14/site-packages/vapoursynth/libvsscript.so",
+        "LC_ADDRESS": "pt_BR.UTF-8",
+        "LC_NAME": "pt_BR.UTF-8",
+        "XDG_DATA_HOME": "/home/bryanrbr/.local/share",
+        "XDG_CONFIG_HOME": "/home/bryanrbr/.config",
+        "AGENT": "1",
+        "MEMORY_PRESSURE_WRITE": "c29tZSAyMDAwMDAgMjAwMDAwMAA=",
+        "LC_MONETARY": "pt_BR.UTF-8",
+        "ELECTRON_OZONE_PLATFORM_HINT": "auto",
+        "HL_INITIAL_WORKSPACE_TOKEN": "628bd357-9c84-41c4-a64b-aa1a6499d5f5",
+        "NO_AT_BRIDGE": "1",
+        "XCURSOR_SIZE": "24",
+        "XDG_SEAT": "seat0",
+        "PWD": "/home/bryanrbr/Documentos/Projeto Padrão/notion-alt",
+        "XDG_SESSION_DESKTOP": "Hyprland",
+        "LOGNAME": "bryanrbr",
+        "QT_QPA_PLATFORMTHEME": "qt6ct",
+        "XDG_SESSION_TYPE": "wayland",
+        "SYSTEMD_EXEC_PID": "5614",
+        "OPENCODE_SESSION_ID": "ses_d7f24bd07ffe7V7vfYD9Ie6sVE",
+        "EGL_DISABLE_SELF_UPDATE": "1",
+        "MOTD_SHOWN": "pam",
+        "HOME": "/home/bryanrbr",
+        "OPENCODE": "1",
+        "LC_PAPER": "pt_BR.UTF-8",
+        "LANG": "pt_BR.UTF-8",
+        "_JAVA_AWT_WM_NONREPARENTING": "1",
+        "XDG_CURRENT_DESKTOP": "Hyprland",
+        "MEMORY_PRESSURE_WATCH": "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/session.slice/wayland-wm@hyprland.desktop.service/memory.pressure",
+        "WAYLAND_DISPLAY": "wayland-1",
+        "VIRTUAL_ENV_DISABLE_PROMPT": "1",
+        "MANROFFOPT": "-c",
+        "INVOCATION_ID": "8e73759aecba4409818ebbf499b5eaee",
+        "pnpm_config_verify_deps_before_run": "false",
+        "OPENCODE_DISABLE_EMBEDDED_WEB_UI": "true",
+        "OPENCODE_EXPERIMENTAL_ICON_DISCOVERY": "true",
+        "MANAGERPID": "5462",
+        "INIT_CWD": "/home/bryanrbr/Documentos/Projeto Padrão/notion-alt",
+        "CHROME_DESKTOP": "ai.opencode.desktop.desktop",
+        "UWSM_WAIT_VARNAMES": "HYPRLAND_INSTANCE_SIGNATURE",
+        "QT_QPA_PLATFORM": "wayland;xcb",
+        "XDG_CACHE_HOME": "/home/bryanrbr/.cache",
+        "EGL_PLATFORM": "wayland",
+        "TERM": "xterm-256color",
+        "LC_IDENTIFICATION": "pt_BR.UTF-8",
+        "USER": "bryanrbr",
+        "NO_PROXY": "127.0.0.1,localhost,::1",
+        "ELECTRON_FORCE_IS_PACKAGED": "true",
+        "HYPRLAND_INSTANCE_SIGNATURE": "11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947_1797439501_1873183351",
+        "MANPAGER": "sh -c 'col -bx | bat -l man -p'",
+        "DISPLAY": ":0",
+        "SHLVL": "2",
+        "MOZ_ENABLE_WAYLAND": "1",
+        "OPENCODE_CLIENT": "desktop",
+        "LC_TELEPHONE": "pt_BR.UTF-8",
+        "LC_MEASUREMENT": "pt_BR.UTF-8",
+        "XDG_VTNR": "1",
+        "XDG_SESSION_ID": "3",
+        "MANAGERPIDFDID": "21317",
+        "npm_config_user_agent": "pnpm/12.29.0 npm/? node/? linux x64",
+        "XDG_STATE_HOME": "/home/bryanrbr/.local/state",
+        "npm_execpath": "/home/bryanrbr/.local/share/pnpm/store/v11/links/@/pnpm/directory/bf749ad148d0fd5ed569d698cde1b57822c5c13828f904a8909c2afa49816a59/node_modules/pnpm/pnpm",
+        "FC_FONTATIONS": "1",
+        "PNPM_PACKAGE_NAME": "lume-workspace",
+        "XDG_RUNTIME_DIR": "/run/user/1000",
+        "NODE_PATH": "/home/bryanrbr/Documentos/Projeto Padrão/notion-alt/node_modules/.bin/../.pnpm/@playwright+test@1.66.0/node_modules/@playwright/test/node_modules:/home/bryanrbr/Documentos/Projeto Padrão/notion-alt/node_modules/.bin/../.pnpm/@playwright+test@1.66.0/node_modules:/home/bryanrbr/Documentos/Projeto Padrão/notion-alt/node_modules/.bin/../.pnpm/node_modules:/home/bryanrbr/.local/share/pnpm/store/v11/links/@/pnpm/directory/bf749ad148d0fd5ed569d698cde1b57822c5c13828f904a8909c2afa49816a59/node_modules/pnpm/node_modules:/home/bryanrbr/.local/share/pnpm/store/v11/links/@/pnpm/directory/bf749ad148d0fd5ed569d698cde1b57822c5c13828f904a8909c2afa49816a59/node_modules:/home/bryanrbr/.local/share/pnpm/global/v11/82859147b4fec5e788f016e5ca7f0a52c473a92cd2037e4c8bdc7029c86b60f3/node_modules/.pnpm/node_modules",
+        "DEBUGINFOD_URLS": "https://debuginfod.archlinux.org https://debuginfod.cachyos.org ",
+        "LC_TIME": "pt_BR.UTF-8",
+        "HYPRCURSOR_THEME": "Bibata-Modern-Ice",
+        "JOURNAL_STREAM": "12:36750",
+        "XCURSOR_THEME": "Bibata-Modern-Ice",
+        "XDG_DATA_DIRS": "/home/bryanrbr/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/local/share:/usr/share",
+        "BROWSER": "firefox",
+        "PATH": "/home/bryanrbr/Documentos/Projeto Padrão/notion-alt/node_modules/.bin:/home/bryanrbr/Documentos/Projeto Padrão/notion-alt/node_modules/.bin:/home/bryanrbr/.spicetify:/home/bryanrbr/.cargo/bin:/home/bryanrbr/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/home/bryanrbr/.local/share/flatpak/exports/bin:/var/lib/flatpak/exports/bin:/usr/lib/jvm/default/bin:/usr/bin/site_perl:/usr/bin/vendor_perl:/usr/bin/core_perl:/usr/bin",
+        "OPENCODE_TERMINAL": "1",
+        "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",
+        "MAIL": "/var/spool/mail/bryanrbr",
+        "UWSM_FINALIZE_VARNAMES": "HYPRLAND_INSTANCE_SIGNATURE HYPRLAND_CMD HYPRCURSOR_THEME HYPRCURSOR_SIZE XCURSOR_SIZE XCURSOR_THEME",
+        "npm_node_execpath": "/usr/bin/node",
+        "LC_NUMERIC": "pt_BR.UTF-8",
+        "ELECTRON_IS_DEV": "0",
+        "OLDPWD": "/home/bryanrbr/Documentos/Projeto Padrão",
+        "HYPRCURSOR_SIZE": "24",
+        "LUME_E2E_DEMO_EMAIL": "e2e@lume.local",
+        "LUME_E2E_DEMO_PASSWORD": "TOj01QgxIeIkbbzAv0y9-mil",
+        "LUME_SEED_EMAIL": "e2e@lume.local",
+        "LUME_SEED_PASSWORD": "TOj01QgxIeIkbbzAv0y9-mil"
+      },
       "url": "http://127.0.0.1:8799/healthz",
       "reuseExistingServer": false,
       "timeout": 120000,
@@ -141,12 +240,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1095,
+                      "duration": 1312,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:33:55.195Z",
+                      "startTime": "2026-12-17T04:20:08.650Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -154,7 +253,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "dfd77051ef0bd1854438-a615a87560a61765d6cb",
+              "id": "dfd77051ef0bd1854438-1b14b2c579abaf47514f",
               "file": "accessibility-extended.spec.ts",
               "line": 8,
               "column": 3
@@ -175,12 +274,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1459,
+                      "duration": 1306,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:33:56.618Z",
+                      "startTime": "2026-12-17T04:20:10.251Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -188,7 +287,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "dfd77051ef0bd1854438-acd8c4c712bfd56030c8",
+              "id": "dfd77051ef0bd1854438-87d2fc8e826a05e141ed",
               "file": "accessibility-extended.spec.ts",
               "line": 27,
               "column": 3
@@ -209,12 +308,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1334,
+                      "duration": 1200,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:33:58.080Z",
+                      "startTime": "2026-12-17T04:20:11.561Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -222,7 +321,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "dfd77051ef0bd1854438-03eb2b68732b1060e5dd",
+              "id": "dfd77051ef0bd1854438-b604fe905f70ebed5413",
               "file": "accessibility-extended.spec.ts",
               "line": 50,
               "column": 3
@@ -265,12 +364,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1003,
+                      "duration": 1070,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:33:59.424Z",
+                      "startTime": "2026-12-17T04:20:12.771Z",
                       "annotations": [
                         {
                           "type": "axe",
@@ -283,7 +382,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "ddd864604af8a6a0198f-f42d9651da8ff4c8cb86",
+              "id": "ddd864604af8a6a0198f-309b7e42b17c63200a1b",
               "file": "accessibility.spec.ts",
               "line": 28,
               "column": 3
@@ -298,7 +397,7 @@
                   "annotations": [
                     {
                       "type": "axe",
-                      "description": "{\"page\":\"home\",\"violations\":[]}"
+                      "description": "{\"page\":\"workspace\",\"violations\":[]}"
                     },
                     {
                       "type": "axe",
@@ -333,16 +432,16 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 5564,
+                      "duration": 6632,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:34:00.431Z",
+                      "startTime": "2026-12-17T04:20:13.844Z",
                       "annotations": [
                         {
                           "type": "axe",
-                          "description": "{\"page\":\"home\",\"violations\":[]}"
+                          "description": "{\"page\":\"workspace\",\"violations\":[]}"
                         },
                         {
                           "type": "axe",
@@ -375,7 +474,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "ddd864604af8a6a0198f-cc1bd2d335875dea6c6d",
+              "id": "ddd864604af8a6a0198f-7b3d1e081ed8ddcbaac6",
               "file": "accessibility.spec.ts",
               "line": 42,
               "column": 3
@@ -396,12 +495,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 667,
+                      "duration": 862,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:34:05.999Z",
+                      "startTime": "2026-12-17T04:20:20.480Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -409,9 +508,9 @@
                   "status": "expected"
                 }
               ],
-              "id": "ddd864604af8a6a0198f-c13646997bb66ef1ba21",
+              "id": "ddd864604af8a6a0198f-39768c86323a0cd29067",
               "file": "accessibility.spec.ts",
-              "line": 82,
+              "line": 78,
               "column": 3
             }
           ]
@@ -447,12 +546,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 2138,
+                      "duration": 2265,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:34:06.673Z",
+                      "startTime": "2026-12-17T04:20:21.353Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -460,7 +559,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "dd5be036173d9a599155-c619fedddc4309fd1772",
+              "id": "dd5be036173d9a599155-3038a05db67b6f76189a",
               "file": "collab.spec.ts",
               "line": 5,
               "column": 3
@@ -498,12 +597,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 3557,
+                      "duration": 3611,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:34:08.819Z",
+                      "startTime": "2026-12-17T04:20:23.627Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -511,7 +610,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "f494dfe0e17a6a3fe0e0-98bfa60c332578413347",
+              "id": "f494dfe0e17a6a3fe0e0-fe4fcba815a1f3b134a3",
               "file": "database-views.spec.ts",
               "line": 18,
               "column": 3
@@ -549,12 +648,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 3305,
+                      "duration": 3252,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:34:12.386Z",
+                      "startTime": "2026-12-17T04:20:27.246Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -562,7 +661,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "4add86b697651c504d0f-79cdf49a5b6a52146438",
+              "id": "4add86b697651c504d0f-b35187ab7bc3869875c5",
               "file": "database.spec.ts",
               "line": 5,
               "column": 3
@@ -600,12 +699,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 939,
+                      "duration": 757,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:34:15.702Z",
+                      "startTime": "2026-12-17T04:20:30.506Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -613,7 +712,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "dade909438b3b8125695-0f126e75e34982035a30",
+              "id": "dade909438b3b8125695-083094467bd66fe277c3",
               "file": "editor-extended.spec.ts",
               "line": 5,
               "column": 3
@@ -634,12 +733,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 977,
+                      "duration": 1128,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:34:16.645Z",
+                      "startTime": "2026-12-17T04:20:31.266Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -647,13 +746,13 @@
                   "status": "expected"
                 }
               ],
-              "id": "dade909438b3b8125695-461f048267fcc4e45611",
+              "id": "dade909438b3b8125695-c7aeb19b7b961db03904",
               "file": "editor-extended.spec.ts",
               "line": 27,
               "column": 3
             },
             {
-              "title": "database UI: filtro, ordenação e criação de database pela home",
+              "title": "database UI: filtro, ordenação e criação de database pelo menu lateral",
               "ok": true,
               "tags": [],
               "tests": [
@@ -668,12 +767,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1294,
+                      "duration": 1939,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:34:17.624Z",
+                      "startTime": "2026-12-17T04:20:32.397Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -681,9 +780,94 @@
                   "status": "expected"
                 }
               ],
-              "id": "dade909438b3b8125695-f5765a6e55ed8e38f77b",
+              "id": "dade909438b3b8125695-3f1b4662fb8f81775590",
               "file": "editor-extended.spec.ts",
               "line": 50,
+              "column": 3
+            },
+            {
+              "title": "visibilidade da página: particular, workspace e público",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1286,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-17T04:20:34.340Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "dade909438b3b8125695-1dd8c235c3d5528ed2ee",
+              "file": "editor-extended.spec.ts",
+              "line": 76,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "mail.spec.ts",
+      "file": "mail.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "FUN-095 - Lume Mail standalone (backend + UI + axe)",
+          "file": "mail.spec.ts",
+          "line": 5,
+          "column": 6,
+          "specs": [
+            {
+              "title": "conecta Gmail sandbox, sincroniza, busca, lê, estrela, arquiva, envia, salva rascunho e exclui/restaura",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 3170,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-17T04:20:35.638Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "4af1cca458e4e1e90acf-eec8ce63cfe7c19493ba",
+              "file": "mail.spec.ts",
+              "line": 6,
               "column": 3
             }
           ]
@@ -719,12 +903,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 3666,
+                      "duration": 3978,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:34:18.926Z",
+                      "startTime": "2026-12-17T04:20:38.819Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -732,7 +916,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "1a04003b12757bdb522b-a4511c5dc50043f2cd70",
+              "id": "1a04003b12757bdb522b-0184b284e7a5773b0239",
               "file": "onboarding-editor.spec.ts",
               "line": 5,
               "column": 3
@@ -770,12 +954,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1648,
+                      "duration": 1825,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:34:22.600Z",
+                      "startTime": "2026-12-17T04:20:42.808Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -783,7 +967,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "70402cbddaae7f36b74b-237dd9f25574fd35e993",
+              "id": "70402cbddaae7f36b74b-2aa592e5a9f72c83c22b",
               "file": "platform-ui.spec.ts",
               "line": 5,
               "column": 3
@@ -804,12 +988,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1507,
+                      "duration": 1776,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:34:24.252Z",
+                      "startTime": "2026-12-17T04:20:44.637Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -817,7 +1001,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "70402cbddaae7f36b74b-efbe179283606d7917e5",
+              "id": "70402cbddaae7f36b74b-0d15a9533d204097bf9f",
               "file": "platform-ui.spec.ts",
               "line": 51,
               "column": 3
@@ -838,12 +1022,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1144,
+                      "duration": 1273,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:34:25.762Z",
+                      "startTime": "2026-12-17T04:20:46.417Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -851,7 +1035,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "70402cbddaae7f36b74b-ae0efa3f04887d864f88",
+              "id": "70402cbddaae7f36b74b-d1411a8127c6274574ab",
               "file": "platform-ui.spec.ts",
               "line": 74,
               "column": 3
@@ -889,12 +1073,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 663,
+                      "duration": 703,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:34:26.916Z",
+                      "startTime": "2026-12-17T04:20:47.700Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -902,7 +1086,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "db75230824c68828c34b-7f8c9497055fbe779ce1",
+              "id": "db75230824c68828c34b-d220aa1fdddf667147c0",
               "file": "productivity.spec.ts",
               "line": 6,
               "column": 3
@@ -923,12 +1107,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1322,
+                      "duration": 1416,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:34:27.582Z",
+                      "startTime": "2026-12-17T04:20:48.406Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -936,7 +1120,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "db75230824c68828c34b-7f3fae5749e8f0d59452",
+              "id": "db75230824c68828c34b-7c5d1c1c8633ed1c40ac",
               "file": "productivity.spec.ts",
               "line": 23,
               "column": 3
@@ -957,12 +1141,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1898,
+                      "duration": 2110,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:34:28.907Z",
+                      "startTime": "2026-12-17T04:20:49.825Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -970,7 +1154,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "db75230824c68828c34b-97b2330b84623096eb98",
+              "id": "db75230824c68828c34b-9b83192d03970b13eb04",
               "file": "productivity.spec.ts",
               "line": 97,
               "column": 3
@@ -1008,12 +1192,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1670,
+                      "duration": 1882,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:34:30.818Z",
+                      "startTime": "2026-12-17T04:20:51.951Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -1021,7 +1205,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "e0223b006feb3d306446-0a226f65618fc4f314a4",
+              "id": "e0223b006feb3d306446-bd35efacf54d84a731b7",
               "file": "responsive.spec.ts",
               "line": 7,
               "column": 3
@@ -1042,12 +1226,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1387,
+                      "duration": 1334,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:34:32.492Z",
+                      "startTime": "2026-12-17T04:20:53.837Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -1055,9 +1239,9 @@
                   "status": "expected"
                 }
               ],
-              "id": "e0223b006feb3d306446-fec00698943ea1837e6b",
+              "id": "e0223b006feb3d306446-8bbc23af8434fabb17eb",
               "file": "responsive.spec.ts",
-              "line": 43,
+              "line": 41,
               "column": 3
             }
           ]
@@ -1065,11 +1249,11 @@
         {
           "title": "VFY-TC-073 - Breakpoints 480/768/1024/1280/1536 sem overflow horizontal",
           "file": "responsive.spec.ts",
-          "line": 61,
+          "line": 59,
           "column": 6,
           "specs": [
             {
-              "title": "home, editor e database se adaptam aos breakpoints",
+              "title": "workspace, editor e database se adaptam aos breakpoints",
               "ok": true,
               "tags": [],
               "tests": [
@@ -1084,12 +1268,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 3420,
+                      "duration": 4188,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:34:33.882Z",
+                      "startTime": "2026-12-17T04:20:55.174Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -1097,9 +1281,9 @@
                   "status": "expected"
                 }
               ],
-              "id": "e0223b006feb3d306446-ae78cabfc5c63a595deb",
+              "id": "e0223b006feb3d306446-fd9031efcad2764ef679",
               "file": "responsive.spec.ts",
-              "line": 62,
+              "line": 60,
               "column": 3
             }
           ]
@@ -1135,12 +1319,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1148,
+                      "duration": 1328,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:34:37.312Z",
+                      "startTime": "2026-12-17T04:20:59.372Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -1148,7 +1332,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "8324bb52c49185e48ff4-0efc563133ba83965348",
+              "id": "8324bb52c49185e48ff4-076e8d8909f185299b24",
               "file": "visual.spec.ts",
               "line": 7,
               "column": 3
@@ -1169,12 +1353,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1497,
+                      "duration": 1888,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:34:38.463Z",
+                      "startTime": "2026-12-17T04:21:00.703Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -1182,7 +1366,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "8324bb52c49185e48ff4-659777610510b9aa5ab0",
+              "id": "8324bb52c49185e48ff4-5ad1a3a3445076c37c92",
               "file": "visual.spec.ts",
               "line": 18,
               "column": 3
@@ -1203,12 +1387,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 2114,
+                      "duration": 2010,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T02:34:39.963Z",
+                      "startTime": "2026-12-17T04:21:02.595Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -1216,7 +1400,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "8324bb52c49185e48ff4-c32a2c8d09af86989d6b",
+              "id": "8324bb52c49185e48ff4-c17bad3137b0b5cd5ec9",
               "file": "visual.spec.ts",
               "line": 39,
               "column": 3
@@ -1228,9 +1412,9 @@
   ],
   "errors": [],
   "stats": {
-    "startTime": "2026-12-17T02:33:49.523Z",
-    "duration": 52641.236999999994,
-    "expected": 25,
+    "startTime": "2026-12-17T04:20:01.948Z",
+    "duration": 62755.515,
+    "expected": 27,
     "skipped": 0,
     "unexpected": 0,
     "flaky": 0

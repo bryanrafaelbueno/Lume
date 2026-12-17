@@ -45,10 +45,10 @@ test.describe("VFY-TC-074/067/068/069/136 - Acessibilidade WCAG 2.2 AA (axe) e t
     await expect(page.locator(".skip-link")).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("main")).toBeFocused();
-    await scan(page, "home");
+    await expect(page).toHaveURL(/\/app\/(page|db)\//);
+    await scan(page, "workspace");
     await expect(page.locator("html")).toHaveAttribute("lang", /pt-BR/);
     await expect(page.getByRole("main")).toBeVisible();
-    await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
 
     await page.locator(".sidebar .page-tree-item", { hasText: "Bem-vindo ao Lume" }).click();
     await expect(page.getByLabel("Título da página")).toHaveValue("Bem-vindo ao Lume");
@@ -58,11 +58,7 @@ test.describe("VFY-TC-074/067/068/069/136 - Acessibilidade WCAG 2.2 AA (axe) e t
     await expect(page.getByRole("heading", { name: /Lume Design System/ })).toBeVisible();
     await scan(page, "styleguide");
 
-    await page.goto("/app");
-    await page
-      .getByRole("link", { name: /Projetos/ })
-      .first()
-      .click();
+    await page.locator(".sidebar .page-tree-item", { hasText: "Projetos" }).click();
     await expect(page).toHaveURL(/\/app\/db\//);
     await scan(page, "database-table");
 

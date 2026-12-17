@@ -7,11 +7,11 @@ import { AuthPage } from "./components/Auth";
 import { DatabasePage } from "./components/DatabasePage";
 import { DevelopersPage } from "./components/DevelopersPage";
 import { EditorPage } from "./components/EditorPage";
+import { Icon } from "./components/Icon";
 import { MailPage } from "./components/MailPage";
 import {
   AutomationsPage,
   CalendarPage,
-  HomePage,
   InboxPage,
   SearchPage,
   TemplatesPage,
@@ -27,6 +27,51 @@ import type { PageSummary, Workspace } from "./types";
 
 const THEME_KEY = "lume_theme";
 type ThemeMode = "light" | "dark" | "high";
+
+const LAST_ROUTE_PREFIX = "lume_last_route:";
+
+function routeForPage(page: PageSummary): string {
+  const databaseId = typeof page.layout?.databaseId === "string" ? page.layout.databaseId : null;
+  return databaseId ? `/app/db/${databaseId}` : `/app/page/${page.id}`;
+}
+
+function WorkspaceEmptyState(props: { workspace: Workspace; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function createFirstPage() {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api.post<{ page: PageSummary }>(`/api/workspaces/${props.workspace.id}/pages`, {
+        title: "",
+      });
+      props.onChanged();
+      navigate(`/app/page/${result.page.id}`);
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="workspace-landing">
+      <div className="workspace-landing-card">
+        <span className="workspace-landing-mark">
+          <Icon name="sparkles" size={20} />
+        </span>
+        <p className="workspace-landing-eyebrow">{props.workspace.name}</p>
+        <h1>Comece com uma página em branco</h1>
+        <p className="workspace-landing-hint">
+          Escreva, organize projetos e convide sua equipe. Tudo fica salvo no seu workspace.
+        </p>
+        {error ? <ErrorBanner message={error} /> : null}
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void createFirstPage()}>
+          <Icon name="plus" size={15} /> Criar primeira página
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function applyTheme(mode: ThemeMode) {
   const root = document.documentElement;
@@ -48,6 +93,7 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
   const [workspaces, setWorkspaces] = useState<Workspace[] | null>(null);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [pages, setPages] = useState<PageSummary[]>([]);
+  const [pagesLoaded, setPagesLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [theme, setTheme] = useState<ThemeMode>(
     () => (window.localStorage.getItem(THEME_KEY) as ThemeMode) || (props.user.theme === "light" ? "light" : "dark"),
@@ -85,12 +131,78 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
       setPages((await api.get<{ pages: PageSummary[] }>(`/api/workspaces/${workspace.id}/pages`)).pages);
     } catch {
       /* ignore transient */
+    } finally {
+      setPagesLoaded(true);
     }
   }, [workspace]);
 
   useEffect(() => {
     void loadPages();
   }, [loadPages, location.pathname]);
+
+  // Lembra a última página/database aberta em cada workspace.
+  useEffect(() => {
+    if (!workspace) return;
+    const route = location.pathname;
+    if (route.startsWith("/app/page/") || route.startsWith("/app/db/")) {
+      window.localStorage.setItem(`${LAST_ROUTE_PREFIX}${workspace.id}`, route);
+    }
+  }, [location.pathname, workspace]);
+
+  // /app e / abrem direto no último projeto visitado (ou na primeira página do workspace).
+  useEffect(() => {
+    const path = location.pathname;
+    if (path !== "/app" && path !== "/") return;
+    if (!workspace || !pagesLoaded) return;
+    let cancelled = false;
+    const visible = pages.filter((page) => !page.inTrash);
+    const validSavedRoute = (candidate: string | null): string | null => {
+      if (!candidate) return null;
+      if (candidate.startsWith("/app/page/")) {
+        const id = candidate.slice("/app/page/".length).split(/[/?#]/)[0];
+        const match = visible.find((page) => page.id === id);
+        return match ? routeForPage(match) : null;
+      }
+      if (candidate.startsWith("/app/db/")) {
+        const id = candidate.slice("/app/db/".length).split(/[/?#]/)[0];
+        const match = visible.find(
+          (page) => typeof page.layout?.databaseId === "string" && page.layout.databaseId === id,
+        );
+        return match ? `/app/db/${id}` : null;
+      }
+      return null;
+    };
+    const saved = validSavedRoute(window.localStorage.getItem(`${LAST_ROUTE_PREFIX}${workspace.id}`));
+    if (saved) {
+      navigate(saved, true);
+      return;
+    }
+    const fallback = visible.length > 0 ? routeForPage(visible[0]!) : null;
+    if (!fallback) return;
+    void (async () => {
+      let target: string | null = null;
+      try {
+        const recent = await api.get<{ recent: Array<{ id?: string; pageId?: string }> }>(
+          `/api/workspaces/${workspace.id}/recent`,
+        );
+        for (const item of recent.recent) {
+          const id = item.id ?? item.pageId;
+          const match = visible.find((page) => page.id === id);
+          if (match) {
+            target = routeForPage(match);
+            break;
+          }
+        }
+      } catch {
+        /* fallback para a primeira página */
+      }
+      if (cancelled) return;
+      navigate(target ?? fallback, true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [location.pathname, workspace, pages, pagesLoaded]);
 
   useEffect(() => {
     const onFocus = () => {
@@ -103,6 +215,8 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
   async function switchWorkspace(next: Workspace) {
     window.localStorage.setItem("lume_workspace_id", next.id);
     window.localStorage.setItem("lume_workspace_slug", next.slug);
+    setPages([]);
+    setPagesLoaded(false);
     setWorkspace(next);
     navigate("/app");
     const result = await api.get<{ workspaces: Workspace[] }>("/api/workspaces");
@@ -254,16 +368,27 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
         }}
       />
     );
-  else
+  else if (path === "/app" || path === "/") {
+    const hasPages = pages.some((page) => !page.inTrash);
+    content =
+      pagesLoaded && !hasPages ? (
+        <WorkspaceEmptyState
+          workspace={workspace}
+          onChanged={() => {
+            void loadPages();
+            void loadWorkspaces();
+          }}
+        />
+      ) : (
+        <div className="page-container">
+          <LoadingBlock label="Abrindo workspace…" />
+        </div>
+      );
+  } else
     content = (
-      <HomePage
-        workspaceId={workspace.id}
-        workspaceName={workspace.name}
-        onChanged={() => {
-          void loadPages();
-          void loadWorkspaces();
-        }}
-      />
+      <div className="page-container">
+        <LoadingBlock label="Abrindo workspace…" />
+      </div>
     );
 
   return (

@@ -47,7 +47,7 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navegação, workspace e
     await expect(page.getByText(/não configurado/).first()).toBeVisible();
   });
 
-  test("database UI: filtro, ordenação e criação de database pela home", async ({ page }) => {
+  test("database UI: filtro, ordenação e criação de database pelo menu lateral", async ({ page }) => {
     await openDemoApp(page);
     await page.locator(".sidebar .page-tree-item", { hasText: "Projetos" }).click();
     await expect(page.getByLabel("Nome do database")).toHaveValue("Projetos");
@@ -59,9 +59,36 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navegação, workspace e
     await page.getByLabel("Ordenar por").selectOption("Orçamento");
     await expect(page.locator("table.data-table tbody tr").first()).toBeVisible();
     if (await filterInput.count()) await filterInput.fill("");
-    await page.goto("/app");
-    await page.locator("#home-db-name").fill("Database Inline E2E");
-    await page.getByRole("button", { name: "Criar", exact: true }).click();
-    await expect(page.getByText("Database Inline E2E").first()).toBeVisible();
+    await page
+      .locator(".sidebar-section")
+      .filter({ hasText: "Particular" })
+      .getByRole("button", { name: "Criar página ou database" })
+      .click();
+    await page.getByRole("menuitem", { name: "Novo database" }).click();
+    const dialog = page.getByRole("dialog", { name: "Novo database" });
+    await dialog.getByLabel("Nome do database").fill("Database Inline E2E");
+    await dialog.getByRole("button", { name: "Criar database" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page).toHaveURL(/\/app\/db\//);
+    await expect(page.locator("#main-content").getByLabel("Nome do database")).toHaveValue("Database Inline E2E");
+  });
+
+  test("visibilidade da página: particular, workspace e público", async ({ page }) => {
+    await openDemoApp(page);
+    await page.locator(".sidebar .page-tree-item", { hasText: "Bem-vindo ao Lume" }).click();
+    await expect(page.getByLabel("Título da página")).toHaveValue("Bem-vindo ao Lume");
+    const trigger = page.getByRole("button", { name: "Visibilidade da página" });
+    await expect(trigger).toContainText("Particular");
+    await trigger.click();
+    await page.getByRole("menuitemradio", { name: /Público/ }).click();
+    await expect(trigger).toContainText("Público");
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Visibilidade da página" })).toContainText("Público");
+    await page.getByRole("button", { name: "Visibilidade da página" }).click();
+    await page.getByRole("menuitemradio", { name: /Workspace/ }).click();
+    await expect(page.getByRole("button", { name: "Visibilidade da página" })).toContainText("Workspace");
+    await page.getByRole("button", { name: "Visibilidade da página" }).click();
+    await page.getByRole("menuitemradio", { name: /Particular/ }).click();
+    await expect(page.getByRole("button", { name: "Visibilidade da página" })).toContainText("Particular");
   });
 });

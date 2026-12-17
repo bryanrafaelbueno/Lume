@@ -1290,8 +1290,8 @@ p {
 }
 
 .block-editable:focus {
-  background: var(--color-surface-base);
-  box-shadow: 0 0 0 1px var(--color-border-focus);
+  background: var(--color-surface-hover);
+  box-shadow: none;
 }
 
 .block-editable:empty::before {
@@ -2380,10 +2380,15 @@ p {
   padding: 4px 10px;
 }
 .sidebar-footer .workspace-switcher {
-  border: 1px solid var(--color-border-subtle);
+  background: transparent;
+  border: 1px solid transparent;
   border-radius: 8px;
   padding: 5px 8px;
   margin-top: 2px;
+}
+.sidebar-footer .workspace-switcher:hover {
+  background: var(--color-surface-hover);
+  border-color: transparent;
 }
 .topbar {
   height: 44px;
@@ -2403,7 +2408,7 @@ p {
   color: var(--color-text-primary);
   min-width: 0;
   white-space: nowrap;
-  overflow: hidden;
+  overflow: visible;
 }
 .topbar-page-title {
   overflow: hidden;
@@ -2418,6 +2423,97 @@ p {
   margin-left: 8px;
   color: var(--color-text-tertiary);
   font-size: 12px;
+}
+.visibility-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.topbar-badge-btn {
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  padding: 4px 7px;
+  min-height: 24px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+.topbar-badge-btn:hover,
+.topbar-badge-btn[aria-expanded="true"] {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+.topbar-badge-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.visibility-menu {
+  top: 30px;
+  left: 0;
+  width: 248px;
+  z-index: 80;
+  padding: 6px;
+}
+.visibility-menu .menu-item {
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px;
+}
+.visibility-menu .menu-item .small {
+  display: block;
+  margin-top: 2px;
+}
+.workspace-landing {
+  min-height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 24px 80px;
+}
+.workspace-landing-card {
+  width: min(460px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+.workspace-landing-mark {
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 13px;
+  color: var(--color-text-link);
+  background: color-mix(in srgb, var(--color-accent-default) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-accent-default) 22%, transparent);
+  margin-bottom: 4px;
+}
+.workspace-landing-eyebrow {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--color-text-tertiary);
+}
+.workspace-landing h1 {
+  font-size: clamp(1.55rem, 3vw, 2rem);
+  letter-spacing: -0.02em;
+}
+.workspace-landing-hint {
+  max-width: 360px;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+.workspace-landing .btn {
+  margin-top: 8px;
 }
 .topbar .btn-primary {
   background: transparent;
@@ -2572,7 +2668,7 @@ p {
 }
 .block-editable:focus {
   background: var(--color-surface-hover);
-  box-shadow: 0 0 0 1px var(--color-border-focus);
+  box-shadow: none;
 }
 .block-heading-1 {
   font-size: 1.65rem;
@@ -2962,11 +3058,9 @@ input[type="file"]::file-selector-button:hover {
   border-radius: 10px;
 }
 [data-theme="dark"] .block-editable:focus {
-  background: #070809;
-  box-shadow:
-    0 0 0 1px rgba(122, 162, 255, 0.42),
-    0 10px 28px rgba(0, 0, 0, 0.22);
-  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.028);
+  box-shadow: none;
+  border-radius: 6px;
 }
 [data-theme="dark"] .code-block,
 [data-theme="dark"] .block-code {
@@ -2983,8 +3077,11 @@ input[type="file"]::file-selector-button:hover {
   border-color: #2b2f36;
 }
 [data-theme="dark"] .sidebar-footer .workspace-switcher {
-  background: #0d0f11;
-  border-color: #22252b;
+  background: transparent;
+  border-color: transparent;
+}
+[data-theme="dark"] .sidebar-footer .workspace-switcher:hover {
+  background: rgba(255, 255, 255, 0.05);
 }
 [data-theme="dark"] .help-fab {
   background: #17191d;

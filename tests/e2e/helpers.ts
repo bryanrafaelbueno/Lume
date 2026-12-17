@@ -53,6 +53,7 @@ export async function openDemoApp(page: Page): Promise<{ userId: string; csrfTok
   const session = await loginAsDemo(page);
   await page.goto("/app");
   await expect(page.locator(".sidebar")).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/(?:page|db)\//);
   return session;
 }
 

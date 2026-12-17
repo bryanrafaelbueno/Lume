@@ -30,6 +30,12 @@ const ICONS = {
     </>
   ),
   "chevron-down": <path d="M6 9.5l6 6 6-6" />,
+  globe: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M3.5 12h17M12 3.5c2.5 2.6 3.8 5.4 3.8 8.5s-1.3 5.9-3.8 8.5c-2.5-2.6-3.8-5.4-3.8-8.5S9.5 6.1 12 3.5z" />
+    </>
+  ),
   "chevron-right": <path d="M9.5 6l6 6-6 6" />,
   "chevron-left": <path d="M14.5 6l-6 6 6 6" />,
   "arrow-up": <path d="M12 19V5M6.5 10.5L12 5l5.5 5.5" />,

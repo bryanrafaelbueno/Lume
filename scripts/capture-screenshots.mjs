@@ -28,13 +28,11 @@ await page.request.post(`${base}/api/auth/login`, {
   data: { email: loginEmail, password: loginPassword },
 });
 
-// Home dark
+// Abre direto no último projeto/página visitada
 await page.evaluate(() => window.localStorage.setItem("lume_theme", "dark"));
 await page.goto(`${base}/app`);
 await page.locator(".sidebar").waitFor();
-await page.getByRole("heading", { level: 1 }).waitFor();
-await fontsReady();
-await page.screenshot({ path: `${out}/home-dark.png` });
+await page.waitForURL(/\/app\/(?:page|db)\//);
 
 // Editor dark
 await page.locator(".sidebar .page-tree-item", { hasText: "Bem-vindo ao Lume" }).click();
@@ -88,6 +86,7 @@ await mobilePage.request.post(`${base}/api/auth/login`, {
 });
 await mobilePage.goto(`${base}/app`);
 await mobilePage.locator(".sidebar").waitFor();
+await mobilePage.waitForURL(/\/app\/(?:page|db)\//);
 await mobilePage.getByRole("button", { name: "Abrir menu" }).tap();
 await mobilePage.locator(".sidebar.open .page-tree-item", { hasText: "Bem-vindo ao Lume" }).tap();
 await mobilePage.getByLabel("Título da página").waitFor();

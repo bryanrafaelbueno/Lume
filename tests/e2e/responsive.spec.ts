@@ -24,12 +24,10 @@ test.describe("VFY-TC-073/132/135 - Responsividade mobile, toque, i18n e deep li
     });
 
     await page.goto("/app");
-    await expect(page.getByRole("heading", { name: /Bem-vindo/ })).toBeVisible();
-    await page
-      .locator("#main-content")
-      .getByRole("link", { name: /Projetos/ })
-      .first()
-      .tap();
+    await expect(page).toHaveURL(/\/app\/page\//);
+    await expect(page.getByLabel("Título da página")).toHaveValue("Bem-vindo ao Lume");
+    await menuButton.tap();
+    await page.locator(".sidebar.open .page-tree-item", { hasText: "Projetos" }).tap();
     await expect(page).toHaveURL(/\/app\/db\//);
     await expect(page.getByLabel("Nome do database")).toHaveValue("Projetos");
     const dbOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
@@ -46,20 +44,20 @@ test.describe("VFY-TC-073/132/135 - Responsividade mobile, toque, i18n e deep li
     await expect(page.locator(".sidebar")).toHaveClass(/open/);
     await page.getByRole("button", { name: /Pessoa Demo/ }).tap();
     await page.getByRole("button", { name: "en-US" }).tap();
-    await expect(page.locator(".sidebar-link", { hasText: "Home" })).toBeVisible();
+    await expect(page.locator(".sidebar-link", { hasText: "Calendar" })).toBeVisible();
     await page.getByRole("button", { name: /Pessoa Demo/ }).tap();
     await page.getByRole("button", { name: "es-ES" }).tap();
-    await expect(page.locator(".sidebar-link", { hasText: "Inicio" })).toBeVisible();
+    await expect(page.locator(".sidebar-link", { hasText: "Calendario" })).toBeVisible();
     await page.getByRole("button", { name: /Pessoa Demo/ }).tap();
     await page.getByRole("button", { name: "pt-BR" }).tap();
-    await expect(page.locator(".sidebar-link", { hasText: "Início" })).toBeVisible();
+    await expect(page.locator(".sidebar-link", { hasText: "Calendário" })).toBeVisible();
     await page.goto("/app/db/inexistente");
     await expect(page.getByRole("alert")).toContainText("Database não encontrado");
   });
 });
 
 test.describe("VFY-TC-073 - Breakpoints 480/768/1024/1280/1536 sem overflow horizontal", () => {
-  test("home, editor e database se adaptam aos breakpoints", async ({ page }) => {
+  test("workspace, editor e database se adaptam aos breakpoints", async ({ page }) => {
     await openDemoApp(page);
     const pageHref = await page
       .locator(".sidebar .page-tree-item", { hasText: "Bem-vindo ao Lume" })
@@ -70,10 +68,10 @@ test.describe("VFY-TC-073 - Breakpoints 480/768/1024/1280/1536 sem overflow hori
     for (const width of [480, 768, 1024, 1280, 1536]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/app");
-      await expect(page.getByRole("heading", { name: /Bem-vindo/ })).toBeVisible();
+      await expect(page).toHaveURL(/\/app\/(page|db)\//);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
-        `home ${width}`,
+        `workspace ${width}`,
       ).toBe(true);
       await page.goto(pageHref!);
       await expect(page.getByLabel("Título da página")).toHaveValue("Bem-vindo ao Lume");

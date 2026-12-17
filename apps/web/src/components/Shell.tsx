@@ -5,7 +5,7 @@ import { Link, navigate, useLocation } from "../navigation";
 import type { PageSummary, Workspace } from "../types";
 import type { CurrentUser } from "./Auth";
 import { Icon, LumeLogo, PageIcon } from "./Icon";
-import { Avatar } from "./ui";
+import { Avatar, Modal } from "./ui";
 
 export function Shell(props: {
   user: CurrentUser;
@@ -27,13 +27,24 @@ export function Shell(props: {
   const [userMenu, setUserMenu] = useState(false);
   const [newWorkspaceName, setNewWorkspaceName] = useState("");
   const [creatingWorkspace, setCreatingWorkspace] = useState(false);
+  const [createMenu, setCreateMenu] = useState(false);
+  const [databaseModal, setDatabaseModal] = useState(false);
+  const [databaseName, setDatabaseName] = useState("");
+  const [creatingDatabase, setCreatingDatabase] = useState(false);
+  const [visibilityMenu, setVisibilityMenu] = useState(false);
+  const [visibility, setVisibility] = useState<"private" | "workspace" | "public">("private");
+  const [savingVisibility, setSavingVisibility] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
+  const createMenuRef = useRef<HTMLDivElement>(null);
+  const visibilityMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setSidebarOpen(false);
     setWorkspaceMenu(false);
     setUserMenu(false);
+    setCreateMenu(false);
+    setVisibilityMenu(false);
   }, [location.pathname]);
 
   useEffect(() => {
@@ -45,6 +56,8 @@ export function Shell(props: {
       if (event.key === "Escape") {
         setWorkspaceMenu(false);
         setUserMenu(false);
+        setCreateMenu(false);
+        setVisibilityMenu(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -56,6 +69,8 @@ export function Shell(props: {
       const target = event.target as Node;
       if (menuRef.current && !menuRef.current.contains(target)) setWorkspaceMenu(false);
       if (userMenuRef.current && !userMenuRef.current.contains(target)) setUserMenu(false);
+      if (createMenuRef.current && !createMenuRef.current.contains(target)) setCreateMenu(false);
+      if (visibilityMenuRef.current && !visibilityMenuRef.current.contains(target)) setVisibilityMenu(false);
     };
     document.addEventListener("mousedown", onClick);
     return () => document.removeEventListener("mousedown", onClick);
@@ -110,6 +125,25 @@ export function Shell(props: {
     }
   }
 
+  async function createDatabase() {
+    if (!databaseName.trim()) return;
+    setCreatingDatabase(true);
+    try {
+      const result = await api.post<{ database: { database: { id: string } } }>(
+        `/api/workspaces/${props.workspace.id}/databases`,
+        { name: databaseName.trim() },
+      );
+      setDatabaseName("");
+      setDatabaseModal(false);
+      props.onRefreshPages();
+      navigate(`/app/db/${result.database.database.id}`);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Erro ao criar database");
+    } finally {
+      setCreatingDatabase(false);
+    }
+  }
+
   const isActive = (path: string) =>
     location.pathname === path || (path !== "/app" && location.pathname.startsWith(`${path}/`));
   const currentPageId = /^\/app\/(?:page|db)\/([^/]+)/.exec(location.pathname)?.[1] ?? null;
@@ -120,6 +154,49 @@ export function Shell(props: {
           (typeof page.layout?.databaseId === "string" && page.layout.databaseId === currentPageId),
       ) ?? null)
     : null;
+
+  useEffect(() => {
+    if (!currentPage) return;
+    const next = currentPage.generalAccess;
+    if (next === "private" || next === "workspace" || next === "public") setVisibility(next);
+  }, [currentPage]);
+
+  async function changeVisibility(next: "private" | "workspace" | "public") {
+    setVisibilityMenu(false);
+    if (!currentPage || next === visibility) return;
+    setSavingVisibility(true);
+    try {
+      await api.put(`/api/pages/${currentPage.id}/access`, { generalAccess: next });
+      setVisibility(next);
+      props.onRefreshPages();
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Erro ao alterar visibilidade");
+    } finally {
+      setSavingVisibility(false);
+    }
+  }
+
+  const visibilityOptions = [
+    {
+      value: "private" as const,
+      label: t("visibility.private"),
+      hint: t("visibility.privateHint"),
+      icon: "lock" as const,
+    },
+    {
+      value: "workspace" as const,
+      label: t("visibility.workspace"),
+      hint: t("visibility.workspaceHint"),
+      icon: "users" as const,
+    },
+    {
+      value: "public" as const,
+      label: t("visibility.public"),
+      hint: t("visibility.publicHint"),
+      icon: "globe" as const,
+    },
+  ];
+  const activeVisibility = visibilityOptions.find((option) => option.value === visibility) ?? visibilityOptions[0]!;
 
   return (
     <div className="app-shell">
@@ -222,12 +299,6 @@ export function Shell(props: {
             <span>Busque ou peça</span>
             <kbd>Ctrl+K</kbd>
           </Link>
-          <Link to="/app" className={`sidebar-link${location.pathname === "/app" ? " active" : ""}`}>
-            <span className="sidebar-icon">
-              <Icon name="home" size={15} />
-            </span>{" "}
-            {t("nav.home")}
-          </Link>
           <Link to="/app/inbox" className={`sidebar-link${isActive("/app/inbox") ? " active" : ""}`}>
             <span className="sidebar-icon">
               <Icon name="inbox" size={15} />
@@ -258,18 +329,50 @@ export function Shell(props: {
             {t("nav.mail")}
           </Link>
 
-          <div className="sidebar-section">
+          <div className="sidebar-section" ref={createMenuRef} style={{ position: "relative" }}>
             <span>Particular</span>
             <button
               type="button"
               className="icon-btn"
               style={{ width: 24, height: 24 }}
-              aria-label={t("nav.newPage")}
-              title={t("nav.newPage")}
-              onClick={() => void createPage()}
+              aria-label="Criar página ou database"
+              aria-haspopup="menu"
+              aria-expanded={createMenu}
+              title="Criar página ou database"
+              onClick={() => setCreateMenu((open) => !open)}
             >
               <Icon name="plus" size={14} />
             </button>
+            {createMenu ? (
+              <div
+                className="menu create-menu"
+                role="menu"
+                style={{ top: 28, right: 2, left: "auto", width: 200, zIndex: 60 }}
+              >
+                <button
+                  type="button"
+                  className="menu-item"
+                  role="menuitem"
+                  onClick={() => {
+                    setCreateMenu(false);
+                    void createPage();
+                  }}
+                >
+                  <Icon name="file-text" size={14} /> Nova página
+                </button>
+                <button
+                  type="button"
+                  className="menu-item"
+                  role="menuitem"
+                  onClick={() => {
+                    setCreateMenu(false);
+                    setDatabaseModal(true);
+                  }}
+                >
+                  <Icon name="database" size={14} /> Novo database
+                </button>
+              </div>
+            ) : null}
           </div>
           <div className="page-tree">
             {tree.length === 0 ? (
@@ -441,9 +544,43 @@ export function Shell(props: {
                   <span className="topbar-page-title">{props.workspace.name}</span>
                 </>
               )}
-              <span className="topbar-badge">
-                <Icon name="lock" size={12} /> Particular <Icon name="chevron-down" size={12} />
-              </span>
+              {currentPage ? (
+                <span className="visibility-wrap" ref={visibilityMenuRef}>
+                  <button
+                    type="button"
+                    className="topbar-badge topbar-badge-btn"
+                    aria-label={`${activeVisibility.label} - ${t("visibility.aria")}`}
+                    aria-haspopup="menu"
+                    aria-expanded={visibilityMenu}
+                    disabled={savingVisibility}
+                    onClick={() => setVisibilityMenu((open) => !open)}
+                  >
+                    <Icon name={activeVisibility.icon} size={12} /> {activeVisibility.label}{" "}
+                    <Icon name="chevron-down" size={12} />
+                  </button>
+                  {visibilityMenu ? (
+                    <div className="menu visibility-menu" role="menu" aria-label={t("visibility.aria")}>
+                      {visibilityOptions.map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          className="menu-item"
+                          role="menuitemradio"
+                          aria-checked={visibility === option.value}
+                          onClick={() => void changeVisibility(option.value)}
+                        >
+                          <Icon name={option.icon} size={14} />
+                          <span style={{ flex: 1, textAlign: "left" }}>
+                            <strong style={{ display: "block", fontWeight: 600 }}>{option.label}</strong>
+                            <span className="small">{option.hint}</span>
+                          </span>
+                          {visibility === option.value ? <Icon name="check" size={14} /> : null}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </span>
+              ) : null}
             </span>
           </div>
           <div className="topbar-actions">
@@ -473,6 +610,44 @@ export function Shell(props: {
           <Icon name="help" size={17} />
         </Link>
       </div>
+      {databaseModal ? (
+        <Modal
+          title="Novo database"
+          onClose={() => setDatabaseModal(false)}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setDatabaseModal(false)}>
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={creatingDatabase || !databaseName.trim()}
+                onClick={() => void createDatabase()}
+              >
+                Criar database
+              </button>
+            </>
+          }
+        >
+          <div className="field">
+            <label className="label" htmlFor="new-db-name">
+              Nome do database
+            </label>
+            <input
+              id="new-db-name"
+              className="input"
+              autoFocus
+              placeholder="Ex.: Projetos, CRM, Tarefas"
+              value={databaseName}
+              onChange={(event) => setDatabaseName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") void createDatabase();
+              }}
+            />
+          </div>
+        </Modal>
+      ) : null}
     </div>
   );
 }
