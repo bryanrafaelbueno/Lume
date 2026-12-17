@@ -32,7 +32,7 @@ curl -fsS curl -fsS http://localhost:8787/healthz
 - Defina `NODE_ENV=production`, `DATABASE_URL=postgres://...`, `LUME_SIGNING_SECRET` (32+ bytes aleatórios), `LUME_PUBLIC_URL`, `LUME_WEB_ORIGIN`.
 - Nunca commite `.env`; segredos apenas em variáveis de ambiente/secret manager.
 - TLS deve ser terminado no proxy reverso (HSTS/CSP são emitidos pela API em produção; configure CSP no Nginx se servir o web separadamente).
-- IA: `LUME_AI_PROVIDER=stub` (padrão, sem rede) ou `openai|anthropic|ollama` com chaves via env.
+- IA é opcional: padrão `LUME_AI_PROVIDER=none` (desativada; plataforma funciona normalmente). Para ativar globalmente use `openai|anthropic|ollama` com `LUME_AI_API_KEY`/`LUME_AI_BASE_URL`/`LUME_AI_MODEL`, ou configure por workspace em Configurações → IA (opcional) (chave criptografada em repouso). `stub` existe apenas como duplo de teste explícito.
 - Backups: `pg_dump` diário + snapshot do bucket de uploads; teste de restore mensal.
 - Escala: réplicas da API stateless (WebSocket exige sticky session ou gateway com afinidade); worker de jobs pode ser separado chamando `runJobTick` periodicamente.
 
@@ -56,14 +56,14 @@ Cada migração tem `.down.sql`. Use `rollbackLatestMigration` (`apps/server/src
 
 ## 6. Incidentes comuns
 
-| Sintoma                                 | Diagnóstico                                    | Ação                                                                                                 |
-| --------------------------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `/readyz` falha                         | banco indisponível ou credenciais              | verificar `DATABASE_URL`, logs do Postgres, `docker compose ps`                                      |
-| Webhooks em `dlq`                       | destino fora do ar / 4xx/5xx após 8 tentativas | corrigir destino e usar `POST /api/workspaces/:wid/webhooks/deliveries/:id/replay`                   |
-| Acesso negado após mudança de permissão | cache de sessão/WS                             | usuário deve refazer login; WS é encerrado com código 4003 em revogação                              |
-| Fila offline não sincroniza             | token/sessão expirada ou conflito de versão    | reautenticar; conflitos retornam `results[].status=rejected` e o cliente recarrega o estado canônico |
-| IA sem resposta externa                 | provedor sem chave/indisponível                | o sistema cai para o stub determinístico e registra aviso; configure `LUME_AI_PROVIDER`/chaves       |
-| Jobs parados                            | worker desabilitado                            | garantir `LUME_WORKER_ENABLED=1` ou invocar `runJobTick` em worker dedicado                          |
+| Sintoma                                 | Diagnóstico                                    | Ação                                                                                                                                    |
+| --------------------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `/readyz` falha                         | banco indisponível ou credenciais              | verificar `DATABASE_URL`, logs do Postgres, `docker compose ps`                                                                         |
+| Webhooks em `dlq`                       | destino fora do ar / 4xx/5xx após 8 tentativas | corrigir destino e usar `POST /api/workspaces/:wid/webhooks/deliveries/:id/replay`                                                      |
+| Acesso negado após mudança de permissão | cache de sessão/WS                             | usuário deve refazer login; WS é encerrado com código 4003 em revogação                                                                 |
+| Fila offline não sincroniza             | token/sessão expirada ou conflito de versão    | reautenticar; conflitos retornam `results[].status=rejected` e o cliente recarrega o estado canônico                                    |
+| IA sem API configurada ou provedor fora | provedor não configurado/indisponível          | endpoints de IA retornam 503 `ai_not_configured` (ou 502 do provedor); plataforma segue estável; configure em Configurações → IA ou env |
+| Jobs parados                            | worker desabilitado                            | garantir `LUME_WORKER_ENABLED=1` ou invocar `runJobTick` em worker dedicado                                                             |
 
 ## 7. Observabilidade e auditoria
 

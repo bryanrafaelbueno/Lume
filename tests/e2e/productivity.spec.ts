@@ -1,3 +1,4 @@
+import http from "node:http";
 import { expect, test } from "@playwright/test";
 import { openDemoApp } from "./helpers";
 
@@ -19,30 +20,78 @@ test.describe("VFY-TC-053/056/057/059/062/065 — Busca, IA, templates, calendá
     await expect(page.locator(".block-heading-1").first()).toContainText("Bem-vindo ao Lume Workspace");
   });
 
-  test("Lume IA: chat com citação acessível, escrita com redação e políticas", async ({ page }) => {
+  test("Lume IA: opcional sem API, configurável pelo usuário, chat com citação e redação de PII", async ({ page }) => {
     await openDemoApp(page);
     await page.goto("/app/ai");
     await expect(page.getByRole("heading", { name: "Lume IA" })).toBeVisible();
-    const chatInput = page.getByLabel("Mensagem para Lume IA");
-    await chatInput.fill("O que diz a página Bem-vindo ao Lume?");
-    await page.getByRole("button", { name: "Enviar" }).click();
-    await expect(page.getByText("Com base nas fontes acessíveis")).toBeVisible();
-    await expect(
-      page
-        .locator(".comment")
-        .filter({ hasText: "Lume IA" })
-        .getByRole("link", { name: /Bem-vindo ao Lume/ }),
-    ).toBeVisible();
-    // Escrita
-    await page.getByRole("tab", { name: "Escrita" }).click();
-    await page.getByLabel("Texto").fill("Contato: pessoa@example.com precisa revisar o texto.");
-    await page.getByRole("button", { name: /Gerar/ }).click();
-    await expect(page.getByText("Resultado").first()).toBeVisible();
-    await expect(page.locator(".panel").filter({ hasText: "Resultado" })).not.toContainText("pessoa@example.com");
-    // Uso e políticas
-    await page.getByRole("tab", { name: "Uso & políticas" }).click();
-    await expect(page.getByText("Uso de IA gratuito e ilimitado")).toBeVisible();
-    await expect(page.getByText("stub determinístico local")).toBeVisible();
+    // Sem API configurada, a plataforma funciona e a IA permanece opcional/desabilitada.
+    await expect(page.getByText(/IA não configurada/).first()).toBeVisible();
+
+    const receivedBodies: string[] = [];
+    const fakeProvider = http.createServer((req, res) => {
+      let body = "";
+      req.on("data", (chunk) => (body += chunk));
+      req.on("end", () => {
+        receivedBodies.push(body);
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: req.url?.includes("chat/completions")
+                    ? "Com base nas fontes acessíveis, a página Bem-vindo ao Lume descreve o workspace."
+                    : "Resultado do provedor configurado pelo usuário.",
+                },
+              },
+            ],
+          }),
+        );
+      });
+    });
+    await new Promise<void>((resolve) => fakeProvider.listen(0, "127.0.0.1", () => resolve()));
+    const addr = fakeProvider.address();
+    if (!addr || typeof addr === "string") throw new Error("Fake provider sem porta");
+    try {
+      const me = (await (await page.request.get("/api/auth/me")).json()) as { csrfToken: string };
+      const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
+      const configured = await page.request.put(`/api/workspaces/${ws.workspaces[0]!.id}/ai/config`, {
+        headers: { "x-csrf-token": me.csrfToken },
+        data: {
+          provider: "openai",
+          apiKey: "sk-e2e-user-key",
+          baseUrl: `http://127.0.0.1:${addr.port}/v1`,
+          model: "gpt-e2e",
+        },
+      });
+      expect(configured.ok(), await configured.text()).toBeTruthy();
+      await page.reload();
+      await expect(page.getByText(/IA configurada/)).toBeVisible();
+
+      const chatInput = page.getByLabel("Mensagem para Lume IA");
+      await chatInput.fill("O que diz a página Bem-vindo ao Lume?");
+      await page.getByRole("button", { name: "Enviar" }).click();
+      await expect(page.getByText("Com base nas fontes acessíveis")).toBeVisible();
+      await expect(
+        page
+          .locator(".comment")
+          .filter({ hasText: "Lume IA" })
+          .getByRole("link", { name: /Bem-vindo ao Lume/ }),
+      ).toBeVisible();
+      // Escrita
+      await page.getByRole("tab", { name: "Escrita" }).click();
+      await page.getByLabel("Texto").fill("Contato: pessoa@example.com precisa revisar o texto.");
+      await page.getByRole("button", { name: /Gerar/ }).click();
+      await expect(page.getByText("Resultado").first()).toBeVisible();
+      await expect(page.locator(".panel").filter({ hasText: "Resultado" })).not.toContainText("pessoa@example.com");
+      expect(receivedBodies.some((body) => body.includes("pessoa@example.com"))).toBe(false);
+      // Uso e políticas
+      await page.getByRole("tab", { name: "Uso & políticas" }).click();
+      await expect(page.getByText("Uso de IA gratuito e ilimitado")).toBeVisible();
+      await expect(page.getByText("provedor externo configurado")).toBeVisible();
+    } finally {
+      await new Promise<void>((resolve) => fakeProvider.close(() => resolve()));
+    }
   });
 
   test("Templates gratuitos, calendário e admin audit chain", async ({ page }) => {

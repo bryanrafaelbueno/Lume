@@ -25,6 +25,13 @@ interface Citation {
 
 export function AiPage(props: { workspaceId: string }) {
   const [tab, setTab] = useState<string>("chat");
+  const [configured, setConfigured] = useState<boolean | null>(null);
+  useEffect(() => {
+    api
+      .get<{ configured: boolean }>(`/api/workspaces/${props.workspaceId}/ai/status`)
+      .then((result) => setConfigured(result.configured))
+      .catch(() => setConfigured(false));
+  }, [props.workspaceId]);
   return (
     <div className="page-container">
       <div className="page-header">
@@ -32,11 +39,20 @@ export function AiPage(props: { workspaceId: string }) {
           <h1>Lume IA</h1>
           <p className="page-subtitle">
             Assistência de escrita, chat com contexto do workspace, busca conectada, agentes, MCP e provedor plugável.
-            Gratuita e ilimitada.
+            Opcional: configure sua própria API para ativar.
           </p>
         </div>
-        <span className="badge badge-success">Free & unlimited</span>
+        <span className={`badge ${configured ? "badge-success" : "badge-muted"}`}>
+          {configured ? "IA configurada" : "IA opcional"}
+        </span>
       </div>
+      {configured === false ? (
+        <div className="banner" role="status" style={{ marginBottom: 14 }}>
+          <Icon name="info" size={15} /> IA não configurada. A plataforma continua funcionando normalmente; para usar
+          recursos de IA, configure um provedor (OpenAI, Anthropic ou Ollama) em{" "}
+          <Link to="/app/settings">Configurações, aba IA (opcional)</Link>.
+        </div>
+      ) : null}
       <div className="tabs" role="tablist" aria-label="Recursos de IA">
         {TABS.map(([id, label]) => (
           <button
@@ -995,7 +1011,9 @@ function UsageTab(props: { workspaceId: string }) {
   if (!usage || !status) return <LoadingBlock />;
   return (
     <div className="stack">
-      <div className="banner">Uso de IA gratuito e ilimitado. Nenhum crédito é cobrado ou bloqueado.</div>
+      <div className="banner">
+        Uso de IA gratuito e ilimitado. Nenhum crédito é cobrado ou bloqueado; você fornece sua própria API.
+      </div>
       <div className="grid-3">
         <div className="stat-card">
           <div className="stat-label">Sessões de IA</div>
@@ -1011,7 +1029,9 @@ function UsageTab(props: { workspaceId: string }) {
             {status.provider}
           </div>
           <div className="small">
-            {status.liveProviderConfigured ? "provedor externo configurado" : "stub determinístico local"}
+            {status.liveProviderConfigured
+              ? "provedor externo configurado"
+              : "não configurado — configure em Configurações, aba IA (opcional)"}
           </div>
         </div>
       </div>

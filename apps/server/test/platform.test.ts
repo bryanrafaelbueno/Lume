@@ -58,7 +58,12 @@ async function createToken(
 
 beforeAll(async () => {
   built = await buildApp({
-    config: { nodeEnv: "test", allowPrivateWebhooks: true, signingSecret: "test-signing-secret-fixed" },
+    config: {
+      nodeEnv: "test",
+      allowPrivateWebhooks: true,
+      signingSecret: "test-signing-secret-fixed",
+      aiProvider: "stub",
+    },
     memoryDb: true,
   });
 });

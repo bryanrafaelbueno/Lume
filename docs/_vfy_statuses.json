@@ -469,7 +469,7 @@
     "type": "e2e",
     "fun": "FUN-099, FUN-100, FUN-101, FUN-102…",
     "status": "CONFORMANT (escopo automatizado)",
-    "evidence": "vitest 99/99 — evidence/onda-5/v1.0.0-candidate/vitest-results.json"
+    "evidence": "Vitest 109/109; ai-config.test.ts (IA opcional, API do usuário, PII redigida, 503/502) + security.test.ts + Playwright 19/19 com provedor fake local"
   },
   "VFY-TC-060": {
     "title": "Custom Agents, skills, Notion MCP, External Agents e controles de créditos",

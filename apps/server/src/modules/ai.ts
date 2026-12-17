@@ -6,7 +6,13 @@ import { requireAuth } from "../lib/auth";
 import { errors } from "../lib/errors";
 import { recordAudit } from "../lib/events";
 import { newId } from "../lib/ids";
-import { generateAiCompletion, getAiUsageSummary, retrieveAccessibleContext } from "../services/aiService";
+import { encryptSecret } from "../lib/secrets";
+import {
+  generateAiCompletion,
+  getAiUsageSummary,
+  resolveAiConfig,
+  retrieveAccessibleContext,
+} from "../services/aiService";
 import type { RecordRow } from "../services/databaseService";
 import { computeSourceRows, validateRecordInput } from "../services/databaseService";
 import { createPage, rebuildPageDerivedData } from "../services/pageService";
@@ -93,6 +99,82 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     return { workspace, membership, policy: policy.rows[0]?.settings ?? {} };
   }
 
+  async function aiConfigView(wid: string) {
+    const runtime = await resolveAiConfig(db, config, wid);
+    return {
+      provider: runtime.provider,
+      model: runtime.model || null,
+      baseUrl: runtime.baseUrl,
+      hasApiKey: Boolean(runtime.apiKey),
+      configured: runtime.configured && runtime.provider !== "none",
+      source: runtime.source,
+      freeUnlimited: true,
+      optional: true,
+    };
+  }
+
+  app.get("/api/workspaces/:wid/ai/config", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    await requireWorkspaceMember(db, wid, auth.userId);
+    return { config: await aiConfigView(wid) };
+  });
+
+  app.put("/api/workspaces/:wid/ai/config", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const { workspace, membership } = await requireWorkspaceMember(db, wid, auth.userId);
+    if (!["owner", "admin"].includes(membership.role)) throw errors.forbidden("Somente owner/admin configura IA");
+    const input = z
+      .object({
+        provider: z.enum(["none", "openai", "anthropic", "ollama"]),
+        apiKey: z.string().max(500).nullable().optional(),
+        baseUrl: z.string().trim().max(500).nullable().optional(),
+        model: z.string().trim().max(120).nullable().optional(),
+      })
+      .parse(request.body);
+    const previous = (workspace.settings?.aiConfig ?? {}) as {
+      apiKeyEnc?: string | null;
+      baseUrl?: string | null;
+      model?: string | null;
+    };
+    let apiKeyEnc: string | null = previous.apiKeyEnc ?? null;
+    if (input.apiKey === null || input.apiKey === "") apiKeyEnc = null;
+    else if (typeof input.apiKey === "string" && input.apiKey.trim()) {
+      apiKeyEnc = encryptSecret(config.signingSecret, input.apiKey.trim());
+    }
+    const baseUrl = input.baseUrl?.trim() || null;
+    const model = input.model?.trim() || null;
+    if ((input.provider === "openai" || input.provider === "anthropic") && !apiKeyEnc) {
+      throw errors.validation("Informe a chave de API para o provedor selecionado.");
+    }
+    if (input.provider === "ollama" && !baseUrl) {
+      throw errors.validation("Informe a URL base do Ollama (ex.: http://localhost:11434).");
+    }
+    const nextSettings = {
+      ...workspace.settings,
+      aiConfig: {
+        provider: input.provider,
+        apiKeyEnc: input.provider === "none" ? null : apiKeyEnc,
+        baseUrl: input.provider === "none" ? null : baseUrl,
+        model: input.provider === "none" ? null : model,
+      },
+    };
+    await db.query("UPDATE workspaces SET settings = $2::jsonb, updated_at = now() WHERE id = $1", [
+      wid,
+      JSON.stringify(nextSettings),
+    ]);
+    await recordAudit(db, {
+      workspaceId: wid,
+      actorId: auth.userId,
+      action: "ai.config_updated",
+      resourceType: "workspace",
+      resourceId: wid,
+      metadata: { provider: input.provider, hasApiKey: Boolean(apiKeyEnc) },
+    });
+    return { config: await aiConfigView(wid) };
+  });
+
   app.get("/api/workspaces/:wid/ai/status", async (request) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
@@ -110,12 +192,14 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       "SELECT provider, status, name FROM ai_connectors WHERE workspace_id = $1",
       [wid],
     );
+    const runtime = await resolveAiConfig(db, config, wid);
     return {
-      provider: config.aiProvider,
-      model:
-        config.aiModel === "lume-stub-1" && config.aiProvider !== "stub" ? "(configurado via env)" : config.aiModel,
-      liveProviderConfigured:
-        config.aiProvider !== "stub" && Boolean(config.aiApiKey || config.aiProvider === "ollama"),
+      provider: runtime.provider,
+      model: runtime.model || null,
+      liveProviderConfigured: runtime.configured && runtime.provider !== "none",
+      configured: runtime.configured && runtime.provider !== "none",
+      source: runtime.source,
+      hasApiKey: Boolean(runtime.apiKey),
       freeUnlimited: true,
       usage,
       policy: {

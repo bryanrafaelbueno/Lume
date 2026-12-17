@@ -12,7 +12,7 @@
 - **Colaboração (ADR-0003):** batch idempotente + LWW por bloco + broadcast WS; não é CRDT caractere a caractere. Presença/cursores e revogação (close 4003) implementados.
 - **Jobs (ADR-0005):** processamento in-process via `runJobTick` (outbox, webhooks com retry/backoff/DLQ, lembretes, reindexação, retenção, expiração de uploads). Redis/OpenSearch/Redpanda presentes no Compose como perfis opcionais; adaptador de busca padrão é o índice interno PostgreSQL.
 - **Armazenamento:** local disk ou S3-compatible com SigV4 (`lib/storage.ts`); URLs de download/upload assinadas com HMAC e expiração.
-- **IA:** provedor `stub` determinístico local; OpenAI/Anthropic/Ollama via env com fallback para stub em falha (registrado em log fora de teste). Sem paywall/créditos.
+- **IA (opcional):** padrão `none` (desligada; app funciona normalmente). Usuário configura provedor/chave/base URL/modelo por workspace em Configurações → IA (opcional) (chave AES-256-GCM, nunca retornada) ou via env `LUME_AI_PROVIDER=openai|anthropic|ollama`. Sem API configurada: 503 `ai_not_configured`; falha do provedor: 502 `ai_provider_error`; sem fallback stub silencioso. `stub` apenas como duplo explícito de teste. PII redigida antes de enviar. Sem paywall/créditos.
 - **SAML:** verificação de asserção assinada com `xml-crypto` (RSA-SHA256, c14n exclusivo) e IdP de teste efêmero (chave em memória) disponível apenas fora de produção; certificado real do IdP é configurado pelo admin.
 - **SCIM 2.0:** `/scim/v2/Users`, `/Groups`, `/ServiceProviderConfig`, `/Schemas`, `/ResourceTypes` com Bearer token hash e desprovisionamento revogando sessões.
 - **Webhooks:** segredo criptografado em repouso (AES-256-GCM com chave derivada de `LUME_SIGNING_SECRET`); HMAC `sha256=hex(HMAC_SHA256(secret, timestamp.rawBody))`; tolerância 300 s; bloqueio SSRF (localhost/faixas privadas/metadata) com opt-in explícito `LUME_ALLOW_PRIVATE_WEBHOOKS=1` para testes.
@@ -28,7 +28,7 @@
 
 ## Testes e evidências
 
-- `pnpm test`: 108/108 em 12 arquivos (core 71 + API 11 + plataforma 11 + segurança 6 + collab 3 + realtime 1 + schema 2 + search-files 2 + yjs 1).
+- `pnpm test`: 109/109 em 13 arquivos (core 71 + API 11 + plataforma 11 + segurança 6 + collab 3 + realtime 1 + schema 2 + search-files 2 + yjs 1 + ai-config 1).
 - `pnpm test:e2e`: 19/19 em 9 arquivos Playwright (`tests/e2e/`) com Chromium headless, axe-core WCAG 2.2 AA, baseline visual Lume, 10 views de database, settings/admin/developers e responsividade 390/480/768/1024/1280/1536; evidência em `evidence/onda-5/e2e/playwright-results.json` (artefatos HTML em `evidence/onda-5/e2e/html/`).
 - Prints limpos da aplicação em `docs/screenshots/` (galeria `index.html`; script `scripts/capture-screenshots.mjs`).
 - Evidências Vitest/PostgreSQL/RLS/k6/DR em `evidence/onda-5/v1.0.0-candidate/` (`vitest-results.json`, `postgres-rls.json`, `postgres-e2e.log`, `k6-local*`, `dr-drill.log`).

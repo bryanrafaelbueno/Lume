@@ -3,7 +3,8 @@ import type { AppConfig } from "../config";
 import type { DbClient } from "../db/client";
 import { buildWorkspaceAccessMap } from "../lib/access";
 import type { AuthContext } from "../lib/auth";
-import { errors } from "../lib/errors";
+import { AppError, errors } from "../lib/errors";
+import { decryptSecret } from "../lib/secrets";
 
 export type AiAction = "writing" | "chat" | "connected_search" | "autofill" | "meeting_notes" | "agent" | "skill";
 
@@ -144,23 +145,79 @@ export function stubCompletion(input: AiCompletionInput): string {
   }
 }
 
+export interface AiRuntimeConfig {
+  provider: "none" | "stub" | "openai" | "anthropic" | "ollama";
+  apiKey: string | null;
+  baseUrl: string | null;
+  model: string;
+  source: "workspace" | "env" | "none";
+  configured: boolean;
+}
+
+/** Resolve a configuração de IA do workspace (preferencial) ou do ambiente. */
+export async function resolveAiConfig(db: DbClient, config: AppConfig, workspaceId: string): Promise<AiRuntimeConfig> {
+  const row = await db.query<{ settings: Record<string, unknown> }>("SELECT settings FROM workspaces WHERE id = $1", [
+    workspaceId,
+  ]);
+  const raw = (row.rows[0]?.settings?.aiConfig ?? null) as {
+    provider?: string;
+    apiKeyEnc?: string | null;
+    baseUrl?: string | null;
+    model?: string | null;
+  } | null;
+  if (raw && typeof raw.provider === "string") {
+    const provider = raw.provider as AiRuntimeConfig["provider"];
+    let apiKey: string | null = null;
+    if (raw.apiKeyEnc) {
+      try {
+        apiKey = decryptSecret(config.signingSecret, raw.apiKeyEnc);
+      } catch {
+        apiKey = null;
+      }
+    }
+    const baseUrl = raw.baseUrl || null;
+    const model = raw.model || "";
+    const configured =
+      provider === "none" ? false : provider === "ollama" ? Boolean(baseUrl || provider === "ollama") : Boolean(apiKey);
+    return { provider, apiKey, baseUrl, model, source: "workspace", configured };
+  }
+  const provider = config.aiProvider;
+  const apiKey = config.aiApiKey;
+  const baseUrl = config.aiBaseUrl;
+  const configured =
+    provider === "none" ? false : provider === "stub" ? true : provider === "ollama" ? true : Boolean(apiKey);
+  return {
+    provider,
+    apiKey,
+    baseUrl,
+    model: config.aiModel,
+    source: provider === "none" ? "none" : "env",
+    configured,
+  };
+}
+
 async function callExternalProvider(
-  config: AppConfig,
+  runtime: AiRuntimeConfig,
   input: AiCompletionInput,
   systemPrompt: string,
   userPrompt: string,
-): Promise<string | null> {
-  if (config.aiProvider === "stub") return null;
+): Promise<string> {
   const timeout = AbortSignal.timeout(20_000);
+  const modelDefault =
+    runtime.provider === "openai"
+      ? "gpt-4o-mini"
+      : runtime.provider === "anthropic"
+        ? "claude-3-5-haiku-latest"
+        : "llama3.2";
+  const model = runtime.model && runtime.model !== "lume-stub-1" ? runtime.model : modelDefault;
   try {
-    if (config.aiProvider === "openai") {
-      if (!config.aiApiKey) return null;
-      const base = (config.aiBaseUrl ?? "https://api.openai.com/v1").replace(/\/$/, "");
+    if (runtime.provider === "openai") {
+      const base = (runtime.baseUrl ?? "https://api.openai.com/v1").replace(/\/$/, "");
       const response = await fetch(`${base}/chat/completions`, {
         method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${config.aiApiKey}` },
+        headers: { "content-type": "application/json", authorization: `Bearer ${runtime.apiKey ?? ""}` },
         body: JSON.stringify({
-          model: config.aiModel === "lume-stub-1" ? "gpt-4o-mini" : config.aiModel,
+          model,
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt },
@@ -171,23 +228,20 @@ async function callExternalProvider(
         signal: timeout,
       });
       if (!response.ok) throw new Error(`OpenAI HTTP ${response.status}`);
-      const data = (await response.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-      };
+      const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
       return data.choices?.[0]?.message?.content ?? "";
     }
-    if (config.aiProvider === "anthropic") {
-      if (!config.aiApiKey) return null;
-      const base = (config.aiBaseUrl ?? "https://api.anthropic.com").replace(/\/$/, "");
+    if (runtime.provider === "anthropic") {
+      const base = (runtime.baseUrl ?? "https://api.anthropic.com").replace(/\/$/, "");
       const response = await fetch(`${base}/v1/messages`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          "x-api-key": config.aiApiKey,
+          "x-api-key": runtime.apiKey ?? "",
           "anthropic-version": "2023-06-01",
         },
         body: JSON.stringify({
-          model: config.aiModel === "lume-stub-1" ? "claude-3-5-haiku-latest" : config.aiModel,
+          model,
           system: systemPrompt,
           messages: [{ role: "user", content: userPrompt }],
           max_tokens: input.maxTokens ?? 600,
@@ -198,17 +252,12 @@ async function callExternalProvider(
       const data = (await response.json()) as { content?: Array<{ text?: string }> };
       return data.content?.map((part) => part.text ?? "").join("") ?? "";
     }
-    if (config.aiProvider === "ollama") {
-      const base = (config.aiBaseUrl ?? "http://localhost:11434").replace(/\/$/, "");
+    if (runtime.provider === "ollama") {
+      const base = (runtime.baseUrl ?? "http://localhost:11434").replace(/\/$/, "");
       const response = await fetch(`${base}/api/generate`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          model: config.aiModel === "lume-stub-1" ? "llama3.2" : config.aiModel,
-          system: systemPrompt,
-          prompt: userPrompt,
-          stream: false,
-        }),
+        body: JSON.stringify({ model, system: systemPrompt, prompt: userPrompt, stream: false }),
         signal: timeout,
       });
       if (!response.ok) throw new Error(`Ollama HTTP ${response.status}`);
@@ -216,14 +265,13 @@ async function callExternalProvider(
       return data.response ?? "";
     }
   } catch (error) {
-    if (config.nodeEnv !== "test") {
-      console.warn(
-        `[ai] provedor ${config.aiProvider} indisponível; usando stub determinístico: ${(error as Error).message}`,
-      );
-    }
-    return null;
+    throw new AppError(
+      502,
+      "ai_provider_error",
+      `Falha ao chamar o provedor de IA configurado (${runtime.provider}): ${(error as Error).message}`,
+    );
   }
-  return null;
+  throw new AppError(503, "ai_not_configured", "IA não configurada neste workspace.");
 }
 
 const SAFE_SYSTEM_PROMPT = [
@@ -246,33 +294,58 @@ export async function generateAiCompletion(
   );
   const policy = { ...(policyRow.rows[0]?.settings ?? {}), ...(options.workspaceSettings ?? {}) };
   if (policy.enabled === false) throw errors.forbidden("Recursos de IA desabilitados neste workspace");
+  const runtime = await resolveAiConfig(db, config, input.workspaceId);
+  if (!runtime.configured || runtime.provider === "none") {
+    throw new AppError(
+      503,
+      "ai_not_configured",
+      "IA não configurada. Configure um provedor de IA (OpenAI, Anthropic ou Ollama) neste workspace ou no servidor para usar os recursos de IA.",
+    );
+  }
   const _cost = AI_ACTION_COST[input.action];
   const context = (input.context ?? []).slice(0, 8);
   const rawContext = context
     .map((item) => `<source title="${item.title.replace(/[<>"]/g, "")}">\n${item.content.slice(0, 2500)}\n</source>`)
     .join("\n\n");
-  const redaction = redactSensitiveText(`${input.prompt}\n${rawContext}`);
+  const promptRedaction = redactSensitiveText(input.prompt);
+  const contextRedaction = redactSensitiveText(rawContext);
+  const redaction = {
+    redacted: promptRedaction.redacted || contextRedaction.redacted,
+  };
   const systemPrompt = `${SAFE_SYSTEM_PROMPT} ${input.system ?? ""}`;
   const userPrompt = redaction.redacted
-    ? `${input.prompt}\n\n<context>\n${rawContext}\n</context>\n\n[Nota: dados pessoais foram redigidos.]`
+    ? `${promptRedaction.text}\n\n<context>\n${contextRedaction.text}\n</context>\n\n[Nota: dados pessoais foram redigidos.]`
     : `${input.prompt}\n\n<context>\n${rawContext}\n</context>`;
 
-  // Provider call is made before debiting so failures never charge credits.
-  const external = await callExternalProvider(config, input, systemPrompt, userPrompt);
-  const text =
-    external !== null && external.trim() !== ""
-      ? external
-      : stubCompletion({
-          ...input,
-          context,
-          prompt: redaction.redacted ? (redaction.text.split("\n\n<context>")[0] ?? input.prompt) : input.prompt,
-        });
-  const creditsUsed = 0;
+  let text: string;
+  let provider: string;
+  let model: string;
+  if (runtime.provider === "stub") {
+    text = stubCompletion({
+      ...input,
+      context,
+      prompt: promptRedaction.text,
+    });
+    provider = "stub";
+    model = runtime.model || "lume-stub-1";
+  } else {
+    const external = await callExternalProvider(runtime, input, systemPrompt, userPrompt);
+    if (!external.trim()) throw new AppError(502, "ai_provider_error", "O provedor de IA retornou uma resposta vazia.");
+    text = external;
+    provider = runtime.provider;
+    model =
+      runtime.model ||
+      (runtime.provider === "openai"
+        ? "gpt-4o-mini"
+        : runtime.provider === "anthropic"
+          ? "claude-3-5-haiku-latest"
+          : "llama3.2");
+  }
   return {
     text,
-    provider: external !== null ? config.aiProvider : "stub",
-    model: external !== null ? config.aiModel : "lume-stub-1",
-    creditsUsed,
+    provider,
+    model,
+    creditsUsed: 0,
     citations: context
       .filter((item) => item.id)
       .map((item) => ({

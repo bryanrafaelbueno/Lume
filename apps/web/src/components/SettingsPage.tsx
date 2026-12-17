@@ -13,6 +13,7 @@ const TABS = [
   ["groups", "Grupos"],
   ["integrations", "Integrações"],
   ["importexport", "Importar e exportar"],
+  ["ai", "IA (opcional)"],
   ["about", "Sobre (open source)"],
 ] as const;
 
@@ -58,6 +59,7 @@ export function SettingsPage(props: {
           {tab === "importexport" ? (
             <ImportExportTab workspaceId={props.workspaceId} onChanged={props.onChanged} />
           ) : null}
+          {tab === "ai" ? <AiSettingsTab workspaceId={props.workspaceId} /> : null}
           {tab === "about" ? <AboutTab workspaceId={props.workspaceId} /> : null}
         </div>
       </div>
@@ -1210,6 +1212,166 @@ function AboutTab(props: { workspaceId: string }) {
           recursos estão liberados.
         </div>
         {info ? <pre className="code-block">{JSON.stringify(info, null, 2)}</pre> : <LoadingBlock />}
+      </section>
+    </div>
+  );
+}
+
+function AiSettingsTab(props: { workspaceId: string }) {
+  const { notify } = useToast();
+  const [config, setConfig] = useState<{
+    provider: string;
+    model: string | null;
+    baseUrl: string | null;
+    hasApiKey: boolean;
+    configured: boolean;
+    source: string;
+  } | null>(null);
+  const [provider, setProvider] = useState("none");
+  const [apiKey, setApiKey] = useState("");
+  const [baseUrl, setBaseUrl] = useState("");
+  const [model, setModel] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    const result = await api.get<{ config: NonNullable<typeof config> }>(
+      `/api/workspaces/${props.workspaceId}/ai/config`,
+    );
+    setConfig(result.config);
+    setProvider(result.config.provider === "stub" ? "none" : result.config.provider);
+    setBaseUrl(result.config.baseUrl ?? "");
+    setModel(result.config.model ?? "");
+  }, [props.workspaceId]);
+  useEffect(() => {
+    void load().catch((caught) => notify(errorMessage(caught), "error"));
+  }, [load, notify]);
+  if (!config) return <LoadingBlock />;
+  return (
+    <div className="stack">
+      <section className="card">
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Provedor de IA (opcional)</h2>
+        <p className="small" style={{ marginBottom: 12 }}>
+          A plataforma funciona normalmente sem IA. Para usar chat, escrita, agentes e automações de IA, configure uma
+          API de sua escolha (OpenAI, Anthropic ou Ollama). A chave é criptografada em repouso e nunca é exibida
+          novamente.
+        </p>
+        <div className="banner" style={{ marginBottom: 12 }}>
+          Status:{" "}
+          {config.configured
+            ? `configurado via ${config.source === "workspace" ? "workspace" : "servidor"} (${config.provider})`
+            : "não configurado — recursos de IA desabilitados até você informar uma API"}
+        </div>
+        <div className="field">
+          <label className="label" htmlFor="ai-provider">
+            Provedor
+          </label>
+          <select
+            id="ai-provider"
+            className="select"
+            value={provider}
+            onChange={(event) => setProvider(event.target.value)}
+          >
+            <option value="none">Nenhum (desativado)</option>
+            <option value="openai">OpenAI / compatível com OpenAI</option>
+            <option value="anthropic">Anthropic</option>
+            <option value="ollama">Ollama (local)</option>
+          </select>
+        </div>
+        {provider !== "none" ? (
+          <>
+            <div className="field">
+              <label className="label" htmlFor="ai-base-url">
+                URL base da API {provider === "ollama" ? "(obrigatória)" : "(opcional)"}
+              </label>
+              <input
+                id="ai-base-url"
+                className="input"
+                placeholder={
+                  provider === "openai"
+                    ? "https://api.openai.com/v1"
+                    : provider === "anthropic"
+                      ? "https://api.anthropic.com"
+                      : "http://localhost:11434"
+                }
+                value={baseUrl}
+                onChange={(event) => setBaseUrl(event.target.value)}
+              />
+            </div>
+            {provider !== "ollama" ? (
+              <div className="field">
+                <label className="label" htmlFor="ai-api-key">
+                  Chave de API
+                </label>
+                <input
+                  id="ai-api-key"
+                  className="input"
+                  type="password"
+                  autoComplete="off"
+                  placeholder={
+                    config.hasApiKey ? "Chave salva — deixe em branco para manter" : "Informe sua chave de API"
+                  }
+                  value={apiKey}
+                  onChange={(event) => setApiKey(event.target.value)}
+                />
+                {config.hasApiKey ? (
+                  <label className="checkbox-row" style={{ marginTop: 6 }}>
+                    <input type="checkbox" onChange={(event) => setApiKey(event.target.checked ? " " : "")} /> Remover
+                    chave salva
+                  </label>
+                ) : null}
+              </div>
+            ) : null}
+            <div className="field">
+              <label className="label" htmlFor="ai-model">
+                Modelo (opcional)
+              </label>
+              <input
+                id="ai-model"
+                className="input"
+                placeholder={
+                  provider === "openai"
+                    ? "gpt-4o-mini"
+                    : provider === "anthropic"
+                      ? "claude-3-5-haiku-latest"
+                      : "llama3.2"
+                }
+                value={model}
+                onChange={(event) => setModel(event.target.value)}
+              />
+            </div>
+          </>
+        ) : null}
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              const payload: Record<string, unknown> = {
+                provider,
+                baseUrl: baseUrl.trim() || null,
+                model: model.trim() || null,
+              };
+              if (provider !== "none" && provider !== "ollama") {
+                const key = apiKey.trim();
+                if (key === " ") payload.apiKey = null;
+                else if (key) payload.apiKey = key;
+                if (!key && !config.hasApiKey) throw new Error("Informe a chave de API.");
+              }
+              if (provider === "none") payload.apiKey = null;
+              await api.put(`/api/workspaces/${props.workspaceId}/ai/config`, payload);
+              setApiKey("");
+              await load();
+              notify("Configuração de IA salva.");
+            } catch (caught) {
+              notify(errorMessage(caught), "error");
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Salvar configuração de IA
+        </button>
       </section>
     </div>
   );

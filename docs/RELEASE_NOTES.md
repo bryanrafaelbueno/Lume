@@ -1,4 +1,4 @@
-# Release Notes — v1.0.0-rc.4 (release candidate)
+# Release Notes — v1.0.0-rc.5 (release candidate)
 
 Data: 2026-12-16 · Licença: MIT · Edição: Open Source (sem billing)
 
@@ -13,7 +13,7 @@ Data: 2026-12-16 · Licença: MIT · Edição: Open Source (sem billing)
 - **G. Permissions & Sharing (FUN-075–081):** níveis, herança/unlink, broadest-wins, page-level access, teamspaces, grupos, guests, links públicos/Sites, capabilities.
 - **H. Enterprise (FUN-082–089):** audit log encadeado, export SIEM, analytics/relatórios, SSO/SAML com IdP de teste, SCIM 2.0, domínios, legal hold, retenção, sessões, postura de compliance factual.
 - **I. Automation & Productivity (FUN-090–098):** automações, botões, lembretes, Web Clipper MV3, Calendar/ICS, import/export (MD/HTML/CSV/JSON/ZIP/PDF), templates/marketplace gratuito. `FUN-095` standalone: `NOT APPLICABLE` (DEF-013); conector Gmail via IA incluído.
-- **J. AI & Agents (FUN-099–110):** escrita, chat/Q&A com citações, busca conectada, autofill, meeting notes com consentimento, Custom/External Agents, Skills, conectores, MCP, uso gratuito ilimitado e políticas de privacidade.
+- **J. AI & Agents (FUN-099–110):** IA **opcional** — plataforma funciona sem IA; usuário configura sua própria API (OpenAI, Anthropic ou Ollama) em Configurações → IA (opcional) ou env, com chave criptografada, redação de PII e 503 `ai_not_configured` quando ausente. Recursos: escrita, chat/Q&A com citações, busca conectada, autofill, meeting notes, agentes, skills, conectores, MCP e políticas.
 - **K. Developer Platform (FUN-111–124):** API `/v1`, versionamento, PAT/internal/service/mcp, OAuth 2.1 PKCE, capabilities, webhooks HMAC/retry/DLQ/replay, Files API, Markdown v2, Views API/query, Admin API, Workers, Custom Blocks, Agent APIs, SDK TypeScript, CLI, OpenAPI 3.1.
 - **L. Integrations (FUN-125–129):** Slack, Google Workspace, GitHub, Microsoft 365, Zapier/Make/n8n via adaptadores com sandbox e live condicional.
 - **M. Platforms & Clients (FUN-130–136):** web responsiva/PWA, Electron, PWA/Capacitor mobile, workspace switcher, deep links `lume://`, i18n (pt-BR/en-US/es-ES), acessibilidade (Lume DS, foco, teclado, contraste, redução de movimento), interface escura compacta estilo workspace (sidebar com busca, topbar com breadcrumb, editor central com TOC lateral e ações discretas).

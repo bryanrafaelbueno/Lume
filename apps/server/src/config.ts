@@ -11,7 +11,7 @@ export interface AppConfig {
   publicUrl: string;
   webOrigin: string;
   sessionTtlDays: number;
-  aiProvider: "stub" | "openai" | "anthropic" | "ollama";
+  aiProvider: "none" | "stub" | "openai" | "anthropic" | "ollama";
   aiApiKey: string | null;
   aiBaseUrl: string | null;
   aiModel: string;
@@ -46,10 +46,10 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     publicUrl: process.env.LUME_PUBLIC_URL ?? "http://localhost:8787",
     webOrigin: process.env.LUME_WEB_ORIGIN ?? "http://localhost:5173",
     sessionTtlDays: Number(process.env.LUME_SESSION_TTL_DAYS ?? 30),
-    aiProvider: (process.env.LUME_AI_PROVIDER ?? "stub") as AppConfig["aiProvider"],
+    aiProvider: (process.env.LUME_AI_PROVIDER ?? "none") as AppConfig["aiProvider"],
     aiApiKey: process.env.LUME_AI_API_KEY ?? null,
     aiBaseUrl: process.env.LUME_AI_BASE_URL ?? null,
-    aiModel: process.env.LUME_AI_MODEL ?? "lume-stub-1",
+    aiModel: process.env.LUME_AI_MODEL ?? "",
     mailProvider: (process.env.LUME_MAIL_PROVIDER ?? "sandbox") as AppConfig["mailProvider"],
     logLevel: process.env.LUME_LOG_LEVEL ?? "info",
     migrationsDir: process.env.LUME_MIGRATIONS_DIR ?? defaultMigrations,

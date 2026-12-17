@@ -14,6 +14,7 @@ test.describe("VFY-TC-062/063/064/065/066 — Settings, Admin e Developer Platfo
       "Grupos",
       "Integrações",
       "Importar e exportar",
+      "IA (opcional)",
       "Sobre (open source)",
     ]) {
       await page.locator(".settings-nav").getByRole("button", { name: label }).click();
