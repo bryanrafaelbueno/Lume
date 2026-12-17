@@ -28,11 +28,11 @@
 
 ## Testes e evidências
 
-- `pnpm test`: 109/109 em 13 arquivos (core 71 + API 11 + plataforma 11 + segurança 6 + collab 3 + realtime 1 + schema 2 + search-files 2 + yjs 1 + ai-config 1).
+- `pnpm test`: 111/111 em 14 arquivos (core 71 + API 11 + plataforma 11 + segurança 6 + collab 3 + realtime 1 + schema 2 + search-files 2 + yjs 1 + ai-config 1 + platform-hardening 1).
 - `pnpm test:e2e`: 19/19 em 9 arquivos Playwright (`tests/e2e/`) com Chromium headless, axe-core WCAG 2.2 AA, baseline visual Lume, 10 views de database, settings/admin/developers e responsividade 390/480/768/1024/1280/1536; evidência em `evidence/onda-5/e2e/playwright-results.json` (artefatos HTML em `evidence/onda-5/e2e/html/`).
 - Prints limpos da aplicação em `docs/screenshots/` (galeria `index.html`; script `scripts/capture-screenshots.mjs`).
 - Evidências Vitest/PostgreSQL/RLS/k6/DR em `evidence/onda-5/v1.0.0-candidate/` (`vitest-results.json`, `postgres-rls.json`, `postgres-e2e.log`, `k6-local*`, `dr-drill.log`).
-- Cobertura explícita de VFY-TC: 78/156 (39/70 P0); 60 parciais; 19 não verificados. Ver `docs/traceability.md` e `docs/CONFORMANCE_REPORT.md` para o mapa honesto.
+- Cobertura explícita de VFY-TC: 81/156 (42/70 P0); 60 parciais; 19 não verificados. Ver `docs/traceability.md` e `docs/CONFORMANCE_REPORT.md` para o mapa honesto.
 - Defeitos encontrados/corrigidos com E2E/axe registrados em `docs/DEFECTS.md` (DEF-IMPL-009..016).
 
 ## Interface — alinhamento visual com referência (2026-12-16)

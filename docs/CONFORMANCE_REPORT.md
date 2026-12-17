@@ -4,7 +4,7 @@ Data: 2026-12-17 · Build: `v1.0.0-rc.3` · Ambiente: Linux, Node 26, PGlite (Po
 
 ## 1. Resumo executivo
 
-- Suíte unitária/integração: **109 testes / 109 aprovados / 0 falhas** em 13 arquivos (`evidence/onda-5/v1.0.0-candidate/vitest-results.json`).
+- Suíte unitária/integração: **111 testes / 111 aprovados / 0 falhas** em 14 arquivos (`evidence/onda-5/v1.0.0-candidate/vitest-results.json`).
 - Suíte E2E no browser (Playwright + Chromium + axe-core): **19 testes / 19 aprovados / 0 falhas** em 9 arquivos (`tests/e2e/`), cobrindo onboarding/editor/compartilhamento/lixeira, database/views/form, colaboração 2 usuários/presença/comentários/offline, busca/IA/templates/calendário/admin/styleguide, responsividade mobile/i18n/deep link, acessibilidade WCAG 2.2 AA (axe, foco, teclado, alvos, redução de movimento) e baseline visual Lume claro/escuro/alto contraste. Evidência: `evidence/onda-5/e2e/playwright-results.json`.
 - Lint (Biome), typecheck (todo o monorepo), build (web Vite + server + SDK/CLI + mobile PWA + clipper) verdes (`lint.log`, `typecheck.log`, `build.log`).
 - OpenAPI 3.1 validado: 33 paths, 44 operações (`openapi-validation.json`).
@@ -15,7 +15,7 @@ Data: 2026-12-17 · Build: `v1.0.0-rc.3` · Ambiente: Linux, Node 26, PGlite (Po
 - **DR drill local**: backup/restore PGlite + uploads com verificação de login/páginas/busca (`dr-drill.log`).
 - **Yjs CRDT (backend)**: `yjs_documents` (migração `0002_yjs.sql`, aplicada também em PostgreSQL 19 real), sync `yjs.sync`/`yjs.update` via WS + endpoints HTTP, persistência e autorização; `yjs.test.ts` valida convergência concorrente, broadcast, persistência e negação a viewer. Migração do editor React para `Y.Text` permanece na etapa seguinte (`docs/adr/0006-yjs-crdt.md`).
 - **Supply chain**: inventário de dependências (`sbom-dependencies.json`), `pnpm audit` completo e de produção (`pnpm-audit.json`, `pnpm-audit-prod.json`): produção com 1 advisory alto residual (`zod@3.25.76`, correção sugerida `>=4.6.6` exige migração major) e devDependencies com advisories de Electron/tar/Vitest a tratar. Nenhum waiver P0; risco documentado.
-- **Conclusão honesta: o checklist da seção 12 NÃO está integralmente comprovado.** 78 dos 156 `VFY-TC` têm evidência automatizada explícita (39 de 70 P0); os demais estão `PARTIALLY CONFORMANT` (60) ou `NOT VERIFIED` (19). Consequentemente os gates de produto **não podem ser declarados aprovados**.
+- **Conclusão honesta: o checklist da seção 12 NÃO está integralmente comprovado.** 81 dos 156 `VFY-TC` têm evidência automatizada explícita (42 de 70 P0); os demais estão `PARTIALLY CONFORMANT` (60) ou `NOT VERIFIED` (19). Consequentemente os gates de produto **não podem ser declarados aprovados**.
 
 ## 2. Catálogo VFY-TC — contagem real
 
@@ -33,7 +33,7 @@ Detalhe por caso em `docs/traceability.md`. Casos sem evidência de execução *
 | Gate                   | Critério                             | Estado           | Evidência/observação                                                                                                                                                                                          |
 | ---------------------- | ------------------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | VFY-GATE-1 Design      | P0 design/visual/a11y 100%           | **NÃO APROVADO** | Tokens Lume, build web, contraste, baseline visual (9 snapshots), axe WCAG 2.2 AA e teclado/alvos/reduced-motion automatizados OK; auditoria manual/leitor de tela/zoom/RTL e componentes restantes pendentes |
-| VFY-GATE-2 Functional  | P0 funcional 100%                    | **NÃO APROVADO** | 39/70 P0 com evidência automatizada explícita (109 Vitest + 19 Playwright E2E); casos P0 restantes ainda parciais/não verificados                                                                             |
+| VFY-GATE-2 Functional  | P0 funcional 100%                    | **NÃO APROVADO** | 42/70 P0 com evidência automatizada explícita (111 Vitest + 19 Playwright E2E); casos P0 restantes ainda parciais/não verificados                                                                             |
 | VFY-GATE-3 Data        | Integridade/dados P0                 | **NÃO APROVADO** | Schema/RLS/migração/relações/fórmulas testados parcialmente (VFY-TC-025..035, 127..136 incompletos)                                                                                                           |
 | VFY-GATE-4 Security    | 112 SEC-TEST, zero crítico/alto      | **NÃO APROVADO** | Subconjunto automatizado aprovado (SEC-TEST-097/098/100..109/111); suíte completa, DAST/pentest e revisão DPO pendentes                                                                                       |
 | VFY-GATE-5 Performance | PER-BM/PER-AC ambiente de referência | **NÃO APROVADO** | Apenas benchmark local informativo; k6/ambiente qualificado/soak/escala pendentes                                                                                                                             |
@@ -43,7 +43,7 @@ Detalhe por caso em `docs/traceability.md`. Casos sem evidência de execução *
 ## 4. Segurança e confiabilidade
 
 - Evidências automatizadas (Vitest + Playwright/axe): política de senha/força, MFA TOTP, reset revogando sessões, rate limit de login com Retry-After, mensagens genéricas anti-enumeração, CSRF, IDOR/BOLA entre workspaces (pages/blocks/databases/records/data sources), guests restritos, link público expirado, capabilities de tokens, workspace pinning, upload com quarentena/path traversal/URL assinada/limite, SSRF de webhook, XSS em import/HTML/blocos, sandbox de worker/fórmula, PKCE/redirect URI/client secret, redação de PII e ACL em IA/agentes.
-- Cobertura: `apps/server/test/security.test.ts`, `platform.test.ts`, `api.test.ts` (execução 109/109) + `tests/e2e/` (19/19).
+- Cobertura: `apps/server/test/security.test.ts`, `platform.test.ts`, `api.test.ts` (execução 111/111) + `tests/e2e/` (19/19).
 - Pendências: 112 `SEC-TEST-*` completos, pentest externo, DAST/SAST/SCA formal, SBOM, teste de 25 clientes WS simultâneos, DR/restore formal e revisão jurídica/DPO (SEC-GAP-09).
 - Backup/restore: procedimento documentado em `docs/RUNBOOK.md`; drill real não executado.
 

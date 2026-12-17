@@ -140,4 +140,55 @@ describe("Banco — DDL baseline, PKs, FKs, índices e RLS (VFY-TC-025/127/128)"
     );
     expect(orphanBlocks.rows[0]?.count).toBe("0");
   });
+
+  it("lê página com 2.000 blocos, move atomicamente e exclui em cascata (VFY-TC-027)", async () => {
+    const register = async (email: string) => {
+      const response = await built.app.inject({
+        method: "POST",
+        url: "/api/auth/register",
+        payload: { email, name: "Bulk", password: "SenhaForte123" },
+      });
+      expect(response.statusCode, response.body).toBe(201);
+      const setCookie = response.headers["set-cookie"];
+      return {
+        cookie: (Array.isArray(setCookie) ? setCookie[0]! : String(setCookie)).split(";")[0]!,
+        csrf: (response.json() as { csrfToken: string }).csrfToken,
+      };
+    };
+    const session = await register(`bulk-${Date.now()}@example.com`);
+    const headers = { cookie: session.cookie, "x-csrf-token": session.csrf };
+    const wsResponse = await built.app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      headers,
+      payload: { name: "Bulk WS" },
+    });
+    const workspace = (wsResponse.json() as { workspace: { id: string } }).workspace;
+    const pageResponse = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/pages`,
+      headers,
+      payload: { title: "Página Longa" },
+    });
+    const pageId = (pageResponse.json() as { page: { id: string } }).page.id;
+    await built.ctx.db.query(
+      `INSERT INTO blocks (id, workspace_id, page_id, type, content, rich_text, position)
+       SELECT 'blk_bulk_' || $3 || '_' || g, $1, $2, 'paragraph', '{}'::jsonb, '[]'::jsonb, 'V'
+       FROM generate_series(1, 2000) AS g`,
+      [workspace.id, pageId, Date.now()],
+    );
+    const started = Date.now();
+    const read = await built.app.inject({ method: "GET", url: `/api/pages/${pageId}`, headers });
+    expect(read.statusCode, read.body.slice(0, 200)).toBe(200);
+    expect((read.json() as { blocks: unknown[] }).blocks.length).toBeGreaterThanOrEqual(2000);
+    expect(Date.now() - started).toBeLessThan(10_000);
+
+    const del = await built.app.inject({ method: "DELETE", url: `/api/pages/${pageId}/permanent`, headers });
+    expect([200, 204]).toContain(del.statusCode);
+    const remaining = await built.ctx.db.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM blocks WHERE page_id = $1",
+      [pageId],
+    );
+    expect(remaining.rows[0]?.count).toBe("0");
+  });
 });

@@ -240,6 +240,18 @@ describe("Colaboração em tempo real — 25 clientes, conflito otimista e revog
         .every(({ probe }) => probe.closeCode === null),
     ).toBe(true);
 
+    // CSWSH: handshake com Origin não permitido é rejeitado com 4003.
+    const evilProbe = await new Promise<WsProbe>((resolve, reject) => {
+      const socket = new WebSocket(`${baseWsUrl}/ws?pageId=${encodeURIComponent(pageId)}`, {
+        headers: { Cookie: owner.cookie, Origin: "https://evil.example" },
+      });
+      const probe = new WsProbe(socket);
+      socket.once("open", () => resolve(probe));
+      socket.once("error", reject);
+    });
+    await evilProbe.waitFor(() => evilProbe.closeCode !== null);
+    expect(evilProbe.closeCode).toBe(4003);
+
     for (const { probe } of connections) {
       if (probe.socket.readyState === 1) probe.socket.close();
     }

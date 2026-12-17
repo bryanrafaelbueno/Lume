@@ -1,6 +1,6 @@
 # IMPLEMENTATION STATUS — Lume Workspace (open source, sem billing)
 
-Atualizado: 2026-12-17 · Build candidata: `v1.0.0-rc.5`
+Atualizado: 2026-12-17 · Build candidata: `v1.0.0-rc.6`
 
 ## Painel
 

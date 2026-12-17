@@ -703,6 +703,28 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
   // Realtime WebSocket (FUN-065, FUN-066, FUN-071, FUN-072, FUN-154)
   // -------------------------------------------------------------------------
   app.get("/ws", { websocket: true }, async (socket: WebSocket, request) => {
+    // Proteção CSWSH: navegadores enviam Origin; só aceita origens configuradas do app.
+    const requestOrigin = request.headers.origin;
+    if (requestOrigin) {
+      try {
+        const origin = new URL(requestOrigin).origin;
+        const allowedOrigins = new Set<string>();
+        for (const candidate of [ctx.config.webOrigin, ctx.config.publicUrl]) {
+          try {
+            allowedOrigins.add(new URL(candidate).origin);
+          } catch {
+            // ignora configuração inválida
+          }
+        }
+        if (!allowedOrigins.has(origin)) {
+          socket.close(4003, "forbidden_origin");
+          return;
+        }
+      } catch {
+        socket.close(4003, "forbidden_origin");
+        return;
+      }
+    }
     const query = z.object({ workspaceId: z.string().optional(), pageId: z.string().optional() }).parse(request.query);
     const auth = await resolveAuth(db, request);
     if (!auth) {

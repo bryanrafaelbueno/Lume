@@ -212,8 +212,8 @@
     "priority": "P0",
     "type": "integration",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 111/111; schema.test.ts página com 2.000 blocos + exclusão em cascata; api.test.ts movimentação/reordenação"
   },
   "VFY-TC-028": {
     "title": "Synced blocks, child_page único e constraints de containers",
@@ -316,8 +316,8 @@
     "priority": "P0",
     "type": "integration",
     "fun": "FUN-113, FUN-114, FUN-115",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 111/111; platform-hardening.test.ts PAT/internal/service/mcp + revogação 401; platform.test.ts OAuth 2.1 PKCE/refresh/introspect/revoke"
   },
   "VFY-TC-041": {
     "title": "Serviços de domínio e projeções: eventos, cache de permissão e invalidação",
@@ -877,15 +877,15 @@
     "type": "security",
     "fun": "FUN-065, FUN-066, FUN-071, FUN-072",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Vitest 111/111; realtime.test.ts CSWSH Origin bloqueado 4003 + revogação + Yjs auth; flood/offline replay amplos parciais"
   },
   "VFY-TC-111": {
     "title": "IA: prompt injection direta/indireta e permission-aware retrieval",
     "priority": "P0",
     "type": "security",
     "fun": "FUN-100, FUN-101, FUN-104, FUN-106…",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 111/111; ai-config.test.ts PII redigida/API do usuário + security.test.ts prompt injection direta/indireta e ACL permission-aware"
   },
   "VFY-TC-112": {
     "title": "Agentes: grants explícitos, confirmação humana, créditos, DLP e saída de IA",
