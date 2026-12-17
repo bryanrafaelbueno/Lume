@@ -177,13 +177,46 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
           if (shared && shared !== local) textsRef.current.set(block.id, shared);
           continue;
         }
-        if (document.activeElement === element) {
-          if (shared && shared !== local) textsRef.current.set(block.id, shared);
-          continue;
-        }
         if (shared && shared !== local) {
+          const selection = window.getSelection();
+          let caretOffset: number | null = null;
+          const isFocused = document.activeElement === element;
+          if (isFocused && selection && selection.rangeCount > 0 && element.contains(selection.anchorNode)) {
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            range.setEnd(selection.anchorNode!, selection.anchorOffset);
+            caretOffset = range.toString().length;
+          }
           textsRef.current.set(block.id, shared);
           element.innerText = shared;
+          if (caretOffset !== null && selection) {
+            const target = Math.min(caretOffset, shared.length);
+            const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+            let remaining = target;
+            let node = walker.nextNode();
+            let placed = false;
+            while (node) {
+              const length = node.textContent?.length ?? 0;
+              if (remaining <= length) {
+                const range = document.createRange();
+                range.setStart(node, remaining);
+                range.collapse(true);
+                selection.removeAllRanges();
+                selection.addRange(range);
+                placed = true;
+                break;
+              }
+              remaining -= length;
+              node = walker.nextNode();
+            }
+            if (!placed) {
+              const range = document.createRange();
+              range.selectNodeContents(element);
+              range.collapse(false);
+              selection.removeAllRanges();
+              selection.addRange(range);
+            }
+          }
         }
       }
     },
@@ -648,7 +681,7 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
           className="row-between"
         >
           <span className="small">Made with Lume Workspace - open source, MIT. Live multiplayer powered by Yjs.</span>
-          <Link to="/app" className="btn btn-sm">
+          <Link to={`/app/page/${initial.page.id}`} className="btn btn-sm">
             Open in Lume
           </Link>
         </footer>

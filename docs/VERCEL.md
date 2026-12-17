@@ -7,7 +7,7 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 - URL: **https://lume-workspace.vercel.app**
 - Healthcheck: `GET /readyz` returns `{"status":"ready","database":"postgres"}`.
 - Database: Neon PostgreSQL provisioned by the `neon` integration on Vercel; the `DATABASE_URL` (pooled) variable is injected automatically into Production, Preview and Development environments.
-- Migrations applied in production: `0001_init.sql`, `0002_yjs.sql`, `0003_standalone_mail.sql`, `0004_yjs_revision.sql`.
+- Migrations applied in production: `0001_init.sql`, `0002_yjs.sql`, `0003_standalone_mail.sql`, `0004_yjs_revision.sql`, `0005_public_edit_default.sql`.
 
 ## How it works
 
@@ -18,8 +18,9 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
    - `rewrites`: `/api/*`, `/v1/*`, `/mcp`, `/scim/*`, `/healthz` and `/readyz` go to `/api/proxy`; SPA routes (`/p/*`, `/f/*`, `/app/*`) go to `/index.html`.
 2. `serverless/proxy.ts` mounts Fastify (`buildApp`) using Neon's `DATABASE_URL` and runs `app.routing(req, res)` per request.
 3. Persistent state (users, sessions, workspaces, pages, databases, comments, mail, audit) lives in Neon PostgreSQL. The `LUME_SIGNING_SECRET` secret lives in Vercel Environment Variables and encrypts AI secrets/credentials.
-4. AI is optional: `LUME_AI_PROVIDER=none` by default; the user configures their own API in Settings -> AI (optional) in the workspace.
-5. AI provider calls support OpenAI-compatible base URL normalization: a base URL without `/chat/completions` has that path appended, while full `/chat/completions` URLs are used as-is. For OpenCode endpoints on `opencode.ai`, requests send an `x-opencode-session` header and, when the configured `/inference/openai` gateway fails, the API retries against the Go subscriber endpoint `/inference/go/openai` before reporting the provider error.
+4. Public page links default to the `edit` level so shared links open the live Yjs collaborative editor; view-only links remain read-only when explicitly selected.
+5. AI is optional: `LUME_AI_PROVIDER=none` by default; the user configures their own API in Settings -> AI (optional) in the workspace.
+6. AI provider calls support OpenAI-compatible base URL normalization: a base URL without `/chat/completions` has that path appended, while full `/chat/completions` URLs are used as-is. For OpenCode endpoints on `opencode.ai`, requests send an `x-opencode-session` header and, when the configured `/inference/openai` gateway fails, the API retries against the Go subscriber endpoint `/inference/go/openai` before reporting the provider error.
 
 ## Environment variables
 

@@ -236,7 +236,7 @@ export function PublicPage(props: { slug: string }) {
           className="row-between"
         >
           <span className="small">Made with Lume Workspace - open source, MIT.</span>
-          <Link to="/app" className="btn btn-sm">
+          <Link to={`/app/page/${data.page.id}`} className="btn btn-sm">
             Open in Lume
           </Link>
         </footer>

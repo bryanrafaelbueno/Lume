@@ -156,6 +156,29 @@ test.describe("VFY-TC-052/137/138/140/143/154 - Collaboration, presence, comment
       )
       .toContain("guest collaboration");
 
+    // A different logged-in account can edit the public page live and open it inside Lume.
+    const otherContext = await browser.newContext();
+    const otherPage = await otherContext.newPage();
+    const otherEmail = uniqueEmail("public-editor");
+    const other = await registerViaApi(otherPage.request, otherEmail, "Other Editor");
+    await apiPost(otherPage.request, "/api/workspaces", { name: "Other Team" }, other.csrfToken);
+    await otherPage.goto(`/p/${slug}`);
+    await expect(otherPage.getByText("Live collaborative editing")).toBeVisible();
+    await expect(otherPage.getByText("Yjs live")).toBeVisible();
+    const otherBlock = otherPage.locator(".public-collab-editable").first();
+    await expect(otherBlock).toContainText("guest collaboration");
+    await otherBlock.click();
+    await otherPage.keyboard.press("End");
+    await otherPage.keyboard.type(" + second account");
+    await expect(guestPage1.locator(".public-collab-editable").first()).toContainText("second account", {
+      timeout: 10_000,
+    });
+    await otherPage.getByRole("link", { name: "Open in Lume" }).click();
+    await expect(otherPage).toHaveURL(new RegExp(`/app/page/${page.page.id}$`));
+    await expect(otherPage.getByLabel("Page title")).toHaveValue("Public Collab Page");
+    await expect(otherPage.locator(".block-editable").first()).toContainText("second account");
+    await otherContext.close();
+
     const viewOnly = await ownerPage.request.put(`/api/pages/${page.page.id}/access`, {
       data: { generalAccess: "public", publicLevel: "view" },
       headers: { "x-csrf-token": owner.csrfToken },

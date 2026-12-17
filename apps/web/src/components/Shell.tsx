@@ -169,7 +169,11 @@ export function Shell(props: {
   }, [visibilityMenu]);
 
   async function changeVisibility(next: "private" | "workspace" | "public") {
-    if (!currentPage || next === visibility) return;
+    if (!currentPage) return;
+    if (next === visibility && !(next === "public" && currentPage.publicLevel !== "edit")) {
+      if (next === "public") setVisibilityMenu(true);
+      return;
+    }
     setSavingVisibility(true);
     try {
       const payload = next === "public" ? { generalAccess: "public", publicLevel: "edit" } : { generalAccess: next };
