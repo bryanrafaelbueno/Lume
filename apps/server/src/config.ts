@@ -15,7 +15,15 @@ export interface AppConfig {
   aiApiKey: string | null;
   aiBaseUrl: string | null;
   aiModel: string;
-  mailProvider: "sandbox" | "smtp";
+  mailProvider: "sandbox" | "smtp" | "resend";
+  mailFrom: string;
+  resendApiKey: string | null;
+  resendBaseUrl: string;
+  smtpHost: string | null;
+  smtpPort: number;
+  smtpUser: string | null;
+  smtpPass: string | null;
+  smtpSecure: boolean;
   logLevel: string;
   migrationsDir: string;
   storageDriver: "local" | "s3";
@@ -37,6 +45,10 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   const dataDir = process.env.LUME_DATA_DIR ?? path.resolve(cwd, ".data");
   const signingSecret = process.env.LUME_SIGNING_SECRET ?? randomBytes(32).toString("hex");
   const defaultMigrations = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../infra/migrations");
+  const resendApiKey = process.env.LUME_RESEND_API_KEY ?? null;
+  const smtpHost = process.env.LUME_SMTP_HOST ?? null;
+  const smtpPort = Number(process.env.LUME_SMTP_PORT ?? 587);
+  const detectedMailProvider = resendApiKey ? "resend" : smtpHost ? "smtp" : "sandbox";
   return {
     nodeEnv,
     port: Number(process.env.PORT ?? 8787),
@@ -50,7 +62,19 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     aiApiKey: process.env.LUME_AI_API_KEY ?? null,
     aiBaseUrl: process.env.LUME_AI_BASE_URL ?? null,
     aiModel: process.env.LUME_AI_MODEL ?? "",
-    mailProvider: (process.env.LUME_MAIL_PROVIDER ?? "sandbox") as AppConfig["mailProvider"],
+    mailProvider: (process.env.LUME_MAIL_PROVIDER ?? detectedMailProvider) as AppConfig["mailProvider"],
+    mailFrom:
+      process.env.LUME_MAIL_FROM ??
+      (detectedMailProvider === "resend"
+        ? "Lume Workspace <onboarding@resend.dev>"
+        : "Lume Workspace <no-reply@lume.local>"),
+    resendApiKey,
+    resendBaseUrl: process.env.LUME_RESEND_BASE_URL ?? "https://api.resend.com",
+    smtpHost,
+    smtpPort,
+    smtpUser: process.env.LUME_SMTP_USER ?? null,
+    smtpPass: process.env.LUME_SMTP_PASS ?? null,
+    smtpSecure: process.env.LUME_SMTP_SECURE === "1" || process.env.LUME_SMTP_SECURE === "true" || smtpPort === 465,
     logLevel: process.env.LUME_LOG_LEVEL ?? "info",
     migrationsDir: process.env.LUME_MIGRATIONS_DIR ?? defaultMigrations,
     storageDriver: (process.env.LUME_STORAGE_DRIVER ?? "local") as AppConfig["storageDriver"],

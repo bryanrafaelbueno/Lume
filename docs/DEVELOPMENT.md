@@ -30,7 +30,7 @@ pnpm lint            # Biome
 pnpm check:icons     # forbids character/emoji icons; everything uses our own SVG
 pnpm check:text      # forbids em-dash/en-dash in project text
 pnpm typecheck       # strict TypeScript across the whole monorepo
-pnpm test            # 118 Vitest tests (core + integration/API/security/Yjs/mail)
+pnpm test            # 119 Vitest tests (core + integration/API/security/Yjs/mail)
 pnpm test:e2e        # 32 Playwright + axe + visual tests
 pnpm build           # web/PWA + server + SDK + CLI (+ legacy client builds)
 pnpm exec tsx scripts/validate-openapi.ts
@@ -50,6 +50,10 @@ pnpm exec tsx scripts/bench.ts
 | `LUME_AI_API_KEY` / `LUME_AI_BASE_URL` / `LUME_AI_MODEL` | AI provider credentials (also configurable per workspace in the UI)                                             |
 | `LUME_STORAGE_DRIVER`                                    | `local` (default) or `s3` (MinIO/S3)                                                                            |
 | `LUME_SEED_EMAIL` / `LUME_SEED_PASSWORD`                 | optional: controls local seed credentials; if omitted generates a random password and prints it in the terminal |
+| `LUME_MAIL_PROVIDER` / `LUME_MAIL_FROM`                  | transactional email: `sandbox` (default, no delivery), `resend` or `smtp`                                       |
+| `LUME_RESEND_API_KEY` / `LUME_RESEND_BASE_URL`           | Resend HTTP API key and optional base URL (default `https://api.resend.com`)                                    |
+| `LUME_SMTP_HOST` / `LUME_SMTP_PORT` / `LUME_SMTP_SECURE` | SMTP server, port (default 587) and TLS mode when `LUME_MAIL_PROVIDER=smtp`                                     |
+| `LUME_SMTP_USER` / `LUME_SMTP_PASS`                      | SMTP credentials when required by the server                                                                    |
 
 AI is optional: with no provider configured the endpoints return `503 ai_not_configured`. The provider cost is the user's responsibility; Lume does not intermediate payment.
 

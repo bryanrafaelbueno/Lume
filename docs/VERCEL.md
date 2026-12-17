@@ -36,6 +36,15 @@ Configured in the project (Production, Preview and Development):
 - `LUME_DATA_DIR=/tmp/lume`
 - `LUME_AI_PROVIDER=none`
 
+### Invitation email delivery
+
+By default (`LUME_MAIL_PROVIDER=sandbox`), invitations are created and the UI shows a copyable link without sending email. To deliver invitation emails, configure one provider in Vercel Production and redeploy:
+
+- **Resend (recommended on Vercel):** `LUME_MAIL_PROVIDER=resend`, `LUME_RESEND_API_KEY=re_...`, `LUME_MAIL_FROM="Lume Workspace <noreply@your-verified-domain.com>"`. Verify the sender domain in the Resend dashboard before sending to external recipients.
+- **SMTP:** `LUME_MAIL_PROVIDER=smtp`, `LUME_SMTP_HOST`, `LUME_SMTP_PORT` (default 587), `LUME_SMTP_SECURE` (0 or 1), `LUME_SMTP_USER`, `LUME_SMTP_PASS`, `LUME_MAIL_FROM`.
+
+Invitations still get created if delivery fails; the API returns `email.sent=false` with the provider error and the UI shows the link for manual sharing.
+
 ## Vercel Functions limits
 
 - **Real-time Yjs collaboration:** HTTP Functions do not keep long-lived WebSocket connections. Lume therefore uses an HTTP Yjs polling fallback (`/api/public/pages/:slug/yjs` and `/yjs/update`) on serverless, keeping public-link multiplayer and workspace editing in sync through PostgreSQL. On a host with a persistent process (Docker Compose, Railway, Fly.io, Render) the WebSocket transport adds lower latency and live presence cursors.

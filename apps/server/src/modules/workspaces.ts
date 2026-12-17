@@ -7,6 +7,7 @@ import { type AuthContext, requireAuth, requireUserId } from "../lib/auth";
 import { errors } from "../lib/errors";
 import { createNotification, recordAudit } from "../lib/events";
 import { newId, newToken, normalizeEmail, sha256, slugify } from "../lib/ids";
+import { sendEmail } from "../services/email";
 
 const workspaceCreateSchema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -412,13 +413,56 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
         pageId: input.pageId ?? null,
       });
     }
+    const inviter = await db.query<{ name: string }>("SELECT name FROM users WHERE id = $1", [userId]);
+    const inviterName = inviter.rows[0]?.name?.trim() || "A teammate";
+    const baseUrl = (config.webOrigin || config.publicUrl || "http://localhost:8080").replace(/\/+$/, "");
+    const acceptUrl = `${baseUrl}/invite/${token}`;
+    const expiresLabel = expiresAt.slice(0, 10);
+    const escapeHtml = (value: string) =>
+      value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const roleLabel = effectiveRole === "restricted" ? "restricted member" : effectiveRole;
+    const emailSubject = `${inviterName} invited you to ${workspace.name} on Lume`;
+    const emailText = [
+      `Hi,`,
+      ``,
+      `${inviterName} invited you to join "${workspace.name}" on Lume Workspace as ${roleLabel}.`,
+      ``,
+      `Accept the invitation: ${acceptUrl}`,
+      ``,
+      `This invitation expires on ${expiresLabel}.`,
+      ``,
+      `If you were not expecting this invitation, you can ignore this email.`,
+    ].join("\n");
+    const emailHtml = `<!doctype html>
+<html><body style="margin:0;padding:24px;background:#f5f6f8;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#191c21">
+  <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e2e5ea;border-radius:12px;padding:28px">
+    <h1 style="margin:0 0 12px;font-size:22px;line-height:1.3">You are invited to ${escapeHtml(workspace.name)}</h1>
+    <p style="margin:0 0 16px;font-size:15px;line-height:1.6">${escapeHtml(inviterName)} invited you to join <strong>${escapeHtml(workspace.name)}</strong> on Lume Workspace as <strong>${escapeHtml(roleLabel)}</strong>.</p>
+    <p style="margin:0 0 20px"><a href="${escapeHtml(acceptUrl)}" style="display:inline-block;background:#2f6fed;color:#ffffff;text-decoration:none;padding:11px 18px;border-radius:8px;font-weight:600">Accept invitation</a></p>
+    <p style="margin:0 0 8px;font-size:13px;line-height:1.5;color:#555b66">Or copy this link into your browser:<br/><a href="${escapeHtml(acceptUrl)}" style="color:#2f6fed;word-break:break-all">${escapeHtml(acceptUrl)}</a></p>
+    <p style="margin:16px 0 0;font-size:13px;line-height:1.5;color:#555b66">This invitation expires on ${escapeHtml(expiresLabel)}. If you were not expecting it, you can ignore this email.</p>
+  </div>
+</body></html>`;
+    const delivery = await sendEmail(config, {
+      to: email,
+      subject: emailSubject,
+      text: emailText,
+      html: emailHtml,
+    });
     await recordAudit(db, {
       workspaceId: wid,
       actorId: userId,
       action: "workspace.invitation_created",
       resourceType: "invitation",
       resourceId: invitationId,
-      metadata: { email, role: effectiveRole, pageId: input.pageId },
+      metadata: {
+        email,
+        role: effectiveRole,
+        pageId: input.pageId ?? null,
+        emailSent: delivery.sent,
+        emailProvider: delivery.provider,
+        ...(delivery.error ? { emailError: delivery.error.slice(0, 200) } : {}),
+      },
     });
     reply.code(201);
     return {
@@ -432,6 +476,11 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
       },
       inviteToken: token,
       inviteUrl: `/invite/${token}`,
+      email: {
+        sent: delivery.sent,
+        provider: delivery.provider,
+        ...(delivery.error ? { error: delivery.error } : {}),
+      },
     };
   });
 

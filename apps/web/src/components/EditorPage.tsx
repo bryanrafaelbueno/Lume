@@ -2168,10 +2168,6 @@ function EditorBlock(props: {
   );
 }
 
-function escapeForEditable(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
-}
-
 function MediaBlock(props: {
   block: Block;
   editable: boolean;
@@ -2690,7 +2686,12 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
   const [principalKind, setPrincipalKind] = useState("user");
   const [principalId, setPrincipalId] = useState("");
   const [entryLevel, setEntryLevel] = useState("edit");
-  const [inviteResult, setInviteResult] = useState<string | null>(null);
+  const [inviteResult, setInviteResult] = useState<{
+    token: string;
+    emailSent: boolean;
+    provider: string;
+    error?: string;
+  } | null>(null);
   const load = useCallback(async () => {
     const [accessResult, membersResult, groupsResult] = await Promise.all([
       api.get<NonNullable<typeof access>>(`/api/pages/${props.pageId}/access`),
@@ -2941,17 +2942,27 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
               disabled={!inviteEmail.trim()}
               onClick={async () => {
                 try {
-                  const result = await api.post<{ inviteToken: string }>(
-                    `/api/workspaces/${props.workspaceId}/invitations`,
-                    {
-                      email: inviteEmail.trim(),
-                      role: inviteRole,
-                      ...(inviteRole === "guest" ? { pageId: props.pageId, level: inviteLevel } : {}),
-                    },
-                  );
-                  setInviteResult(result.inviteToken);
+                  const recipient = inviteEmail.trim();
+                  const result = await api.post<{
+                    inviteToken: string;
+                    email?: { sent: boolean; provider: string; error?: string };
+                  }>(`/api/workspaces/${props.workspaceId}/invitations`, {
+                    email: recipient,
+                    role: inviteRole,
+                    ...(inviteRole === "guest" ? { pageId: props.pageId, level: inviteLevel } : {}),
+                  });
+                  setInviteResult({
+                    token: result.inviteToken,
+                    emailSent: Boolean(result.email?.sent),
+                    provider: result.email?.provider ?? "sandbox",
+                    ...(result.email?.error ? { error: result.email.error } : {}),
+                  });
                   setInviteEmail("");
-                  notify("Invitation created.");
+                  notify(
+                    result.email?.sent
+                      ? `Invitation email sent to ${recipient}.`
+                      : "Invitation created. Email delivery is not configured, so share the link below.",
+                  );
                 } catch (caught) {
                   notify(errorMessage(caught), "error");
                 }
@@ -2961,12 +2972,34 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
             </button>
           </div>
           {inviteResult ? (
-            <p className="small" style={{ marginTop: 8 }}>
-              Invitation token: <code>{inviteResult}</code> - link:{" "}
-              <code>
-                {window.location.origin}/invite/{inviteResult}
-              </code>
-            </p>
+            <div className="stack" style={{ marginTop: 8 }}>
+              <div
+                className={`banner${inviteResult.emailSent ? " banner-success" : ""}`}
+                role="status"
+                style={{ margin: 0 }}
+              >
+                {inviteResult.emailSent
+                  ? "Invitation email sent."
+                  : inviteResult.error && inviteResult.provider !== "sandbox"
+                    ? `Email could not be sent: ${inviteResult.error}`
+                    : "Invitation created. Email delivery is not configured, so share this link manually:"}
+              </div>
+              <div className="row">
+                <code className="code-block" style={{ flex: 1, overflowWrap: "anywhere" }}>
+                  {window.location.origin}/invite/{inviteResult.token}
+                </code>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(`${window.location.origin}/invite/${inviteResult.token}`);
+                    notify("Invitation link copied.");
+                  }}
+                >
+                  Copy link
+                </button>
+              </div>
+            </div>
           ) : null}
         </section>
       ) : null}

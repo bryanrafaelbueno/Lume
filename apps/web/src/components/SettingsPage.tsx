@@ -479,6 +479,11 @@ function MembersTab(props: { workspaceId: string }) {
   const [pageId, setPageId] = useState("");
   const [level, setLevel] = useState("view");
   const [inviteToken, setInviteToken] = useState<string | null>(null);
+  const [inviteStatus, setInviteStatus] = useState<{
+    emailSent: boolean;
+    provider: string;
+    error?: string;
+  } | null>(null);
   const load = useCallback(async () => {
     const [members, pagesResult] = await Promise.all([
       api.get<NonNullable<typeof data>>(`/api/workspaces/${props.workspaceId}/members`),
@@ -554,14 +559,28 @@ function MembersTab(props: { workspaceId: string }) {
             disabled={!email.trim() || (role === "guest" && !pageId)}
             onClick={async () => {
               try {
-                const result = await api.post<{ inviteToken: string }>(
-                  `/api/workspaces/${props.workspaceId}/invitations`,
-                  { email: email.trim(), role, ...(role === "guest" ? { pageId, level } : {}) },
-                );
+                const recipient = email.trim();
+                const result = await api.post<{
+                  inviteToken: string;
+                  email?: { sent: boolean; provider: string; error?: string };
+                }>(`/api/workspaces/${props.workspaceId}/invitations`, {
+                  email: recipient,
+                  role,
+                  ...(role === "guest" ? { pageId, level } : {}),
+                });
                 setInviteToken(result.inviteToken);
+                setInviteStatus({
+                  emailSent: Boolean(result.email?.sent),
+                  provider: result.email?.provider ?? "sandbox",
+                  ...(result.email?.error ? { error: result.email.error } : {}),
+                });
                 setEmail("");
                 await load();
-                notify("Invitation created.");
+                notify(
+                  result.email?.sent
+                    ? `Invitation email sent to ${recipient}.`
+                    : "Invitation created. Email delivery is not configured, so share the link below.",
+                );
               } catch (caught) {
                 notify(errorMessage(caught), "error");
               }
@@ -571,12 +590,34 @@ function MembersTab(props: { workspaceId: string }) {
           </button>
         </div>
         {inviteToken ? (
-          <p className="small" style={{ marginTop: 8 }}>
-            Invitation link:{" "}
-            <code>
-              {window.location.origin}/invite/{inviteToken}
-            </code>
-          </p>
+          <div className="stack" style={{ marginTop: 8 }}>
+            <div
+              className={`banner${inviteStatus?.emailSent ? " banner-success" : ""}`}
+              role="status"
+              style={{ margin: 0 }}
+            >
+              {inviteStatus?.emailSent
+                ? "Invitation email sent."
+                : inviteStatus?.error && inviteStatus.provider !== "sandbox"
+                  ? `Email could not be sent: ${inviteStatus.error}`
+                  : "Invitation created. Email delivery is not configured, so share this link manually:"}
+            </div>
+            <div className="row">
+              <code className="code-block" style={{ flex: 1, overflowWrap: "anywhere" }}>
+                {window.location.origin}/invite/{inviteToken}
+              </code>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(`${window.location.origin}/invite/${inviteToken}`);
+                  notify("Invitation link copied.");
+                }}
+              >
+                Copy link
+              </button>
+            </div>
+          </div>
         ) : null}
       </section>
       <section className="card">

@@ -1,6 +1,6 @@
 import http from "node:http";
 import { expect, test } from "@playwright/test";
-import { apiPatch, apiPost, openDemoApp } from "./helpers";
+import { apiPatch, apiPost, openDemoApp, uniqueEmail } from "./helpers";
 
 test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace and database UI", () => {
   test("TOC, contextual toolbar, block menu and block duplication", async ({ page }) => {
@@ -321,10 +321,14 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       const shareDialog = page.getByRole("dialog", { name: "Share page" });
       await expect(shareDialog).toBeVisible();
       const inviteEmail = shareDialog.getByLabel("Invitee email");
+      const recipient = uniqueEmail("typing");
       await inviteEmail.click();
-      await page.keyboard.type("typing@example.com");
-      await expect(inviteEmail).toHaveValue("typing@example.com");
+      await page.keyboard.type(recipient);
+      await expect(inviteEmail).toHaveValue(recipient);
       await expect(inviteEmail).toBeFocused();
+      await shareDialog.getByRole("button", { name: "Invite", exact: true }).click();
+      await expect(shareDialog.getByText(/Invitation created\. Email delivery is not configured/)).toBeVisible();
+      await expect(shareDialog.getByRole("button", { name: "Copy link" })).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(shareDialog).toBeHidden();
 

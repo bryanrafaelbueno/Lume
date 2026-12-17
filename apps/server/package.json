@@ -23,6 +23,7 @@
     "@lume/core": "workspace:*",
     "fastify": "^5.3.0",
     "fflate": "^0.8.2",
+    "nodemailer": "^10.6.7",
     "pg": "^8.14.0",
     "ws": "^8.18.0",
     "xml-crypto": "^6.1.0",
@@ -30,6 +31,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.11.0",
     "@types/ws": "^8.5.0"
   }
