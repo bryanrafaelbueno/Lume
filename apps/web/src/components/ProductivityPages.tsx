@@ -1438,9 +1438,7 @@ export function CalendarPage(props: { workspaceId: string }) {
       <div className="page-header">
         <div>
           <h1>Calendar</h1>
-          <p className="page-subtitle">
-            Local events, database records with dates, and Google/Microsoft connections (sandbox).
-          </p>
+          <p className="page-subtitle">Local events, database records with dates, and Google connections (sandbox).</p>
         </div>
         <div className="row">
           <button
@@ -1462,6 +1460,34 @@ export function CalendarPage(props: { workspaceId: string }) {
           </button>
           <button type="button" className="btn btn-primary btn-sm" onClick={() => setModal(true)}>
             <Icon name="plus" size={14} /> Event
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              window.location.href = `/api/oauth/google/start?workspaceId=${encodeURIComponent(props.workspaceId)}&returnTo=${encodeURIComponent("/app/calendar")}`;
+            }}
+          >
+            <Icon name="plug" size={14} /> Connect Google
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-label="Sync Google Calendar"
+            onClick={async () => {
+              try {
+                const result = await api.post<{ synced: number }>(
+                  `/api/workspaces/${props.workspaceId}/calendar/google/sync`,
+                  {},
+                );
+                notify(`Google Calendar synced (${result.synced} events).`);
+                await data.reload();
+              } catch (caught) {
+                notify(errorMessage(caught), "error");
+              }
+            }}
+          >
+            <Icon name="refresh" size={14} /> Sync Google
           </button>
           <a
             className="btn btn-sm"
@@ -1510,7 +1536,7 @@ export function CalendarPage(props: { workspaceId: string }) {
       <p className="small" style={{ marginTop: 10 }}>
         Calendar connections:{" "}
         {(data.data?.connections ?? []).map((connection) => `${connection.name} (${connection.status})`).join(", ") ||
-          "none - connect Google Calendar or Microsoft 365 in Settings, Integrations tab (sandbox mode without credentials)."}{" "}
+          "none - connect Google Calendar in Settings, Integrations tab (sandbox mode without credentials)."}{" "}
         Green items come from databases; click for details.
       </p>
       {modal ? (

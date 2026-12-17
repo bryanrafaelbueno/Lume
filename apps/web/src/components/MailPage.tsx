@@ -96,7 +96,7 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
     if (accounts && accounts.length > 0) void loadMessages();
   }, [accounts, loadMessages]);
 
-  async function connectAccount(provider: "gmail" | "microsoft" | "imap") {
+  async function connectAccount(provider: "gmail" | "imap") {
     setBusy(true);
     try {
       const email = props.userEmail || "seed@lume.local";
@@ -107,9 +107,7 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
         sandbox: true,
       });
       await api.post(`/api/workspaces/${props.workspaceId}/mail/accounts/${result.account.id}/sync`, {});
-      notify(
-        `${provider === "gmail" ? "Gmail" : provider === "microsoft" ? "Microsoft 365" : "IMAP"} connected in sandbox mode.`,
-      );
+      notify(`${provider === "gmail" ? "Gmail" : "IMAP"} connected in sandbox mode.`);
       await loadAccounts();
       await loadMessages();
     } catch (caught) {
@@ -251,8 +249,7 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
             <span className="badge badge-muted">standalone · FUN-095</span>
           </div>
           <p className="page-subtitle">
-            Standalone email client for the Lume edition: connect Gmail, Microsoft 365 or IMAP, read, write, archive and
-            organize messages in the workspace.
+            Standalone email client: connect Gmail or IMAP, read, write, archive and organize messages in the workspace.
           </p>
         </div>
         <div className="row">
@@ -275,20 +272,22 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
         <section className="card">
           <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Connect an email account</h2>
           <p className="small" style={{ marginBottom: 12 }}>
-            Sandbox mode runs locally without external credentials. For a real account, configure the provider on the
-            server/environment; the standalone interface remains optional.
+            Connect a real Gmail account with Google OAuth, or use sandbox mode to try the interface locally without
+            external credentials.
           </p>
           <div className="row">
             <button
               type="button"
               className="btn btn-primary"
               disabled={busy}
-              onClick={() => void connectAccount("gmail")}
+              onClick={() => {
+                window.location.href = `/api/oauth/google/start?workspaceId=${encodeURIComponent(props.workspaceId)}&returnTo=${encodeURIComponent("/app/mail")}`;
+              }}
             >
-              <Icon name="mail" size={14} /> Connect Gmail
+              <Icon name="mail" size={14} /> Connect Gmail with Google
             </button>
-            <button type="button" className="btn" disabled={busy} onClick={() => void connectAccount("microsoft")}>
-              <Icon name="mail" size={14} /> Connect Microsoft 365
+            <button type="button" className="btn" disabled={busy} onClick={() => void connectAccount("gmail")}>
+              <Icon name="mail" size={14} /> Gmail sandbox
             </button>
             <button type="button" className="btn" disabled={busy} onClick={() => void connectAccount("imap")}>
               <Icon name="mail" size={14} /> Connect IMAP
@@ -320,7 +319,9 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
               </button>
             ))}
             <span className="small" style={{ marginLeft: "auto" }}>
-              {activeAccount ? `${activeAccount.email} · ${activeAccount.provider} · sandbox` : ""}
+              {activeAccount
+                ? `${activeAccount.email} · ${activeAccount.provider} · ${activeAccount.sandbox ? "sandbox" : "live"}`
+                : ""}
             </span>
           </div>
           <div className="row" style={{ marginBottom: 12 }}>

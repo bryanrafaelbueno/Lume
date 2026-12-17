@@ -702,9 +702,11 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await page.keyboard.press("End");
       await page.keyboard.press("Enter");
       await expect(columns.nth(0).locator(".block-editable")).toHaveCount(2);
+      const leftSecond = columns.nth(0).locator(".block-editable").nth(1);
+      await expect(leftSecond).toBeFocused();
       await page.keyboard.type("Left second");
-      await expect(columns.nth(0)).toContainText("Left second");
-      await expect(columns.nth(1)).toContainText("Right column");
+      await expect(leftSecond).toHaveText("Left second");
+      await expect(columns.nth(1).locator(".block-editable").first()).toHaveText("Right column");
 
       await page.getByRole("button", { name: "Add block" }).click();
       const blocks = page.locator(".block-editable");

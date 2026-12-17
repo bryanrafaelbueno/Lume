@@ -6,6 +6,7 @@ import { requireAuth } from "../lib/auth";
 import { errors } from "../lib/errors";
 import { recordAudit } from "../lib/events";
 import { newId } from "../lib/ids";
+import { googleAccessTokenForUser } from "../services/googleOAuth";
 
 interface AccountRow {
   id: string;
@@ -83,8 +84,42 @@ const messageJson = (row: MessageRow) => ({
   updatedAt: row.updated_at,
 });
 
+function decodeGmailBody(payload: unknown): string {
+  if (!payload || typeof payload !== "object") return "";
+  const node = payload as {
+    mimeType?: string;
+    body?: { data?: string };
+    parts?: unknown[];
+  };
+  if (node.mimeType === "text/plain" && node.body?.data) {
+    return Buffer.from(node.body.data, "base64url").toString("utf8");
+  }
+  for (const part of node.parts ?? []) {
+    const text = decodeGmailBody(part);
+    if (text) return text;
+  }
+  if (node.mimeType === "text/html" && node.body?.data) {
+    return Buffer.from(node.body.data, "base64url")
+      .toString("utf8")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+  for (const part of node.parts ?? []) {
+    const text = decodeGmailBody(part);
+    if (text) return text;
+  }
+  return "";
+}
+
+function parseAddressHeader(value: string): { name: string; email: string } {
+  const match = /^(.*)<([^>]+)>$/.exec(value.trim());
+  if (match) return { name: (match[1] ?? "").trim().replace(/^"|"$/g, ""), email: (match[2] ?? "").trim() };
+  return { name: "", email: value.trim() };
+}
+
 export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void {
-  const { db } = ctx;
+  const { db, config } = ctx;
 
   const accountForUser = async (wid: string, accountId: string, userId: string): Promise<AccountRow> => {
     const row = await db.query<AccountRow>(
@@ -112,7 +147,7 @@ export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void 
     await requireWorkspaceMember(db, wid, auth.userId);
     const input = z
       .object({
-        provider: z.enum(["gmail", "microsoft", "imap"]),
+        provider: z.enum(["gmail", "imap"]),
         email: z.string().email().max(200),
         displayName: z.string().trim().max(120).default(""),
         sandbox: z.boolean().default(true),
@@ -179,9 +214,72 @@ export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void 
     await requireWorkspaceMember(db, wid, auth.userId);
     const account = await accountForUser(wid, accountId, auth.userId);
     if (!account.sandbox) {
-      throw errors.conflict(
-        "Account in live mode without a configured external provider; use sandbox mode or configure IMAP/OAuth credentials on the server.",
-      );
+      if (account.provider !== "gmail") {
+        throw errors.conflict("Live sync is available for Gmail accounts connected with Google OAuth.");
+      }
+      const token = await googleAccessTokenForUser(db, config, wid, auth.userId);
+      if (!token) throw errors.conflict("Connect your Google account first to sync Gmail.");
+      const base = config.googleGmailApiUrl.replace(/\/+$/, "");
+      const listResponse = await fetch(`${base}/users/me/messages?maxResults=20&q=${encodeURIComponent("in:inbox")}`, {
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!listResponse.ok) throw errors.validation(`Gmail API returned HTTP ${listResponse.status}`);
+      const list = (await listResponse.json()) as { messages?: Array<{ id?: string }> };
+      let insertedLive = 0;
+      for (const item of (list.messages ?? []).slice(0, 20)) {
+        if (!item.id) continue;
+        const messageResponse = await fetch(`${base}/users/me/messages/${encodeURIComponent(item.id)}?format=full`, {
+          headers: { authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (!messageResponse.ok) continue;
+        const message = (await messageResponse.json()) as {
+          id?: string;
+          threadId?: string;
+          snippet?: string;
+          labelIds?: string[];
+          payload?: { headers?: Array<{ name?: string; value?: string }>; body?: { data?: string } };
+        };
+        if (!message.id) continue;
+        const headers = new Map(
+          (message.payload?.headers ?? []).map((header) => [
+            String(header.name ?? "").toLowerCase(),
+            String(header.value ?? ""),
+          ]),
+        );
+        const from = parseAddressHeader(headers.get("from") ?? "");
+        const to = (headers.get("to") ?? account.email)
+          .split(",")
+          .map((value) => parseAddressHeader(value).email)
+          .filter(Boolean);
+        const subject = headers.get("subject") ?? "(no subject)";
+        const body = decodeGmailBody(message.payload) || message.snippet || "";
+        const sentAt = headers.get("date") ? new Date(headers.get("date")!) : null;
+        const result = await db.query(
+          `INSERT INTO mail_messages (id, workspace_id, account_id, user_id, thread_id, folder, direction, from_email, from_name, to_emails, subject, body, snippet, labels, sent_at)
+           VALUES ($1,$2,$3,$4,$5,'inbox','inbound',$6,$7,$8::jsonb,$9,$10,$11,$12::jsonb,$13)
+           ON CONFLICT (id) DO NOTHING`,
+          [
+            `gml_${message.id}`,
+            wid,
+            accountId,
+            auth.userId,
+            message.threadId ?? message.id,
+            from.email,
+            from.name,
+            JSON.stringify(to),
+            subject,
+            body,
+            message.snippet ?? body.slice(0, 160),
+            JSON.stringify((message.labelIds ?? []).map((label) => label.toLowerCase())),
+            sentAt && !Number.isNaN(sentAt.getTime()) ? sentAt.toISOString() : null,
+          ],
+        );
+        if (result.rowCount) insertedLive += 1;
+      }
+      await db.query("UPDATE mail_accounts SET status = 'connected', updated_at = now() WHERE id = $1", [accountId]);
+      return { synced: insertedLive, sandbox: false, provider: "gmail" };
     }
     const existing = await db.query<{ count: string }>(
       "SELECT count(*)::text AS count FROM mail_messages WHERE account_id = $1 AND folder = 'inbox'",
@@ -194,7 +292,7 @@ export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void 
           from: "Lume Team",
           email: "team@lume.local",
           subject: "Welcome to Lume Mail",
-          body: "This is your standalone Lume email client. Connect Gmail, Microsoft 365 or IMAP in sandbox mode or with your credentials to sync, reply, archive and organize messages.",
+          body: "This is your standalone Lume email client. Connect Gmail or IMAP in sandbox mode or with your credentials to sync, reply, archive and organize messages.",
           labels: ["welcome"],
         },
         {
@@ -309,6 +407,65 @@ export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void 
       })
       .parse(request.body);
     const account = await accountForUser(wid, input.accountId, auth.userId);
+    if (account.provider === "gmail" && !account.sandbox && input.folder === "sent") {
+      const token = await googleAccessTokenForUser(db, config, wid, auth.userId);
+      if (!token) throw errors.conflict("Connect your Google account first to send Gmail messages.");
+      const headers = [
+        `From: ${account.display_name ? `${account.display_name} ` : ""}<${account.email}>`,
+        `To: ${input.to.join(", ")}`,
+        ...(input.cc.length > 0 ? [`Cc: ${input.cc.join(", ")}`] : []),
+        ...(input.bcc.length > 0 ? [`Bcc: ${input.bcc.join(", ")}`] : []),
+        `Subject: ${input.subject}`,
+        "MIME-Version: 1.0",
+        'Content-Type: text/plain; charset="UTF-8"',
+        "",
+        input.body,
+      ].join("\r\n");
+      const raw = Buffer.from(headers, "utf8").toString("base64url");
+      const base = config.googleGmailApiUrl.replace(/\/+$/, "");
+      const response = await fetch(`${base}/users/me/messages/send`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ raw }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        throw errors.validation(`Gmail send failed (${response.status}): ${detail.slice(0, 200)}`);
+      }
+      const sent = (await response.json()) as { id?: string; threadId?: string };
+      const id = newId("msg");
+      const inserted = await db.query<MessageRow>(
+        `INSERT INTO mail_messages (id, workspace_id, account_id, user_id, thread_id, folder, direction, from_email, from_name, to_emails, cc_emails, bcc_emails, subject, body, snippet, labels, sent_at)
+         VALUES ($1,$2,$3,$4,$5,'sent','outbound',$6,$7,$8::jsonb,$9::jsonb,$10::jsonb,$11,$12,$13,$14::jsonb, now()) RETURNING *`,
+        [
+          id,
+          wid,
+          input.accountId,
+          auth.userId,
+          sent.threadId ?? sent.id ?? id,
+          account.email,
+          account.display_name,
+          JSON.stringify(input.to),
+          JSON.stringify(input.cc),
+          JSON.stringify(input.bcc),
+          input.subject,
+          input.body,
+          input.body.slice(0, 120),
+          JSON.stringify([...(input.labels ?? []), "sent"]),
+        ],
+      );
+      await recordAudit(db, {
+        workspaceId: wid,
+        actorId: auth.userId,
+        action: "mail.sent",
+        resourceType: "mail_message",
+        resourceId: id,
+        metadata: { accountId: input.accountId, folder: "sent", to: input.to.length, provider: "gmail" },
+      });
+      reply.code(201);
+      return { message: messageJson(inserted.rows[0]!) };
+    }
     const id = newId("msg");
     const inserted = await db.query<MessageRow>(
       `INSERT INTO mail_messages (id, workspace_id, account_id, user_id, thread_id, folder, direction, from_email, from_name, to_emails, cc_emails, bcc_emails, subject, body, snippet, labels, sent_at)

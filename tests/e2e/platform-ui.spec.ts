@@ -36,7 +36,11 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
     // Integration in sandbox mode
     await page.locator(".settings-nav").getByRole("button", { name: "Integrations" }).click();
     await expect(page.getByRole("heading", { name: "Integrations catalog" })).toBeVisible();
-    await page.getByRole("button", { name: "Connect" }).first().click();
+    await page
+      .locator("section.card", { hasText: "Integrations catalog" })
+      .getByRole("button", { name: "Connect", exact: true })
+      .first()
+      .click();
     await expect(page.getByText(/connected\./).first()).toBeVisible();
     await expect(page.getByText(/sandbox/).first()).toBeVisible();
 

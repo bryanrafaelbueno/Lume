@@ -97,12 +97,13 @@ The `pnpm db:seed` command prints the generated user and password in the termina
 - Share a page via public link with real-time Yjs multiplayer editing for anyone with the link.
 - Keep editing even without internet; changes sync when the connection returns.
 
-### Lume Mail
+### Lume Mail, Calendar and Google account
 
-- Connect Gmail, Microsoft 365 or IMAP accounts.
+- Connect Gmail with Google OAuth, or use IMAP and local sandbox accounts.
 - Read messages in the inbox, send email and save drafts.
 - Search by subject, sender or content.
 - Star, archive, delete and restore messages.
+- Connect your Google account to sync the primary Google Calendar into Lume Calendar and use Gmail from Lume Mail.
 
 ### Optional AI
 

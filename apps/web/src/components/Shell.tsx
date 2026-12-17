@@ -51,6 +51,19 @@ export function Shell(props: {
     setVisibilityMenu(false);
   }, [location.pathname]);
 
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const oauth = params.get("oauth");
+    if (!oauth) return;
+    if (oauth === "connected") {
+      const provider = params.get("provider") === "google" ? "Google" : "OAuth";
+      notify(`${provider} account connected. You can sync Gmail and Calendar now.`);
+    } else {
+      notify("The Google connection was cancelled or failed. Please try again.", "error");
+    }
+    navigate(location.pathname, true);
+  }, [location.pathname, location.search, notify]);
+
   // Serverless-friendly worker heartbeat: processes due reminders, webhooks, jobs and automations.
   useEffect(() => {
     let stopped = false;

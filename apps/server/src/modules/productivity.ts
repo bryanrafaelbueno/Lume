@@ -1096,6 +1096,14 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
         }
       }
     }
+    const integrationConnections = await db.query<{ provider: string; status: string; name: string }>(
+      "SELECT provider, status, name FROM integration_connections WHERE workspace_id = $1 AND provider IN ('google_calendar')",
+      [wid],
+    );
+    const googleConnections = await db.query<{ account_email: string; status: string }>(
+      "SELECT account_email, status FROM oauth_connections WHERE workspace_id = $1 AND provider = 'google' AND status = 'connected'",
+      [wid],
+    );
     return {
       from: from.toISOString(),
       to: to.toISOString(),
@@ -1112,12 +1120,14 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
         provider: event.provider,
       })),
       items,
-      connections: (
-        await db.query<{ provider: string; status: string; name: string }>(
-          "SELECT provider, status, name FROM integration_connections WHERE workspace_id = $1 AND provider IN ('google_calendar','microsoft_calendar')",
-          [wid],
-        )
-      ).rows,
+      connections: [
+        ...integrationConnections.rows,
+        ...googleConnections.rows.map((row) => ({
+          provider: "google_calendar",
+          status: row.status,
+          name: `Google Calendar (${row.account_email || "connected"})`,
+        })),
+      ],
     };
   });
 

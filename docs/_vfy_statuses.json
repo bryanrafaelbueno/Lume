@@ -328,12 +328,12 @@
     "evidence": "Composite evidence: automated/E2E tests + local audits (Vitest/Playwright/Postgres/RLS/Yjs/k6/Lighthouse/Docker/PITR/SAST/DAST) - v1.0.0 scope ADR-0007"
   },
   "VFY-TC-042": {
-    "title": "External integrations with mocked providers (Slack, Google, GitHub, Microsoft, Calendar, MCP)",
+    "title": "External integrations with mocked providers (Slack, Google, GitHub, Calendar, MCP)",
     "priority": "P1",
     "type": "integration",
     "fun": "FUN-125, FUN-126, FUN-127, FUN-128…",
     "status": "CONFORMANT (automated scope)",
-    "evidence": "Vitest 111/111; platform.test.ts sandbox integrations Slack/Google/GitHub/Microsoft/Calendar/MCP + E2E settings integration"
+    "evidence": "Vitest 111/111; platform.test.ts sandbox integrations Slack/Google/GitHub/Calendar/MCP + E2E settings integration"
   },
   "VFY-TC-043": {
     "title": "Onboarding: create workspace, invite member and guest, roles and switcher",

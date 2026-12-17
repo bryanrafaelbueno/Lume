@@ -929,21 +929,83 @@ export function IntegrationsTab(props: { workspaceId: string }) {
   const [events, setEvents] = useState<
     Array<{ id: string; provider: string; direction: string; eventType: string; createdAt: string }>
   >([]);
+  const [oauth, setOauth] = useState<{
+    googleConfigured: boolean;
+    connections: Array<{ id: string; provider: string; email: string; status: string }>;
+  } | null>(null);
   const load = useCallback(async () => {
-    const [catalogResult, connResult, eventsResult] = await Promise.all([
+    const [catalogResult, connResult, eventsResult, oauthResult] = await Promise.all([
       api.get<{ providers: typeof catalog }>("/api/integrations/catalog"),
       api.get<{ connections: typeof connections }>(`/api/workspaces/${props.workspaceId}/integrations`),
       api.get<{ events: typeof events }>(`/api/workspaces/${props.workspaceId}/integrations/events?limit=20`),
+      api.get<NonNullable<typeof oauth>>(`/api/workspaces/${props.workspaceId}/oauth-connections`),
     ]);
     setCatalog(catalogResult.providers);
     setConnections(connResult.connections);
     setEvents(eventsResult.events);
+    setOauth(oauthResult);
   }, [props.workspaceId]);
   useEffect(() => {
     void load().catch((caught) => notify(errorMessage(caught), "error"));
   }, [load, notify]);
   return (
     <div className="stack">
+      <section className="card">
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Google account (OAuth)</h2>
+        <p className="small" style={{ marginBottom: 10 }}>
+          Connect your Google account to use Gmail, Google Calendar and Drive features with Lume. Tokens are encrypted
+          on the server and can be revoked here at any time.
+        </p>
+        {oauth && !oauth.googleConfigured ? (
+          <div className="banner" style={{ marginBottom: 10 }}>
+            Google OAuth is not configured on the server (LUME_GOOGLE_CLIENT_ID / LUME_GOOGLE_CLIENT_SECRET).
+          </div>
+        ) : null}
+        <div className="row" style={{ marginBottom: 10 }}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={oauth ? !oauth.googleConfigured : true}
+            onClick={() => {
+              window.location.href = `/api/oauth/google/start?workspaceId=${encodeURIComponent(props.workspaceId)}&returnTo=${encodeURIComponent("/app/settings")}`;
+            }}
+          >
+            <Icon name="plug" size={14} /> Connect Google account
+          </button>
+        </div>
+        {oauth?.connections.length ? (
+          <div className="stack">
+            {oauth.connections.map((connection) => (
+              <div key={connection.id} className="item-row">
+                <div style={{ flex: 1 }}>
+                  <strong>{connection.email || "Google account"}</strong>
+                  <div className="small">
+                    {connection.provider} · {connection.status}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  onClick={async () => {
+                    if (!window.confirm("Disconnect Google account?")) return;
+                    try {
+                      await api.delete(`/api/oauth-connections/${connection.id}`);
+                      notify("Google account disconnected.");
+                      await load();
+                    } catch (caught) {
+                      notify(errorMessage(caught), "error");
+                    }
+                  }}
+                >
+                  Disconnect
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="small">No Google account connected.</p>
+        )}
+      </section>
       <section className="card">
         <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Integrations catalog</h2>
         <p className="small" style={{ marginBottom: 10 }}>

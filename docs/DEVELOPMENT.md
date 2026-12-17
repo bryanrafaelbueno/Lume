@@ -16,7 +16,7 @@ packages/
 ├── sdk/         TypeScript SDK
 └── cli/         `lume` CLI
 api/             OpenAPI 3.1 + Vercel proxy
-infra/           reversible SQL migrations (0001 init, 0002 Yjs, 0003 Mail)
+infra/           reversible SQL migrations (0001 init, 0002 Yjs, 0003 Mail, 0004 Yjs revision, 0005 public edit, 0006 storage, 0007 Google OAuth)
 scripts/         OpenAPI, contrast, SVG icon, text, DR/PITR, screenshot checks
 tests/e2e/       Playwright + axe + visual baseline
 vercel.json      web/PWA deploy + API proxy
@@ -30,7 +30,7 @@ pnpm lint            # Biome
 pnpm check:icons     # forbids character/emoji icons; everything uses our own SVG
 pnpm check:text      # forbids em-dash/en-dash in project text
 pnpm typecheck       # strict TypeScript across the whole monorepo
-pnpm test            # 119 Vitest tests (core + integration/API/security/Yjs/mail)
+pnpm test            # 120 Vitest tests (core + integration/API/security/Yjs/mail)
 pnpm test:e2e        # 41 Playwright + axe + visual tests
 pnpm build           # web/PWA + server + SDK + CLI (+ legacy client builds)
 pnpm exec tsx scripts/validate-openapi.ts
@@ -40,20 +40,21 @@ pnpm exec tsx scripts/bench.ts
 
 ## Environment variables
 
-| Variable                                                 | Description                                                                                                     |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                                           | PostgreSQL; if omitted uses PGlite in `.data/pglite`                                                            |
-| `PORT` / `HOST`                                          | API port and bind                                                                                               |
-| `LUME_SIGNING_SECRET`                                    | secret for encryption of secrets, webhooks and signed URLs                                                      |
-| `LUME_PUBLIC_URL` / `LUME_WEB_ORIGIN`                    | public URLs for links, CORS and WebSocket origin                                                                |
-| `LUME_AI_PROVIDER`                                       | `none` (default), `openai`, `anthropic` or `ollama`                                                             |
-| `LUME_AI_API_KEY` / `LUME_AI_BASE_URL` / `LUME_AI_MODEL` | AI provider credentials (also configurable per workspace in the UI)                                             |
-| `LUME_STORAGE_DRIVER`                                    | `local` (default), `s3` (MinIO/S3) or `db` (PostgreSQL `storage_objects`; default on Vercel)                    |
-| `LUME_SEED_EMAIL` / `LUME_SEED_PASSWORD`                 | optional: controls local seed credentials; if omitted generates a random password and prints it in the terminal |
-| `LUME_MAIL_PROVIDER` / `LUME_MAIL_FROM`                  | transactional email: `sandbox` (default, no delivery), `resend` or `smtp`                                       |
-| `LUME_RESEND_API_KEY` / `LUME_RESEND_BASE_URL`           | Resend HTTP API key and optional base URL (default `https://api.resend.com`)                                    |
-| `LUME_SMTP_HOST` / `LUME_SMTP_PORT` / `LUME_SMTP_SECURE` | SMTP server, port (default 587) and TLS mode when `LUME_MAIL_PROVIDER=smtp`                                     |
-| `LUME_SMTP_USER` / `LUME_SMTP_PASS`                      | SMTP credentials when required by the server                                                                    |
+| Variable                                                 | Description                                                                                                              |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `DATABASE_URL`                                           | PostgreSQL; if omitted uses PGlite in `.data/pglite`                                                                     |
+| `PORT` / `HOST`                                          | API port and bind                                                                                                        |
+| `LUME_SIGNING_SECRET`                                    | secret for encryption of secrets, webhooks and signed URLs                                                               |
+| `LUME_PUBLIC_URL` / `LUME_WEB_ORIGIN`                    | public URLs for links, CORS and WebSocket origin                                                                         |
+| `LUME_AI_PROVIDER`                                       | `none` (default), `openai`, `anthropic` or `ollama`                                                                      |
+| `LUME_AI_API_KEY` / `LUME_AI_BASE_URL` / `LUME_AI_MODEL` | AI provider credentials (also configurable per workspace in the UI)                                                      |
+| `LUME_STORAGE_DRIVER`                                    | `local` (default), `s3` (MinIO/S3) or `db` (PostgreSQL `storage_objects`; default on Vercel)                             |
+| `LUME_SEED_EMAIL` / `LUME_SEED_PASSWORD`                 | optional: controls local seed credentials; if omitted generates a random password and prints it in the terminal          |
+| `LUME_MAIL_PROVIDER` / `LUME_MAIL_FROM`                  | transactional email: `sandbox` (default, no delivery), `resend` or `smtp`                                                |
+| `LUME_RESEND_API_KEY` / `LUME_RESEND_BASE_URL`           | Resend HTTP API key and optional base URL (default `https://api.resend.com`)                                             |
+| `LUME_SMTP_HOST` / `LUME_SMTP_PORT` / `LUME_SMTP_SECURE` | SMTP server, port (default 587) and TLS mode when `LUME_MAIL_PROVIDER=smtp`                                              |
+| `LUME_SMTP_USER` / `LUME_SMTP_PASS`                      | SMTP credentials when required by the server                                                                             |
+| `LUME_GOOGLE_CLIENT_ID` / `LUME_GOOGLE_CLIENT_SECRET`    | Google OAuth web client for Gmail, Google Calendar and Drive; redirect URI `<LUME_WEB_ORIGIN>/api/oauth/google/callback` |
 
 AI is optional: with no provider configured the endpoints return `503 ai_not_configured`. The provider cost is the user's responsibility; Lume does not intermediate payment.
 

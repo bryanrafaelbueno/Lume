@@ -526,6 +526,47 @@ paths:
         - { name: signature, in: query, required: true, schema: { type: string } }
       responses:
         "200": { description: Binary content }
+  /api/oauth/google/start:
+    get:
+      tags: [Integrations]
+      summary: Starts the Google OAuth consent flow for Gmail, Calendar and Drive
+      security: [{ CookieAuth: [] }]
+      parameters:
+        - { name: workspaceId, in: query, required: true, schema: { type: string } }
+        - { name: returnTo, in: query, schema: { type: string } }
+      responses:
+        "302": { description: Redirects to Google OAuth consent }
+  /api/oauth/google/callback:
+    get:
+      tags: [Integrations]
+      summary: Exchanges the Google OAuth code and stores encrypted tokens
+      security: []
+      parameters:
+        - { name: code, in: query, schema: { type: string } }
+        - { name: state, in: query, schema: { type: string } }
+        - { name: error, in: query, schema: { type: string } }
+      responses:
+        "302": { description: Redirects back to the app with oauth status }
+  /api/workspaces/{wid}/oauth-connections:
+    get:
+      tags: [Integrations]
+      summary: Lists connected OAuth accounts for the workspace
+      responses:
+        "200": { description: Connections and Google OAuth configuration status }
+  /api/oauth-connections/{connectionId}:
+    delete:
+      tags: [Integrations]
+      summary: Disconnects a linked OAuth account and its email account
+      parameters:
+        - { name: connectionId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Disconnected }
+  /api/workspaces/{wid}/calendar/google/sync:
+    post:
+      tags: [Integrations]
+      summary: Syncs primary Google Calendar events into the workspace calendar
+      responses:
+        "200": { description: Sync result }
   /v1/oauth/authorize:
     get:
       tags: [OAuth]

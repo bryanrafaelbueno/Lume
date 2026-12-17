@@ -51,16 +51,6 @@ export const INTEGRATION_CATALOG: IntegrationProvider[] = [
     liveSupported: true,
   },
   {
-    id: "microsoft_365",
-    name: "Microsoft 365",
-    category: "productivity",
-    description: "Teams, Outlook and OneDrive/SharePoint: notifications, calendar and imports.",
-    actions: ["send_teams_message", "import_onedrive_file", "sync_outlook_calendar"],
-    events: ["teams.message", "outlook.event_changed", "onedrive.file_changed"],
-    envVars: ["LUME_MS_CLIENT_ID", "LUME_MS_CLIENT_SECRET", "LUME_MS_TENANT_ID"],
-    liveSupported: true,
-  },
-  {
     id: "zapier",
     name: "Zapier",
     category: "automation",
@@ -97,7 +87,6 @@ function adapterStatus(provider: IntegrationProvider): "connected" | "sandbox" {
   if (provider.id === "slack") return env.LUME_SLACK_BOT_TOKEN ? "connected" : "sandbox";
   if (provider.id === "github") return env.LUME_GITHUB_TOKEN ? "connected" : "sandbox";
   if (provider.id === "google_workspace") return env.LUME_GOOGLE_REFRESH_TOKEN ? "connected" : "sandbox";
-  if (provider.id === "microsoft_365") return env.LUME_MS_CLIENT_SECRET ? "connected" : "sandbox";
   return "sandbox";
 }
 
@@ -416,18 +405,6 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
       } else {
         result = { ok: true, sandbox: true };
       }
-    } else if (provider.id === "microsoft_365") {
-      result = {
-        ok: true,
-        sandbox: mode === "sandbox",
-        provider: "microsoft_365",
-        action,
-        message:
-          action === "send_teams_message"
-            ? { channel: payload.channel ?? "General", text: payload.text ?? "Message from Lume" }
-            : undefined,
-        syncedAt: new Date().toISOString(),
-      };
     } else {
       // Zapier / Make / n8n: trigger through public webhook events.
       if (action === "ping") result = { ok: true, pong: true, provider: provider.id, sandbox: true };

@@ -23,7 +23,7 @@ import {
   rebuildPageDerivedData,
 } from "../services/pageService";
 
-const AI_PROVIDERS = ["slack", "google_drive", "github", "gmail", "microsoft_365", "calendar"] as const;
+const AI_PROVIDERS = ["slack", "google_drive", "github", "gmail", "calendar"] as const;
 
 function connectorConfigured(provider: string): boolean {
   const env = process.env;
@@ -36,8 +36,6 @@ function connectorConfigured(provider: string): boolean {
     case "gmail":
     case "calendar":
       return Boolean(env.LUME_GOOGLE_CLIENT_ID && env.LUME_GOOGLE_CLIENT_SECRET && env.LUME_GOOGLE_REFRESH_TOKEN);
-    case "microsoft_365":
-      return Boolean(env.LUME_MS_CLIENT_ID && env.LUME_MS_CLIENT_SECRET && env.LUME_MS_TENANT_ID);
     default:
       return false;
   }
@@ -220,13 +218,6 @@ export function connectorSandboxDocuments(provider: string, query: string): Arra
         title: "Vendor contract - renewal",
         content: "Email about vendor contract renewal with a 30-day deadline and a 4% adjustment.",
         keywords: ["contract", "vendor", "renewal", "email"],
-      },
-    ],
-    microsoft_365: [
-      {
-        title: "Teams - board meeting",
-        content: "Board meeting minutes: budget approved for expansion and hiring 5 engineers.",
-        keywords: ["board", "budget", "hiring"],
       },
     ],
     calendar: [

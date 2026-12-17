@@ -9,7 +9,7 @@ test.describe("FUN-095 - Lume Mail standalone (backend + UI + axe)", () => {
     await openDemoApp(page);
     await page.goto("/app/mail");
     await expect(page.getByRole("heading", { name: "Lume Mail" })).toBeVisible();
-    await page.getByRole("button", { name: "Connect Gmail" }).click();
+    await page.getByRole("button", { name: "Gmail sandbox" }).click();
     await expect(page.getByText(/Gmail connected in sandbox mode/)).toBeVisible();
     await expect(page.getByText("Welcome to Lume Mail").first()).toBeVisible();
     const results = await new AxeBuilder({ page })

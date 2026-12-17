@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS mail_accounts (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  provider TEXT NOT NULL CHECK (provider IN ('gmail','microsoft','imap')),
+  provider TEXT NOT NULL CHECK (provider IN ('gmail','imap')),
   email TEXT NOT NULL,
   display_name TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'connected' CHECK (status IN ('connected','syncing','error','disconnected')),

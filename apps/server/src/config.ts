@@ -25,6 +25,13 @@ export interface AppConfig {
   smtpUser: string | null;
   smtpPass: string | null;
   smtpSecure: boolean;
+  googleClientId: string | null;
+  googleClientSecret: string | null;
+  googleOAuthAuthUrl: string;
+  googleOAuthTokenUrl: string;
+  googleOAuthUserinfoUrl: string;
+  googleGmailApiUrl: string;
+  googleCalendarApiUrl: string;
   logLevel: string;
   migrationsDir: string;
   storageDriver: "local" | "s3" | "db";
@@ -77,6 +84,14 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     smtpUser: process.env.LUME_SMTP_USER ?? null,
     smtpPass: process.env.LUME_SMTP_PASS ?? null,
     smtpSecure: process.env.LUME_SMTP_SECURE === "1" || process.env.LUME_SMTP_SECURE === "true" || smtpPort === 465,
+    googleClientId: process.env.LUME_GOOGLE_CLIENT_ID ?? null,
+    googleClientSecret: process.env.LUME_GOOGLE_CLIENT_SECRET ?? null,
+    googleOAuthAuthUrl: process.env.LUME_GOOGLE_OAUTH_AUTH_URL ?? "https://accounts.google.com/o/oauth2/v2/auth",
+    googleOAuthTokenUrl: process.env.LUME_GOOGLE_OAUTH_TOKEN_URL ?? "https://oauth2.googleapis.com/token",
+    googleOAuthUserinfoUrl:
+      process.env.LUME_GOOGLE_OAUTH_USERINFO_URL ?? "https://openidconnect.googleapis.com/v1/userinfo",
+    googleGmailApiUrl: process.env.LUME_GMAIL_API_URL ?? "https://gmail.googleapis.com/gmail/v1",
+    googleCalendarApiUrl: process.env.LUME_GOOGLE_CALENDAR_API_URL ?? "https://www.googleapis.com/calendar/v3",
     logLevel: process.env.LUME_LOG_LEVEL ?? "info",
     migrationsDir: process.env.LUME_MIGRATIONS_DIR ?? defaultMigrations,
     storageDriver: (process.env.LUME_STORAGE_DRIVER ?? "local") as AppConfig["storageDriver"],

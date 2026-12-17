@@ -796,8 +796,8 @@ function ConnectorsTab(props: { workspaceId: string }) {
     <div className="stack">
       <div className="banner">
         Connectors use live provider credentials when configured on the server (Slack, Google Drive, GitHub, Gmail,
-        Microsoft 365, Calendar); without credentials they run in deterministic sandbox mode with sample documents.
-        Tokens live only in server environment variables.
+        Calendar); without credentials they run in deterministic sandbox mode with sample documents. Tokens live only in
+        server environment variables.
       </div>
       <section className="card">
         <div className="row">
@@ -808,7 +808,7 @@ function ConnectorsTab(props: { workspaceId: string }) {
             value={provider}
             onChange={(event) => setProvider(event.target.value)}
           >
-            {["slack", "google_drive", "github", "gmail", "microsoft_365", "calendar"].map((item) => (
+            {["slack", "google_drive", "github", "gmail", "calendar"].map((item) => (
               <option key={item} value={item}>
                 {item}
               </option>
@@ -848,7 +848,7 @@ function ConnectorsTab(props: { workspaceId: string }) {
         {connectors.length === 0 ? (
           <EmptyState
             title="No connectors"
-            hint="Add Slack, Google Drive, GitHub, Gmail or Microsoft 365 to enrich AI answers and searches."
+            hint="Add Slack, Google Drive, GitHub, Gmail or Calendar to enrich AI answers and searches."
           />
         ) : (
           connectors.map((connector) => (
