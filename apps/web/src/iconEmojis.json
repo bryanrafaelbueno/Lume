@@ -2,278 +2,278 @@
   "categories": [
     {
       "id": "smileys",
-      "label": "Rostos",
+      "label": "Smileys",
       "items": [
         {
           "char": "😀",
-          "name": "feliz",
-          "keywords": "sorriso smile happy"
+          "name": "grinning face",
+          "keywords": "smile happy"
         },
         {
           "char": "😃",
-          "name": "sorriso aberto",
-          "keywords": "alegre smile"
+          "name": "grinning face with big eyes",
+          "keywords": "joy smile"
         },
         {
           "char": "😄",
-          "name": "alegre",
-          "keywords": "sorriso"
+          "name": "grinning face with smiling eyes",
+          "keywords": "smile"
         },
         {
           "char": "😁",
-          "name": "sorrindo",
-          "keywords": "dentes"
+          "name": "beaming face with smiling eyes",
+          "keywords": "teeth"
         },
         {
           "char": "😆",
-          "name": "rindo",
-          "keywords": "gargalhada"
+          "name": "grinning squinting face",
+          "keywords": "laugh"
         },
         {
           "char": "😂",
-          "name": "risada",
-          "keywords": "lágrimas lol"
+          "name": "face with tears of joy",
+          "keywords": "tears lol"
         },
         {
           "char": "🙂",
-          "name": "leve sorriso",
-          "keywords": "contente"
+          "name": "slightly smiling face",
+          "keywords": "content"
         },
         {
           "char": "😉",
-          "name": "piscadinha",
+          "name": "winking face",
           "keywords": "wink"
         },
         {
           "char": "😊",
-          "name": "contente",
-          "keywords": "timido"
+          "name": "smiling face with smiling eyes",
+          "keywords": "shy"
         },
         {
           "char": "😍",
-          "name": "apaixonado",
-          "keywords": "coração olhos"
+          "name": "smiling face with heart-eyes",
+          "keywords": "heart eyes"
         },
         {
           "char": "😘",
-          "name": "beijo",
-          "keywords": "coração"
+          "name": "face blowing a kiss",
+          "keywords": "heart"
         },
         {
           "char": "😎",
-          "name": "descolado",
-          "keywords": "óculos sol cool"
+          "name": "smiling face with sunglasses",
+          "keywords": "cool sunglasses"
         },
         {
           "char": "🤓",
-          "name": "nerd",
-          "keywords": "estudioso óculos"
+          "name": "nerd face",
+          "keywords": "studious glasses"
         },
         {
           "char": "🧐",
-          "name": "investigando",
-          "keywords": "monóculo"
+          "name": "face with monocle",
+          "keywords": "investigating"
         },
         {
           "char": "🤔",
-          "name": "pensativo",
-          "keywords": "pensando dúvida"
+          "name": "thinking face",
+          "keywords": "thinking doubt"
         },
         {
           "char": "🤨",
-          "name": "desconfiado",
-          "keywords": "sobrancelha"
+          "name": "face with raised eyebrow",
+          "keywords": "skeptical eyebrow"
         },
         {
           "char": "😐",
-          "name": "neutro",
-          "keywords": "sem expressão"
+          "name": "neutral face",
+          "keywords": "expressionless"
         },
         {
           "char": "😴",
-          "name": "dormindo",
-          "keywords": "sono"
+          "name": "sleeping face",
+          "keywords": "sleep"
         },
         {
           "char": "😢",
-          "name": "triste",
-          "keywords": "chorando"
+          "name": "crying face",
+          "keywords": "sad"
         },
         {
           "char": "😭",
-          "name": "chorando muito",
-          "keywords": "triste"
+          "name": "loudly crying face",
+          "keywords": "sad"
         },
         {
           "char": "😡",
-          "name": "bravo",
-          "keywords": "raiva"
+          "name": "pouting face",
+          "keywords": "angry"
         },
         {
           "char": "🤯",
-          "name": "mente explodindo",
-          "keywords": "chocado"
+          "name": "exploding head",
+          "keywords": "shocked"
         },
         {
           "char": "🤩",
-          "name": "maravilhado",
-          "keywords": "estrelas olhos"
+          "name": "star-struck",
+          "keywords": "stars eyes"
         },
         {
           "char": "🥳",
-          "name": "festa",
-          "keywords": "comemoração"
+          "name": "partying face",
+          "keywords": "celebration"
         },
         {
           "char": "😇",
-          "name": "anjo",
-          "keywords": "inocente"
+          "name": "smiling face with halo",
+          "keywords": "innocent"
         },
         {
           "char": "🤠",
-          "name": "cowboy",
-          "keywords": "chapéu"
+          "name": "cowboy hat face",
+          "keywords": "hat"
         }
       ]
     },
     {
       "id": "gestures",
-      "label": "Gestos",
+      "label": "Gestures",
       "items": [
         {
           "char": "👋",
-          "name": "aceno",
-          "keywords": "oi tchau wave"
+          "name": "waving hand",
+          "keywords": "hello bye wave"
         },
         {
           "char": "🤚",
-          "name": "mão levantada",
-          "keywords": "pare"
+          "name": "raised back of hand",
+          "keywords": "stop"
         },
         {
           "char": "✋",
-          "name": "mão parada",
-          "keywords": "pare"
+          "name": "raised hand",
+          "keywords": "stop"
         },
         {
           "char": "👌",
-          "name": "ok",
-          "keywords": "perfeito"
+          "name": "OK hand",
+          "keywords": "perfect"
         },
         {
           "char": "👍",
-          "name": "joinha",
-          "keywords": "curtir like"
+          "name": "thumbs up",
+          "keywords": "like"
         },
         {
           "char": "👎",
-          "name": "negativo",
-          "keywords": "não gostei"
+          "name": "thumbs down",
+          "keywords": "dislike"
         },
         {
           "char": "👏",
-          "name": "palmas",
-          "keywords": "aplausos"
+          "name": "clapping hands",
+          "keywords": "applause"
         },
         {
           "char": "🙌",
-          "name": "mãos para cima",
-          "keywords": "viva"
+          "name": "raising hands",
+          "keywords": "hooray"
         },
         {
           "char": "🙏",
-          "name": "obrigado",
-          "keywords": "oração por favor"
+          "name": "folded hands",
+          "keywords": "pray please thanks"
         },
         {
           "char": "💪",
-          "name": "força",
-          "keywords": "músculo"
+          "name": "flexed biceps",
+          "keywords": "muscle"
         },
         {
           "char": "🤝",
-          "name": "aperto de mão",
-          "keywords": "parceria acordo"
+          "name": "handshake",
+          "keywords": "partnership deal"
         },
         {
           "char": "🫡",
-          "name": "continência",
-          "keywords": "respeito"
+          "name": "saluting face",
+          "keywords": "respect"
         },
         {
           "char": "👀",
-          "name": "olhos",
-          "keywords": "olhando"
+          "name": "eyes",
+          "keywords": "looking"
         },
         {
           "char": "👤",
-          "name": "perfil",
-          "keywords": "pessoa usuário"
+          "name": "bust in silhouette",
+          "keywords": "person user profile"
         },
         {
           "char": "👥",
-          "name": "pessoas",
-          "keywords": "equipe time"
+          "name": "busts in silhouette",
+          "keywords": "people team"
         },
         {
           "char": "🧑‍💻",
-          "name": "desenvolvedor",
-          "keywords": "programador código"
+          "name": "technologist",
+          "keywords": "developer programmer code"
         },
         {
           "char": "🧑‍🏫",
-          "name": "professor",
-          "keywords": "aula ensino"
+          "name": "teacher",
+          "keywords": "class teaching"
         },
         {
           "char": "🧑‍🎨",
-          "name": "artista",
-          "keywords": "design arte"
+          "name": "artist",
+          "keywords": "design art"
         },
         {
           "char": "🕵️",
-          "name": "investigador",
-          "keywords": "detetive"
+          "name": "detective",
+          "keywords": "investigator"
         },
         {
           "char": "🦸",
-          "name": "herói",
-          "keywords": "super"
+          "name": "superhero",
+          "keywords": "hero super"
         },
         {
           "char": "🧙",
-          "name": "mago",
-          "keywords": "feiticeiro"
+          "name": "mage",
+          "keywords": "wizard"
         }
       ]
     },
     {
       "id": "nature",
-      "label": "Natureza",
+      "label": "Nature",
       "items": [
         {
           "char": "🐶",
-          "name": "cachorro",
-          "keywords": "cão pet"
+          "name": "dog face",
+          "keywords": "puppy pet"
         },
         {
           "char": "🐱",
-          "name": "gato",
+          "name": "cat face",
           "keywords": "pet"
         },
         {
           "char": "🐭",
-          "name": "rato",
-          "keywords": "camundongo"
+          "name": "mouse face",
+          "keywords": "rodent"
         },
         {
           "char": "🦊",
-          "name": "raposa",
-          "keywords": "esperto"
+          "name": "fox",
+          "keywords": "clever"
         },
         {
           "char": "🐻",
-          "name": "urso",
+          "name": "bear",
           "keywords": ""
         },
         {
@@ -283,636 +283,636 @@
         },
         {
           "char": "🐨",
-          "name": "coala",
+          "name": "koala",
           "keywords": ""
         },
         {
           "char": "🦁",
-          "name": "leão",
+          "name": "lion",
           "keywords": ""
         },
         {
           "char": "🐸",
-          "name": "sapo",
+          "name": "frog",
           "keywords": ""
         },
         {
           "char": "🐢",
-          "name": "tartaruga",
-          "keywords": "lento"
+          "name": "turtle",
+          "keywords": "slow"
         },
         {
           "char": "🐝",
-          "name": "abelha",
-          "keywords": "mel"
+          "name": "honeybee",
+          "keywords": "honey"
         },
         {
           "char": "🦋",
-          "name": "borboleta",
+          "name": "butterfly",
           "keywords": ""
         },
         {
           "char": "🌱",
-          "name": "broto",
-          "keywords": "planta crescer"
+          "name": "seedling",
+          "keywords": "plant grow"
         },
         {
           "char": "🌲",
-          "name": "árvore",
-          "keywords": "pinheiro"
+          "name": "evergreen tree",
+          "keywords": "pine"
         },
         {
           "char": "🌵",
-          "name": "cacto",
-          "keywords": "deserto"
+          "name": "cactus",
+          "keywords": "desert"
         },
         {
           "char": "🌸",
-          "name": "flor",
-          "keywords": "cerejeira"
+          "name": "cherry blossom",
+          "keywords": "flower"
         },
         {
           "char": "🌻",
-          "name": "girassol",
-          "keywords": "flor"
+          "name": "sunflower",
+          "keywords": "flower"
         },
         {
           "char": "🌈",
-          "name": "arco-íris",
-          "keywords": "cores"
+          "name": "rainbow",
+          "keywords": "colors"
         },
         {
           "char": "☀️",
-          "name": "sol",
-          "keywords": "dia"
+          "name": "sun",
+          "keywords": "day"
         },
         {
           "char": "🌙",
-          "name": "lua",
-          "keywords": "noite"
+          "name": "crescent moon",
+          "keywords": "night"
         },
         {
           "char": "⭐",
-          "name": "estrela",
-          "keywords": "brilho"
+          "name": "star",
+          "keywords": "shine"
         },
         {
           "char": "🔥",
-          "name": "fogo",
-          "keywords": "quente chama"
+          "name": "fire",
+          "keywords": "hot flame"
         },
         {
           "char": "🌊",
-          "name": "onda",
-          "keywords": "mar"
+          "name": "water wave",
+          "keywords": "sea"
         },
         {
           "char": "🌍",
-          "name": "mundo",
-          "keywords": "terra planeta"
+          "name": "globe showing Europe-Africa",
+          "keywords": "earth planet"
         },
         {
           "char": "🌎",
-          "name": "planeta",
-          "keywords": "globo"
+          "name": "globe showing Americas",
+          "keywords": "planet globe"
         }
       ]
     },
     {
       "id": "food",
-      "label": "Comidas",
+      "label": "Food",
       "items": [
         {
           "char": "🍎",
-          "name": "maçã",
-          "keywords": "fruta"
+          "name": "red apple",
+          "keywords": "fruit"
         },
         {
           "char": "🍊",
-          "name": "laranja",
-          "keywords": "fruta"
+          "name": "tangerine",
+          "keywords": "fruit"
         },
         {
           "char": "🍋",
-          "name": "limão",
-          "keywords": "fruta"
+          "name": "lemon",
+          "keywords": "fruit"
         },
         {
           "char": "🍌",
           "name": "banana",
-          "keywords": "fruta"
+          "keywords": "fruit"
         },
         {
           "char": "🍇",
-          "name": "uvas",
-          "keywords": "fruta"
+          "name": "grapes",
+          "keywords": "fruit"
         },
         {
           "char": "🍓",
-          "name": "morango",
-          "keywords": "fruta"
+          "name": "strawberry",
+          "keywords": "fruit"
         },
         {
           "char": "🍉",
-          "name": "melancia",
-          "keywords": "fruta"
+          "name": "watermelon",
+          "keywords": "fruit"
         },
         {
           "char": "🥑",
-          "name": "abacate",
-          "keywords": "fruta"
+          "name": "avocado",
+          "keywords": "fruit"
         },
         {
           "char": "🍕",
           "name": "pizza",
-          "keywords": "comida"
+          "keywords": "food"
         },
         {
           "char": "🍔",
-          "name": "hambúrguer",
-          "keywords": "comida"
+          "name": "hamburger",
+          "keywords": "food"
         },
         {
           "char": "🍟",
-          "name": "batata frita",
-          "keywords": "comida"
+          "name": "french fries",
+          "keywords": "food"
         },
         {
           "char": "🌮",
           "name": "taco",
-          "keywords": "comida"
+          "keywords": "food"
         },
         {
           "char": "🍣",
           "name": "sushi",
-          "keywords": "comida"
+          "keywords": "food"
         },
         {
           "char": "🍜",
-          "name": "macarrão",
-          "keywords": "lámen"
+          "name": "steaming bowl",
+          "keywords": "noodles ramen"
         },
         {
           "char": "🍝",
-          "name": "espaguete",
-          "keywords": "massa"
+          "name": "spaghetti",
+          "keywords": "pasta"
         },
         {
           "char": "🥗",
-          "name": "salada",
-          "keywords": "saudável"
+          "name": "green salad",
+          "keywords": "healthy"
         },
         {
           "char": "🍰",
-          "name": "bolo",
-          "keywords": "doce"
+          "name": "shortcake",
+          "keywords": "dessert cake"
         },
         {
           "char": "🍫",
-          "name": "chocolate",
-          "keywords": "doce"
+          "name": "chocolate bar",
+          "keywords": "sweet"
         },
         {
           "char": "🍪",
-          "name": "biscoito",
-          "keywords": "cookie"
+          "name": "cookie",
+          "keywords": "biscuit"
         },
         {
           "char": "☕",
-          "name": "café",
-          "keywords": "bebida quente"
+          "name": "hot beverage",
+          "keywords": "coffee hot drink"
         },
         {
           "char": "🍵",
-          "name": "chá",
-          "keywords": "bebida"
+          "name": "teacup without handle",
+          "keywords": "tea drink"
         },
         {
           "char": "🧃",
-          "name": "suco",
-          "keywords": "bebida"
+          "name": "beverage box",
+          "keywords": "juice drink"
         },
         {
           "char": "🍺",
-          "name": "cerveja",
-          "keywords": "bebida"
+          "name": "beer mug",
+          "keywords": "beer drink"
         },
         {
           "char": "🍷",
-          "name": "vinho",
-          "keywords": "bebida"
+          "name": "wine glass",
+          "keywords": "wine drink"
         },
         {
           "char": "🍽️",
-          "name": "restaurante",
-          "keywords": "talheres comida"
+          "name": "fork and knife with plate",
+          "keywords": "restaurant cutlery food"
         }
       ]
     },
     {
       "id": "activities",
-      "label": "Atividades",
+      "label": "Activities",
       "items": [
         {
           "char": "⚽",
-          "name": "futebol",
-          "keywords": "esporte bola"
+          "name": "soccer ball",
+          "keywords": "sport ball"
         },
         {
           "char": "🏀",
-          "name": "basquete",
-          "keywords": "esporte bola"
+          "name": "basketball",
+          "keywords": "sport ball"
         },
         {
           "char": "🏈",
-          "name": "futebol americano",
-          "keywords": "esporte"
+          "name": "american football",
+          "keywords": "sport"
         },
         {
           "char": "🎾",
-          "name": "tênis",
-          "keywords": "esporte"
+          "name": "tennis",
+          "keywords": "sport"
         },
         {
           "char": "🏐",
-          "name": "vôlei",
-          "keywords": "esporte"
+          "name": "volleyball",
+          "keywords": "sport"
         },
         {
           "char": "🏊",
-          "name": "natação",
-          "keywords": "nadar"
+          "name": "person swimming",
+          "keywords": "swimming"
         },
         {
           "char": "🚴",
-          "name": "ciclismo",
-          "keywords": "bicicleta esporte"
+          "name": "person biking",
+          "keywords": "cycling bicycle sport"
         },
         {
           "char": "🏃",
-          "name": "corrida",
-          "keywords": "correr"
+          "name": "person running",
+          "keywords": "running"
         },
         {
           "char": "🧘",
-          "name": "yoga",
-          "keywords": "meditação"
+          "name": "person in lotus position",
+          "keywords": "yoga meditation"
         },
         {
           "char": "🎮",
-          "name": "videogame",
-          "keywords": "jogo controle"
+          "name": "video game",
+          "keywords": "game controller"
         },
         {
           "char": "🎲",
-          "name": "dados",
-          "keywords": "jogo sorte"
+          "name": "game die",
+          "keywords": "dice game luck"
         },
         {
           "char": "🎯",
-          "name": "alvo",
-          "keywords": "meta objetivo"
+          "name": "direct hit",
+          "keywords": "target goal"
         },
         {
           "char": "🏆",
-          "name": "troféu",
-          "keywords": "prêmio"
+          "name": "trophy",
+          "keywords": "award"
         },
         {
           "char": "🎉",
-          "name": "comemoração",
-          "keywords": "festa"
+          "name": "party popper",
+          "keywords": "celebration party"
         },
         {
           "char": "🎬",
-          "name": "cinema",
-          "keywords": "filme claquete"
+          "name": "clapper board",
+          "keywords": "movie film"
         },
         {
           "char": "🎵",
-          "name": "música",
-          "keywords": "nota"
+          "name": "musical note",
+          "keywords": "music note"
         },
         {
           "char": "🎸",
-          "name": "violão",
-          "keywords": "guitarra música"
+          "name": "guitar",
+          "keywords": "music"
         },
         {
           "char": "🎨",
-          "name": "arte",
-          "keywords": "pintura paleta"
+          "name": "artist palette",
+          "keywords": "art painting palette"
         },
         {
           "char": "✏️",
-          "name": "lápis",
-          "keywords": "escrever"
+          "name": "pencil",
+          "keywords": "write"
         },
         {
           "char": "📝",
-          "name": "notas",
-          "keywords": "anotação escrever"
+          "name": "memo",
+          "keywords": "notes writing"
         },
         {
           "char": "📚",
-          "name": "livros",
-          "keywords": "estudo leitura"
+          "name": "books",
+          "keywords": "study reading"
         },
         {
           "char": "🎓",
-          "name": "formatura",
-          "keywords": "educação"
+          "name": "graduation cap",
+          "keywords": "education"
         }
       ]
     },
     {
       "id": "travel",
-      "label": "Lugares",
+      "label": "Places",
       "items": [
         {
           "char": "🚗",
-          "name": "carro",
-          "keywords": "automóvel"
+          "name": "automobile",
+          "keywords": "car"
         },
         {
           "char": "🚕",
-          "name": "táxi",
-          "keywords": "carro"
+          "name": "taxi",
+          "keywords": "car"
         },
         {
           "char": "🚌",
-          "name": "ônibus",
-          "keywords": "transporte"
+          "name": "bus",
+          "keywords": "transport"
         },
         {
           "char": "🚲",
-          "name": "bicicleta",
+          "name": "bicycle",
           "keywords": "bike"
         },
         {
           "char": "🚀",
-          "name": "foguete",
-          "keywords": "lançamento startup"
+          "name": "rocket",
+          "keywords": "launch startup"
         },
         {
           "char": "🚁",
-          "name": "helicóptero",
+          "name": "helicopter",
           "keywords": ""
         },
         {
           "char": "🚂",
-          "name": "trem",
-          "keywords": "locomotiva"
+          "name": "locomotive",
+          "keywords": "train"
         },
         {
           "char": "✈️",
-          "name": "avião",
-          "keywords": "viagem voo"
+          "name": "airplane",
+          "keywords": "travel flight"
         },
         {
           "char": "⛵",
-          "name": "barco",
-          "keywords": "vela"
+          "name": "sailboat",
+          "keywords": "boat sail"
         },
         {
           "char": "🏠",
-          "name": "casa",
-          "keywords": "lar"
+          "name": "house",
+          "keywords": "home"
         },
         {
           "char": "🏢",
-          "name": "prédio",
-          "keywords": "escritório empresa"
+          "name": "office building",
+          "keywords": "work company"
         },
         {
           "char": "🏥",
           "name": "hospital",
-          "keywords": "saúde"
+          "keywords": "health"
         },
         {
           "char": "🏫",
-          "name": "escola",
-          "keywords": "educação"
+          "name": "school",
+          "keywords": "education"
         },
         {
           "char": "🏖️",
-          "name": "praia",
-          "keywords": "férias"
+          "name": "beach with umbrella",
+          "keywords": "vacation"
         },
         {
           "char": "🏔️",
-          "name": "montanha",
+          "name": "snow-capped mountain",
           "keywords": ""
         },
         {
           "char": "🗺️",
-          "name": "mapa",
-          "keywords": "localização"
+          "name": "world map",
+          "keywords": "location"
         },
         {
           "char": "🧭",
-          "name": "bússola",
-          "keywords": "direção"
+          "name": "compass",
+          "keywords": "direction"
         },
         {
           "char": "🏕️",
-          "name": "acampamento",
-          "keywords": "barraca"
+          "name": "camping",
+          "keywords": "tent"
         },
         {
           "char": "🌆",
-          "name": "cidade",
-          "keywords": "noite"
+          "name": "cityscape at dusk",
+          "keywords": "city night"
         }
       ]
     },
     {
       "id": "objects",
-      "label": "Objetos",
+      "label": "Objects",
       "items": [
         {
           "char": "💡",
-          "name": "ideia",
-          "keywords": "lâmpada"
+          "name": "light bulb",
+          "keywords": "idea"
         },
         {
           "char": "🔑",
-          "name": "chave",
-          "keywords": "acesso"
+          "name": "key",
+          "keywords": "access"
         },
         {
           "char": "🔒",
-          "name": "cadeado",
-          "keywords": "trancado"
+          "name": "locked",
+          "keywords": "padlock"
         },
         {
           "char": "🔓",
-          "name": "aberto",
-          "keywords": "destrancado"
+          "name": "unlocked",
+          "keywords": "open"
         },
         {
           "char": "🔔",
-          "name": "sino",
-          "keywords": "notificação"
+          "name": "bell",
+          "keywords": "notification"
         },
         {
           "char": "📌",
-          "name": "alfinete",
-          "keywords": "fixar"
+          "name": "pushpin",
+          "keywords": "pin"
         },
         {
           "char": "📎",
-          "name": "clipe",
-          "keywords": "anexo"
+          "name": "paperclip",
+          "keywords": "attachment"
         },
         {
           "char": "📁",
-          "name": "pasta",
-          "keywords": "arquivo"
+          "name": "file folder",
+          "keywords": "folder archive"
         },
         {
           "char": "📂",
-          "name": "pasta aberta",
-          "keywords": "arquivo"
+          "name": "open file folder",
+          "keywords": "folder archive"
         },
         {
           "char": "📄",
-          "name": "documento",
-          "keywords": "arquivo"
+          "name": "page facing up",
+          "keywords": "document file"
         },
         {
           "char": "📊",
-          "name": "gráfico",
-          "keywords": "relatório"
+          "name": "bar chart",
+          "keywords": "chart report"
         },
         {
           "char": "📈",
-          "name": "crescimento",
-          "keywords": "gráfico subir"
+          "name": "chart increasing",
+          "keywords": "growth chart up"
         },
         {
           "char": "📉",
-          "name": "queda",
-          "keywords": "gráfico descer"
+          "name": "chart decreasing",
+          "keywords": "chart down"
         },
         {
           "char": "📅",
-          "name": "calendário",
-          "keywords": "data"
+          "name": "calendar",
+          "keywords": "date"
         },
         {
           "char": "⏰",
-          "name": "despertador",
-          "keywords": "alarme"
+          "name": "alarm clock",
+          "keywords": "alarm"
         },
         {
           "char": "📱",
-          "name": "celular",
+          "name": "mobile phone",
           "keywords": "smartphone"
         },
         {
           "char": "💻",
           "name": "laptop",
-          "keywords": "computador"
+          "keywords": "computer"
         },
         {
           "char": "🖥️",
-          "name": "monitor",
-          "keywords": "computador desktop"
+          "name": "desktop computer",
+          "keywords": "monitor computer"
         },
         {
           "char": "⌨️",
-          "name": "teclado",
-          "keywords": "digitar"
+          "name": "keyboard",
+          "keywords": "typing"
         },
         {
           "char": "🖱️",
-          "name": "mouse",
-          "keywords": "computador"
+          "name": "computer mouse",
+          "keywords": "mouse computer"
         },
         {
           "char": "🖨️",
-          "name": "impressora",
-          "keywords": "imprimir"
+          "name": "printer",
+          "keywords": "printing"
         },
         {
           "char": "📷",
-          "name": "câmera",
-          "keywords": "foto"
+          "name": "camera",
+          "keywords": "photo"
         },
         {
           "char": "🎥",
-          "name": "filmadora",
-          "keywords": "vídeo"
+          "name": "movie camera",
+          "keywords": "video"
         },
         {
           "char": "💾",
-          "name": "salvar",
-          "keywords": "disquete"
+          "name": "floppy disk",
+          "keywords": "save"
         },
         {
           "char": "🧩",
-          "name": "quebra-cabeça",
-          "keywords": "peça"
+          "name": "puzzle piece",
+          "keywords": "puzzle piece"
         },
         {
           "char": "🛠️",
-          "name": "ferramentas",
-          "keywords": "manutenção"
+          "name": "hammer and wrench",
+          "keywords": "tools maintenance"
         },
         {
           "char": "🔧",
-          "name": "chave inglesa",
-          "keywords": "ajuste"
+          "name": "wrench",
+          "keywords": "adjust"
         },
         {
           "char": "🔨",
-          "name": "martelo",
-          "keywords": "construção"
+          "name": "hammer",
+          "keywords": "construction"
         },
         {
           "char": "⚙️",
-          "name": "configurações",
-          "keywords": "engrenagem"
+          "name": "gear",
+          "keywords": "settings"
         },
         {
           "char": "🧪",
-          "name": "laboratório",
-          "keywords": "teste"
+          "name": "test tube",
+          "keywords": "laboratory test"
         },
         {
           "char": "🔬",
-          "name": "microscópio",
-          "keywords": "ciência"
+          "name": "microscope",
+          "keywords": "science"
         },
         {
           "char": "🔭",
-          "name": "telescópio",
-          "keywords": "astronomia"
+          "name": "telescope",
+          "keywords": "astronomy"
         },
         {
           "char": "💰",
-          "name": "dinheiro",
-          "keywords": "finanças"
+          "name": "money bag",
+          "keywords": "money finance"
         },
         {
           "char": "💳",
-          "name": "cartão",
-          "keywords": "pagamento"
+          "name": "credit card",
+          "keywords": "payment"
         },
         {
           "char": "📦",
-          "name": "pacote",
-          "keywords": "caixa entrega"
+          "name": "package",
+          "keywords": "box delivery"
         },
         {
           "char": "📬",
-          "name": "correio",
-          "keywords": "mensagem"
+          "name": "open mailbox with raised flag",
+          "keywords": "mail message"
         },
         {
           "char": "🏷️",
-          "name": "etiqueta",
+          "name": "label",
           "keywords": "tag"
         },
         {
@@ -922,164 +922,164 @@
         },
         {
           "char": "🗑️",
-          "name": "lixeira",
-          "keywords": "excluir"
+          "name": "wastebasket",
+          "keywords": "trash delete"
         },
         {
           "char": "🧹",
-          "name": "vassoura",
-          "keywords": "limpeza"
+          "name": "broom",
+          "keywords": "cleaning"
         },
         {
           "char": "🪪",
-          "name": "crachá",
-          "keywords": "identidade"
+          "name": "identification card",
+          "keywords": "badge identity"
         }
       ]
     },
     {
       "id": "symbols",
-      "label": "Símbolos",
+      "label": "Symbols",
       "items": [
         {
           "char": "✅",
-          "name": "check",
-          "keywords": "feito concluído"
+          "name": "check mark button",
+          "keywords": "check done complete"
         },
         {
           "char": "❌",
-          "name": "xis",
-          "keywords": "erro cancelar"
+          "name": "cross mark",
+          "keywords": "error cancel"
         },
         {
           "char": "⚠️",
-          "name": "alerta",
-          "keywords": "aviso cuidado"
+          "name": "warning",
+          "keywords": "alert caution"
         },
         {
           "char": "❓",
-          "name": "pergunta",
-          "keywords": "dúvida"
+          "name": "question mark",
+          "keywords": "question doubt"
         },
         {
           "char": "❗",
-          "name": "exclamação",
-          "keywords": "importante"
+          "name": "exclamation mark",
+          "keywords": "important"
         },
         {
           "char": "💯",
-          "name": "cem",
-          "keywords": "perfeito"
+          "name": "hundred points",
+          "keywords": "perfect"
         },
         {
           "char": "♻️",
-          "name": "reciclar",
-          "keywords": "sustentável"
+          "name": "recycling symbol",
+          "keywords": "recycle sustainable"
         },
         {
           "char": "⚡",
-          "name": "raio",
-          "keywords": "energia rápido"
+          "name": "high voltage",
+          "keywords": "lightning energy fast"
         },
         {
           "char": "✨",
-          "name": "brilhos",
-          "keywords": "sparkle"
+          "name": "sparkles",
+          "keywords": "shine sparkle"
         },
         {
           "char": "❤️",
-          "name": "coração",
-          "keywords": "amor"
+          "name": "red heart",
+          "keywords": "heart love"
         },
         {
           "char": "💙",
-          "name": "coração azul",
+          "name": "blue heart",
           "keywords": ""
         },
         {
           "char": "💚",
-          "name": "coração verde",
+          "name": "green heart",
           "keywords": ""
         },
         {
           "char": "💛",
-          "name": "coração amarelo",
+          "name": "yellow heart",
           "keywords": ""
         },
         {
           "char": "💜",
-          "name": "coração roxo",
+          "name": "purple heart",
           "keywords": ""
         },
         {
           "char": "🧠",
-          "name": "cérebro",
-          "keywords": "ideia inteligência"
+          "name": "brain",
+          "keywords": "idea intelligence"
         },
         {
           "char": "👑",
-          "name": "coroa",
-          "keywords": "rei"
+          "name": "crown",
+          "keywords": "king"
         },
         {
           "char": "🏁",
-          "name": "bandeira",
-          "keywords": "chegada"
+          "name": "chequered flag",
+          "keywords": "finish"
         },
         {
           "char": "🚩",
-          "name": "bandeira vermelha",
-          "keywords": ""
+          "name": "triangular flag",
+          "keywords": "red flag"
         },
         {
           "char": "🎁",
-          "name": "presente",
-          "keywords": ""
+          "name": "wrapped gift",
+          "keywords": "present"
         },
         {
           "char": "🌟",
-          "name": "brilho",
-          "keywords": "estrela"
+          "name": "glowing star",
+          "keywords": "shine star"
         },
         {
           "char": "☑️",
-          "name": "marcado",
-          "keywords": "caixa"
+          "name": "check box with check",
+          "keywords": "checked box"
         },
         {
           "char": "🔴",
-          "name": "vermelho",
-          "keywords": "círculo vermelho"
+          "name": "red circle",
+          "keywords": "red circle"
         },
         {
           "char": "🟢",
-          "name": "verde",
-          "keywords": "círculo verde"
+          "name": "green circle",
+          "keywords": "green circle"
         },
         {
           "char": "🔵",
-          "name": "azul",
-          "keywords": "círculo azul"
+          "name": "blue circle",
+          "keywords": "blue circle"
         },
         {
           "char": "🟡",
-          "name": "amarelo",
-          "keywords": "círculo amarelo"
+          "name": "yellow circle",
+          "keywords": "yellow circle"
         },
         {
           "char": "🟣",
-          "name": "roxo",
-          "keywords": "círculo roxo"
+          "name": "purple circle",
+          "keywords": "purple circle"
         },
         {
           "char": "⚫",
-          "name": "preto",
-          "keywords": "círculo preto"
+          "name": "black circle",
+          "keywords": "black circle"
         },
         {
           "char": "⚪",
-          "name": "branco",
-          "keywords": "círculo branco"
+          "name": "white circle",
+          "keywords": "white circle"
         }
       ]
     }

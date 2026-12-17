@@ -90,7 +90,7 @@ export async function getBreadcrumbs(
     seen.add(cursor.id);
     trail.unshift({
       id: cursor.id,
-      title: cursor.title || "Sem título",
+      title: cursor.title || "Untitled",
       type: cursor.parent_type === "database" || cursor.parent_type === "data_source" ? "database" : "page",
     });
     if (!cursor.parent_id) break;
@@ -144,8 +144,7 @@ async function requireEditUnlocked(
   action: "edit_content" | "move" | "share" | "restore" | "delete_permanently" = "edit_content",
 ): Promise<AccessResult> {
   const auth = requireAuth(request);
-  if (auth.kind === "token" && !auth.workspaceId)
-    throw errors.forbidden("Token precisa estar vinculado a um workspace");
+  if (auth.kind === "token" && !auth.workspaceId) throw errors.forbidden("Token must be linked to a workspace");
   const page = await getPageRow(db, pageId);
   const access = await requirePageAccess(db, {
     workspaceId: page.workspace_id,
@@ -154,7 +153,7 @@ async function requireEditUnlocked(
     action,
   });
   if (access.page.is_locked && access.level !== "full") {
-    throw errors.forbidden("Página bloqueada para edição");
+    throw errors.forbidden("Page is locked for editing");
   }
   return access;
 }
@@ -175,7 +174,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
     const map = await buildWorkspaceAccessMap(db, { workspaceId: wid, auth });
-    if (!map.membership) throw errors.notFound("Workspace não encontrado");
+    if (!map.membership) throw errors.notFound("Workspace not found");
     const query = z
       .object({
         trashed: z.coerce.boolean().optional(),
@@ -203,7 +202,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
     const map = await buildWorkspaceAccessMap(db, { workspaceId: wid, auth });
-    if (!map.membership) throw errors.notFound("Workspace não encontrado");
+    if (!map.membership) throw errors.notFound("Workspace not found");
     const pages = map.pages
       .filter((page) => page.in_trash && (map.levels.get(page.id) ?? "none") !== "none")
       .map((page) => ({ ...pageJson(page), accessLevel: map.levels.get(page.id) }));
@@ -243,23 +242,23 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         pageId: input.parentId,
         action: "edit_content",
       });
-      if (parentAccess.page.is_locked && parentAccess.level !== "full") throw errors.forbidden("Página pai bloqueada");
+      if (parentAccess.page.is_locked && parentAccess.level !== "full") throw errors.forbidden("Parent page is locked");
       teamspaceId = teamspaceId ?? parentAccess.page.teamspace_id;
     } else if (input.parentType === "workspace") {
       const map = await buildWorkspaceAccessMap(db, { workspaceId: wid, auth });
-      if (!map.membership) throw errors.notFound("Workspace não encontrado");
+      if (!map.membership) throw errors.notFound("Workspace not found");
       if (map.role === "guest" || map.role === "restricted")
-        throw errors.forbidden("Seu papel não permite criar páginas na raiz do workspace");
+        throw errors.forbidden("Your role does not allow creating pages at the workspace root");
       if (map.workspace.settings.allowPrivatePages === false && !map.workspace.created_by) throw errors.forbidden();
     } else {
-      throw errors.validation("Use a API de databases para criar registros em data sources");
+      throw errors.validation("Use the databases API to create records in data sources");
     }
     if (teamspaceId) {
       const team = await db.query("SELECT id FROM teams WHERE id = $1 AND workspace_id = $2 AND archived_at IS NULL", [
         teamspaceId,
         wid,
       ]);
-      if (!team.rows[0]) throw errors.validation("Teamspace inválido");
+      if (!team.rows[0]) throw errors.validation("Invalid teamspace");
     }
 
     let blocks = input.content?.map((block) => ({
@@ -381,7 +380,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       .parse(request.body);
     if (input.icon && /^https?:/.test(input.icon)) {
       // icons may be emoji or short text; remote URLs are not accepted here.
-      throw errors.validation("Ícone deve ser emoji ou texto curto");
+      throw errors.validation("Icon must be an emoji or short text");
     }
     const before = await snapshotPage(db, access.page, access.userId, "pre-update");
     const updated = await db.query<PageRow>(
@@ -474,7 +473,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       "SELECT id FROM legal_holds WHERE workspace_id = $1 AND status = 'active' AND (resource_id IS NULL OR resource_id = $2 OR resource_type = 'workspace') LIMIT 1",
       [access.workspace.id, pageId],
     );
-    if (hold.rows[0]) throw errors.forbidden("Página sob legal hold ativo não pode ser excluída permanentemente");
+    if (hold.rows[0]) throw errors.forbidden("Page under active legal hold cannot be permanently deleted");
     await db.query("DELETE FROM pages WHERE id = $1 AND workspace_id = $2", [pageId, access.workspace.id]);
     await removeSearchDocument(db, access.workspace.id, "page", pageId);
     await recordAudit(db, {
@@ -542,7 +541,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       auth: request.auth!,
       pageId,
     });
-    if (!canPerform(access.level, "edit_content")) throw errors.forbidden("Permissão insuficiente para duplicar");
+    if (!canPerform(access.level, "edit_content")) throw errors.forbidden("Insufficient permission to duplicate");
     const input = z
       .object({
         includeChildren: z.boolean().default(false),
@@ -557,14 +556,14 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         destinationParentId = null;
       } else {
         const destination = input.destinationParentId;
-        if (!destination) throw errors.validation("Destino inválido");
+        if (!destination) throw errors.validation("Invalid destination");
         const destAccess = await requirePageAccess(db, {
           workspaceId: access.workspace.id,
           auth: request.auth!,
           pageId: destination,
           action: "edit_content",
         });
-        if (destAccess.page.is_locked && destAccess.level !== "full") throw errors.forbidden("Destino bloqueado");
+        if (destAccess.page.is_locked && destAccess.level !== "full") throw errors.forbidden("Destination is locked");
         destinationParentId = destination;
       }
     } else if (access.page.parent_type !== "page" || !access.page.parent_id) {
@@ -620,7 +619,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       let cursor: PageRow | undefined = dest.page;
       const seen = new Set<string>();
       while (cursor && !seen.has(cursor.id)) {
-        if (cursor.id === pageId) throw errors.validation("Não é possível mover uma página para dentro de si mesma");
+        if (cursor.id === pageId) throw errors.validation("Cannot move a page inside itself");
         seen.add(cursor.id);
         if (cursor.parent_type !== "page" || !cursor.parent_id) break;
         const parent: { rows: PageRow[] } = await db.query<PageRow>(
@@ -818,7 +817,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
     const map = await buildWorkspaceAccessMap(db, { workspaceId: wid, auth });
-    if (!map.membership) throw errors.notFound("Workspace não encontrado");
+    if (!map.membership) throw errors.notFound("Workspace not found");
     const rows = await db.query<{ page_id: string; accessed_at: string }>(
       "SELECT page_id, accessed_at FROM recent_items WHERE user_id = $1 AND workspace_id = $2 ORDER BY accessed_at DESC LIMIT 30",
       [auth.userId, wid],
@@ -839,7 +838,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
     const map = await buildWorkspaceAccessMap(db, { workspaceId: wid, auth });
-    if (!map.membership) throw errors.notFound("Workspace não encontrado");
+    if (!map.membership) throw errors.notFound("Workspace not found");
     const rows = await db.query<{ page_id: string }>("SELECT page_id FROM favorites WHERE user_id = $1", [auth.userId]);
     const pageById = new Map(map.pages.map((page) => [page.id, page]));
     return {
@@ -906,7 +905,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       [versionId, pageId],
     );
     const version = versionRow.rows[0];
-    if (!version) throw errors.notFound("Versão não encontrada");
+    if (!version) throw errors.notFound("Version not found");
     const currentBlocks = await listBlocksFlat(db, pageId);
     const versionBlocks = (version.blocks ?? []).filter((block) => !block.archived);
     const diff = diffBlocks(versionBlocks, currentBlocks);
@@ -932,7 +931,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       pageId,
     ]);
     const version = versionRow.rows[0];
-    if (!version) throw errors.notFound("Versão não encontrada");
+    if (!version) throw errors.notFound("Version not found");
     await snapshotPage(db, access.page, access.userId, `before-restore-v${version.version}`);
     await db.transaction(async (tx) => {
       await tx.query("DELETE FROM blocks WHERE page_id = $1", [pageId]);
@@ -1090,8 +1089,8 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       .parse(request.body);
     if (input.generalAccess === "public") {
       if (access.workspace.settings.disablePublicLinks === true)
-        throw errors.forbidden("Links públicos desabilitados neste workspace");
-      if (access.role === "guest") throw errors.forbidden("Guests não podem publicar páginas");
+        throw errors.forbidden("Public links are disabled in this workspace");
+      if (access.role === "guest") throw errors.forbidden("Guests cannot publish pages");
     }
     if (access.role === "guest" || access.role === "restricted") {
       if (!canPerform(access.level, "share")) throw errors.forbidden();
@@ -1130,14 +1129,14 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
               "SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 AND status = 'active'",
               [access.workspace.id, entry.principalId],
             );
-            if (!member.rows[0]) throw errors.validation("Usuário não pertence ao workspace");
+            if (!member.rows[0]) throw errors.validation("User does not belong to the workspace");
           }
           if (entry.principalKind === "group") {
             const group = await tx.query("SELECT 1 FROM groups WHERE workspace_id = $1 AND id = $2", [
               access.workspace.id,
               entry.principalId,
             ]);
-            if (!group.rows[0]) throw errors.validation("Grupo não pertence ao workspace");
+            if (!group.rows[0]) throw errors.validation("Group does not belong to the workspace");
           }
           await tx.query(
             `INSERT INTO acl (id, workspace_id, resource_type, resource_id, principal_kind, principal_id, level, denied, created_by)
@@ -1159,12 +1158,12 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
             const level = entry.level;
             await tx.query(
               `INSERT INTO notifications (id, workspace_id, user_id, type, title, body, page_id)
-               VALUES ($1, $2, $3, 'share', 'Página compartilhada com você', $4, $5)`,
+               VALUES ($1, $2, $3, 'share', 'Page shared with you', $4, $5)`,
               [
                 newId("ntf"),
                 access.workspace.id,
                 entry.principalId,
-                `Você recebeu acesso (${level}) à página "${access.page.title || "Sem título"}".`,
+                `You were granted access (${level}) to the page "${access.page.title || "Untitled"}".`,
                 pageId,
               ],
             );
@@ -1208,7 +1207,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       "DELETE FROM acl WHERE id = $1 AND resource_id = $2 AND workspace_id = $3 RETURNING principal_kind, principal_id",
       [entryId, pageId, access.workspace.id],
     );
-    if (!removed.rows[0]) throw errors.notFound("Entrada de acesso não encontrada");
+    if (!removed.rows[0]) throw errors.notFound("Access entry not found");
     await recordAudit(db, {
       workspaceId: access.workspace.id,
       actorId: access.userId,
@@ -1244,18 +1243,18 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       [slug],
     );
     const page = result.rows[0];
-    if (!page) throw errors.notFound("Página pública não encontrada");
+    if (!page) throw errors.notFound("Public page not found");
     const workspace = await db.query<{ settings: Record<string, unknown> }>(
       "SELECT settings FROM workspaces WHERE id = $1",
       [page.workspace_id],
     );
-    if (workspace.rows[0]?.settings.disablePublicLinks === true) throw errors.notFound("Página pública não encontrada");
+    if (workspace.rows[0]?.settings.disablePublicLinks === true) throw errors.notFound("Public page not found");
     if (
       page.public_expires_at &&
       new Date(page.public_expires_at).getTime() < Date.now() &&
       page.general_access === "public"
     ) {
-      throw errors.notFound("Link público expirado");
+      throw errors.notFound("Public link expired");
     }
     const access = await requirePageAccess(db, {
       workspaceId: page.workspace_id,
@@ -1341,7 +1340,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         "SELECT * FROM blocks WHERE id = $1 AND workspace_id = $2 AND archived = false",
         [input.syncedFromBlockId, access.workspace.id],
       );
-      if (!source.rows[0]) throw errors.notFound("Bloco sincronizado de origem não encontrado");
+      if (!source.rows[0]) throw errors.notFound("Source synced block not found");
       if (source.rows[0].page_id) {
         const sourcePage = await getPageRow(db, source.rows[0].page_id);
         await requirePageView(db, {
@@ -1361,7 +1360,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         "SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false",
         [input.afterBlockId, pageId],
       );
-      if (!after.rows[0]) throw errors.notFound("Bloco de referência não encontrado");
+      if (!after.rows[0]) throw errors.notFound("Reference block not found");
       const next = await db.query<{ position: string }>(
         "SELECT position FROM blocks WHERE page_id = $1 AND archived = false AND position > $2 ORDER BY position ASC LIMIT 1",
         [pageId, after.rows[0].position],
@@ -1411,9 +1410,9 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     const auth = requireAuth(request);
     const blockResult = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1", [blockId]);
     const block = blockResult.rows[0];
-    if (!block) throw errors.notFound("Bloco não encontrado");
+    if (!block) throw errors.notFound("Block not found");
     const access = await requireEditUnlocked(db, request, block.page_id);
-    if (block.page_id !== access.page.id) throw errors.notFound("Bloco não encontrado");
+    if (block.page_id !== access.page.id) throw errors.notFound("Block not found");
     const input = z
       .object({
         content: z.record(z.string(), z.unknown()).optional(),
@@ -1424,7 +1423,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       })
       .parse(request.body);
     if (input.version !== undefined && input.version !== block.version) {
-      throw errors.preconditionFailed(`Bloco modificado (versão atual ${block.version}); recarregue e tente novamente`);
+      throw errors.preconditionFailed(`Block modified (current version ${block.version}); reload and try again`);
     }
     const patch: {
       content?: Record<string, unknown>;
@@ -1459,10 +1458,9 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     const auth = requireAuth(request);
     const blockResult = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1", [blockId]);
     const block = blockResult.rows[0];
-    if (!block) throw errors.notFound("Bloco não encontrado");
+    if (!block) throw errors.notFound("Block not found");
     const access = await requireEditUnlocked(db, request, block.page_id);
-    if (block.synced_from_block_id)
-      throw errors.forbidden("Instâncias sincronizadas não podem ser excluídas diretamente");
+    if (block.synced_from_block_id) throw errors.forbidden("Synced instances cannot be deleted directly");
     // Archive descendants recursively using a recursive CTE.
     await db.query(
       `WITH RECURSIVE subtree AS (
@@ -1484,7 +1482,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     const auth = requireAuth(request);
     const result = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1", [blockId]);
     const block = result.rows[0];
-    if (!block) throw errors.notFound("Bloco não encontrado");
+    if (!block) throw errors.notFound("Block not found");
     const access = await requireEditUnlocked(db, request, block.page_id);
     const after = await db.query<{ position: string }>(
       "SELECT position FROM blocks WHERE page_id = $1 AND archived = false AND parent_id IS NOT DISTINCT FROM $2 AND position > $3 ORDER BY position ASC LIMIT 1",
@@ -1522,7 +1520,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     const auth = requireAuth(request);
     const result = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1", [blockId]);
     const block = result.rows[0];
-    if (!block) throw errors.notFound("Bloco não encontrado");
+    if (!block) throw errors.notFound("Block not found");
     const access = await requireEditUnlocked(db, request, block.page_id);
     const input = z
       .object({
@@ -1531,13 +1529,13 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         beforeBlockId: z.string().nullable().optional(),
       })
       .parse(request.body);
-    if (input.parentId === blockId) throw errors.validation("Bloco não pode ser pai de si mesmo");
+    if (input.parentId === blockId) throw errors.validation("Block cannot be its own parent");
     if (input.parentId) {
       const parent = await db.query<BlockRow>(
         "SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false",
         [input.parentId, block.page_id],
       );
-      if (!parent.rows[0]) throw errors.notFound("Bloco pai não encontrado");
+      if (!parent.rows[0]) throw errors.notFound("Parent block not found");
     }
     let position: string;
     if (input.afterBlockId) {
@@ -1545,7 +1543,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         "SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false",
         [input.afterBlockId, block.page_id],
       );
-      if (!after.rows[0]) throw errors.notFound("Bloco de referência não encontrado");
+      if (!after.rows[0]) throw errors.notFound("Reference block not found");
       const next = await db.query<{ position: string }>(
         "SELECT position FROM blocks WHERE page_id = $1 AND archived = false AND parent_id IS NOT DISTINCT FROM $2 AND position > $3 ORDER BY position ASC LIMIT 1",
         [block.page_id, input.parentId ?? null, after.rows[0].position],
@@ -1556,7 +1554,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         "SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false",
         [input.beforeBlockId, block.page_id],
       );
-      if (!before.rows[0]) throw errors.notFound("Bloco de referência não encontrado");
+      if (!before.rows[0]) throw errors.notFound("Reference block not found");
       const prev = await db.query<{ position: string }>(
         "SELECT position FROM blocks WHERE page_id = $1 AND archived = false AND parent_id IS NOT DISTINCT FROM $2 AND position < $3 ORDER BY position DESC LIMIT 1",
         [block.page_id, input.parentId ?? null, before.rows[0].position],
@@ -1590,10 +1588,10 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     const auth = requireAuth(request);
     const result = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1", [blockId]);
     const block = result.rows[0];
-    if (!block) throw errors.notFound("Bloco não encontrado");
+    if (!block) throw errors.notFound("Block not found");
     const access = await requireEditUnlocked(db, request, block.page_id);
     const input = z.object({ type: z.string() }).parse(request.body);
-    if (block.synced_from_block_id) throw errors.forbidden("Instâncias sincronizadas não podem mudar de tipo");
+    if (block.synced_from_block_id) throw errors.forbidden("Synced instances cannot change type");
     const updated = await updateBlockRow(db, block, { type: input.type, content: {} }, auth.userId);
     await rebuildPageDerivedData(db, access.page);
     realtime.broadcastPage(block.page_id, {
@@ -1637,7 +1635,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       pageId,
       action: "edit_content",
     });
-    if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Página bloqueada");
+    if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Page is locked");
     const input = z
       .object({
         clientId: z.string().max(80).optional(),
@@ -1680,7 +1678,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         }
         try {
           if (op.kind === "insert") {
-            if (!op.type) throw errors.validation("insert exige type");
+            if (!op.type) throw errors.validation("insert requires type");
             const richText = op.richText !== undefined ? validateRichText(op.richText) : [];
             validateBlockPayload({ type: op.type, content: op.content ?? {}, richText });
             let position: string;
@@ -1689,7 +1687,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
                 "SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false",
                 [op.afterBlockId, pageId],
               );
-              if (!after.rows[0]) throw errors.notFound("Bloco de referência não encontrado");
+              if (!after.rows[0]) throw errors.notFound("Reference block not found");
               const next = await tx.query<{ position: string }>(
                 "SELECT position FROM blocks WHERE page_id = $1 AND archived = false AND position > $2 ORDER BY position ASC LIMIT 1",
                 [pageId, after.rows[0].position],
@@ -1726,13 +1724,13 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
             );
             op.blockId = blockId;
           } else if (op.kind === "update") {
-            if (!op.blockId) throw errors.validation("update exige blockId");
+            if (!op.blockId) throw errors.validation("update requires blockId");
             const row = await tx.query<BlockRow>(
               "SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false",
               [op.blockId, pageId],
             );
-            if (!row.rows[0]) throw errors.notFound("Bloco não encontrado");
-            if (row.rows[0].synced_from_block_id) throw errors.forbidden("Bloco sincronizado somente leitura");
+            if (!row.rows[0]) throw errors.notFound("Block not found");
+            if (row.rows[0].synced_from_block_id) throw errors.forbidden("Synced block is read-only");
             const patch: {
               content?: Record<string, unknown>;
               richText?: RichTextSpan[];
@@ -1754,13 +1752,13 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
               [op.blockId, JSON.stringify(nextContent), JSON.stringify(nextRichText)],
             );
           } else if (op.kind === "delete") {
-            if (!op.blockId) throw errors.validation("delete exige blockId");
+            if (!op.blockId) throw errors.validation("delete requires blockId");
             await tx.query(
               "UPDATE blocks SET archived = true, version = version + 1, updated_at = now() WHERE id = $1 AND page_id = $2",
               [op.blockId, pageId],
             );
           } else if (op.kind === "reorder") {
-            if (!op.orderedIds) throw errors.validation("reorder exige orderedIds");
+            if (!op.orderedIds) throw errors.validation("reorder requires orderedIds");
             const positions = rebalancePositions(op.orderedIds.length);
             for (let index = 0; index < op.orderedIds.length; index += 1) {
               await tx.query(
@@ -1779,7 +1777,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
           if (error instanceof Error && "code" in error && (error as { code?: string }).code === "23505") {
             results.push({ opId: op.opId, status: "duplicate" });
           } else {
-            const message = error instanceof Error ? error.message : "Operação rejeitada";
+            const message = error instanceof Error ? error.message : "Operation rejected";
             results.push({ opId: op.opId, status: "rejected", error: message });
           }
         }

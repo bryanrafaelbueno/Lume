@@ -27,7 +27,7 @@ export interface SdkRequestOptions {
   query?: Record<string, string | number | boolean | undefined>;
 }
 
-/** SDK TypeScript do Lume Workspace (FUN-124). */
+/** Lume Workspace TypeScript SDK (FUN-124). */
 export class LumeClient {
   private readonly baseUrl: string;
   private readonly token: string;
@@ -69,7 +69,7 @@ export class LumeClient {
         if (typeof problem.request_id === "string") requestId = problem.request_id;
         details = problem.errors;
       } catch {
-        // corpo não-JSON
+        // non-JSON body
       }
       throw new LumeApiError(response.status, code, detail, requestId, details);
     }
@@ -205,7 +205,7 @@ export class LumeClient {
         body: new Uint8Array(data),
       });
       if (!response.ok)
-        throw new LumeApiError(response.status, "upload_failed", `Falha no upload HTTP ${response.status}`);
+        throw new LumeApiError(response.status, "upload_failed", `Upload failed: HTTP ${response.status}`);
     },
   };
 }

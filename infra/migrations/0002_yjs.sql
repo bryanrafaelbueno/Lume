@@ -1,4 +1,4 @@
--- Lume Workspace - documentos CRDT Yjs para colaboração em tempo real
+-- Lume Workspace - Yjs CRDT documents for real-time collaboration
 CREATE TABLE IF NOT EXISTS yjs_documents (
   page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
   workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,

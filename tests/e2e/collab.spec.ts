@@ -1,10 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { apiPatch, apiPost, registerViaApi, uniqueEmail } from "./helpers";
 
-test.describe("VFY-TC-052/137/138/140/143/154 - Colaboração, presença, comentários e offline", () => {
-  test("dois usuários editam a mesma página, veem presença, comentam e sincronizam fila offline", async ({
-    browser,
-  }) => {
+test.describe("VFY-TC-052/137/138/140/143/154 - Collaboration, presence, comments and offline", () => {
+  test("two users edit the same page, see presence, comment and sync the offline queue", async ({ browser }) => {
     const contextOwner = await browser.newContext();
     const contextMember = await browser.newContext();
     const pageOwner = await contextOwner.newPage();
@@ -22,7 +20,7 @@ test.describe("VFY-TC-052/137/138/140/143/154 - Colaboração, presença, coment
     const page = await apiPost<{ page: { id: string } }>(
       pageOwner.request,
       `/api/workspaces/${workspace.workspace.id}/pages`,
-      { title: "Página Colaborativa", text: "Texto inicial" },
+      { title: "Collaborative Page", text: "Initial text" },
       owner.csrfToken,
     );
     const pageId = page.page.id;
@@ -47,57 +45,57 @@ test.describe("VFY-TC-052/137/138/140/143/154 - Colaboração, presença, coment
 
     await pageOwner.goto(`/app/page/${pageId}`);
     await pageMember.goto(`/app/page/${pageId}`);
-    await expect(pageMember.getByLabel("Título da página")).toHaveValue("Página Colaborativa");
-    await expect(pageOwner.locator(".block-editable").first()).toContainText("Texto inicial");
+    await expect(pageMember.getByLabel("Page title")).toHaveValue("Collaborative Page");
+    await expect(pageOwner.locator(".block-editable").first()).toContainText("Initial text");
 
-    // Presença via WebSocket
-    await expect(pageOwner.getByLabel("Pessoas editando agora")).toBeVisible();
-    await expect(pageMember.getByLabel("Pessoas editando agora")).toBeVisible();
+    // Presence via WebSocket
+    await expect(pageOwner.getByLabel("People editing now")).toBeVisible();
+    await expect(pageMember.getByLabel("People editing now")).toBeVisible();
 
-    // Edição em tempo real
+    // Real-time editing
     const ownerBlock = pageOwner.locator(".block-editable").first();
     await ownerBlock.click();
     await pageOwner.keyboard.press("End");
-    await pageOwner.keyboard.type(" + edição colaborativa");
+    await pageOwner.keyboard.type(" + collaborative edit");
     await pageOwner.locator(".page-title-input").click();
-    await expect(pageMember.locator(".block-editable").first()).toContainText("edição colaborativa", {
+    await expect(pageMember.locator(".block-editable").first()).toContainText("collaborative edit", {
       timeout: 10_000,
     });
 
-    // Comentários e reações
-    await pageOwner.getByRole("button", { name: /Comentários/ }).click();
-    const commentsOwner = pageOwner.getByRole("dialog", { name: "Comentários" });
-    await commentsOwner.getByLabel("Novo comentário").fill("Comentário da equipe E2E");
-    await commentsOwner.getByRole("button", { name: "Comentar" }).click();
-    await expect(commentsOwner.getByText("Comentário da equipe E2E")).toBeVisible();
-    await commentsOwner.getByRole("button", { name: "Reagir com 👍" }).first().click();
+    // Comments and reactions
+    await pageOwner.getByRole("button", { name: /Comments/ }).click();
+    const commentsOwner = pageOwner.getByRole("dialog", { name: "Comments" });
+    await commentsOwner.getByLabel("New comment").fill("E2E team comment");
+    await commentsOwner.getByRole("button", { name: "Comment" }).click();
+    await expect(commentsOwner.getByText("E2E team comment")).toBeVisible();
+    await commentsOwner.getByRole("button", { name: "React with 👍" }).first().click();
     await expect(commentsOwner.getByRole("button", { name: /👍 1/ })).toBeVisible();
-    await commentsOwner.getByRole("button", { name: "Fechar" }).click();
+    await commentsOwner.getByRole("button", { name: "Close" }).click();
 
-    await pageMember.getByRole("button", { name: /Comentários/ }).click();
-    const commentsMember = pageMember.getByRole("dialog", { name: "Comentários" });
-    await expect(commentsMember.getByText("Comentário da equipe E2E")).toBeVisible();
-    await commentsMember.getByRole("button", { name: "Fechar" }).click();
+    await pageMember.getByRole("button", { name: /Comments/ }).click();
+    const commentsMember = pageMember.getByRole("dialog", { name: "Comments" });
+    await expect(commentsMember.getByText("E2E team comment")).toBeVisible();
+    await commentsMember.getByRole("button", { name: "Close" }).click();
 
-    // Fila offline: editar sem rede, reconectar e sincronizar
+    // Offline queue: edit without network, reconnect and sync
     await contextOwner.setOffline(true);
     const offlineBlock = pageOwner.locator(".block-editable").first();
     await offlineBlock.click();
     await pageOwner.keyboard.press("End");
     await pageOwner.keyboard.type(" [offline]");
     await pageOwner.locator(".page-title-input").click();
-    await expect(pageOwner.getByText(/Você está offline|alteração\(ões\) pendente/)).toBeVisible();
+    await expect(pageOwner.getByText(/You are offline|pending change\(s\)/)).toBeVisible();
     await contextOwner.setOffline(false);
-    await pageOwner.getByRole("button", { name: /Sincronizar/ }).click();
-    await expect(pageOwner.getByText("Fila sincronizada com sucesso.")).toBeVisible({ timeout: 10_000 });
+    await pageOwner.getByRole("button", { name: /Sync queue/ }).click();
+    await expect(pageOwner.getByText("Queue synced successfully.")).toBeVisible({ timeout: 10_000 });
     await expect(pageMember.locator(".block-editable").first()).toContainText("[offline]", { timeout: 10_000 });
 
-    // Atualização de comentário resolvido aparece ao reabrir
-    await pageOwner.getByRole("button", { name: /Comentários/ }).click();
-    const commentsOwnerAgain = pageOwner.getByRole("dialog", { name: "Comentários" });
-    await commentsOwnerAgain.getByRole("button", { name: "Resolver" }).click();
-    await expect(commentsOwnerAgain.getByText("Nenhum comentário")).toBeVisible();
-    await commentsOwnerAgain.getByRole("button", { name: "Fechar" }).click();
+    // Resolved comment update appears when reopening
+    await pageOwner.getByRole("button", { name: /Comments/ }).click();
+    const commentsOwnerAgain = pageOwner.getByRole("dialog", { name: "Comments" });
+    await commentsOwnerAgain.getByRole("button", { name: "Resolve" }).click();
+    await expect(commentsOwnerAgain.getByText("No comments")).toBeVisible();
+    await commentsOwnerAgain.getByRole("button", { name: "Close" }).click();
 
     await contextOwner.close();
     await contextMember.close();

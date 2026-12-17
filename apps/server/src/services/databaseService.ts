@@ -112,7 +112,7 @@ export async function loadDatabase(db: DbClient, databaseId: string, workspaceId
       ])
     : await db.query<DatabaseRow>("SELECT * FROM databases WHERE id = $1", [databaseId]);
   const database = result.rows[0];
-  if (!database) throw errors.notFound("Database não encontrado");
+  if (!database) throw errors.notFound("Database not found");
   return database;
 }
 
@@ -157,7 +157,7 @@ export async function loadDataSource(
       ])
     : await db.query<DataSourceRow>("SELECT * FROM data_sources WHERE id = $1", [dataSourceId]);
   const dataSource = result.rows[0];
-  if (!dataSource) throw errors.notFound("Data source não encontrado");
+  if (!dataSource) throw errors.notFound("Data source not found");
   const database = await loadDatabase(db, dataSource.database_id);
   const props = await db.query<PropertyDefinitionRow>(
     "SELECT id, name, type, config, position FROM database_properties WHERE data_source_id = $1 ORDER BY position ASC, created_at ASC",
@@ -262,7 +262,7 @@ export function decodeDbCursor(cursor: string): number {
     if (!match) throw new Error("invalid");
     return Number(match[1]);
   } catch {
-    throw errors.validation("Cursor de paginação inválido");
+    throw errors.validation("Invalid pagination cursor");
   }
 }
 
@@ -333,7 +333,7 @@ export async function queryDataSource(
       }
       if (record.not) validateKeys(record.not);
       if (typeof record.property === "string" && !nameSet.has(record.property)) {
-        throw errors.validation(`Filtro referencia propriedade inexistente: ${record.property}`);
+        throw errors.validation(`Filter references a nonexistent property: ${record.property}`);
       }
     };
     validateKeys(filter);
@@ -356,10 +356,10 @@ export async function queryDataSource(
   const sortedData = applySorts(filtered, sorts, definitionProperties, source.rendered);
   const total = sortedData.length;
   const offset = input.cursor ? decodeDbCursor(input.cursor) : 0;
-  if (offset < 0) throw errors.validation("Cursor inválido");
-  if (offset >= 10_000) throw errors.validation("Limite de 10.000 resultados atingido; refine os filtros");
+  if (offset < 0) throw errors.validation("Invalid cursor");
+  if (offset >= 10_000) throw errors.validation("10,000 result limit reached; refine the filters");
   const limit = Math.min(Math.max(1, Math.trunc(input.limit ?? 50)), 100);
-  if (offset + limit > 10_000 && total > 10_000) throw errors.validation("Limite de 10.000 resultados atingido");
+  if (offset + limit > 10_000 && total > 10_000) throw errors.validation("10,000 result limit reached");
   const pageData = sortedData.slice(offset, offset + limit);
   const pageRecords = pageData.map((record) => recordById.get(record.id)!).filter(Boolean);
   const groups = groupRecords(pageData, groupBy ?? null, definitionProperties, source.rendered).map((group) => ({
@@ -424,10 +424,10 @@ export async function queryView(
     input.workspaceId,
   ]);
   const view = viewResult.rows[0];
-  if (!view) throw errors.notFound("View não encontrada");
+  if (!view) throw errors.notFound("View not found");
   const bundle = await loadDatabaseBundle(db, view.database_id, input.workspaceId);
   const dataSourceId = view.data_source_id ?? bundle.dataSources[0]?.id;
-  if (!dataSourceId) throw errors.notFound("View sem data source");
+  if (!dataSourceId) throw errors.notFound("View without data source");
   const result = await queryDataSource(db, {
     workspaceId: input.workspaceId,
     dataSourceId,
@@ -511,7 +511,7 @@ export async function syncRelationProperties(
       if (current.includes(input.sourceRecordId)) continue;
       const next = [...current, input.sourceRecordId];
       if (maxItems !== null && next.length > maxItems)
-        throw errors.validation(`Relação "${reverse.name}" excede o limite de ${maxItems} itens`);
+        throw errors.validation(`Relation "${reverse.name}" exceeds the limit of ${maxItems} items`);
       await db.query(
         "UPDATE records SET properties = jsonb_set(properties, $2, $3::jsonb, true), updated_at = now() WHERE id = $1",
         [targetId, `{${reverse.name}}`, JSON.stringify(next)],
@@ -546,7 +546,7 @@ export function validateRelationTargets(
     const config = property.config ?? {};
     const maxItems = typeof config.maxItems === "number" ? config.maxItems : null;
     if (maxItems !== null && ids.length > maxItems) {
-      throw errors.validation(`Relação "${property.name}" excede o limite de ${maxItems} itens`);
+      throw errors.validation(`Relation "${property.name}" exceeds the limit of ${maxItems} items`);
     }
   }
 }
@@ -559,21 +559,21 @@ export async function validateRecordInput(
 ): Promise<Record<string, unknown>> {
   const definition = properties as unknown as PropertyDefinition[];
   const result = validateRecordProperties(definition, input);
-  if (!result.ok) throw errors.validation("Propriedades inválidas", result.errors);
+  if (!result.ok) throw errors.validation("Invalid properties", result.errors);
   // Validate relation targets exist in workspace.
   for (const property of properties) {
     if (property.type !== "relation") continue;
     const ids = result.values[property.name];
     if (!Array.isArray(ids)) continue;
     const targetDataSourceId = String(property.config?.dataSourceId ?? "");
-    if (!targetDataSourceId) throw errors.validation(`Relação "${property.name}" sem data source de destino`);
+    if (!targetDataSourceId) throw errors.validation(`Relation "${property.name}" has no target data source`);
     for (const id of ids) {
       if (typeof id !== "string") continue;
       const exists = await db.query(
         "SELECT 1 FROM records WHERE id = $1 AND workspace_id = $2 AND data_source_id = $3 AND deleted_at IS NULL",
         [id, workspaceId, targetDataSourceId],
       );
-      if (!exists.rows[0]) throw errors.validation(`Registro relacionado inexistente em "${property.name}": ${id}`);
+      if (!exists.rows[0]) throw errors.validation(`Nonexistent related record in "${property.name}": ${id}`);
     }
   }
   for (const property of properties) {
@@ -587,7 +587,7 @@ export function validateViewOrThrow(
   properties: readonly PropertyDefinitionRow[],
 ): ViewConfig {
   const errorsList = validateViewConfig(config, properties as unknown as PropertyDefinition[]);
-  if (errorsList.length > 0) throw errors.validation("Configuração de view inválida", errorsList);
+  if (errorsList.length > 0) throw errors.validation("Invalid view configuration", errorsList);
   return { ...config, type: config.type! } as ViewConfig;
 }
 
@@ -622,7 +622,7 @@ export function isValidPropertyType(type: string): boolean {
 
 export function validateSingleValueOrThrow(property: PropertyDefinitionRow, value: unknown): void {
   const result = validatePropertyValue(property as unknown as PropertyDefinition, value);
-  if (!result.ok) throw errors.validation(`Valor inválido para "${property.name}": ${result.error}`);
+  if (!result.ok) throw errors.validation(`Invalid value for "${property.name}": ${result.error}`);
 }
 
 export function databaseSchema(bundle: DatabaseBundle, dataSourceId: string): DatabaseSchema {

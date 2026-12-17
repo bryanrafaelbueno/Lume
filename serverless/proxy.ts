@@ -1,8 +1,8 @@
 /**
- * Vercel Function: executa a API Fastify (mesmas rotas /api, /v1, /mcp, /scim)
- * usando PostgreSQL persistente do Neon (DATABASE_URL) e as variáveis de ambiente do projeto.
- * O vercel.json reescreve /api/*, /v1/*, /mcp e /scim/* para /api/proxy?path=...
- * WebSocket persistente (Yjs/realtime) requer host de processo persistente; HTTP API é completa aqui.
+ * Vercel Function: runs the Fastify API (same /api, /v1, /mcp, /scim routes)
+ * using the persistent Neon PostgreSQL database (DATABASE_URL) and the project environment variables.
+ * vercel.json rewrites /api/*, /v1/*, /mcp and /scim/* to /api/proxy?path=...
+ * Persistent WebSocket (Yjs/realtime) requires a long-running process host; the HTTP API is complete here.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { buildApp } from "../apps/server/src/app";

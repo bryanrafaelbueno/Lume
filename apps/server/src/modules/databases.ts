@@ -89,7 +89,7 @@ async function requireDatabasePageAccess(
   action: "view" | "edit_content" | "edit_structure" | "share",
 ) {
   const database = await loadDatabase(ctx.db, databaseId);
-  if (!database.page_id) throw errors.notFound("Database sem página associada");
+  if (!database.page_id) throw errors.notFound("Database has no associated page");
   const auth = requireAuth(request);
   return {
     database,
@@ -109,7 +109,7 @@ async function requireDataSourcePageAccess(
   action: "view" | "edit_content" | "edit_structure" | "share",
 ) {
   const bundle = await loadDataSource(ctx.db, dataSourceId);
-  if (!bundle.database.page_id) throw errors.notFound("Database sem página associada");
+  if (!bundle.database.page_id) throw errors.notFound("Database has no associated page");
   const auth = requireAuth(request);
   return {
     ...bundle,
@@ -132,8 +132,8 @@ async function requireRecordPageAccess(
     recordId,
   ]);
   const record = result.rows[0];
-  if (!record) throw errors.notFound("Registro não encontrado");
-  if (!record.page_id) throw errors.notFound("Registro sem página associada");
+  if (!record) throw errors.notFound("Record not found");
+  if (!record.page_id) throw errors.notFound("Record has no associated page");
   const auth = requireAuth(request);
   return {
     record,
@@ -164,7 +164,7 @@ export async function createDatabaseInternal(
   let teamspaceId = input.teamspaceId ?? null;
   if (input.parentPageId) {
     const parent = await getPageRow(db, input.parentPageId, input.workspaceId);
-    if (parent.in_trash || parent.deleted_at) throw errors.validation("Página pai inválida");
+    if (parent.in_trash || parent.deleted_at) throw errors.validation("Invalid parent page");
     parentType = "page";
     parentId = parent.id;
     teamspaceId = parent.teamspace_id;
@@ -200,7 +200,7 @@ export async function createDatabaseInternal(
     let titleCount = 0;
     let position = 0;
     for (const spec of propertySpecs) {
-      if (!isValidPropertyType(spec.type)) throw errors.validation(`Tipo de propriedade inválido: ${spec.type}`);
+      if (!isValidPropertyType(spec.type)) throw errors.validation(`Invalid property type: ${spec.type}`);
       if (spec.type === "title") titleCount += 1;
       await tx.query(
         "INSERT INTO database_properties (id, workspace_id, data_source_id, name, type, config, position) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)",
@@ -216,14 +216,14 @@ export async function createDatabaseInternal(
       );
       position += 1;
     }
-    if (titleCount !== 1) throw errors.validation("Database exige exatamente uma propriedade title");
+    if (titleCount !== 1) throw errors.validation("Database requires exactly one title property");
     const propsRows = await tx.query<PropertyRow>(
       "SELECT * FROM database_properties WHERE data_source_id = $1 ORDER BY position",
       [dataSourceId],
     );
     const tableConfig = defaultViewConfig("table", propsRows.rows as unknown as PropertyDefinition[]);
     await tx.query(
-      "INSERT INTO views (id, workspace_id, database_id, data_source_id, name, type, config, position, is_default, created_by) VALUES ($1, $2, $3, $4, 'Tabela', 'table', $5::jsonb, 'V', true, $6)",
+      "INSERT INTO views (id, workspace_id, database_id, data_source_id, name, type, config, position, is_default, created_by) VALUES ($1, $2, $3, $4, 'Table', 'table', $5::jsonb, 'V', true, $6)",
       [newId("viw"), input.workspaceId, databaseId, dataSourceId, JSON.stringify(tableConfig), input.createdBy],
     );
     const bundle = await loadDatabaseBundle(tx, databaseId, input.workspaceId);
@@ -255,7 +255,7 @@ export async function createRecordInternal(
       "SELECT * FROM records WHERE id = $1 AND data_source_id = $2 AND is_template = true AND deleted_at IS NULL",
       [input.templateId, input.dataSourceId],
     );
-    if (!template.rows[0]) throw errors.notFound("Template de database não encontrado");
+    if (!template.rows[0]) throw errors.notFound("Database template not found");
     propertiesInput = { ...template.rows[0].properties, ...propertiesInput };
   }
   if (input.parentRecordId) {
@@ -263,17 +263,17 @@ export async function createRecordInternal(
       "SELECT 1 FROM records WHERE id = $1 AND data_source_id = $2 AND deleted_at IS NULL",
       [input.parentRecordId, input.dataSourceId],
     );
-    if (!parentRecord.rows[0]) throw errors.validation("Registro pai inválido");
+    if (!parentRecord.rows[0]) throw errors.validation("Invalid parent record");
   }
   const validated = await validateRecordInput(db, input.workspaceId, properties, propertiesInput);
-  // Ensure title property exists (default "Sem título").
+  // Ensure title property exists (default "Untitled").
   const titleProperty = properties.find((property) => property.type === "title");
   if (titleProperty && (validated[titleProperty.name] === undefined || validated[titleProperty.name] === null))
-    validated[titleProperty.name] = "Sem título";
+    validated[titleProperty.name] = "Untitled";
   const title =
     titleProperty && typeof validated[titleProperty.name] === "string"
       ? (validated[titleProperty.name] as string)
-      : "Sem título";
+      : "Untitled";
 
   const result = await db.transaction(async (tx) => {
     const parentType = "page";
@@ -358,7 +358,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
     const map = await buildWorkspaceAccessMap(db, { workspaceId: wid, auth });
-    if (!map.membership) throw errors.notFound("Workspace não encontrado");
+    if (!map.membership) throw errors.notFound("Workspace not found");
     const rows = await db.query<{
       id: string;
       page_id: string | null;
@@ -430,12 +430,12 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
         pageId: input.parentPageId,
         action: "edit_content",
       });
-      if (parentAccess.page.is_locked && parentAccess.level !== "full") throw errors.forbidden("Página pai bloqueada");
+      if (parentAccess.page.is_locked && parentAccess.level !== "full") throw errors.forbidden("Parent page is locked");
     } else {
       const map = await buildWorkspaceAccessMap(db, { workspaceId: wid, auth });
-      if (!map.membership) throw errors.notFound("Workspace não encontrado");
+      if (!map.membership) throw errors.notFound("Workspace not found");
       if (map.role === "guest" || map.role === "restricted")
-        throw errors.forbidden("Seu papel não permite criar databases na raiz");
+        throw errors.forbidden("Your role does not allow creating databases at the root");
     }
     const bundle = await createDatabaseInternal(ctx, {
       workspaceId: wid,
@@ -455,7 +455,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
           type: view.type,
         };
         const validation = validateViewConfig(fullConfig, firstDs.properties as unknown as PropertyDefinition[]);
-        if (validation.length > 0) throw errors.validation("Configuração de view inválida", validation);
+        if (validation.length > 0) throw errors.validation("Invalid view configuration", validation);
         await db.query(
           "INSERT INTO views (id, workspace_id, database_id, data_source_id, name, type, config, position, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)",
           [
@@ -533,7 +533,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       .parse(request.body);
     if (input.name !== undefined && !canPerform(access.level, "edit_structure")) {
       // Renaming the database is a structural change.
-      throw errors.forbidden("Permissão insuficiente para renomear o database");
+      throw errors.forbidden("Insufficient permission to rename the database");
     }
     const updated = await db.query(
       "UPDATE databases SET name = COALESCE($2, name), description = COALESCE($3, description), updated_at = now() WHERE id = $1 RETURNING *",
@@ -605,7 +605,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       let titleCount = 0;
       let position = 0;
       for (const spec of input.properties) {
-        if (!isValidPropertyType(spec.type)) throw errors.validation(`Tipo inválido: ${spec.type}`);
+        if (!isValidPropertyType(spec.type)) throw errors.validation(`Invalid type: ${spec.type}`);
         if (spec.type === "title") titleCount += 1;
         await tx.query(
           "INSERT INTO database_properties (id, workspace_id, data_source_id, name, type, config, position) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)",
@@ -621,7 +621,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
         );
         position += 1;
       }
-      if (titleCount !== 1) throw errors.validation("Data source exige exatamente uma propriedade title");
+      if (titleCount !== 1) throw errors.validation("Data source requires exactly one title property");
     });
     const props = await db.query<PropertyRow>(
       "SELECT * FROM database_properties WHERE data_source_id = $1 ORDER BY position",
@@ -674,7 +674,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       "SELECT count(*)::text AS count FROM data_sources WHERE database_id = $1",
       [database.id],
     );
-    if (Number(count.rows[0]?.count ?? 0) <= 1) throw errors.validation("Database precisa de ao menos um data source");
+    if (Number(count.rows[0]?.count ?? 0) <= 1) throw errors.validation("Database needs at least one data source");
     await db.query("DELETE FROM data_sources WHERE id = $1", [dataSourceId]);
     await recordAudit(db, {
       workspaceId: database.workspace_id,
@@ -704,33 +704,33 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
         config: z.record(z.string(), z.unknown()).default({}),
       })
       .parse(request.body);
-    if (!isValidPropertyType(input.type)) throw errors.validation(`Tipo de propriedade inválido: ${input.type}`);
+    if (!isValidPropertyType(input.type)) throw errors.validation(`Invalid property type: ${input.type}`);
     if (input.type === "title" && properties.some((property) => property.type === "title"))
-      throw errors.validation("Já existe uma propriedade title");
+      throw errors.validation("A title property already exists");
     if (properties.some((property) => property.name.toLowerCase() === input.name.toLowerCase()))
-      throw errors.conflict("Já existe propriedade com este nome");
+      throw errors.conflict("A property with this name already exists");
     if (input.type === "formula") {
       if (typeof input.config.expression !== "string" || input.config.expression.trim() === "")
-        throw errors.validation("Fórmula exige expression");
+        throw errors.validation("Formula requires expression");
       const parsed = await import("@lume/core").then((core) => core.tryParseFormula(String(input.config.expression)));
-      if (!parsed.ok) throw errors.validation(`Expressão inválida: ${parsed.error.message}`);
+      if (!parsed.ok) throw errors.validation(`Invalid expression: ${parsed.error.message}`);
     }
     if (input.type === "rollup") {
       const relation = properties.find(
         (property) =>
           property.name === input.config.relationPropertyId || property.id === input.config.relationPropertyId,
       );
-      if (relation?.type !== "relation") throw errors.validation("Rollup exige relationPropertyId válido");
+      if (relation?.type !== "relation") throw errors.validation("Rollup requires a valid relationPropertyId");
       if (typeof input.config.targetPropertyId !== "string" || typeof input.config.function !== "string")
-        throw errors.validation("Rollup exige targetPropertyId e function");
+        throw errors.validation("Rollup requires targetPropertyId and function");
     }
     if (input.type === "relation") {
-      if (typeof input.config.dataSourceId !== "string") throw errors.validation("Relation exige dataSourceId");
+      if (typeof input.config.dataSourceId !== "string") throw errors.validation("Relation requires dataSourceId");
       const target = await db.query<DataSourceRow>("SELECT * FROM data_sources WHERE id = $1 AND workspace_id = $2", [
         input.config.dataSourceId,
         database.workspace_id,
       ]);
-      if (!target.rows[0]) throw errors.validation("Data source de destino da relação não encontrado");
+      if (!target.rows[0]) throw errors.validation("Relation target data source not found");
     }
     const propertyId = newId("prp");
     const maxOrder = await db.query<{ max: number | null }>(
@@ -837,7 +837,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
   app.patch("/api/database-properties/:propertyId", async (request) => {
     const { propertyId } = z.object({ propertyId: z.string() }).parse(request.params);
     const prop = await db.query<PropertyRow>("SELECT * FROM database_properties WHERE id = $1", [propertyId]);
-    if (!prop.rows[0]) throw errors.notFound("Propriedade não encontrada");
+    if (!prop.rows[0]) throw errors.notFound("Property not found");
     const { dataSource, database, properties, access } = await requireDataSourcePageAccess(
       ctx,
       request,
@@ -855,16 +855,16 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       const duplicate = properties.some(
         (property) => property.id !== propertyId && property.name.toLowerCase() === input.name!.toLowerCase(),
       );
-      if (duplicate) throw errors.conflict("Já existe propriedade com este nome");
+      if (duplicate) throw errors.conflict("A property with this name already exists");
     }
     const nextConfig = input.config ? { ...current.config, ...input.config } : current.config;
     if (current.type === "formula" && typeof nextConfig.expression === "string") {
       const core = await import("@lume/core");
       const parsed = core.tryParseFormula(nextConfig.expression);
-      if (!parsed.ok) throw errors.validation(`Expressão inválida: ${parsed.error.message}`);
+      if (!parsed.ok) throw errors.validation(`Invalid expression: ${parsed.error.message}`);
     }
     if (current.type === "relation" && typeof nextConfig.maxItems === "number" && nextConfig.maxItems < 0)
-      throw errors.validation("maxItems inválido");
+      throw errors.validation("Invalid maxItems");
     await db.transaction(async (tx) => {
       const nextName = input.name ?? current.name;
       await tx.query("UPDATE database_properties SET name = $2, config = $3::jsonb, updated_at = now() WHERE id = $1", [
@@ -916,21 +916,21 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
   app.delete("/api/database-properties/:propertyId", async (request) => {
     const { propertyId } = z.object({ propertyId: z.string() }).parse(request.params);
     const prop = await db.query<PropertyRow>("SELECT * FROM database_properties WHERE id = $1", [propertyId]);
-    if (!prop.rows[0]) throw errors.notFound("Propriedade não encontrada");
+    if (!prop.rows[0]) throw errors.notFound("Property not found");
     const { database, properties, access } = await requireDataSourcePageAccess(
       ctx,
       request,
       prop.rows[0].data_source_id,
       "edit_structure",
     );
-    if (prop.rows[0].type === "title") throw errors.validation("A propriedade title não pode ser removida");
+    if (prop.rows[0].type === "title") throw errors.validation("The title property cannot be removed");
     const dependents = properties.filter(
       (property) =>
         property.type === "formula" && String(property.config.expression ?? "").includes(`"${prop.rows[0]!.name}"`),
     );
     if (dependents.length > 0) {
       throw errors.validation(
-        "Propriedade referenciada por fórmula; atualize as fórmulas antes de removê-la",
+        "Property referenced by a formula; update the formulas before removing it",
         dependents.map((property) => property.name),
       );
     }
@@ -984,7 +984,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       try {
         filter = JSON.parse(query.filter) as FilterNode;
       } catch {
-        throw errors.validation("Filtro JSON inválido");
+        throw errors.validation("Invalid filter JSON");
       }
     }
     let sorts: SortSpec[] | undefined;
@@ -992,7 +992,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       try {
         sorts = JSON.parse(query.sorts) as SortSpec[];
       } catch {
-        throw errors.validation("Sorts JSON inválidos");
+        throw errors.validation("Invalid sorts JSON");
       }
     }
     const result = await queryDataSource(db, {
@@ -1009,7 +1009,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
   app.post("/api/data-sources/:dataSourceId/records", async (request, reply) => {
     const { dataSourceId } = z.object({ dataSourceId: z.string() }).parse(request.params);
     const { database, access } = await requireDataSourcePageAccess(ctx, request, dataSourceId, "edit_content");
-    if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Database bloqueado");
+    if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Database is locked");
     const input = z
       .object({
         properties: z.record(z.string(), z.unknown()).default({}),
@@ -1061,7 +1061,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
   app.patch("/api/records/:recordId", async (request) => {
     const { recordId } = z.object({ recordId: z.string() }).parse(request.params);
     const { record, access } = await requireRecordPageAccess(ctx, request, recordId, "edit_content");
-    if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Registro bloqueado");
+    if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Record is locked");
     const ifMatch = request.headers["if-match"];
     if (ifMatch && typeof ifMatch === "string") {
       const expected = ifMatch.replace(/^W\//, "").replace(/^"|"$/g, "");
@@ -1070,7 +1070,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
         !Number.isNaN(Date.parse(expected)) &&
         new Date(expected).getTime() !== new Date(record.updated_at).getTime()
       ) {
-        throw errors.preconditionFailed("Registro modificado por outro usuário (ETag divergente)");
+        throw errors.preconditionFailed("Record modified by another user (divergent ETag)");
       }
     }
     const input = z
@@ -1091,19 +1091,19 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
           property.type,
         )
       ) {
-        throw errors.validation(`Propriedade "${property.name}" é somente leitura`);
+        throw errors.validation(`Property "${property.name}" is read-only`);
       }
     }
     const nextProperties = { ...record.properties, ...validated };
     let parentRecordId = record.parent_record_id;
     if (input.parentRecordId !== undefined) {
-      if (input.parentRecordId === recordId) throw errors.validation("Registro não pode ser pai de si mesmo");
+      if (input.parentRecordId === recordId) throw errors.validation("Record cannot be its own parent");
       if (input.parentRecordId) {
         const parent = await db.query(
           "SELECT 1 FROM records WHERE id = $1 AND data_source_id = $2 AND deleted_at IS NULL",
           [input.parentRecordId, record.data_source_id],
         );
-        if (!parent.rows[0]) throw errors.validation("Registro pai inválido");
+        if (!parent.rows[0]) throw errors.validation("Invalid parent record");
       }
       parentRecordId = input.parentRecordId;
     }
@@ -1181,7 +1181,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       "SELECT 1 FROM legal_holds WHERE workspace_id = $1 AND status = 'active' AND (resource_id IS NULL OR resource_id = $2 OR resource_type = 'workspace')",
       [record.workspace_id, record.page_id],
     );
-    if (hold.rows[0]) throw errors.forbidden("Registro sob legal hold não pode ser excluído");
+    if (hold.rows[0]) throw errors.forbidden("Record under legal hold cannot be deleted");
     await db.transaction(async (tx) => {
       await tx.query("UPDATE records SET deleted_at = now(), archived_at = now(), updated_at = now() WHERE id = $1", [
         recordId,
@@ -1210,7 +1210,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     );
     const props = { ...record.properties };
     if (titleProp.rows[0] && typeof props[titleProp.rows[0].name] === "string")
-      props[titleProp.rows[0].name] = `${props[titleProp.rows[0].name]} (cópia)`;
+      props[titleProp.rows[0].name] = `${props[titleProp.rows[0].name]} (copy)`;
     const created = await createRecordInternal(ctx, {
       workspaceId: record.workspace_id,
       dataSourceId: record.data_source_id,
@@ -1231,7 +1231,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       title: string;
       properties: Record<string, unknown>;
     }>(
-      `SELECT r.id, COALESCE(p.title, 'Sem título') AS title, r.properties FROM record_dependencies rd
+      `SELECT r.id, COALESCE(p.title, 'Untitled') AS title, r.properties FROM record_dependencies rd
        JOIN records r ON r.id = rd.depends_on_record_id LEFT JOIN pages p ON p.id = r.page_id
        WHERE rd.record_id = $1 AND r.deleted_at IS NULL`,
       [recordId],
@@ -1241,7 +1241,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       title: string;
       properties: Record<string, unknown>;
     }>(
-      `SELECT r.id, COALESCE(p.title, 'Sem título') AS title, r.properties FROM record_dependencies rd
+      `SELECT r.id, COALESCE(p.title, 'Untitled') AS title, r.properties FROM record_dependencies rd
        JOIN records r ON r.id = rd.record_id LEFT JOIN pages p ON p.id = r.page_id
        WHERE rd.depends_on_record_id = $1 AND r.deleted_at IS NULL`,
       [recordId],
@@ -1262,8 +1262,8 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       "SELECT * FROM records WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL",
       [input.dependsOnRecordId, record.workspace_id],
     );
-    if (!target.rows[0]) throw errors.validation("Registro dependente não encontrado");
-    if (input.dependsOnRecordId === recordId) throw errors.validation("Registro não pode depender de si mesmo");
+    if (!target.rows[0]) throw errors.validation("Dependent record not found");
+    if (input.dependsOnRecordId === recordId) throw errors.validation("Record cannot depend on itself");
     await db.query(
       "INSERT INTO record_dependencies (record_id, depends_on_record_id, relation_type) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
       [recordId, input.dependsOnRecordId, input.relationType],
@@ -1282,7 +1282,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
         recordId,
         input.dependsOnRecordId,
       ]);
-      throw errors.validation("Dependência criaria um ciclo");
+      throw errors.validation("Dependency would create a cycle");
     }
     void access;
     reply.code(201);
@@ -1352,7 +1352,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
           content: block.content ?? {},
           richText: (block.richText ?? []) as never,
         });
-        if (validation.length > 0) throw errors.validation("Template com bloco inválido", validation);
+        if (validation.length > 0) throw errors.validation("Template with invalid block", validation);
         await db.query(
           "INSERT INTO blocks (id, workspace_id, page_id, type, content, rich_text, position) VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7)",
           [
@@ -1374,7 +1374,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
   app.delete("/api/records/:recordId/template", async (request) => {
     const { recordId } = z.object({ recordId: z.string() }).parse(request.params);
     const result = await db.query<RecordRow>("SELECT * FROM records WHERE id = $1 AND is_template = true", [recordId]);
-    if (!result.rows[0]) throw errors.notFound("Template não encontrado");
+    if (!result.rows[0]) throw errors.notFound("Template not found");
     const { database, access } = await requireDataSourcePageAccess(
       ctx,
       request,
@@ -1419,7 +1419,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       .parse(request.body);
     const prop = properties.find((item) => item.id === input.propertyId || item.name === input.propertyId);
     if (!prop || !["people", "created_by"].includes(prop.type))
-      throw errors.validation("Regra exige propriedade people ou created_by");
+      throw errors.validation("Rule requires a people or created_by property");
     const id = newId("par");
     await db.query(
       "INSERT INTO page_access_rules (id, workspace_id, data_source_id, property_id, level, created_by) VALUES ($1, $2, $3, $4, $5, $6)",
@@ -1436,7 +1436,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       "DELETE FROM page_access_rules WHERE id = $1 AND data_source_id = $2 AND workspace_id = $3",
       [ruleId, dataSourceId, database.workspace_id],
     );
-    if (result.rowCount === 0) throw errors.notFound("Regra não encontrada");
+    if (result.rowCount === 0) throw errors.notFound("Rule not found");
     return { ok: true };
   });
 
@@ -1476,7 +1476,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     const ds = input.dataSourceId
       ? bundle.dataSources.find((item) => item.id === input.dataSourceId)
       : bundle.dataSources[0];
-    if (!ds) throw errors.validation("Data source inválido");
+    if (!ds) throw errors.validation("Invalid data source");
     const base = defaultViewConfig(input.type, ds.properties as unknown as PropertyDefinition[]);
     const config = validateViewOrThrow({ ...base, ...(input.config ?? {}), type: input.type }, ds.properties);
     const id = newId("viw");
@@ -1519,7 +1519,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
   app.patch("/api/views/:viewId", async (request) => {
     const { viewId } = z.object({ viewId: z.string() }).parse(request.params);
     const viewRow = await db.query<ViewRow>("SELECT * FROM views WHERE id = $1", [viewId]);
-    if (!viewRow.rows[0]) throw errors.notFound("View não encontrada");
+    if (!viewRow.rows[0]) throw errors.notFound("View not found");
     const view = viewRow.rows[0];
     const { database, access } = await requireDatabasePageAccess(ctx, request, view.database_id, "edit_content");
     const input = z
@@ -1530,7 +1530,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       .parse(request.body);
     const bundle = await loadDatabaseBundle(db, view.database_id, database.workspace_id);
     const ds = bundle.dataSources.find((item) => item.id === view.data_source_id) ?? bundle.dataSources[0];
-    if (!ds) throw errors.validation("Data source inválido");
+    if (!ds) throw errors.validation("Invalid data source");
     let nextConfig: ViewConfig = view.config;
     if (input.config) {
       const merged = {
@@ -1554,7 +1554,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
         "form",
       ].some((key) => key in input.config!);
       if (touchesStructure && !canPerform(access.level, "edit_structure"))
-        throw errors.forbidden("Permissão insuficiente para alterar estrutura da view");
+        throw errors.forbidden("Insufficient permission to change the view structure");
       nextConfig = validateViewOrThrow(merged as Partial<ViewConfig>, ds.properties);
     }
     await db.query("UPDATE views SET name = COALESCE($2, name), config = $3::jsonb, updated_at = now() WHERE id = $1", [
@@ -1575,7 +1575,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
   app.post("/api/views/:viewId/duplicate", async (request, reply) => {
     const { viewId } = z.object({ viewId: z.string() }).parse(request.params);
     const viewRow = await db.query<ViewRow>("SELECT * FROM views WHERE id = $1", [viewId]);
-    if (!viewRow.rows[0]) throw errors.notFound("View não encontrada");
+    if (!viewRow.rows[0]) throw errors.notFound("View not found");
     const view = viewRow.rows[0];
     const { database, access } = await requireDatabasePageAccess(ctx, request, view.database_id, "edit_content");
     const id = newId("viw");
@@ -1590,7 +1590,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
         database.workspace_id,
         view.database_id,
         view.data_source_id,
-        `${view.name} (cópia)`,
+        `${view.name} (copy)`,
         view.type,
         JSON.stringify(view.config),
         generateFractionalIndex(last.rows[0]?.position ?? null, null),
@@ -1598,20 +1598,20 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       ],
     );
     reply.code(201);
-    return { view: { ...viewJson(view), id, name: `${view.name} (cópia)` } };
+    return { view: { ...viewJson(view), id, name: `${view.name} (copy)` } };
   });
 
   app.delete("/api/views/:viewId", async (request) => {
     const { viewId } = z.object({ viewId: z.string() }).parse(request.params);
     const viewRow = await db.query<ViewRow>("SELECT * FROM views WHERE id = $1", [viewId]);
-    if (!viewRow.rows[0]) throw errors.notFound("View não encontrada");
+    if (!viewRow.rows[0]) throw errors.notFound("View not found");
     const view = viewRow.rows[0];
     const { database } = await requireDatabasePageAccess(ctx, request, view.database_id, "edit_structure");
     const count = await db.query<{ count: string }>(
       "SELECT count(*)::text AS count FROM views WHERE database_id = $1",
       [view.database_id],
     );
-    if (Number(count.rows[0]?.count ?? 0) <= 1) throw errors.validation("Database precisa de ao menos uma view");
+    if (Number(count.rows[0]?.count ?? 0) <= 1) throw errors.validation("Database needs at least one view");
     await db.query("DELETE FROM views WHERE id = $1", [viewId]);
     await publishEvent(db, {
       workspaceId: database.workspace_id,
@@ -1626,10 +1626,10 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
   app.get("/api/views/:viewId/query", async (request) => {
     const { viewId } = z.object({ viewId: z.string() }).parse(request.params);
     const viewRow = await db.query<ViewRow>("SELECT * FROM views WHERE id = $1", [viewId]);
-    if (!viewRow.rows[0]) throw errors.notFound("View não encontrada");
+    if (!viewRow.rows[0]) throw errors.notFound("View not found");
     const view = viewRow.rows[0];
     const database = await loadDatabase(db, view.database_id);
-    if (!database.page_id) throw errors.notFound("Database sem página");
+    if (!database.page_id) throw errors.notFound("Database has no page");
     const auth = requireAuth(request);
     const access = await requirePageView(db, {
       workspaceId: database.workspace_id,
@@ -1643,7 +1643,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       })
       .parse(request.query);
     const dataSourceId = view.data_source_id ?? (await loadDatabaseBundle(db, database.id)).dataSources[0]?.id;
-    if (!dataSourceId) throw errors.notFound("View sem data source");
+    if (!dataSourceId) throw errors.notFound("View has no data source");
     if (view.type === "dashboard") {
       const widgets = Array.isArray(view.config.widgets) ? view.config.widgets : [];
       const results = [];
@@ -1689,15 +1689,15 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     const { viewId } = z.object({ viewId: z.string() }).parse(request.params);
     const viewRow = await db.query<ViewRow>("SELECT * FROM views WHERE id = $1 AND type = 'form'", [viewId]);
     const view = viewRow.rows[0];
-    if (!view) throw errors.notFound("Formulário não encontrado");
+    if (!view) throw errors.notFound("Form not found");
     const config = view.config ?? ({} as ViewConfig);
-    if (config.form?.public === false) throw errors.forbidden("Formulário não está público");
+    if (config.form?.public === false) throw errors.forbidden("Form is not public");
     const database = await loadDatabase(db, view.database_id);
     const workspace = await db.query<{ settings: Record<string, unknown> }>(
       "SELECT settings FROM workspaces WHERE id = $1",
       [database.workspace_id],
     );
-    if (workspace.rows[0]?.settings.disablePublicLinks === true) throw errors.notFound("Formulário não encontrado");
+    if (workspace.rows[0]?.settings.disablePublicLinks === true) throw errors.notFound("Form not found");
     const ds = await loadDataSource(db, view.data_source_id ?? "");
     const fields = config.form?.fields ?? ds.properties.map((property) => property.name);
     return {
@@ -1705,8 +1705,8 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
         id: view.id,
         title: view.name,
         description: (config.form as { description?: string } | undefined)?.description ?? "",
-        submitLabel: config.form?.submitLabel ?? "Enviar",
-        successMessage: config.form?.successMessage ?? "Resposta registrada.",
+        submitLabel: config.form?.submitLabel ?? "Submit",
+        successMessage: config.form?.successMessage ?? "Response recorded.",
         fields: ds.properties
           .filter(
             (property) =>
@@ -1735,20 +1735,20 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     const { viewId } = z.object({ viewId: z.string() }).parse(request.params);
     const viewRow = await db.query<ViewRow>("SELECT * FROM views WHERE id = $1 AND type = 'form'", [viewId]);
     const view = viewRow.rows[0];
-    if (!view) throw errors.notFound("Formulário não encontrado");
+    if (!view) throw errors.notFound("Form not found");
     const config = view.config ?? ({} as ViewConfig);
-    if (config.form?.public === false) throw errors.forbidden("Formulário não está público");
+    if (config.form?.public === false) throw errors.forbidden("Form is not public");
     const database = await loadDatabase(db, view.database_id);
     const workspace = await db.query<{ settings: Record<string, unknown>; created_by: string }>(
       "SELECT settings, created_by FROM workspaces WHERE id = $1",
       [database.workspace_id],
     );
-    if (workspace.rows[0]?.settings.disablePublicLinks === true) throw errors.notFound("Formulário não encontrado");
+    if (workspace.rows[0]?.settings.disablePublicLinks === true) throw errors.notFound("Form not found");
     const input = z
       .object({ data: z.record(z.string(), z.unknown()), email: z.string().email().optional() })
       .parse(request.body);
     const dataSourceId = view.data_source_id ?? (await loadDatabaseBundle(db, database.id)).dataSources[0]?.id;
-    if (!dataSourceId) throw errors.notFound("Formulário sem data source");
+    if (!dataSourceId) throw errors.notFound("Form has no data source");
     const { properties } = await loadDataSource(db, dataSourceId);
     const allowedFields = config.form?.fields ?? properties.map((property) => property.name);
     const filtered: Record<string, unknown> = {};
@@ -1778,7 +1778,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     reply.code(201);
     return {
       ok: true,
-      message: config.form?.successMessage ?? "Resposta registrada.",
+      message: config.form?.successMessage ?? "Response recorded.",
       recordId: created.record.id,
     };
   });

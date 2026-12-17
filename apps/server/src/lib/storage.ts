@@ -13,7 +13,7 @@ export interface StoragePort {
 }
 
 function safeKey(key: string): string {
-  if (!/^[a-zA-Z0-9._-]+$/.test(key)) throw errors.validation("Chave de armazenamento inválida");
+  if (!/^[a-zA-Z0-9._-]+$/.test(key)) throw errors.validation("Invalid storage key");
   return key;
 }
 
@@ -27,8 +27,7 @@ export class LocalDiskStorage implements StoragePort {
     const clean = safeKey(key);
     const root = path.resolve(this.root);
     const target = path.resolve(root, clean);
-    if (!target.startsWith(`${root}${path.sep}`) && target !== root)
-      throw errors.validation("Caminho de arquivo inválido");
+    if (!target.startsWith(`${root}${path.sep}`) && target !== root) throw errors.validation("Invalid file path");
     return target;
   }
 
@@ -41,7 +40,7 @@ export class LocalDiskStorage implements StoragePort {
     try {
       return await fs.promises.readFile(this.resolve(key));
     } catch {
-      throw errors.notFound("Arquivo não encontrado");
+      throw errors.notFound("File not found");
     }
   }
 
@@ -115,12 +114,12 @@ export class S3CompatibleStorage implements StoragePort {
 
   async put(key: string, data: Buffer, contentType: string): Promise<void> {
     const response = await this.request("PUT", key, data, contentType);
-    if (!response.ok) throw errors.validation(`Falha ao gravar em object storage (${response.status})`);
+    if (!response.ok) throw errors.validation(`Failed to write to object storage (${response.status})`);
   }
 
   async get(key: string): Promise<Buffer> {
     const response = await this.request("GET", key);
-    if (!response.ok) throw errors.notFound("Arquivo não encontrado");
+    if (!response.ok) throw errors.notFound("File not found");
     return Buffer.from(await response.arrayBuffer());
   }
 
@@ -174,10 +173,10 @@ const MALICIOUS_PATTERNS = [
 /** Deterministic scan hook for the local test double; production can replace with ClamAV/queue. */
 export function scanFileContent(data: Buffer, name: string): { clean: boolean; reason?: string } {
   if (/\.(exe|bat|cmd|com|scr|msi|ps1|sh)$/i.test(name))
-    return { clean: false, reason: "Extensão executável bloqueada" };
+    return { clean: false, reason: "Executable extension blocked" };
   const text = data.subarray(0, 64 * 1024).toString("utf8");
   for (const pattern of MALICIOUS_PATTERNS) {
-    if (pattern.test(text)) return { clean: false, reason: "Conteúdo potencialmente malicioso detectado" };
+    if (pattern.test(text)) return { clean: false, reason: "Potentially malicious content detected" };
   }
   return { clean: true };
 }

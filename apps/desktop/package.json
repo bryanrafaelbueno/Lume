@@ -1,8 +1,8 @@
 {
   "name": "@lume/desktop",
   "version": "1.0.0",
+  "description": "Optional Electron wrapper for Lume Workspace (not part of the web product)",
   "private": true,
-  "description": "Wrapper desktop Electron do Lume Workspace (open source)",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",

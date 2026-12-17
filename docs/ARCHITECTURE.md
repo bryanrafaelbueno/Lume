@@ -1,60 +1,66 @@
-# Arquitetura as built - Lume Workspace
+# Architecture as built - Lume Workspace
 
-## Visão geral
+## Overview
 
-Monólito modular em TypeScript estrito, com domínio puro isolado e adaptadores de infraestrutura.
+Modular monolith in strict TypeScript, with an isolated pure domain and infrastructure adapters. Lume is a **web-only** product (browser/PWA); desktop, mobile and Clipper targets are out of product scope.
 
 ```
-apps/web (React/Vite/PWA) ──HTTP/WS──► apps/server (Fastify)
-apps/desktop (Electron) ──────────────►  ├─ modules/ (auth, workspaces, pages, collab, databases, search,
-apps/mobile (PWA/Capacitor)              │            files, automations, productivity, ai, admin, developer,
-apps/clipper (MV3) ───────────────────►  │            publicApi /v1, integrations)
-packages/sdk + packages/cli ──────────►  ├─ services/ (pageService, databaseService, aiService, automationRunner, jobs, pdf)
-                                         ├─ lib/ (auth, access, events, errors, storage, idempotency, secrets, realtime, saml)
-                                         └─ db/ (PgClient: PostgreSQL real via pg ou PGlite WASM)
-packages/core (domínio puro sem IO): permissions, blocks, formula engine, databases/filtros/rollups/views, search, import/export, automations, plans (open source)
-PostgreSQL 16+ (RLS por workspace) · storage local/S3 SigV4 · jobs/outbox em tabelas · WebSocket hub em memória
+apps/web (React/Vite/PWA) --HTTP/WS--> apps/server (Fastify)
+packages/sdk + packages/cli ---------->  |-- modules/ (auth, workspaces, pages, collab, databases, search,
+                                         |             files, automations, productivity, ai, admin, developer,
+                                         |             publicApi /v1, integrations, mail)
+                                         |-- services/ (pageService, databaseService, aiService, automationRunner, jobs, pdf, mail)
+                                         |-- lib/ (auth, access, events, errors, storage, idempotency, secrets, realtime, saml)
+                                         +-- db/ (PgClient: real PostgreSQL via pg or PGlite WASM)
+packages/core (pure domain without IO): permissions, blocks, formula engine, databases/filters/rollups/views, search, import/export, automations, plans (open source)
+PostgreSQL 16+ (RLS per workspace) · local/S3 SigV4 storage · jobs/outbox in tables · in-memory WebSocket hub
 ```
 
-## Mapeamento para serviços do blueprint (`ARC-SVC-*`)
+Out of product scope (web-only product): `apps/desktop` (Electron), `apps/mobile` (Capacitor) and `apps/clipper` (MV3). These folders, if present in the repository, are legacy and are not part of the product or release verification.
 
-| Serviço blueprint             | Implementação as built                                                                                                |
+## Mapping to blueprint services (`ARC-SVC-*`)
+
+| Blueprint service             | Implementation as built                                                                                               |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Identity & Auth / Session     | `modules/auth.ts`, `lib/auth.ts` (scrypt, sessões, CSRF, TOTP, reset, rate limit), `lib/saml.ts`                      |
+| Identity & Auth / Session     | `modules/auth.ts`, `lib/auth.ts` (scrypt, sessions, CSRF, TOTP, reset, rate limit), `lib/saml.ts`                     |
 | Workspace & Membership        | `modules/workspaces.ts`, `lib/access.ts`                                                                              |
-| Permissions / PDP             | `packages/core/src/permissions.ts`, `lib/access.ts`, tabela `acl`, RLS                                                |
-| Page & Block Content          | `modules/pages.ts`, `services/pageService.ts`, tabelas `pages/blocks/page_versions/page_links/collab_ops`             |
+| Permissions / PDP             | `packages/core/src/permissions.ts`, `lib/access.ts`, `acl` table, RLS                                                 |
+| Page & Block Content          | `modules/pages.ts`, `services/pageService.ts`, tables `pages/blocks/page_versions/page_links/collab_ops`              |
 | Database & Formula            | `modules/databases.ts`, `services/databaseService.ts`, `packages/core/src/database.ts`, `formula/*`                   |
-| Collaboration & Realtime      | `modules/collab.ts`, `lib/realtime.ts` (WS), `/blocks/batch` idempotente, `collab_ops`                                |
-| Search                        | `modules/search.ts`, `packages/core/src/search.ts`, tabela `search_index` + job de reindexação                        |
-| Files & Media                 | `modules/files.ts`, `lib/storage.ts` (LocalDisk/S3 SigV4), URLs HMAC, quarentena determinística                       |
+| Collaboration & Realtime      | `modules/collab.ts`, `lib/realtime.ts` (WS), idempotent `/blocks/batch`, `collab_ops`, `yjs_documents`                |
+| Search                        | `modules/search.ts`, `packages/core/src/search.ts`, `search_index` table + reindexing job                             |
+| Files & Media                 | `modules/files.ts`, `lib/storage.ts` (LocalDisk/S3 SigV4), HMAC URLs, deterministic quarantine                        |
 | Notifications / Activity      | `lib/events.ts`, `notifications`, `audit_logs`, `outbox_events`                                                       |
 | Automation / Workers          | `modules/automations.ts`, `services/automationRunner.ts`, `developer.ts` (vm sandbox), `services/jobs.ts`             |
-| AI Gateway / Agents / MCP     | `modules/ai.ts`, `services/aiService.ts`, `developer.ts` (`/mcp`), conectores sandbox                                 |
+| AI Gateway / Agents / MCP     | `modules/ai.ts`, `services/aiService.ts`, `developer.ts` (`/mcp`), sandbox connectors                                 |
+| Lume Mail                     | `modules/mail.ts`, migration `0003_standalone_mail.sql`, UI `/app/mail` (ADR-0008)                                    |
 | Developer Platform / API      | `modules/publicApi.ts` (`/v1`, OAuth 2.1), `modules/developer.ts`, `api/openapi.yaml`, `packages/sdk`, `packages/cli` |
-| Enterprise Admin / Compliance | `modules/admin.ts` (audit hash chain, analytics, SSO/SAML, SCIM 2.0, domínios, legal hold, retenção, sessões)         |
-| Integrations                  | `modules/integrations.ts` (catálogo, conexões, ações sandbox/live Slack-GitHub, inbound)                              |
-| Web Client / Lume DS          | `apps/web` (React 19, Vite, tokens Lume em `styles.css`, PWA)                                                         |
-| Desktop / Mobile / Clipper    | `apps/desktop` (Electron), `apps/mobile` (PWA+Capacitor), `apps/clipper` (MV3)                                        |
+| Enterprise Admin / Compliance | `modules/admin.ts` (audit hash chain, analytics, SSO/SAML, SCIM 2.0, domains, legal hold, retention, sessions)        |
+| Integrations                  | `modules/integrations.ts` (catalog, connections, sandbox/live Slack-GitHub actions, inbound)                          |
+| Web Client / Lume DS          | `apps/web` (React 19, Vite, Lume tokens in `styles.css`, PWA)                                                         |
+| Desktop / Mobile / Clipper    | Out of product scope - web-only product; legacy folders `apps/desktop`, `apps/mobile`, `apps/clipper` are not targets |
 
-## Decisões principais (ADRs)
+## Main decisions (ADRs)
 
-- `docs/adr/0001-open-source-edition.md`: edição única gratuita sob licença MIT.
-- `docs/adr/0002-database-pglite-postgres.md`: porta `DbClient` com PostgreSQL real (`pg`) e PGlite (Postgres 17 WASM) para dev/testes sem Docker; DDL e RLS compartilhados.
-- `docs/adr/0003-collaboration-lww-oplog.md`: serialização por linha de página + log idempotente de operações (`collab_ops`) + broadcast WS; LWW por bloco, reconciliação por estado canônico.
-- `docs/adr/0004-formula-engine.md`: parser recursivo descendente e avaliador próprios; extensões propostas sempre disponíveis na edição open source; sem `random()`.
-- `docs/adr/0005-jobs-outbox.md`: jobs, outbox, webhook deliveries e lembretes em tabelas Postgres processados por tick in-process; interface pronta para worker dedicado/Redpanda.
+- `docs/adr/0001-open-source-edition.md`: single free edition under the MIT license.
+- `docs/adr/0002-database-pglite-postgres.md`: `DbClient` port with real PostgreSQL (`pg`) and PGlite (Postgres 17 WASM) for dev/tests without Docker; shared DDL and RLS.
+- `docs/adr/0003-collaboration-lww-oplog.md`: per-page row serialization + idempotent operation log (`collab_ops`) + WS broadcast; per-block LWW, reconciliation via canonical state.
+- `docs/adr/0004-formula-engine.md`: own recursive descent parser and evaluator; proposed extensions always available in the open source edition; no `random()`.
+- `docs/adr/0005-jobs-outbox.md`: jobs, outbox, webhook deliveries and reminders in Postgres tables processed by an in-process tick; interface ready for a dedicated worker/Redpanda.
+- `docs/adr/0006-yjs-crdt.md`: Yjs CRDT collaboration for blocks/editor with WS sync and PostgreSQL persistence.
+- `docs/adr/0007-release-scope-v1.md`: release verification scope and accepted limits for `v1.0.0`.
+- `docs/adr/0008-lume-mail-standalone.md`: standalone Lume Mail client inside the web workspace.
 
-## Segurança
+## Security
 
-- `workspace_id` em todas as tabelas e consultas; RLS habilitada nas tabelas com `workspace_id` (61 políticas); testes de isolamento cross-tenant.
-- Sessões por cookie HttpOnly/SameSite=Lax + CSRF em mutações; tokens com hash SHA-256, capabilities e vínculo de workspace validado no preHandler.
-- Uploads: sanitização de nome, limite por plano, SHA-256/dedup, URL assinada HMAC, quarentena determinística; download força attachment para tipos não inlines.
-- Webhooks: HMAC `sha256=hex(HMAC_SHA256(secret, timestamp.rawBody))`, tolerância 300 s, secrets criptografados AES-256-GCM, proteção SSRF, retry/backoff/DLQ.
-- Auditoria: cadeia tamper-evident SHA-256 verificável por endpoint.
-- IA: retrieval filtrado por ACL, redação de PII configurável, consentimento em gravações, delimitadores e instruções contra prompt injection, agentes com grants próprios.
-- Workers/custom blocks: timeout 500 ms, bloqueio de identificadores perigosos, iframe sandbox sem same-origin.
+- `workspace_id` in every table and query; RLS enabled on tables with `workspace_id` (61 policies); cross-tenant isolation tests.
+- Sessions via HttpOnly/SameSite=Lax cookie + CSRF on mutations; SHA-256 hashed tokens, capabilities and workspace binding validated in preHandler.
+- Uploads: filename sanitization, per-plan limit, SHA-256/dedup, HMAC signed URL, deterministic quarantine; download forces attachment for non-inline types.
+- Webhooks: HMAC `sha256=hex(HMAC_SHA256(secret, timestamp.rawBody))`, 300 s tolerance, AES-256-GCM encrypted secrets, SSRF protection, retry/backoff/DLQ.
+- Audit: tamper-evident SHA-256 chain verifiable via endpoint.
+- AI: ACL-filtered retrieval, configurable PII redaction, consent on recordings, delimiters and instructions against prompt injection, agents with their own grants.
+- Workers/custom blocks: 500 ms timeout, dangerous identifier blocking, sandboxed iframe without same-origin.
 
-## Observabilidade
+## Observability
 
-Logs estruturados Fastify com redaction de authorization/cookie/CSRF e `request_id`; `/metrics` Prometheus (requisições, erros, histograma de duração); `/healthz`, `/readyz`.
+Structured Fastify logs with authorization/cookie/CSRF redaction and `request_id`; `/metrics` Prometheus (requests, errors, duration histogram); `/healthz`, `/readyz`.

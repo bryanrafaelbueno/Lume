@@ -15,7 +15,7 @@ async function register(email: string, name: string): Promise<Session> {
   const response = await built.app.inject({
     method: "POST",
     url: "/api/auth/register",
-    payload: { email, name, password: "SenhaForte123" },
+    payload: { email, name, password: "StrongPassword123" },
   });
   expect(response.statusCode, response.body).toBe(201);
   const setCookie = response.headers["set-cookie"];
@@ -38,16 +38,16 @@ afterAll(async () => {
   await built.close();
 });
 
-describe("Busca e arquivos - escopos, filtros, cursor, ACL, dedup e URL assinada (VFY-TC-029/034/053/130/135)", () => {
-  it("busca global aplica escopos/filtros/cursor e ACL entre membros", async () => {
+describe("Search and files - scopes, filters, cursor, ACL, dedup and signed URL (VFY-TC-029/034/053/130/135)", () => {
+  it("global search applies scopes/filters/cursor and ACL between members", async () => {
     const stamp = Date.now();
-    const owner = await register(`srch-owner-${stamp}@example.com`, "Owner Busca");
-    const member = await register(`srch-member-${stamp}@example.com`, "Member Busca");
+    const owner = await register(`srch-owner-${stamp}@example.com`, "Search Owner");
+    const member = await register(`srch-member-${stamp}@example.com`, "Search Member");
     const wsResponse = await built.app.inject({
       method: "POST",
       url: "/api/workspaces",
       headers: headers(owner),
-      payload: { name: "WS Busca" },
+      payload: { name: "Search WS" },
     });
     const workspace = (wsResponse.json() as { workspace: { id: string } }).workspace;
     const invite = await built.app.inject({
@@ -74,9 +74,9 @@ describe("Busca e arquivos - escopos, filtros, cursor, ACL, dedup e URL assinada
       expect(response.statusCode, response.body).toBe(201);
       return (response.json() as { page: { id: string } }).page.id;
     };
-    const sharedPage = await createPage("Roadmap compartilhado", "Planejamento trimestral roadmap");
-    const privatePage = await createPage("Roadmap privado", "Segredo roadmap privado");
-    const anotherPage = await createPage("Notas públicas", "Outras notas");
+    const sharedPage = await createPage("Shared roadmap", "Quarterly roadmap planning");
+    const privatePage = await createPage("Private roadmap", "Private roadmap secret");
+    const anotherPage = await createPage("Public notes", "Other notes");
     const grant = await built.app.inject({
       method: "PUT",
       url: `/api/pages/${sharedPage}/access`,
@@ -84,7 +84,7 @@ describe("Busca e arquivos - escopos, filtros, cursor, ACL, dedup e URL assinada
       payload: { entries: [{ principalKind: "user", principalId: member.userId, level: "view" }] },
     });
     expect(grant.statusCode).toBe(200);
-    // Também compartilha anotherPage para testar paginação.
+    // Also shares anotherPage to test pagination.
     await built.app.inject({
       method: "PUT",
       url: `/api/pages/${anotherPage}/access`,
@@ -109,7 +109,7 @@ describe("Busca e arquivos - escopos, filtros, cursor, ACL, dedup e URL assinada
     expect(memberResults.some((result) => result.id === sharedPage)).toBe(true);
     expect(memberResults.some((result) => result.id === privatePage)).toBe(false);
 
-    // Favoritos e recentes.
+    // Favorites and recent items.
     await built.app.inject({
       method: "POST",
       url: `/api/pages/${sharedPage}/favorite`,
@@ -126,7 +126,7 @@ describe("Busca e arquivos - escopos, filtros, cursor, ACL, dedup e URL assinada
     expect(favResults.some((result) => result.id === sharedPage)).toBe(true);
     expect(favResults.some((result) => result.id === privatePage)).toBe(false);
 
-    // Escopo page + type filter + paginação por cursor.
+    // Page scope + type filter + cursor pagination.
     const scoped = await built.app.inject({
       method: "GET",
       url: `/api/workspaces/${workspace.id}/search?scope=page&pageId=${sharedPage}&types=page`,
@@ -158,7 +158,7 @@ describe("Busca e arquivos - escopos, filtros, cursor, ACL, dedup e URL assinada
 
     const badCursor = await built.app.inject({
       method: "GET",
-      url: `/api/workspaces/${workspace.id}/search?cursor=invalido`,
+      url: `/api/workspaces/${workspace.id}/search?cursor=invalid`,
       headers: { cookie: owner.cookie },
     });
     expect(badCursor.statusCode).toBe(400);
@@ -170,17 +170,17 @@ describe("Busca e arquivos - escopos, filtros, cursor, ACL, dedup e URL assinada
     expect(status.statusCode, status.body).toBe(200);
   });
 
-  it("arquivos: upload direto faz dedup de blob por sha256 e download assinado expira/valida", async () => {
+  it("files: direct upload dedups blob by sha256 and signed download expires/validates", async () => {
     const stamp = Date.now();
-    const owner = await register(`file-owner-${stamp}@example.com`, "Owner Arquivo");
+    const owner = await register(`file-owner-${stamp}@example.com`, "File Owner");
     const wsResponse = await built.app.inject({
       method: "POST",
       url: "/api/workspaces",
       headers: headers(owner),
-      payload: { name: "WS Arquivos" },
+      payload: { name: "Files WS" },
     });
     const workspace = (wsResponse.json() as { workspace: { id: string } }).workspace;
-    const content = "conteúdo idêntico para deduplicação";
+    const content = "identical content for deduplication";
     const boundary = "----lumeFileBoundary";
     const multipart = (filename: string) =>
       Buffer.from(
@@ -190,7 +190,7 @@ describe("Busca e arquivos - escopos, filtros, cursor, ACL, dedup e URL assinada
       method: "POST",
       url: `/api/workspaces/${workspace.id}/files`,
       headers: { ...headers(owner), "content-type": `multipart/form-data; boundary=${boundary}` },
-      payload: multipart("primeiro.txt"),
+      payload: multipart("first.txt"),
     });
     expect(uploadOne.statusCode, uploadOne.body).toBe(201);
     const first = (uploadOne.json() as { file: { id: string; storageKey?: string; sha256: string; url?: string } })
@@ -199,7 +199,7 @@ describe("Busca e arquivos - escopos, filtros, cursor, ACL, dedup e URL assinada
       method: "POST",
       url: `/api/workspaces/${workspace.id}/files`,
       headers: { ...headers(owner), "content-type": `multipart/form-data; boundary=${boundary}` },
-      payload: multipart("segundo.txt"),
+      payload: multipart("second.txt"),
     });
     expect(uploadTwo.statusCode, uploadTwo.body).toBe(201);
     const second = (uploadTwo.json() as { file: { id: string; storageKey?: string; sha256: string } }).file;
@@ -218,15 +218,15 @@ describe("Busca e arquivos - escopos, filtros, cursor, ACL, dedup e URL assinada
       headers: { cookie: owner.cookie },
     });
     expect(meta.statusCode, meta.body).toBe(200);
-    expect(JSON.stringify(meta.json())).toContain("primeiro.txt");
+    expect(JSON.stringify(meta.json())).toContain("first.txt");
 
-    // Planejamento de upload direto + URL assinada funcional.
+    // Direct upload planning + working signed URL.
     const plan = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/uploads`,
       headers: headers(owner),
       payload: {
-        name: "direto.txt",
+        name: "direct.txt",
         mimeType: "text/plain",
         sizeBytes: 5,
         sha256: createHash("sha256").update("12345").digest("hex"),

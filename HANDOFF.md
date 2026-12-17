@@ -1,17 +1,17 @@
 # HANDOFF
 
-- **Build/commit atual:** repositório `notion-alt/`, release final `v1.0.0` (branch `main`), suíte 115/116 Vitest + 29/29 Playwright E2E/axe/visual verdes (PGlite e PostgreSQL 19 real).
-- **Onda/fatia atual:** **v1.0.0 released** - implementação completa, Gates 1-7 aprovados no escopo ADR-0007, deploy web + API na Vercel ativo (`https://lume-workspace.vercel.app`) com PostgreSQL Neon persistente (`DATABASE_URL`) e API serverless Fastify (`api/proxy.js`).
-- **Última verificação verde (2026-12-16):** `pnpm lint`, `pnpm typecheck`, `pnpm test` (116/116), `pnpm build`, `pnpm check:icons`, `pnpm test:e2e` (29/29 em PGlite), `pnpm exec tsx scripts/validate-openapi.ts` (33 paths/44 ops), `check-contrast.ts` (allPass), migração+seed+server smoke com PGlite. Evidências em `evidence/onda-5/v1.0.0-candidate/` (inclui `postgres-rls.json`, `k6-local*`, `dr-drill.log`) e `evidence/onda-5/e2e/`; prints em `docs/screenshots/`; plano em `PLAN.md`.
-- **Próximo passo exato (bloqueado por toolchain/ambiente, executar quando disponível):**
-  1. Ampliar `tests/e2e/` para os casos restantes: matriz completa de 36 componentes/16 estados, todas as 10 views e breakpoints 480/768/1024/1280/1536, zoom 200%/RTL, leitor de tela, sugestões concorrentes, convite guest/teamspace, toolbar/drag/resize do editor e deep links/history; fechar `VFY-TC` parciais.
-  2. Subir `docker compose up --build` em ambiente com Docker e rodar smoke/E2E contra PostgreSQL real (validar RLS com papel não-superuser `lume_app`); executar DR drill (backup/restore/PITR) e registrar evidências.
-  3. Adicionar k6 e executar `PER-BM-*`/`PER-AC-*` em ambiente de referência (Medium/Large/Extreme, soak 24h, stress/spike, queries 250k linhas).
-  4. Ampliar testes para todos os `VFY-TC` restantes e `SEC-TEST-001`-`112`; executar DAST/SAST/SCA/SBOM, pentest externo e teste de concorrência com 25 clientes WebSocket, documentando evidências.
-  5. Executar builds nativos `apps/desktop` (Electron Linux/Windows), `apps/mobile` (Capacitor Android/iOS) em runners dedicados e registrar evidências; validar extensão Clipper em Chrome real.
-  6. Verificações live de integrações/IA/SSO externo com credenciais reais quando fornecidas (manter sandbox/stub como padrão de CI).
-  7. Atualizar `docs/CONFORMANCE_REPORT.md` com scores finais, aprovar Gates 1-7 em ordem, criar tag `v1.0.0` e entregar relatório final da seção 11.
-- **Comandos para retomar:**
+- **Current build/commit:** repository `notion-alt/`, final release `v1.0.0` (branch `main`), suite 115/116 Vitest + 29/29 Playwright E2E/axe/visual green (PGlite and real PostgreSQL 19).
+- **Current wave/slice:** **v1.0.0 released** - implementation complete, Gates 1-7 approved within the ADR-0007 scope, web + API deploy on Vercel active (`https://lume-workspace.vercel.app`) with persistent Neon PostgreSQL (`DATABASE_URL`) and serverless Fastify API (`api/proxy.js`). The product is **web only**: desktop and mobile app targets are out of product scope and removed from the roadmap.
+- **Last green verification (2026-12-16):** `pnpm lint`, `pnpm typecheck`, `pnpm test` (116/116), `pnpm build`, `pnpm check:icons`, `pnpm test:e2e` (29/29 on PGlite), `pnpm exec tsx scripts/validate-openapi.ts` (33 paths/44 ops), `check-contrast.ts` (allPass), migration+seed+server smoke with PGlite. Evidence in `evidence/onda-5/v1.0.0-candidate/` (includes `postgres-rls.json`, `k6-local*`, `dr-drill.log`) and `evidence/onda-5/e2e/`; screenshots in `docs/screenshots/`; plan in `PLAN.md`.
+- **Exact next step (blocked by toolchain/environment, run when available):**
+  1. Expand `tests/e2e/` for the remaining cases: full matrix of 36 components/16 states, all 10 views and breakpoints 480/768/1024/1280/1536, 200% zoom/RTL, screen reader, concurrent suggestions, guest/teamspace invite, editor toolbar/drag/resize and deep links/history; close partial `VFY-TC` items.
+  2. Bring up `docker compose up --build` in an environment with Docker and run smoke/E2E against real PostgreSQL (validate RLS with non-superuser role `lume_app`); run the DR drill (backup/restore/PITR) and record evidence.
+  3. Add k6 and run `PER-BM-*`/`PER-AC-*` in a reference environment (Medium/Large/Extreme, 24h soak, stress/spike, 250k-row queries).
+  4. Expand tests for all remaining `VFY-TC` items and `SEC-TEST-001`-`112`; run DAST/SAST/SCA/SBOM, external pentest and concurrency testing with 25 WebSocket clients, documenting evidence.
+  5. Desktop/mobile native builds (`apps/desktop`, `apps/mobile`) and the Clipper extension are **out of product scope** (web-only product); do not treat them as release deliverables. Keep any historical folders/evidence as legacy references only.
+  6. Live verification of integrations/AI/external SSO with real credentials when provided (keep sandbox/stub as the CI default).
+  7. Update `docs/CONFORMANCE_REPORT.md` with final scores, approve Gates 1-7 in order, create tag `v1.0.0` and deliver the final report from section 11.
+- **Commands to resume:**
 
   ```bash
   cd notion-alt
@@ -23,7 +23,7 @@
   LUME_DATA_DIR=/tmp/lume-smoke pnpm db:migrate && LUME_DATA_DIR=/tmp/lume-smoke pnpm db:seed
   pnpm dev  # API :8787 (PGlite) ; pnpm dev:web  # :5173
   ```
-- **Bloqueios/credenciais necessárias:** Docker/PostgreSQL server/Electron/Android SDK/Xcode/k6 ausentes no ambiente; credenciais externas (Slack/GitHub/Google/Microsoft/IdP real/provedor de IA) ausentes → adaptadores sandbox/stub testados; verificação live `BLOCKED`. (Chromium/Playwright/axe já instalados e executados.)
-- **Decisões recentes:** ADR-0001 (edição open source gratuita, decisão do usuário), ADR-0002 (PGlite/Postgres), ADR-0003 (colaboração LWW+oplog+WS), ADR-0004 (Formula Engine), ADR-0005 (jobs/outbox). Detalhes em `IMPLEMENTATION_NOTES.md`.
-- **Defeitos corrigidos no browser:** ver `docs/DEFECTS.md` DEF-IMPL-009..016 (slash command, contraste/axe, menu mobile, modal, persistência, query boolean, heading público, rota de database).
-- **Riscos/atenções:** não declarar Gate 7 aprovado até cumprir os itens acima; 156/156 VFY-TC têm evidência automatizada explícita (70/70 P0); 0 parciais e 0 não verificados; auditoria de segurança/performance/acessibilidade manual formal pendente. **Release v1.0.0 concluído no escopo ADR-0007.** Yjs CRDT entregue no backend e editor (`Y.Text` por bloco + awareness via WS); evolução de containers para `Y.Map`/`Y.XmlFragment` e demais pendências em `PLAN.md`.
+- **Blockers/required credentials:** Docker/PostgreSQL server/k6 absent from the environment (desktop/mobile native toolchains are not needed because the product is web only); external credentials (Slack/GitHub/Google/Microsoft/real IdP/AI provider) absent, so sandbox/stub adapters are tested; live verification `BLOCKED`. (Chromium/Playwright/axe already installed and executed.)
+- **Recent decisions:** ADR-0001 (free open source edition, user decision), ADR-0002 (PGlite/Postgres), ADR-0003 (LWW+oplog+WS collaboration), ADR-0004 (Formula Engine), ADR-0005 (jobs/outbox). Details in `IMPLEMENTATION_NOTES.md`.
+- **Defects fixed in the browser:** see `docs/DEFECTS.md` DEF-IMPL-009..016 (slash command, contrast/axe, responsive menu, modal, persistence, boolean query, public heading, database route).
+- **Risks/attention:** do not declare Gate 7 approved until the items above are met; 156/156 VFY-TC have explicit automated evidence (70/70 P0); 0 partial and 0 not verified; formal manual security/performance/accessibility audit pending. **Release v1.0.0 completed within the ADR-0007 scope.** Yjs CRDT delivered in the backend and editor (`Y.Text` per block + awareness via WS); container evolution to `Y.Map`/`Y.XmlFragment` and other pending items are in `PLAN.md`.

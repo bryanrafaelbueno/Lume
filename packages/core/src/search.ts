@@ -167,7 +167,7 @@ function paginate(
   let offset = 0;
   if (cursorRaw) {
     const parsed = Number.parseInt(decodeCursor(cursorRaw), 10);
-    if (!Number.isFinite(parsed) || parsed < 0) throw new Error("Cursor de busca inválido");
+    if (!Number.isFinite(parsed) || parsed < 0) throw new Error("Invalid search cursor");
     offset = parsed;
   }
   const page = hits.slice(offset, offset + limit);

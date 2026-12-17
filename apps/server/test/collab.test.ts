@@ -14,7 +14,7 @@ async function register(email: string, name: string): Promise<Session> {
   const response = await built.app.inject({
     method: "POST",
     url: "/api/auth/register",
-    payload: { email, name, password: "SenhaForte123" },
+    payload: { email, name, password: "StrongPassword123" },
   });
   expect(response.statusCode, response.body).toBe(201);
   const body = response.json() as { csrfToken: string; user: { id: string } };
@@ -34,17 +34,17 @@ afterAll(async () => {
   await built.close();
 });
 
-describe("Colaboração - comentários, threads, reações, menções, sugestões e notificações (VFY-TC-015/052/053/057/142/143)", () => {
-  it("cria comentário com menção/anexo, resposta, reação, resolve/reopen e notifica o mencionado", async () => {
+describe("Collaboration - comments, threads, reactions, mentions, suggestions and notifications (VFY-TC-015/052/053/057/142/143)", () => {
+  it("creates comment with mention/attachment, reply, reaction, resolve/reopen and notifies the mentioned user", async () => {
     const stamp = Date.now();
-    const owner = await register(`cmt-owner-${stamp}@example.com`, "Owner Comentários");
-    const member = await register(`cmt-member-${stamp}@example.com`, "Member Comentários");
-    const third = await register(`cmt-third-${stamp}@example.com`, "Third Comentários");
+    const owner = await register(`cmt-owner-${stamp}@example.com`, "Comments Owner");
+    const member = await register(`cmt-member-${stamp}@example.com`, "Comments Member");
+    const third = await register(`cmt-third-${stamp}@example.com`, "Comments Third");
     const workspaceResponse = await built.app.inject({
       method: "POST",
       url: "/api/workspaces",
       headers: headers(owner),
-      payload: { name: "WS Comentários" },
+      payload: { name: "Comments WS" },
     });
     const workspace = (workspaceResponse.json() as { workspace: { id: string } }).workspace;
 
@@ -70,7 +70,7 @@ describe("Colaboração - comentários, threads, reações, menções, sugestõe
       method: "POST",
       url: `/api/workspaces/${workspace.id}/pages`,
       headers: headers(owner),
-      payload: { title: "Página de Comentários", text: "Bloco comentável" },
+      payload: { title: "Comments Page", text: "Commentable block" },
     });
     expect(pageResponse.statusCode, pageResponse.body).toBe(201);
     const pageId = (pageResponse.json() as { page: { id: string } }).page.id;
@@ -90,14 +90,18 @@ describe("Colaboração - comentários, threads, reações, menções, sugestõe
     });
     expect(grant.statusCode, grant.body).toBe(200);
 
-    // Anexo real enviado por upload direto.
+    // Real attachment sent via direct upload.
     const upload = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/files?parentType=page&parentId=${pageId}`,
       headers: { ...headers(member), "content-type": "application/json" },
-      payload: { name: "anexo.txt", contentType: "text/plain", dataBase64: Buffer.from("anexo").toString("base64") },
+      payload: {
+        name: "attachment.txt",
+        contentType: "text/plain",
+        dataBase64: Buffer.from("attachment").toString("base64"),
+      },
     });
-    // Se a rota usar multipart, o comentário sem anexo ainda valida threads/reações.
+    // If the route uses multipart, the comment without attachment still validates threads/reactions.
     const attachmentId =
       upload.statusCode < 300 ? ((upload.json() as { file?: { id: string } }).file?.id ?? undefined) : undefined;
 
@@ -106,7 +110,7 @@ describe("Colaboração - comentários, threads, reações, menções, sugestõe
       url: `/api/pages/${pageId}/comments`,
       headers: headers(member),
       payload: {
-        content: "Comentário inicial com menção @third",
+        content: "Initial comment mentioning @third",
         blockId: block.id,
         mentions: [third.email],
         ...(attachmentId ? { attachments: [attachmentId] } : {}),
@@ -115,7 +119,7 @@ describe("Colaboração - comentários, threads, reações, menções, sugestõe
     expect(commentResponse.statusCode, commentResponse.body).toBe(201);
     const commentId = (commentResponse.json() as { comment: { id: string } }).comment.id;
 
-    // Notificação criada para o usuário mencionado.
+    // Notification created for the mentioned user.
     const notifications = await built.app.inject({
       method: "GET",
       url: `/api/workspaces/${workspace.id}/notifications`,
@@ -142,16 +146,16 @@ describe("Colaboração - comentários, threads, reações, menções, sugestõe
     });
     expect(readAll.statusCode, readAll.body).toBe(200);
 
-    // Resposta (thread) no comentário pai.
+    // Reply (thread) to the parent comment.
     const reply = await built.app.inject({
       method: "POST",
       url: `/api/pages/${pageId}/comments`,
       headers: headers(owner),
-      payload: { content: "Resposta na thread", parentId: commentId },
+      payload: { content: "Reply in thread", parentId: commentId },
     });
     expect(reply.statusCode, reply.body).toBe(201);
 
-    // Reação idempotente e remoção.
+    // Idempotent reaction and removal.
     const react = await built.app.inject({
       method: "POST",
       url: `/api/comments/${commentId}/reactions`,
@@ -182,7 +186,7 @@ describe("Colaboração - comentários, threads, reações, menções, sugestõe
     expect(parent).toBeTruthy();
     expect(JSON.stringify(parent)).toContain("👍");
 
-    // Resolver remove da listagem padrão e reabrir restaura.
+    // Resolving removes from the default listing and reopening restores it.
     const resolve = await built.app.inject({
       method: "PATCH",
       url: `/api/comments/${commentId}`,
@@ -208,16 +212,16 @@ describe("Colaboração - comentários, threads, reações, menções, sugestõe
     expect(reopen.statusCode, reopen.body).toBe(200);
   });
 
-  it("aceita/rejeita sugestões com revisão concorrente e aplica alteração no bloco (VFY-TC-142)", async () => {
+  it("accepts/rejects suggestions with concurrent review and applies the change to the block (VFY-TC-142)", async () => {
     const stamp = Date.now();
-    const owner = await register(`sug-owner-${stamp}@example.com`, "Owner Sugestões");
+    const owner = await register(`sug-owner-${stamp}@example.com`, "Suggestions Owner");
     const reviewer1 = await register(`sug-r1-${stamp}@example.com`, "Reviewer 1");
     const reviewer2 = await register(`sug-r2-${stamp}@example.com`, "Reviewer 2");
     const workspaceResponse = await built.app.inject({
       method: "POST",
       url: "/api/workspaces",
       headers: headers(owner),
-      payload: { name: "WS Sugestões" },
+      payload: { name: "Suggestions WS" },
     });
     const workspace = (workspaceResponse.json() as { workspace: { id: string } }).workspace;
     for (const user of [reviewer1, reviewer2]) {
@@ -239,7 +243,7 @@ describe("Colaboração - comentários, threads, reações, menções, sugestõe
       method: "POST",
       url: `/api/workspaces/${workspace.id}/pages`,
       headers: headers(owner),
-      payload: { title: "Página Sugestões", text: "Texto original" },
+      payload: { title: "Suggestions Page", text: "Original text" },
     });
     const pageId = (pageResponse.json() as { page: { id: string } }).page.id;
     const detail = await built.app.inject({ method: "GET", url: `/api/pages/${pageId}`, headers: headers(owner) });
@@ -261,12 +265,12 @@ describe("Colaboração - comentários, threads, reações, menções, sugestõe
       method: "POST",
       url: `/api/pages/${pageId}/suggestions`,
       headers: headers(reviewer1),
-      payload: { blockId: block.id, proposed: { richText: [{ text: "Texto sugerido" }] } },
+      payload: { blockId: block.id, proposed: { richText: [{ text: "Suggested text" }] } },
     });
     expect(suggestion.statusCode, suggestion.body).toBe(201);
     const suggestionId = (suggestion.json() as { suggestion: { id: string } }).suggestion.id;
 
-    // Dois revisores aceitam simultaneamente: apenas um aplica; o outro recebe conflito.
+    // Two reviewers accept simultaneously: only one applies; the other gets a conflict.
     const [acceptA, acceptB] = await Promise.all([
       built.app.inject({
         method: "POST",
@@ -285,14 +289,14 @@ describe("Colaboração - comentários, threads, reações, menções, sugestõe
     expect(statuses, `${acceptA.body} | ${acceptB.body}`).toEqual([200, 409]);
 
     const updatedPage = await built.app.inject({ method: "GET", url: `/api/pages/${pageId}`, headers: headers(owner) });
-    expect(JSON.stringify((updatedPage.json() as { blocks: unknown[] }).blocks)).toContain("Texto sugerido");
+    expect(JSON.stringify((updatedPage.json() as { blocks: unknown[] }).blocks)).toContain("Suggested text");
 
-    // Segunda sugestão rejeitada e não aplicada.
+    // Second suggestion rejected and not applied.
     const suggestion2 = await built.app.inject({
       method: "POST",
       url: `/api/pages/${pageId}/suggestions`,
       headers: headers(reviewer2),
-      payload: { blockId: block.id, proposed: { richText: [{ text: "Não aplicar" }] } },
+      payload: { blockId: block.id, proposed: { richText: [{ text: "Do not apply" }] } },
     });
     const suggestionId2 = (suggestion2.json() as { suggestion: { id: string } }).suggestion.id;
     const reject = await built.app.inject({
@@ -303,7 +307,7 @@ describe("Colaboração - comentários, threads, reações, menções, sugestõe
     });
     expect(reject.statusCode, reject.body).toBe(200);
     const finalPage = await built.app.inject({ method: "GET", url: `/api/pages/${pageId}`, headers: headers(owner) });
-    expect(JSON.stringify((finalPage.json() as { blocks: unknown[] }).blocks)).not.toContain("Não aplicar");
+    expect(JSON.stringify((finalPage.json() as { blocks: unknown[] }).blocks)).not.toContain("Do not apply");
     const list = await built.app.inject({
       method: "GET",
       url: `/api/pages/${pageId}/suggestions`,
@@ -315,7 +319,7 @@ describe("Colaboração - comentários, threads, reações, menções, sugestõe
     expect(items.find((item) => item.id === suggestionId2)?.status).toBe("rejected");
   });
 
-  it("segue página, lista inbox/notificações e cria/remove lembretes (VFY-TC-057)", async () => {
+  it("follows page, lists inbox/notifications and creates/removes reminders (VFY-TC-057)", async () => {
     const stamp = Date.now();
     const owner = await register(`inbox-owner-${stamp}@example.com`, "Owner Inbox");
     const member = await register(`inbox-member-${stamp}@example.com`, "Member Inbox");
@@ -343,7 +347,7 @@ describe("Colaboração - comentários, threads, reações, menções, sugestõe
       method: "POST",
       url: `/api/workspaces/${workspace.id}/pages`,
       headers: headers(owner),
-      payload: { title: "Página Inbox", text: "Conteúdo" },
+      payload: { title: "Inbox Page", text: "Content" },
     });
     const pageId = (pageResponse.json() as { page: { id: string } }).page.id;
     await built.app.inject({
@@ -371,7 +375,7 @@ describe("Colaboração - comentários, threads, reações, menções, sugestõe
       method: "POST",
       url: `/api/workspaces/${workspace.id}/reminders`,
       headers: headers(member),
-      payload: { title: "Revisar página", remindAt, timezone: "America/Sao_Paulo", channel: "in_app", pageId },
+      payload: { title: "Review page", remindAt, timezone: "America/Sao_Paulo", channel: "in_app", pageId },
     });
     expect(createReminder.statusCode, createReminder.body).toBe(201);
     const reminderId = (createReminder.json() as { reminder: { id: string } }).reminder.id;
@@ -381,7 +385,7 @@ describe("Colaboração - comentários, threads, reações, menções, sugestõe
       headers: headers(member),
     });
     expect(reminders.statusCode, reminders.body).toBe(200);
-    expect(JSON.stringify(reminders.json())).toContain("Revisar página");
+    expect(JSON.stringify(reminders.json())).toContain("Review page");
     const removeReminder = await built.app.inject({
       method: "DELETE",
       url: `/api/reminders/${reminderId}`,

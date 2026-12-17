@@ -165,7 +165,7 @@ export function PublicPage(props: { slug: string }) {
         <div className="public-page-inner">
           <ErrorBanner message={error} />
           <Link to="/app" className="btn">
-            Ir para o Lume
+            Go to Lume
           </Link>
         </div>
       </main>
@@ -174,7 +174,7 @@ export function PublicPage(props: { slug: string }) {
     return (
       <main className="public-page">
         <div className="public-page-inner">
-          <LoadingBlock label="Carregando página pública…" />
+          <LoadingBlock label="Loading public page…" />
         </div>
       </main>
     );
@@ -188,20 +188,20 @@ export function PublicPage(props: { slug: string }) {
             </span>
             <span>{data.workspaceName || "Lume Workspace"}</span>
           </div>
-          <span className="small">Publicado com Lume · atualizado em {formatDate(data.page.updatedAt)}</span>
+          <span className="small">Published with Lume · updated on {formatDate(data.page.updatedAt)}</span>
         </header>
         {data.page.cover ? (
           <div
             className="editor-cover"
             style={{ backgroundImage: `url("${data.page.cover}")`, marginBottom: 20 }}
             role="img"
-            aria-label="Capa"
+            aria-label="Cover"
           />
         ) : null}
         <div className="public-page-icon">
           <PageIcon icon={data.page.icon} size={56} />
         </div>
-        <h1>{data.page.title || "Sem título"}</h1>
+        <h1>{data.page.title || "Untitled"}</h1>
         <article className="stack" style={{ gap: 10 }}>
           <PublicBlocks blocks={data.blocks} />
         </article>
@@ -213,7 +213,7 @@ export function PublicPage(props: { slug: string }) {
               paddingTop: 16,
             }}
           >
-            <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Subpáginas</h2>
+            <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Subpages</h2>
             <div className="stack">
               {data.children.map((child) => (
                 <Link key={child.id} to={`/p/${child.slug ?? child.id}`} className="card">
@@ -231,9 +231,9 @@ export function PublicPage(props: { slug: string }) {
           }}
           className="row-between"
         >
-          <span className="small">Feito com Lume Workspace - open source, MIT.</span>
+          <span className="small">Made with Lume Workspace - open source, MIT.</span>
           <Link to="/app" className="btn btn-sm">
-            Abrir no Lume
+            Open in Lume
           </Link>
         </footer>
       </div>
@@ -276,21 +276,21 @@ export function InvitePage(props: { token: string; loggedIn: boolean; onAccepted
             <span className="brand-mark" style={{ background: "transparent" }}>
               <LumeLogo size={24} title="Lume" />
             </span>
-            <span>Convite Lume</span>
+            <span>Lume Invite</span>
           </div>
           {error ? <ErrorBanner message={error} /> : null}
           {!invitation && !error ? <LoadingBlock /> : null}
           {invitation ? (
             <>
-              <h2>Convite para {invitation.workspaceName}</h2>
+              <h2>Invitation to {invitation.workspaceName}</h2>
               <p className="muted">
-                E-mail convidado: <strong>{invitation.email}</strong>
+                Invited email: <strong>{invitation.email}</strong>
               </p>
               <p className="muted">
-                Papel: <strong>{invitation.role}</strong>
-                {invitation.pageTitle ? ` · página "${invitation.pageTitle}" (${invitation.level})` : ""}
+                Role: <strong>{invitation.role}</strong>
+                {invitation.pageTitle ? ` · page "${invitation.pageTitle}" (${invitation.level})` : ""}
               </p>
-              <p className="small">Expira em {formatDate(invitation.expiresAt)}.</p>
+              <p className="small">Expires on {formatDate(invitation.expiresAt)}.</p>
               {props.loggedIn ? (
                 <button
                   type="button"
@@ -313,10 +313,10 @@ export function InvitePage(props: { token: string; loggedIn: boolean; onAccepted
                     }
                   }}
                 >
-                  Aceitar convite
+                  Accept invitation
                 </button>
               ) : (
-                <p className="banner">Entre ou crie uma conta com o e-mail convidado para aceitar.</p>
+                <p className="banner">Sign in or create an account with the invited email to accept.</p>
               )}
             </>
           ) : null}

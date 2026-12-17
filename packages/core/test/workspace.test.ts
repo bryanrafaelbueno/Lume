@@ -34,12 +34,12 @@ import {
   verifyWebhookSignature,
 } from "../src/webhooks";
 
-describe("Blocos - VFY-TC-013 modelo, rich text, containers e slash", () => {
+describe("Blocks - VFY-TC-013 model, rich text, containers and slash", () => {
   it("validates every block type and container constraints", () => {
-    expect(validateBlock({ type: "paragraph", richText: [{ text: "Olá" }] })).toEqual([]);
-    expect(validateBlock({ type: "unknown" })[0]).toContain("não suportado");
-    expect(validateBlock({ type: "column_list", content: { children: "nope" } })[0]).toContain("lista de colunas");
-    expect(validateBlock({ type: "table", content: { rows: "nope" } })[0]).toContain("linhas");
+    expect(validateBlock({ type: "paragraph", richText: [{ text: "Hello" }] })).toEqual([]);
+    expect(validateBlock({ type: "unknown" })[0]).toContain("Unsupported block type");
+    expect(validateBlock({ type: "column_list", content: { children: "nope" } })[0]).toContain("list of columns");
+    expect(validateBlock({ type: "table", content: { rows: "nope" } })[0]).toContain("rows");
     expect(validateContainerChildren("column_list", ["column", "column"])).toEqual([]);
     expect(validateContainerChildren("column_list", ["paragraph"])).toHaveLength(1);
     expect(validateContainerChildren("table", ["table_row"])).toEqual([]);
@@ -48,14 +48,14 @@ describe("Blocos - VFY-TC-013 modelo, rich text, containers e slash", () => {
 
   it("searches slash commands by label and keywords", () => {
     expect(searchSlashCommands("h1").map((c) => c.blockType)).toContain("heading_1");
-    expect(searchSlashCommands("tabela").map((c) => c.blockType)).toContain("table");
+    expect(searchSlashCommands("table").map((c) => c.blockType)).toContain("table");
     expect(searchSlashCommands("").length).toBeGreaterThan(20);
   });
 
   it("parses inline markdown into annotated spans", () => {
-    const spans = parseInlineMarkdown("Olá **mundo** e `código` [link](https://example.com)");
-    expect(spans.find((span) => span.annotations?.bold)?.text).toBe("mundo");
-    expect(spans.find((span) => span.annotations?.code)?.text).toBe("código");
+    const spans = parseInlineMarkdown("Hello **world** and `code` [link](https://example.com)");
+    expect(spans.find((span) => span.annotations?.bold)?.text).toBe("world");
+    expect(spans.find((span) => span.annotations?.code)?.text).toBe("code");
     expect(spans.find((span) => span.link)?.link?.url).toBe("https://example.com");
   });
 
@@ -64,19 +64,19 @@ describe("Blocos - VFY-TC-013 modelo, rich text, containers e slash", () => {
   });
 });
 
-describe("Blocos - VFY-TC-022 validação de mídia, embeds e URLs", () => {
+describe("Blocks - VFY-TC-022 media, embeds and URL validation", () => {
   it("accepts safe media URLs and rejects javascript/data protocols", () => {
     expect(validateBlock({ type: "image", content: { url: "https://example.com/a.png" } })).toEqual([]);
     expect(validateBlock({ type: "image", content: { url: "/uploads/a.png" } })).toEqual([]);
-    expect(validateBlock({ type: "image", content: { url: "javascript:alert(1)" } })[0]).toContain("insegura");
-    expect(validateBlock({ type: "embed", content: { url: "data:text/html,<script>" } })[0]).toContain("insegura");
-    expect(validateBlock({ type: "image", content: {} })[0]).toContain("URL ou fileId");
+    expect(validateBlock({ type: "image", content: { url: "javascript:alert(1)" } })[0]).toContain("Unsafe URL");
+    expect(validateBlock({ type: "embed", content: { url: "data:text/html,<script>" } })[0]).toContain("Unsafe URL");
+    expect(validateBlock({ type: "image", content: {} })[0]).toContain("URL or fileId");
     expect(validateBlock({ type: "image", content: { fileId: "f1" } })).toEqual([]);
-    expect(validateBlock({ type: "code", content: { code: "x".repeat(200_001) } })[0]).toContain("limite");
+    expect(validateBlock({ type: "code", content: { code: "x".repeat(200_001) } })[0]).toContain("limit");
   });
 });
 
-describe("Blocos - VFY-TC-026 ordenação fracionária e rebalanceamento", () => {
+describe("Blocks - VFY-TC-026 fractional ordering and rebalancing", () => {
   it("generates keys strictly between neighbors", () => {
     let previous: string | null = null;
     const keys: string[] = [];
@@ -114,7 +114,7 @@ describe("Blocos - VFY-TC-026 ordenação fracionária e rebalanceamento", () =>
   });
 });
 
-describe("Import/Export - VFY-TC-017 mapeamento e validação", () => {
+describe("Import/Export - VFY-TC-017 mapping and validation", () => {
   it("parses and serializes CSV including quotes and commas", () => {
     const csv = 'Name,Notes,Points\n"Alpha, Inc","Line 1\nLine 2",10\nBeta,"Say ""hi""",20\n';
     const parsed = parseCsv(csv);
@@ -130,16 +130,16 @@ describe("Import/Export - VFY-TC-017 mapeamento e validação", () => {
 
   it("round-trips Markdown to blocks and back", () => {
     const markdown = [
-      "# Título",
+      "# Title",
       "",
-      "Parágrafo com **negrito** e *itálico*.",
+      "Paragraph with **bold** and *italic*.",
       "",
       "- item",
-      "- [x] feito",
+      "- [x] done",
       "",
-      "1. primeiro",
+      "1. first",
       "",
-      "> citação",
+      "> quote",
       "",
       "```ts",
       "const x = 1;",
@@ -163,15 +163,15 @@ describe("Import/Export - VFY-TC-017 mapeamento e validação", () => {
     ]);
     expect(blocks[3]?.content.checked).toBe(true);
     const out = blocksToMarkdown(blocks);
-    expect(out).toContain("# Título");
-    expect(out).toContain("- [x] feito");
+    expect(out).toContain("# Title");
+    expect(out).toContain("- [x] done");
     expect(out).toContain("$$a^2 + b^2$$");
-    expect(blocksToHtml(blocks)).toContain("<h1>Título</h1>");
+    expect(blocksToHtml(blocks)).toContain("<h1>Title</h1>");
   });
 
   it("converts HTML and validates portable export payloads", () => {
     const blocks = htmlToBlocks(
-      "<h2>Olá</h2><p>Texto <strong>forte</strong></p><script>alert(1)</script><script>evil()</script>",
+      "<h2>Hello</h2><p>Text <strong>strong</strong></p><script>alert(1)</script><script>evil()</script>",
     );
     expect(blocks[0]?.type).toBe("heading_2");
     expect(blocks[1]?.type).toBe("paragraph");
@@ -213,14 +213,14 @@ describe("Import/Export - VFY-TC-017 mapeamento e validação", () => {
   });
 });
 
-describe("Busca - VFY-TC-016 ranking, filtros, escopos e ACL", () => {
+describe("Search - VFY-TC-016 ranking, filters, scopes and ACL", () => {
   const docs: SearchDocument[] = [
     {
       id: "p1",
       type: "page",
       workspaceId: "w1",
       title: "Roadmap 2026",
-      content: "Planejamento de produto e entregas",
+      content: "Product planning and deliveries",
       accessible: true,
       updatedAt: new Date().toISOString(),
     },
@@ -228,16 +228,16 @@ describe("Busca - VFY-TC-016 ranking, filtros, escopos e ACL", () => {
       id: "p2",
       type: "page",
       workspaceId: "w1",
-      title: "Notas de reunião",
-      content: "Roadmap discutido com o time",
+      title: "Meeting notes",
+      content: "Roadmap discussed with the team",
       accessible: true,
     },
     {
       id: "p3",
       type: "page",
       workspaceId: "w1",
-      title: "Roadmap secreto",
-      content: "Salários e roadmap",
+      title: "Secret roadmap",
+      content: "Salaries and roadmap",
       accessible: false,
     },
     {
@@ -245,15 +245,15 @@ describe("Busca - VFY-TC-016 ranking, filtros, escopos e ACL", () => {
       type: "database",
       workspaceId: "w1",
       title: "Roadmap DB",
-      content: "Tarefas",
+      content: "Tasks",
       accessible: true,
     },
     {
       id: "c1",
       type: "comment",
       workspaceId: "w1",
-      title: "Comentário",
-      content: "Ver roadmap",
+      title: "Comment",
+      content: "See roadmap",
       accessible: true,
     },
   ];
@@ -290,7 +290,7 @@ describe("Busca - VFY-TC-016 ranking, filtros, escopos e ACL", () => {
   });
 });
 
-describe("Webhooks - VFY-TC-019 assinatura HMAC, timestamp e replay", () => {
+describe("Webhooks - VFY-TC-019 HMAC signature, timestamp and replay", () => {
   const secret = "whsec_test_secret";
   const body = JSON.stringify(
     buildWebhookEnvelope({
@@ -370,14 +370,14 @@ describe("Webhooks - VFY-TC-019 assinatura HMAC, timestamp e replay", () => {
   });
 });
 
-describe("Automações - VFY-TC-021 regras e prevenção de loops", () => {
+describe("Automations - VFY-TC-021 rules and loop prevention", () => {
   const automation = {
-    name: "Notificar status",
+    name: "Notify status",
     trigger: { type: "record.property_changed" as const, config: { property: "Status" } },
     actions: [
       {
         type: "send_notification" as const,
-        config: { message: "Status mudou para {{trigger.Status}}" },
+        config: { message: "Status changed to {{trigger.Status}}" },
       },
       { type: "edit_property" as const, config: { property: "Notified", value: true } },
     ],
@@ -394,12 +394,12 @@ describe("Automações - VFY-TC-021 regras e prevenção de loops", () => {
     expect(invalid.errors.length).toBeGreaterThanOrEqual(3);
     expect(validateButtonActions([{ type: "open_url", config: { url: "https://example.com" } }])).toEqual([]);
     expect(validateButtonActions([{ type: "open_url", config: { url: "javascript:x" } }])).toHaveLength(1);
-    expect(validateButtonActions([])[0]).toContain("ao menos uma ação");
+    expect(validateButtonActions([])[0]).toContain("at least one action");
   });
 
   it("interpolates templates and prevents recursive loops and quota overflow", () => {
-    expect(interpolateTemplate("Status mudou para {{trigger.Status}}", { trigger: { Status: "Done" } })).toBe(
-      "Status mudou para Done",
+    expect(interpolateTemplate("Status changed to {{trigger.Status}}", { trigger: { Status: "Done" } })).toBe(
+      "Status changed to Done",
     );
     expect(interpolateTemplate("{{missing}}", {})).toBe("");
     expect(interpolateTemplate("{{now}}", { now: new Date("2026-01-01T00:00:00Z") })).toBe("2026-01-01T00:00:00.000Z");
@@ -447,7 +447,7 @@ describe("Automações - VFY-TC-021 regras e prevenção de loops", () => {
   });
 
   it("validates reminders and expands recurrence", () => {
-    expect(validateReminder({ title: "Revisar", remindAt: "2026-01-01T09:00:00Z" })).toEqual([]);
+    expect(validateReminder({ title: "Review", remindAt: "2026-01-01T09:00:00Z" })).toEqual([]);
     expect(validateReminder({ title: "", remindAt: "bad" }).length).toBe(2);
     expect(expandRecurringReminder("2026-01-01T09:00:00Z", "daily", 3)).toEqual([
       "2026-01-01T09:00:00.000Z",
@@ -458,7 +458,7 @@ describe("Automações - VFY-TC-021 regras e prevenção de loops", () => {
   });
 });
 
-describe("Plano/limites e i18n de base", () => {
+describe("Plan/limits and base i18n", () => {
   it("validates view config import to avoid unused import", () => {
     expect(validateViewConfig).toBeTypeOf("function");
   });

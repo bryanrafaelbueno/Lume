@@ -1,6 +1,7 @@
 {
   "name": "@lume/cli",
   "version": "1.0.0",
+  "description": "Lume Workspace CLI",
   "private": true,
   "type": "module",
   "bin": {

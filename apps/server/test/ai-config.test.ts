@@ -20,18 +20,16 @@ beforeAll(async () => {
       received.push({ auth: req.headers.authorization, body, url: req.url });
       if (req.url?.includes("/fail")) {
         res.writeHead(402, { "content-type": "application/json" });
-        res.end(JSON.stringify({ error: { message: "Saldo insuficiente no provedor de teste." } }));
+        res.end(JSON.stringify({ error: { message: "Insufficient balance at the test provider." } }));
         return;
       }
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(
-        JSON.stringify({ choices: [{ message: { content: "Resposta do provedor configurado pelo usuário." } }] }),
-      );
+      res.end(JSON.stringify({ choices: [{ message: { content: "Response from the user-configured provider." } }] }));
     });
   });
   await new Promise<void>((resolve) => fakeProvider.listen(0, "127.0.0.1", () => resolve()));
   const address = fakeProvider.address();
-  if (!address || typeof address === "string") throw new Error("sem porta");
+  if (!address || typeof address === "string") throw new Error("missing port");
   fakeBaseUrl = `http://127.0.0.1:${address.port}/v1`;
 });
 afterAll(async () => {
@@ -39,8 +37,8 @@ afterAll(async () => {
   await new Promise<void>((resolve) => fakeProvider.close(() => resolve()));
 });
 
-describe("IA opcional configurável pelo usuário - sem API configurada retorna 503 (VFY-TC-059/099/109)", () => {
-  it("normaliza URLs completas de chat/completions e o gateway Go da OpenCode", () => {
+describe("User-configurable optional AI - returns 503 when no API is configured (VFY-TC-059/099/109)", () => {
+  it("normalizes full chat/completions URLs and the OpenCode Go gateway", () => {
     expect(resolveOpenAiEndpoint("https://api.openai.com/v1/")).toBe("https://api.openai.com/v1/chat/completions");
     expect(resolveOpenAiEndpoint("https://opencode.ai/inference/openai/v1/chat/completions")).toBe(
       "https://opencode.ai/inference/openai/v1/chat/completions",
@@ -51,12 +49,12 @@ describe("IA opcional configurável pelo usuário - sem API configurada retorna 
     expect(openCodeGoEndpoint("https://api.openai.com/v1/chat/completions")).toBeNull();
   });
 
-  it("funciona sem IA por padrão, exige provedor configurado e usa a API informada pelo workspace", async () => {
+  it("works without AI by default, requires a configured provider and uses the workspace-provided API", async () => {
     const stamp = Date.now();
     const reg = await built.app.inject({
       method: "POST",
       url: "/api/auth/register",
-      payload: { email: `ai-config-${stamp}@example.com`, name: "Owner IA", password: "SenhaForte123" },
+      payload: { email: `ai-config-${stamp}@example.com`, name: "AI Owner", password: "StrongPassword123" },
     });
     expect(reg.statusCode, reg.body).toBe(201);
     const setCookie = reg.headers["set-cookie"];
@@ -67,11 +65,11 @@ describe("IA opcional configurável pelo usuário - sem API configurada retorna 
       method: "POST",
       url: "/api/workspaces",
       headers,
-      payload: { name: "WS IA" },
+      payload: { name: "AI WS" },
     });
     const workspace = (wsRes.json() as { workspace: { id: string } }).workspace;
 
-    // Sem configuração a plataforma funciona, mas IA responde 503 ai_not_configured.
+    // Without configuration the platform works, but AI responds 503 ai_not_configured.
     const initialConfig = await built.app.inject({
       method: "GET",
       url: `/api/workspaces/${workspace.id}/ai/config`,
@@ -86,12 +84,12 @@ describe("IA opcional configurável pelo usuário - sem API configurada retorna 
       method: "POST",
       url: `/api/workspaces/${workspace.id}/ai/write`,
       headers,
-      payload: { action: "improve", text: "Texto simples" },
+      payload: { action: "improve", text: "Simple text" },
     });
     expect(unconfigured.statusCode, unconfigured.body).toBe(503);
     expect((unconfigured.json() as { code: string }).code).toBe("ai_not_configured");
 
-    // Validação de configuração: openai exige chave.
+    // Configuration validation: openai requires a key.
     const invalid = await built.app.inject({
       method: "PUT",
       url: `/api/workspaces/${workspace.id}/ai/config`,
@@ -132,19 +130,19 @@ describe("IA opcional configurável pelo usuário - sem API configurada retorna 
       method: "POST",
       url: `/api/workspaces/${workspace.id}/ai/write`,
       headers,
-      payload: { action: "improve", text: "Contato: pessoa@example.com" },
+      payload: { action: "improve", text: "Contact: person@example.com" },
     });
     expect(write.statusCode, write.body).toBe(200);
     const writeBody = write.json() as { text: string; provider: string; model: string };
-    expect(writeBody.text).toBe("Resposta do provedor configurado pelo usuário.");
+    expect(writeBody.text).toBe("Response from the user-configured provider.");
     expect(writeBody.provider).toBe("openai");
     expect(writeBody.model).toBe("gpt-test");
     expect(received.at(-1)?.auth).toBe("Bearer sk-test-user-key");
     expect(received.at(-1)?.url).toBe("/v1/chat/completions");
-    // PII foi redigida antes de sair para o provedor externo.
-    expect(received.at(-1)?.body).not.toContain("pessoa@example.com");
+    // PII was redacted before leaving for the external provider.
+    expect(received.at(-1)?.body).not.toContain("person@example.com");
 
-    // Usuário pode salvar a URL completa do endpoint sem duplicar /chat/completions.
+    // User can save the full endpoint URL without duplicating /chat/completions.
     const fullEndpoint = await built.app.inject({
       method: "PUT",
       url: `/api/workspaces/${workspace.id}/ai/config`,
@@ -161,12 +159,12 @@ describe("IA opcional configurável pelo usuário - sem API configurada retorna 
       method: "POST",
       url: `/api/workspaces/${workspace.id}/ai/write`,
       headers,
-      payload: { action: "improve", text: "Texto com endpoint completo" },
+      payload: { action: "improve", text: "Text with full endpoint" },
     });
     expect(writeFull.statusCode, writeFull.body).toBe(200);
     expect(received.at(-1)?.url).toBe("/v1/chat/completions");
 
-    // Erros do provedor são exibidos com detalhe útil (ex.: saldo/créditos).
+    // Provider errors are displayed with a useful detail (e.g. balance/credits).
     const failEndpoint = await built.app.inject({
       method: "PUT",
       url: `/api/workspaces/${workspace.id}/ai/config`,
@@ -183,13 +181,13 @@ describe("IA opcional configurável pelo usuário - sem API configurada retorna 
       method: "POST",
       url: `/api/workspaces/${workspace.id}/ai/write`,
       headers,
-      payload: { action: "improve", text: "Teste de erro" },
+      payload: { action: "improve", text: "Error test" },
     });
     expect(failed.statusCode, failed.body).toBe(502);
-    expect(failed.body).toContain("sem saldo ou créditos");
-    expect(failed.body).toContain("Saldo insuficiente no provedor de teste");
+    expect(failed.body).toContain("has no balance or credits");
+    expect(failed.body).toContain("Insufficient balance at the test provider");
 
-    // Desativar volta ao estado opcional (IA desligada).
+    // Disabling returns to the optional state (AI off).
     const cleared = await built.app.inject({
       method: "PUT",
       url: `/api/workspaces/${workspace.id}/ai/config`,
@@ -201,7 +199,7 @@ describe("IA opcional configurável pelo usuário - sem API configurada retorna 
       method: "POST",
       url: `/api/workspaces/${workspace.id}/ai/write`,
       headers,
-      payload: { action: "improve", text: "Outro texto" },
+      payload: { action: "improve", text: "Another text" },
     });
     expect(afterClear.statusCode).toBe(503);
   });

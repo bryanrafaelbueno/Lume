@@ -22,10 +22,10 @@ const KEYWORD_OPERATORS: Record<string, string> = { and: "&&", or: "||", not: "!
 
 export function parseFormula(source: string): AstNode {
   if (source.length > MAX_FORMULA_LENGTH) {
-    throw new FormulaError("E_LIMIT", `Expressão excede ${MAX_FORMULA_LENGTH} caracteres`, 0);
+    throw new FormulaError("E_LIMIT", `Expression exceeds ${MAX_FORMULA_LENGTH} characters`, 0);
   }
   if (source.trim() === "") {
-    throw new FormulaError("E_SYNTAX", "Expressão vazia", 0);
+    throw new FormulaError("E_SYNTAX", "Empty expression", 0);
   }
   const parser = new Parser(tokenize(source));
   const expression = parser.parseExpression();
@@ -54,7 +54,7 @@ class Parser {
   expect(type: Token["type"]): Token {
     const token = this.peek();
     if (token.type !== type) {
-      throw new FormulaError("E_SYNTAX", `Esperado ${type}, recebido "${token.value || token.type}"`, token.position);
+      throw new FormulaError("E_SYNTAX", `Expected ${type}, received "${token.value || token.type}"`, token.position);
     }
     this.index += 1;
     return token;
@@ -217,7 +217,7 @@ class Parser {
           node = { type: "Call", name: node.name, args, position: node.position };
           continue;
         }
-        throw new FormulaError("E_SYNTAX", "Chamada inválida", this.peek().position);
+        throw new FormulaError("E_SYNTAX", "Invalid call", this.peek().position);
       }
       break;
     }
@@ -275,11 +275,11 @@ class Parser {
         this.advance();
         if (token.value === "true") return { type: "Literal", value: true, position: token.position };
         if (token.value === "false") return { type: "Literal", value: false, position: token.position };
-        throw new FormulaError("E_SYNTAX", `Operador "${token.value}" sem operando`, token.position);
+        throw new FormulaError("E_SYNTAX", `Operator "${token.value}" without an operand`, token.position);
       }
       this.advance();
       return { type: "Identifier", name: token.value, position: token.position };
     }
-    throw new FormulaError("E_SYNTAX", `Token inesperado "${token.value || token.type}"`, token.position);
+    throw new FormulaError("E_SYNTAX", `Unexpected token "${token.value || token.type}"`, token.position);
   }
 }

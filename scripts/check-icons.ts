@@ -2,9 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 
 /**
- * Regra do projeto: ícones de UI devem ser SVG (components/Icon.tsx), nunca
- * caracteres/emojis/setas simbólicas em JSX/CSS. Este check falha o CI se
- * encontrar pictogramas ou setas decorativas fora do catálogo de ícones.
+ * Project rule: UI icons must be SVG (components/Icon.tsx), never
+ * characters/emojis/symbolic arrows in JSX/CSS. This check fails CI if
+ * it finds pictograms or decorative arrows outside the icon catalog.
  */
 const roots = ["apps/web/src", "apps/clipper"];
 const skipFiles = new Set(["apps/web/src/components/Icon.tsx"]);
@@ -31,7 +31,7 @@ for (const root of roots) {
       for (const match of text.matchAll(symbolPattern)) {
         const char = match[0];
         if (allowedPunctuation.has(char)) continue;
-        // Datas/intervalos em texto corrido usam travessão, não seta.
+        // Dates/ranges in running text use an en-dash, not an arrow.
         if (char === "→" && /\d|\)/.test(text)) continue;
         violations.push({
           file,
@@ -46,7 +46,7 @@ for (const root of roots) {
 }
 
 if (violations.length > 0) {
-  console.error("Ícones em caractere/emoji encontrados (use SVG de components/Icon.tsx):");
+  console.error("Character/emoji icons found (use SVG from components/Icon.tsx):");
   for (const item of violations) console.error(`${item.file}:${item.line} [${item.codepoint}] ${item.text}`);
   process.exit(1);
 }

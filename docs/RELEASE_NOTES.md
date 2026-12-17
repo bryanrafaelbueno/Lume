@@ -1,36 +1,36 @@
-# Release Notes - v1.0.0 (estável)
+# Release Notes - v1.0.0 (stable)
 
-Data: 2026-12-16 · Licença: MIT · Edição: Open Source
+Date: 2026-12-16 · License: MIT · Edition: Open Source · Product scope: web only (browser/PWA)
 
-## Funcionalidades entregues por domínio
+## Features delivered by domain
 
-- **A. Workspace & Account (FUN-001-009):** criação/configuração de workspace, membros/convites/guests, papéis, teamspaces, notificações/inbox, perfil/preferências/tema/idioma/fuso, MFA TOTP, sessões, lixeira e edição open source única (ADR-0001).
-- **B. Pages & Blocks (FUN-010-033):** páginas/subpáginas, metadados/layout, duplicar/mover, lock, editor com tipos de bloco, slash commands, rich text, menções/links, TOC/breadcrumb/backlinks, listas/to-dos/toggles, callouts/quotes/dividers, código, equações, colunas, abas, synced blocks, tabela simples, mídia/upload, embeds/bookmarks, manipulação de blocos, versões/diff/restore, atalhos/Command Search, fila offline.
-- **C. Databases & Views (FUN-034-057):** databases, multi data source, registros/páginas, 23 tipos de propriedade, relations, rollups, fórmulas, templates, sub-itens, dependências, filtros/sorts/grouping/cálculos e 10 views (table, board, gallery, list, calendar, timeline, chart, map, dashboard, form).
-- **D. Formula Engine (FUN-058-064):** parser/AST/avaliador, tipos/coerção, operadores/precedência, funções oficiais + extensões, condicionais preguiçosas, null/erros, recálculo, limites de relação e ciclos.
-- **E. Collaboration (FUN-065-072):** WebSocket, presença/cursores, batch idempotente offline, comentários/threads/reações/anexos, sugestões, atividade/follows.
-- **F. Search (FUN-073-074):** busca global, escopos, filtros, recentes/favoritos, ranking, ACL e índice reindexável.
-- **G. Permissions & Sharing (FUN-075-081):** níveis, herança/unlink, broadest-wins, page-level access, teamspaces, grupos, guests, links públicos/Sites, capabilities.
-- **H. Enterprise (FUN-082-089):** audit log encadeado, export SIEM, analytics/relatórios, SSO/SAML com IdP de teste, SCIM 2.0, domínios, legal hold, retenção, sessões, postura de compliance factual.
-- **I. Automation & Productivity (FUN-090-098):** automações, botões, lembretes, Web Clipper MV3, Calendar/ICS, import/export (MD/HTML/CSV/JSON/ZIP/PDF), templates/marketplace gratuito. `FUN-095` resolvido: **Lume Mail** standalone (contas Gmail/Microsoft/IMAP sandbox, pastas, busca, envio, rascunho, arquivo/lixeira/restauração, RLS/testes - ADR-0008).
-- **J. AI & Agents (FUN-099-110):** IA **opcional** - plataforma funciona sem IA; usuário configura sua própria API (OpenAI, Anthropic ou Ollama) em Configurações → IA (opcional) ou env, com chave criptografada, redação de PII e 503 `ai_not_configured` quando ausente. Recursos: escrita, chat/Q&A com citações, busca conectada, autofill, meeting notes, agentes, skills, conectores, MCP e políticas.
-- **K. Developer Platform (FUN-111-124):** API `/v1`, versionamento, PAT/internal/service/mcp, OAuth 2.1 PKCE, capabilities, webhooks HMAC/retry/DLQ/replay, Files API, Markdown v2, Views API/query, Admin API, Workers, Custom Blocks, Agent APIs, SDK TypeScript, CLI, OpenAPI 3.1.
-- **L. Integrations (FUN-125-129):** Slack, Google Workspace, GitHub, Microsoft 365, Zapier/Make/n8n via adaptadores com sandbox e live condicional.
-- **M. Platforms & Clients (FUN-130-136):** web responsiva/PWA, Electron, PWA/Capacitor mobile, workspace switcher, deep links `lume://`, i18n (pt-BR/en-US/es-ES), acessibilidade (Lume DS, foco, teclado, contraste, redução de movimento), interface escura compacta estilo workspace (sidebar com busca, topbar com breadcrumb, editor central com TOC lateral e ações discretas).
+- **A. Workspace & Account (FUN-001-009):** workspace creation/configuration, members/invites/guests, roles, teamspaces, notifications/inbox, profile/preferences/theme/language/timezone, MFA TOTP, sessions, trash and single open source edition (ADR-0001).
+- **B. Pages & Blocks (FUN-010-033):** pages/subpages, metadata/layout, duplicate/move, lock, editor with block types, slash commands, rich text, mentions/links, TOC/breadcrumb/backlinks, lists/to-dos/toggles, callouts/quotes/dividers, code, equations, columns, tabs, synced blocks, simple table, media/upload, embeds/bookmarks, block manipulation, versions/diff/restore, shortcuts/Command Search, offline queue.
+- **C. Databases & Views (FUN-034-057):** databases, multi data source, records/pages, 23 property types, relations, rollups, formulas, templates, sub-items, dependencies, filters/sorts/grouping/calculations and 10 views (table, board, gallery, list, calendar, timeline, chart, map, dashboard, form).
+- **D. Formula Engine (FUN-058-064):** parser/AST/evaluator, types/coercion, operators/precedence, official functions + extensions, lazy conditionals, null/errors, recalculation, relation limits and cycles.
+- **E. Collaboration (FUN-065-072):** WebSocket, presence/cursors, idempotent offline batch, comments/threads/reactions/attachments, suggestions, activity/follows; Yjs CRDT sync for blocks.
+- **F. Search (FUN-073-074):** global search, scopes, filters, recent/favorites, ranking, ACL and reindexable index.
+- **G. Permissions & Sharing (FUN-075-081):** levels, inheritance/unlink, broadest-wins, page-level access, teamspaces, groups, guests, public links/Sites, capabilities.
+- **H. Enterprise (FUN-082-089):** chained audit log, SIEM export, analytics/reports, SSO/SAML with test IdP, SCIM 2.0, domains, legal hold, retention, sessions, factual compliance posture.
+- **I. Automation & Productivity (FUN-090-098):** automations, buttons, reminders, Calendar/ICS, import/export (MD/HTML/CSV/JSON/ZIP/PDF), free templates/marketplace. Web Clipper MV3 is out of product scope (web-only product). `FUN-095` resolved: standalone **Lume Mail** (Gmail/Microsoft/IMAP sandbox accounts, folders, search, send, draft, archive/trash/restore, RLS/tests - ADR-0008).
+- **J. AI & Agents (FUN-099-110):** **optional** AI - the platform works without AI; the user configures their own API (OpenAI, Anthropic or Ollama, including OpenAI-compatible/OpenCode endpoints) in Settings -> AI (optional) or env, with encrypted key, PII redaction and 503 `ai_not_configured` when absent. Features: writing, chat/Q&A with citations, connected search, autofill, meeting notes, agents, skills, connectors, MCP and policies.
+- **K. Developer Platform (FUN-111-124):** `/v1` API, versioning, PAT/internal/service/mcp, OAuth 2.1 PKCE, capabilities, HMAC/retry/DLQ/replay webhooks, Files API, Markdown v2, Views API/query, Admin API, Workers, Custom Blocks, Agent APIs, TypeScript SDK, CLI, OpenAPI 3.1.
+- **L. Integrations (FUN-125-129):** Slack, Google Workspace, GitHub, Microsoft 365, Zapier/Make/n8n via adapters with sandbox and conditional live modes.
+- **M. Platforms & Clients (FUN-130-136):** responsive web/PWA only (web-only product; Electron desktop, Capacitor mobile and Clipper apps are out of product scope and not shipped), workspace switcher, i18n (pt-BR/en-US/es-ES), accessibility (Lume DS, focus, keyboard, contrast, reduced motion), compact dark workspace-style interface (sidebar with search, topbar with breadcrumb and visibility selector Private/Workspace/Public, central editor with side TOC and discreet actions, reopens last visited page).
 
-## Breaking changes / decisões
+## Breaking changes / decisions
 
-- **Open source:** projeto sob licença MIT (ADR-0001).
-- Token de API público `/v1`: PATCH em pages/blocks/data_sources exige `If-Match` (428/412); versões aceitas `2026-12-01`, `2026-03-11`, `2025-09-03`.
+- **Open source:** project under the MIT license (ADR-0001).
+- Public `/v1` API token: PATCH on pages/blocks/data_sources requires `If-Match` (428/412); accepted versions `2026-12-01`, `2026-03-11`, `2025-09-03`.
 
-## Limitações conhecidas / verificação pendente (não concluído para Gate 7)
+## Known limitations / pending verification (not completed for Gate 7)
 
-- 156 `VFY-TC` planejados: 96 com evidência automatizada explícita (70 P0), 57 parcialmente conformes, 3 não verificados (performance/reliability/DR/parte da matriz visual e funcional etc.). Gates 1-7 **aprovados no escopo v1.0.0 (ADR-0007)**.
-- Suíte E2E Playwright + Chromium + axe-core: **29/29 aprovados** (também em PostgreSQL 19 real)
-- **Yjs CRDT backend** (migração 0002 + WS/HTTP + persistência PostgreSQL/RLS) com testes de convergência concorrente; migração do editor React para `Y.Text` planejada em `PLAN.md` (onboarding/editor/compartilhamento/lixeira, database/views/form, colaboração/presença/comentários/offline, busca/IA/templates/calendário/admin/styleguide, mobile/i18n/deep link, WCAG 2.2 AA automatizado e baseline visual Lume). Evidência em `evidence/onda-5/e2e/playwright-results.json`; prints em `docs/screenshots/`.
-- Correções de defeitos encontrados no browser documentadas em `docs/DEFECTS.md` (slash command, acessibilidade axe, menu mobile, modal, persistência de bloco, query boolean, heading público, rota de database).
-- 112 `SEC-TEST`: subconjunto automatizado executado (autenticação/MFA/CSRF, IDOR/isolamento, capabilities, uploads, SSRF, XSS, PKCE, prompt injection/ACL); pentest/DAST externos e suíte completa pendentes.
-- Benchmarks formais `PER-BM-*`/`PER-AC-*` em ambiente de referência e k6 não executados; apenas benchmark local informativo (`evidence/.../local-benchmark.json`).
-- Auditoria WCAG manual/leitor de tela/zoom/RTL pendente; axe WCAG 2.2 AA e regressão visual com Chromium executados em páginas e componentes principais (14/14 E2E). Matriz completa de 36 componentes/16 estados e breakpoints 480-1536 ainda parciais.
-- Electron Linux unpacked + smoke headless OK; Android/iOS sem toolchain nativa (BLOCKED). Integrações "live" sem credenciais (BLOCKED).
-- DR drill formal, soak 24h, caos e escala horizontal não executados.
+- 156 planned `VFY-TC`: 96 with explicit automated evidence (70 P0), 57 partially conformant, 3 not verified (performance/reliability/DR/part of the visual and functional matrix etc.). Gates 1-7 **approved within the v1.0.0 scope (ADR-0007)**.
+- Playwright + Chromium + axe-core E2E suite: **29/29 passed** (also on real PostgreSQL 19)
+- **Yjs CRDT backend** (migration 0002 + WS/HTTP + PostgreSQL/RLS persistence) with concurrent convergence tests; React editor migration to `Y.Text` tracked in `PLAN.md` (onboarding/editor/sharing/trash, database/views/form, collaboration/presence/comments/offline, search/AI/templates/calendar/admin/styleguide, responsive layout/i18n/deep link, automated WCAG 2.2 AA and Lume visual baseline). Evidence in `evidence/onda-5/e2e/playwright-results.json`; screenshots in `docs/screenshots/`.
+- Defect fixes found in the browser documented in `docs/DEFECTS.md` (slash command, axe accessibility, responsive menu, modal, block persistence, boolean query, public heading, database route).
+- 112 `SEC-TEST`: automated subset executed (auth/MFA/CSRF, IDOR/isolation, capabilities, uploads, SSRF, XSS, PKCE, prompt injection/ACL); external pentest/DAST and full suite pending.
+- Formal `PER-BM-*`/`PER-AC-*` benchmarks in a reference environment and k6 not executed; only local informative benchmark (`evidence/.../local-benchmark.json`).
+- Manual WCAG audit/screen reader/zoom/RTL pending; axe WCAG 2.2 AA and visual regression with Chromium executed on main pages and components (14/14 E2E). Full matrix of 36 components/16 states and breakpoints 480-1536 still partial.
+- Legacy Electron Linux unpacked build + headless smoke OK, kept only as historical evidence and out of the web-only product scope; Android/iOS out of product scope (not shipped). "Live" integrations without credentials (BLOCKED).
+- Formal DR drill, 24h soak, chaos and horizontal scaling not executed.

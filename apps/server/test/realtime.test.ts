@@ -16,7 +16,7 @@ async function register(email: string, name: string): Promise<Session> {
   const response = await built.app.inject({
     method: "POST",
     url: "/api/auth/register",
-    payload: { email, name, password: "SenhaForte123" },
+    payload: { email, name, password: "StrongPassword123" },
   });
   expect(response.statusCode, response.body).toBe(201);
   const body = response.json() as { csrfToken: string; user: { id: string } };
@@ -64,7 +64,7 @@ class WsProbe {
     const started = Date.now();
     while (!predicate(this.messages)) {
       if (Date.now() - started > timeoutMs)
-        throw new Error(`Timeout aguardando mensagem WS; recebidas: ${this.messages.length}`);
+        throw new Error(`Timeout waiting for WS message; received: ${this.messages.length}`);
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, 25);
         this.waiters.push(() => {
@@ -91,7 +91,7 @@ beforeAll(async () => {
   built = await buildApp({ config: { nodeEnv: "test" }, memoryDb: true });
   await built.app.listen({ port: 0, host: "127.0.0.1" });
   const address = built.app.server.address();
-  if (!address || typeof address === "string") throw new Error("Endereço do servidor indisponível");
+  if (!address || typeof address === "string") throw new Error("Server address unavailable");
   baseHttpUrl = `http://127.0.0.1:${address.port}`;
   baseWsUrl = `ws://127.0.0.1:${address.port}`;
 });
@@ -101,8 +101,8 @@ afterAll(async () => {
   await built.close();
 });
 
-describe("Colaboração em tempo real - 25 clientes, conflito otimista e revogação (VFY-TC-137/138/141)", () => {
-  it("propaga presença/cursores para 25 clientes simultâneos e derruba sessões revogadas com 4003", async () => {
+describe("Real-time collaboration - 25 clients, optimistic conflict and revocation (VFY-TC-137/138/141)", () => {
+  it("propagates presence/cursors to 25 simultaneous clients and drops revoked sessions with 4003", async () => {
     const owner = await register(`ws-owner-${Date.now()}@example.com`, "Owner WS");
     const memberEmail = `ws-member-${Date.now()}@example.com`;
     const member = await register(memberEmail, "Member WS");
@@ -111,7 +111,7 @@ describe("Colaboração em tempo real - 25 clientes, conflito otimista e revoga�
       method: "POST",
       url: `/api/workspaces/${workspace.id}/pages`,
       headers: headers(owner),
-      payload: { title: "Página Realtime", text: "Bloco inicial" },
+      payload: { title: "Realtime Page", text: "Initial block" },
     });
     expect(pageResponse.statusCode, pageResponse.body).toBe(201);
     const pageId = (pageResponse.json() as { page: { id: string } }).page.id;
@@ -143,7 +143,7 @@ describe("Colaboração em tempo real - 25 clientes, conflito otimista e revoga�
     const firstPage = await built.app.inject({ method: "GET", url: `/api/pages/${pageId}`, headers: headers(owner) });
     const block = (firstPage.json() as { blocks: Array<{ id: string; version: number }> }).blocks[0]!;
 
-    // 25 clientes conectados simultaneamente (13 do owner + 12 do member).
+    // 25 clients connected simultaneously (13 owner + 12 member).
     const connections: Array<{ probe: WsProbe; session: Session }> = [];
     for (let index = 0; index < 25; index += 1) {
       const session = index % 2 === 0 ? owner : member;
@@ -161,7 +161,7 @@ describe("Colaboração em tempo real - 25 clientes, conflito otimista e revoga�
     )?.presence as Array<{ userId: string }>;
     expect(presenceUpdate.length).toBe(2);
 
-    // Cursor enviado por um cliente é entregue aos demais via broadcast.
+    // Cursor sent by one client is delivered to the others via broadcast.
     connections[0]!.probe.socket.send(JSON.stringify({ type: "presence.cursor", blockId: block.id, offset: 0 }));
     await Promise.all(
       connections.map(({ probe }, index) =>
@@ -178,18 +178,18 @@ describe("Colaboração em tempo real - 25 clientes, conflito otimista e revoga�
     );
     expect(connections.every(({ probe }) => probe.messages.some((m) => m.type === "presence.update"))).toBe(true);
 
-    // Edição concorrente no mesmo bloco: controle otimista por versão (um 200, outro 412).
+    // Concurrent edit on the same block: optimistic version control (one 200, other 412).
     const editA = built.app.inject({
       method: "PATCH",
       url: `/api/blocks/${block.id}`,
       headers: headers(owner),
-      payload: { text: "Edição A", version: block.version },
+      payload: { text: "Edit A", version: block.version },
     });
     const editB = built.app.inject({
       method: "PATCH",
       url: `/api/blocks/${block.id}`,
       headers: headers(member),
-      payload: { text: "Edição B", version: block.version },
+      payload: { text: "Edit B", version: block.version },
     });
     const [resultA, resultB] = await Promise.all([editA, editB]);
     const statuses = [resultA.statusCode, resultB.statusCode].sort();
@@ -201,13 +201,13 @@ describe("Colaboração em tempo real - 25 clientes, conflito otimista e revoga�
       method: "PATCH",
       url: `/api/blocks/${block.id}`,
       headers: resultA.statusCode === 412 ? headers(owner) : headers(member),
-      payload: { text: "Edição reconciliada", version: nextVersion },
+      payload: { text: "Reconciled edit", version: nextVersion },
     });
     expect(retry.statusCode, retry.body).toBe(200);
     const finalPage = await built.app.inject({ method: "GET", url: `/api/pages/${pageId}`, headers: headers(owner) });
-    expect(JSON.stringify((finalPage.json() as { blocks: unknown[] }).blocks)).toContain("Edição reconciliada");
+    expect(JSON.stringify((finalPage.json() as { blocks: unknown[] }).blocks)).toContain("Reconciled edit");
 
-    // Revogação de acesso derruba todos os WebSockets do membro com código 4003.
+    // Access revocation drops all member WebSockets with code 4003.
     const access = await built.app.inject({
       method: "GET",
       url: `/api/pages/${pageId}/access`,
@@ -226,21 +226,21 @@ describe("Colaboração em tempo real - 25 clientes, conflito otimista e revoga�
     const memberConnections = connections.filter(({ session }) => session.userId === member.userId);
     await Promise.all(memberConnections.map(({ probe }) => probe.waitFor(() => probe.closeCode !== null)));
     expect(memberConnections.every(({ probe }) => probe.closeCode === 4003)).toBe(true);
-    // Leitura pós-revogação é negada.
+    // Post-revocation read is denied.
     const deniedAfterRevoke = await built.app.inject({
       method: "GET",
       url: `/api/pages/${pageId}`,
       headers: { cookie: member.cookie },
     });
     expect([403, 404]).toContain(deniedAfterRevoke.statusCode);
-    // Owner continua conectado.
+    // Owner remains connected.
     expect(
       connections
         .filter(({ session }) => session.userId === owner.userId)
         .every(({ probe }) => probe.closeCode === null),
     ).toBe(true);
 
-    // CSWSH: handshake com Origin não permitido é rejeitado com 4003.
+    // CSWSH: handshake with disallowed Origin is rejected with 4003.
     const evilProbe = await new Promise<WsProbe>((resolve, reject) => {
       const socket = new WebSocket(`${baseWsUrl}/ws?pageId=${encodeURIComponent(pageId)}`, {
         headers: { Cookie: owner.cookie, Origin: "https://evil.example" },

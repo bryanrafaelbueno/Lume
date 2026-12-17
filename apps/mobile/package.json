@@ -1,8 +1,8 @@
 {
   "name": "@lume/mobile",
   "version": "1.0.0",
+  "description": "Legacy mobile packaging for Lume Workspace (PWA + Capacitor)",
   "private": true,
-  "description": "Empacotamento mobile (PWA + Capacitor) do Lume Workspace",
   "type": "module",
   "scripts": {
     "build": "node scripts/build-mobile.mjs",

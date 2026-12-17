@@ -16,7 +16,7 @@ async function register(email: string, name: string): Promise<Session> {
   const response = await built.app.inject({
     method: "POST",
     url: "/api/auth/register",
-    payload: { email, name, password: "SenhaForte123" },
+    payload: { email, name, password: "StrongPassword123" },
   });
   expect(response.statusCode, response.body).toBe(201);
   const body = response.json() as { csrfToken: string; user: { id: string } };
@@ -72,7 +72,7 @@ afterAll(async () => {
   await built.close();
 });
 
-describe("Plataforma - API pública /v1, OAuth 2.1 PKCE, idempotência e ETag (VFY-TC-145..156)", () => {
+describe("Platform - public API /v1, OAuth 2.1 PKCE, idempotency and ETag (VFY-TC-145..156)", () => {
   let owner: Session;
   let workspace: { id: string; slug: string };
   let token: string;
@@ -90,7 +90,7 @@ describe("Plataforma - API pública /v1, OAuth 2.1 PKCE, idempotência e ETag (V
     ]);
   });
 
-  it("rejeita versão inválida, falta de token e aceita versões suportadas", async () => {
+  it("rejects invalid version, missing token and accepts supported versions", async () => {
     const noToken = await built.app.inject({ method: "GET", url: "/v1/users/me" });
     expect(noToken.statusCode).toBe(401);
     const invalidVersion = await built.app.inject({
@@ -110,16 +110,16 @@ describe("Plataforma - API pública /v1, OAuth 2.1 PKCE, idempotência e ETag (V
     }
   });
 
-  it("cria página com idempotência, aplica ETag/If-Match (428/412) e opera markdown/blocks", async () => {
+  it("creates page with idempotency, applies ETag/If-Match (428/412) and operates on markdown/blocks", async () => {
     const key = `idem-${Date.now()}`;
     const payload = {
       parent: { type: "workspace" },
-      properties: { title: "Página via API" },
+      properties: { title: "Page via API" },
       children: [
         {
           object: "block",
           type: "paragraph",
-          paragraph: { rich_text: [{ type: "text", text: { content: "Olá API" } }] },
+          paragraph: { rich_text: [{ type: "text", text: { content: "Hello API" } }] },
         },
       ],
     };
@@ -152,27 +152,27 @@ describe("Plataforma - API pública /v1, OAuth 2.1 PKCE, idempotência e ETag (V
       method: "PATCH",
       url: `/v1/pages/${pageId}`,
       headers: { authorization: `Bearer ${token}` },
-      payload: { properties: { title: "Novo" } },
+      payload: { properties: { title: "New" } },
     });
     expect(noIfMatch.statusCode).toBe(428);
     const wrongIfMatch = await built.app.inject({
       method: "PATCH",
       url: `/v1/pages/${pageId}`,
       headers: { authorization: `Bearer ${token}`, "if-match": '"1999-01-01T00:00:00.000Z"' },
-      payload: { properties: { title: "Novo" } },
+      payload: { properties: { title: "New" } },
     });
     expect(wrongIfMatch.statusCode).toBe(412);
     const updated = await built.app.inject({
       method: "PATCH",
       url: `/v1/pages/${pageId}`,
       headers: { authorization: `Bearer ${token}`, "if-match": etag },
-      payload: { properties: { title: "Título Atualizado" } },
+      payload: { properties: { title: "Updated Title" } },
     });
     expect(updated.statusCode, updated.body).toBe(200);
     expect(
       (updated.json() as { properties: { title: { title: Array<{ plain_text: string }> } } }).properties.title.title[0]
         ?.plain_text,
-    ).toBe("Título Atualizado");
+    ).toBe("Updated Title");
 
     const md = await built.app.inject({
       method: "GET",
@@ -180,13 +180,13 @@ describe("Plataforma - API pública /v1, OAuth 2.1 PKCE, idempotência e ETag (V
       headers: { authorization: `Bearer ${token}` },
     });
     expect(md.statusCode, md.body).toBe(200);
-    expect((md.json() as { markdown: string }).markdown).toContain("# Título Atualizado");
+    expect((md.json() as { markdown: string }).markdown).toContain("# Updated Title");
     const mdPatch = await built.app.inject({
       method: "PATCH",
       url: `/v1/pages/${pageId}/markdown`,
       headers: { authorization: `Bearer ${token}` },
       payload: {
-        markdown: "# Atualizado\n\n- item 1\n- [x] feito\n\n```ts\nconst x = 1;\n```",
+        markdown: "# Updated\n\n- item 1\n- [x] done\n\n```ts\nconst x = 1;\n```",
         type: "replace_content",
       },
     });
@@ -208,7 +208,7 @@ describe("Plataforma - API pública /v1, OAuth 2.1 PKCE, idempotência e ETag (V
           {
             object: "block",
             type: "paragraph",
-            paragraph: { rich_text: [{ type: "text", text: { content: "Anexado" } }] },
+            paragraph: { rich_text: [{ type: "text", text: { content: "Attached" } }] },
           },
         ],
       },
@@ -232,7 +232,7 @@ describe("Plataforma - API pública /v1, OAuth 2.1 PKCE, idempotência e ETag (V
       method: "PATCH",
       url: `/v1/blocks/${blockId}`,
       headers: { authorization: `Bearer ${token}`, "if-match": String(block.headers.etag) },
-      payload: { paragraph: { rich_text: [{ text: { content: "Editado" } }] } },
+      payload: { paragraph: { rich_text: [{ text: { content: "Edited" } }] } },
     });
     expect(blockPatch.statusCode, blockPatch.body).toBe(200);
     const blockDelete = await built.app.inject({
@@ -243,18 +243,18 @@ describe("Plataforma - API pública /v1, OAuth 2.1 PKCE, idempotência e ETag (V
     expect(blockDelete.statusCode).toBe(200);
   });
 
-  it("cria database/data source, consulta com filtro/sort e opera views e comentários", async () => {
+  it("creates database/data source, queries with filter/sort and operates on views and comments", async () => {
     const created = await built.app.inject({
       method: "POST",
       url: "/v1/databases",
       headers: { authorization: `Bearer ${token}` },
       payload: {
         parent: { type: "workspace" },
-        title: [{ type: "text", text: { content: "Tarefas API" } }],
+        title: [{ type: "text", text: { content: "Tasks API" } }],
         properties: {
           Name: { title: {} },
-          Status: { select: { options: [{ name: "A fazer" }, { name: "Feito" }] } },
-          Pontos: { number: {} },
+          Status: { select: { options: [{ name: "To do" }, { name: "Done" }] } },
+          Points: { number: {} },
         },
       },
     });
@@ -262,9 +262,9 @@ describe("Plataforma - API pública /v1, OAuth 2.1 PKCE, idempotência e ETag (V
     const databaseId = (created.json() as { id: string }).id;
     const dataSourceId = (created.json() as { data_sources: Array<{ id: string }> }).data_sources[0]!.id;
     for (const [name, status, points] of [
-      ["Alpha", "Feito", 30],
-      ["Beta", "A fazer", 10],
-      ["Gamma", "Feito", 20],
+      ["Alpha", "Done", 30],
+      ["Beta", "To do", 10],
+      ["Gamma", "Done", 20],
     ]) {
       const page = await built.app.inject({
         method: "POST",
@@ -275,7 +275,7 @@ describe("Plataforma - API pública /v1, OAuth 2.1 PKCE, idempotência e ETag (V
           properties: {
             Name: { title: [{ text: { content: name } }] },
             Status: { select: { name: status } },
-            Pontos: { number: points },
+            Points: { number: points },
           },
         },
       });
@@ -286,8 +286,8 @@ describe("Plataforma - API pública /v1, OAuth 2.1 PKCE, idempotência e ETag (V
       url: `/v1/data_sources/${dataSourceId}/query`,
       headers: { authorization: `Bearer ${token}` },
       payload: {
-        filter: { property: "Status", select: { equals: "Feito" } },
-        sorts: [{ property: "Pontos", direction: "descending" }],
+        filter: { property: "Status", select: { equals: "Done" } },
+        sorts: [{ property: "Points", direction: "descending" }],
         page_size: 1,
       },
     });
@@ -304,8 +304,8 @@ describe("Plataforma - API pública /v1, OAuth 2.1 PKCE, idempotência e ETag (V
       url: `/v1/data_sources/${dataSourceId}/query`,
       headers: { authorization: `Bearer ${token}` },
       payload: {
-        filter: { property: "Status", select: { equals: "Feito" } },
-        sorts: [{ property: "Pontos", direction: "descending" }],
+        filter: { property: "Status", select: { equals: "Done" } },
+        sorts: [{ property: "Points", direction: "descending" }],
         page_size: 1,
         start_cursor: body.next_cursor,
       },
@@ -321,9 +321,9 @@ describe("Plataforma - API pública /v1, OAuth 2.1 PKCE, idempotência e ETag (V
       payload: {
         database_id: databaseId,
         data_source_id: dataSourceId,
-        name: "Feitas",
+        name: "Completed",
         type: "table",
-        configuration: { filters: { property: "Status", equals: "Feito" } },
+        configuration: { filters: { property: "Status", equals: "Done" } },
       },
     });
     expect(viewCreate.statusCode, viewCreate.body).toBe(200);
@@ -342,7 +342,7 @@ describe("Plataforma - API pública /v1, OAuth 2.1 PKCE, idempotência e ETag (V
         method: "POST",
         url: "/v1/pages",
         headers: { authorization: `Bearer ${token}` },
-        payload: { parent: { type: "workspace" }, properties: { title: "Comentários" } },
+        payload: { parent: { type: "workspace" }, properties: { title: "Comments" } },
       })
     ).json() as { id: string };
     const comment = await built.app.inject({
@@ -351,7 +351,7 @@ describe("Plataforma - API pública /v1, OAuth 2.1 PKCE, idempotência e ETag (V
       headers: { authorization: `Bearer ${token}` },
       payload: {
         parent: { page_id: pageId.id },
-        rich_text: [{ type: "text", text: { content: "Comentário via API" } }],
+        rich_text: [{ type: "text", text: { content: "Comment via API" } }],
       },
     });
     expect(comment.statusCode, comment.body).toBe(200);
@@ -368,18 +368,18 @@ describe("Plataforma - API pública /v1, OAuth 2.1 PKCE, idempotência e ETag (V
       method: "POST",
       url: "/v1/pages",
       headers: { authorization: `Bearer ${readOnly}` },
-      payload: { parent: { type: "workspace" }, properties: { title: "Proibido" } },
+      payload: { parent: { type: "workspace" }, properties: { title: "Forbidden" } },
     });
     expect(forbidden.statusCode).toBe(403);
     const search = await built.app.inject({
       method: "POST",
       url: "/v1/search",
       headers: { authorization: `Bearer ${readOnly}` },
-      payload: { query: "Tarefas API" },
+      payload: { query: "Tasks API" },
     });
     expect(search.statusCode).toBe(200);
     // Cross-workspace token is rejected.
-    const otherWorkspace = await createWorkspace(owner, "Outro Workspace");
+    const otherWorkspace = await createWorkspace(owner, "Another Workspace");
     const cross = await built.app.inject({
       method: "GET",
       url: `/v1/users/me`,
@@ -394,13 +394,13 @@ describe("Plataforma - API pública /v1, OAuth 2.1 PKCE, idempotência e ETag (V
     expect(crossInternal.statusCode).toBe(404);
   });
 
-  it("executa fluxo OAuth 2.1 authorization_code com PKCE S256, refresh, introspect e revoke", async () => {
+  it("runs OAuth 2.1 authorization_code flow with PKCE S256, refresh, introspect and revoke", async () => {
     const clientResponse = await built.app.inject({
       method: "POST",
       url: "/api/oauth/clients",
       headers: headers(owner),
       payload: {
-        name: "Cliente Teste",
+        name: "Test Client",
         redirectUris: ["https://app.example.com/callback"],
         scopes: ["read_content", "insert_content"],
       },
@@ -426,7 +426,7 @@ describe("Plataforma - API pública /v1, OAuth 2.1 PKCE, idempotência e ETag (V
         client_id: client.clientId,
         client_secret: client.clientSecret,
         code,
-        code_verifier: "errado",
+        code_verifier: "wrong",
         redirect_uri: "https://app.example.com/callback",
       },
     });
@@ -497,12 +497,12 @@ describe("Plataforma - API pública /v1, OAuth 2.1 PKCE, idempotência e ETag (V
     expect(afterRevoke.statusCode).toBe(401);
   });
 
-  it("faz upload via Files API com URL assinada e rejeita assinatura adulterada", async () => {
+  it("uploads via Files API with signed URL and rejects tampered signature", async () => {
     const create = await built.app.inject({
       method: "POST",
       url: "/v1/files",
       headers: { authorization: `Bearer ${token}` },
-      payload: { filename: "nota.txt", content_type: "text/plain" },
+      payload: { filename: "note.txt", content_type: "text/plain" },
     });
     expect(create.statusCode, create.body).toBe(200);
     const fileUpload = create.json() as { id: string; upload_url: string };
@@ -511,7 +511,7 @@ describe("Plataforma - API pública /v1, OAuth 2.1 PKCE, idempotência e ETag (V
       method: "PUT",
       url: uploadPath,
       headers: { "content-type": "text/plain" },
-      payload: Buffer.from("conteúdo seguro"),
+      payload: Buffer.from("secure content"),
     });
     expect(put.statusCode, put.body).toBe(204);
     const meta = await built.app.inject({
@@ -524,7 +524,7 @@ describe("Plataforma - API pública /v1, OAuth 2.1 PKCE, idempotência e ETag (V
     const downloadPath = new URL(downloadUrl).pathname + new URL(downloadUrl).search;
     const download = await built.app.inject({ method: "GET", url: downloadPath });
     expect(download.statusCode).toBe(200);
-    expect(download.body).toBe("conteúdo seguro");
+    expect(download.body).toBe("secure content");
     const tampered = await built.app.inject({
       method: "GET",
       url: downloadPath.replace(/signature=[a-f0-9]+/, "signature=deadbeef"),
@@ -533,28 +533,28 @@ describe("Plataforma - API pública /v1, OAuth 2.1 PKCE, idempotência e ETag (V
   });
 });
 
-describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () => {
+describe("Webhooks, jobs, search, AI, admin, MCP, workers and integrations", () => {
   let owner: Session;
   let workspace: { id: string; slug: string };
   let pageId: string;
 
   beforeAll(async () => {
     owner = await register("platform@example.com", "Platform Owner");
-    workspace = await createWorkspace(owner, "Workspace Plataforma");
+    workspace = await createWorkspace(owner, "Platform Workspace");
     const page = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/pages`,
       headers: headers(owner),
       payload: {
-        title: "Documento de produto",
-        text: "O roadmap do produto prioriza colaboração em tempo real e busca unificada para 2026.",
+        title: "Product document",
+        text: "The product roadmap prioritizes real-time collaboration and unified search for 2026.",
       },
     });
     expect(page.statusCode, page.body).toBe(201);
     pageId = (page.json() as { page: { id: string } }).page.id;
   });
 
-  it("entrega webhooks assinados, aplica retries/backoff, DLQ e replay (VFY-TC-019/037/153)", async () => {
+  it("delivers signed webhooks, applies retries/backoff, DLQ and replay (VFY-TC-019/037/153)", async () => {
     const received: Array<{ headers: http.IncomingHttpHeaders; body: string }> = [];
     const server = http.createServer((req, res) => {
       const chunks: Buffer[] = [];
@@ -573,7 +573,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
         method: "POST",
         url: `/api/workspaces/${workspace.id}/webhooks`,
         headers: headers(owner),
-        payload: { url: `http://127.0.0.1:${port}/hook`, events: ["page.created"], description: "teste" },
+        payload: { url: `http://127.0.0.1:${port}/hook`, events: ["page.created"], description: "test" },
       });
       expect(create.statusCode, create.body).toBe(201);
       const { webhook, secret } = create.json() as { webhook: { id: string }; secret: string };
@@ -581,7 +581,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
         method: "POST",
         url: `/api/workspaces/${workspace.id}/pages`,
         headers: headers(owner),
-        payload: { title: "Dispara webhook" },
+        payload: { title: "Triggers webhook" },
       });
       expect(page.statusCode).toBe(201);
       const tick = await runJobTick(built.ctx);
@@ -614,7 +614,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       method: "POST",
       url: `/api/workspaces/${workspace.id}/pages`,
       headers: headers(owner),
-      payload: { title: "Falha webhook" },
+      payload: { title: "Webhook failure" },
     });
     for (let attempt = 0; attempt < 9; attempt += 1) {
       await runJobTick(built.ctx, { now: new Date(Date.now() + attempt * 3_600_000) });
@@ -637,7 +637,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
     expect(replay.statusCode).toBe(200);
   });
 
-  it("reindexa busca e filtra resultados por ACL (VFY-TC-016/034)", async () => {
+  it("reindexes search and filters results by ACL (VFY-TC-016/034)", async () => {
     const reindex = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/search/reindex`,
@@ -670,20 +670,20 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
     expect((outsiderSearch.json() as { results: unknown[] }).results).toHaveLength(0);
   });
 
-  it("executa IA: escrita, chat com citações, busca conectada, autofill, meeting notes, agentes e skills (VFY-TC-059..061)", async () => {
+  it("runs AI: writing, chat with citations, connected search, autofill, meeting notes, agents and skills (VFY-TC-059..061)", async () => {
     const write = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/ai/write`,
       headers: headers(owner),
-      payload: { action: "summarize", text: "Primeira frase. Segunda frase. Terceira frase." },
+      payload: { action: "summarize", text: "First sentence. Second sentence. Third sentence." },
     });
     expect(write.statusCode, write.body).toBe(200);
-    expect((write.json() as { text: string }).text).toContain("Resumo");
+    expect((write.json() as { text: string }).text).toContain("Summary");
     const chat = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/ai/chat`,
       headers: headers(owner),
-      payload: { message: "Qual é o foco do roadmap do produto?" },
+      payload: { message: "What is the focus of the product roadmap?" },
     });
     expect(chat.statusCode, chat.body).toBe(201);
     const chatBody = chat.json() as {
@@ -697,14 +697,14 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       method: "POST",
       url: `/api/workspaces/${workspace.id}/ai/connectors`,
       headers: headers(owner),
-      payload: { provider: "slack", name: "Slack da equipe", config: { channel: "#produto" } },
+      payload: { provider: "slack", name: "Team Slack", config: { channel: "#product" } },
     });
     expect(connector.statusCode, connector.body).toBe(201);
     const search = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/ai/search`,
       headers: headers(owner),
-      payload: { query: "roadmap Q3 colaboração" },
+      payload: { query: "Q3 roadmap collaboration" },
     });
     expect(search.statusCode, search.body).toBe(200);
     expect(
@@ -716,7 +716,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       method: "POST",
       url: `/api/workspaces/${workspace.id}/ai/meeting-notes`,
       headers: headers(owner),
-      payload: { title: "Sync", transcript: "Falamos do roadmap.", consent: false },
+      payload: { title: "Sync", transcript: "We talked about the roadmap.", consent: false },
     });
     expect(consentFail.statusCode).toBe(400);
     const meeting = await built.app.inject({
@@ -724,8 +724,8 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       url: `/api/workspaces/${workspace.id}/ai/meeting-notes`,
       headers: headers(owner),
       payload: {
-        title: "Sync semanal",
-        transcript: "Revisamos o roadmap. Ação: publicar resumo até sexta.",
+        title: "Weekly sync",
+        transcript: "We reviewed the roadmap. Action: publish the summary by Friday.",
         consent: true,
       },
     });
@@ -734,7 +734,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       method: "POST",
       url: `/api/workspaces/${workspace.id}/ai/agents`,
       headers: headers(owner),
-      payload: { name: "Agente de Produto", instructions: "Responda sobre o roadmap." },
+      payload: { name: "Product Agent", instructions: "Answer questions about the roadmap." },
     });
     expect(agent.statusCode, agent.body).toBe(201);
     const agentId = (agent.json() as { agent: { id: string } }).agent.id;
@@ -742,7 +742,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       method: "POST",
       url: `/api/workspaces/${workspace.id}/ai/chat`,
       headers: headers(owner),
-      payload: { message: "O que há no roadmap?", agentId },
+      payload: { message: "What is in the roadmap?", agentId },
     });
     expect(noGrant.statusCode, noGrant.body).toBe(201);
     expect((noGrant.json() as { citations: unknown[] }).citations).toHaveLength(0);
@@ -757,7 +757,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       method: "POST",
       url: `/api/workspaces/${workspace.id}/ai/chat`,
       headers: headers(owner),
-      payload: { message: "O que há no roadmap?", agentId },
+      payload: { message: "What is in the roadmap?", agentId },
     });
     expect(withGrant.statusCode, withGrant.body).toBe(201);
     expect(
@@ -769,7 +769,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       method: "POST",
       url: `/api/workspaces/${workspace.id}/ai/skills`,
       headers: headers(owner),
-      payload: { name: "Revisor", instructions: "Revise o texto." },
+      payload: { name: "Reviewer", instructions: "Review the text." },
     });
     expect(skill.statusCode).toBe(201);
     const skillId = (skill.json() as { skill: { id: string } }).skill.id;
@@ -777,7 +777,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       method: "POST",
       url: `/api/ai/skills/${skillId}/run`,
       headers: headers(owner),
-      payload: { input: "Revise o roadmap" },
+      payload: { input: "Review the roadmap" },
     });
     expect(runSkill.statusCode, runSkill.body).toBe(200);
     const usage = await built.app.inject({
@@ -791,10 +791,10 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       url: `/api/workspaces/${workspace.id}/databases`,
       headers: headers(owner),
       payload: {
-        name: "Chamados",
+        name: "Tickets",
         properties: [
           { name: "Name", type: "title" },
-          { name: "Prioridade", type: "select", config: { options: ["Alta", "Média", "Baixa"] } },
+          { name: "Priority", type: "select", config: { options: ["High", "Medium", "Low"] } },
         ],
       },
     });
@@ -803,20 +803,20 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       method: "POST",
       url: `/api/data-sources/${dsId}/records`,
       headers: headers(owner),
-      payload: { properties: { Name: "Sistema fora do ar - urgente" } },
+      payload: { properties: { Name: "System down - urgent" } },
     });
     const recordId = (record.json() as { record: { id: string } }).record.id;
     const autofill = await built.app.inject({
       method: "POST",
       url: `/api/records/${recordId}/ai/autofill`,
       headers: headers(owner),
-      payload: { property: "Prioridade" },
+      payload: { property: "Priority" },
     });
     expect(autofill.statusCode, autofill.body).toBe(200);
-    expect((autofill.json() as { value: string }).value).toBe("Alta");
+    expect((autofill.json() as { value: string }).value).toBe("High");
   });
 
-  it("cobre admin: audit íntegro, domínio, legal hold, retenção, SSO+test IdP, SCIM, sessões e compliance (VFY-TC-038/062/099)", async () => {
+  it("covers admin: intact audit, domain, legal hold, retention, SSO+test IdP, SCIM, sessions and compliance (VFY-TC-038/062/099)", async () => {
     const audit = await built.app.inject({
       method: "GET",
       url: `/api/workspaces/${workspace.id}/audit`,
@@ -851,14 +851,14 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       method: "POST",
       url: `/api/workspaces/${workspace.id}/pages`,
       headers: headers(owner),
-      payload: { title: "Sob hold" },
+      payload: { title: "Under hold" },
     });
     const heldPageId = (page.json() as { page: { id: string } }).page.id;
     const hold = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/admin/legal-holds`,
       headers: headers(owner),
-      payload: { name: "Caso 123", resourceType: "page", resourceId: heldPageId },
+      payload: { name: "Case 123", resourceType: "page", resourceId: heldPageId },
     });
     expect(hold.statusCode, hold.body).toBe(201);
     const holdId = (hold.json() as { legalHold: { id: string } }).legalHold.id;
@@ -919,7 +919,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
     });
     expect(acs.statusCode, acs.body).toBe(302);
     expect(String(acs.headers.location)).toContain("/app");
-    const tampered = Buffer.from("nao-e-saml").toString("base64");
+    const tampered = Buffer.from("not-saml").toString("base64");
     const badAcs = await built.app.inject({
       method: "POST",
       url: `/api/auth/saml/${workspace.id}/acs`,
@@ -973,7 +973,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       method: "POST",
       url: "/scim/v2/Groups",
       headers: { authorization: `Bearer ${scimToken}` },
-      payload: { displayName: "Grupo SCIM", members: [] },
+      payload: { displayName: "SCIM Group", members: [] },
     });
     expect(scimGroup.statusCode).toBe(201);
     // Sessions & analytics & compliance
@@ -1001,10 +1001,10 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
     });
     const complianceBody = compliance.json() as { certifications: { soc2: string }; edition: string };
     expect(complianceBody.edition).toBe("open-source");
-    expect(complianceBody.certifications.soc2).toContain("não certificado");
+    expect(complianceBody.certifications.soc2).toContain("not certified");
   });
 
-  it("executa MCP, workers, custom blocks, integrações e automações (VFY-TC-020/042/064/107)", async () => {
+  it("runs MCP, workers, custom blocks, integrations and automations (VFY-TC-020/042/064/107)", async () => {
     const mcpToken = await createToken(
       owner,
       workspace.id,
@@ -1041,7 +1041,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
         jsonrpc: "2.0",
         id: 4,
         method: "tools/call",
-        params: { name: "create_page", arguments: { title: "Sem confirmação" } },
+        params: { name: "create_page", arguments: { title: "No confirmation" } },
       },
     });
     expect((unconfirmed.json() as { result: { isError: boolean } }).result.isError).toBe(true);
@@ -1053,7 +1053,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
         jsonrpc: "2.0",
         id: 5,
         method: "tools/call",
-        params: { name: "create_page", arguments: { title: "Via MCP", confirm: true } },
+        params: { name: "create_page", arguments: { title: "Through MCP", confirm: true } },
       },
     });
     expect(
@@ -1069,7 +1069,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
         jsonrpc: "2.0",
         id: 6,
         method: "tools/call",
-        params: { name: "create_page", arguments: { title: "Negado", confirm: true } },
+        params: { name: "create_page", arguments: { title: "Denied", confirm: true } },
       },
     });
     expect((forbiddenWrite.json() as { result: { isError: boolean } }).result.isError).toBe(true);
@@ -1078,7 +1078,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       method: "POST",
       url: `/api/workspaces/${workspace.id}/workers`,
       headers: headers(owner),
-      payload: { name: "Soma", code: "return { total: input.items.reduce((a, b) => a + b, 0) };" },
+      payload: { name: "Sum", code: "return { total: input.items.reduce((a, b) => a + b, 0) };" },
     });
     expect(worker.statusCode, worker.body).toBe(201);
     const workerId = (worker.json() as { worker: { id: string } }).worker.id;
@@ -1103,7 +1103,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       url: `/api/workspaces/${workspace.id}/custom-blocks`,
       headers: headers(owner),
       payload: {
-        name: "Contador",
+        name: "Counter",
         code: "<strong>{{props.title}}</strong>",
         manifest: { props: [{ name: "title", type: "string" }] },
       },
@@ -1130,7 +1130,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       method: "POST",
       url: `/api/workspaces/${workspace.id}/integrations`,
       headers: headers(owner),
-      payload: { provider: "slack", config: { channel: "#geral" } },
+      payload: { provider: "slack", config: { channel: "#general" } },
     });
     expect(connection.statusCode, connection.body).toBe(201);
     const connectionId = (connection.json() as { connection: { id: string } }).connection.id;
@@ -1138,7 +1138,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       method: "POST",
       url: `/api/workspaces/${workspace.id}/integrations/${connectionId}/actions/post_message`,
       headers: headers(owner),
-      payload: { payload: { text: "Olá Slack" } },
+      payload: { payload: { text: "Hello Slack" } },
     });
     expect(slackAction.statusCode, slackAction.body).toBe(200);
     expect((slackAction.json() as { result: { sandbox: boolean } }).result.sandbox).toBe(true);
@@ -1158,7 +1158,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
         name: "Leads",
         properties: [
           { name: "Name", type: "title" },
-          { name: "Status", type: "select", config: { options: ["Novo", "Ganho"] } },
+          { name: "Status", type: "select", config: { options: ["New", "Won"] } },
         ],
       },
     });
@@ -1172,10 +1172,10 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       url: `/api/workspaces/${workspace.id}/automations`,
       headers: headers(owner),
       payload: {
-        name: "Novo lead",
+        name: "New lead",
         databaseId,
         trigger: { type: "record.created" },
-        actions: [{ type: "send_notification", config: { message: "Lead {{trigger.Name}} criado" } }],
+        actions: [{ type: "send_notification", config: { message: "Lead {{trigger.Name}} created" } }],
       },
     });
     expect(automation.statusCode, automation.body).toBe(201);
@@ -1183,14 +1183,14 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       method: "POST",
       url: `/api/data-sources/${dataSourceId}/records`,
       headers: headers(owner),
-      payload: { properties: { Name: "Lead X", Status: "Novo" } },
+      payload: { properties: { Name: "Lead X", Status: "New" } },
     });
     expect(record.statusCode, record.body).toBe(201);
     const invalidAutomation = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/automations`,
       headers: headers(owner),
-      payload: { name: "Loop?", trigger: { type: "record.created" }, actions: [{ type: "escrever", config: {} }] },
+      payload: { name: "Loop?", trigger: { type: "record.created" }, actions: [{ type: "write", config: {} }] },
     });
     expect(invalidAutomation.statusCode).toBe(400);
     const automationId = (automation.json() as { automation: { id: string } }).automation.id;
@@ -1205,14 +1205,14 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       method: "POST",
       url: `/api/workspaces/${workspace.id}/reminders`,
       headers: headers(owner),
-      payload: { title: "Enviar relatório", remindAt: new Date(Date.now() - 1000).toISOString() },
+      payload: { title: "Send report", remindAt: new Date(Date.now() - 1000).toISOString() },
     });
     expect(reminder.statusCode).toBe(201);
     const tick = await runJobTick(built.ctx);
     expect(tick.remindersSent).toBeGreaterThanOrEqual(1);
   });
 
-  it("cobre import/export, templates, calendar, clipper e entitlements open source (VFY-TC-017/054/056)", async () => {
+  it("covers import/export, templates, calendar, clipper and open source entitlements (VFY-TC-017/054/056)", async () => {
     const entitlements = await built.app.inject({
       method: "GET",
       url: `/api/workspaces/${workspace.id}/entitlements`,
@@ -1228,8 +1228,8 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       headers: headers(owner),
       payload: {
         format: "markdown",
-        title: "Importado MD",
-        content: "# Título\n\nTexto **forte**\n\n- item\n- [x] feito",
+        title: "Imported MD",
+        content: "# Title\n\nText **strong**\n\n- item\n- [x] done",
       },
     });
     expect(importMd.statusCode, importMd.body).toBe(201);
@@ -1240,7 +1240,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       headers: { cookie: owner.cookie },
     });
     expect(exported.statusCode, exported.body).toBe(200);
-    expect(exported.body).toContain("# Importado MD");
+    expect(exported.body).toContain("# Imported MD");
     const exportedPdf = await built.app.inject({
       method: "GET",
       url: `/api/workspaces/${workspace.id}/export?pageId=${importedPageId}&format=pdf`,
@@ -1273,7 +1273,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       method: "POST",
       url: `/api/workspaces/${workspace.id}/import`,
       headers: headers(owner),
-      payload: { format: "csv", title: "CSV Import", content: "Nome,Valor\nA,10\nB,20" },
+      payload: { format: "csv", title: "CSV Import", content: "Name,Value\nA,10\nB,20" },
     });
     expect(csvImport.statusCode, csvImport.body).toBe(201);
     const csvDbId = (csvImport.json() as { databaseId: string }).databaseId;
@@ -1283,19 +1283,19 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       headers: { cookie: owner.cookie },
     });
     expect(csvExport.statusCode).toBe(200);
-    expect(csvExport.body).toContain("Nome,Valor");
+    expect(csvExport.body).toContain("Name,Value");
 
     const template = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/templates`,
       headers: headers(owner),
       payload: {
-        title: "Template Teste",
-        description: "Gratuito",
-        category: "teste",
+        title: "Test Template",
+        description: "Free",
+        category: "test",
         isPublic: true,
         isPaid: false,
-        payload: { blocks: [{ type: "heading_1", content: {}, richText: [{ text: "Olá template" }] }] },
+        payload: { blocks: [{ type: "heading_1", content: {}, richText: [{ text: "Hello template" }] }] },
       },
     });
     expect(template.statusCode, template.body).toBe(201);
@@ -1311,7 +1311,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       method: "POST",
       url: `/api/workspaces/${workspace.id}/templates`,
       headers: headers(owner),
-      payload: { title: "Pago", isPublic: true, isPaid: true, priceCents: 100 },
+      payload: { title: "Paid", isPublic: true, isPaid: true, priceCents: 100 },
     });
     expect(paid.statusCode).toBe(400);
 
@@ -1319,7 +1319,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       method: "POST",
       url: `/api/workspaces/${workspace.id}/calendar/events`,
       headers: headers(owner),
-      payload: { title: "Reunião", startAt: "2026-12-20T14:00:00Z", endAt: "2026-12-20T15:00:00Z" },
+      payload: { title: "Meeting", startAt: "2026-12-20T14:00:00Z", endAt: "2026-12-20T15:00:00Z" },
     });
     expect(event.statusCode, event.body).toBe(201);
     const calendar = await built.app.inject({
@@ -1329,7 +1329,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
     });
     expect(calendar.statusCode).toBe(200);
     expect(
-      (calendar.json() as { events: Array<{ title: string }> }).events.some((item) => item.title === "Reunião"),
+      (calendar.json() as { events: Array<{ title: string }> }).events.some((item) => item.title === "Meeting"),
     ).toBe(true);
     const ics = await built.app.inject({
       method: "GET",
@@ -1342,7 +1342,7 @@ describe("Webhooks, jobs, busca, IA, admin, MCP, workers e integrações", () =>
       method: "POST",
       url: `/api/workspaces/${workspace.id}/clipper/clip`,
       headers: headers(owner),
-      payload: { url: "https://example.com/artigo", title: "Artigo recortado", content: "Conteúdo do artigo." },
+      payload: { url: "https://example.com/article", title: "Clipped article", content: "Article content." },
     });
     expect(clip.statusCode, clip.body).toBe(201);
     expect((clip.json() as { blocks: number }).blocks).toBeGreaterThanOrEqual(2);

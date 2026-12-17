@@ -1,6 +1,6 @@
-# Runbook operacional - Lume Workspace
+# Operational runbook - Lume Workspace
 
-## 1. Subir localmente sem Docker (PGlite)
+## 1. Run locally without Docker (PGlite)
 
 ```bash
 pnpm install --allow-build=esbuild
@@ -9,71 +9,71 @@ LUME_DATA_DIR=./.data pnpm db:seed
 LUME_DATA_DIR=./.data pnpm dev          # API :8787
 pnpm dev:web                            # Web :5173
 ```
-O `pnpm db:seed` imprime no terminal as credenciais geradas do usuário local; defina `LUME_SEED_EMAIL`/`LUME_SEED_PASSWORD` para controlar. O banco fica em `.data/pglite`; uploads em `.data/uploads`.
+`pnpm db:seed` prints the generated local user credentials in the terminal; set `LUME_SEED_EMAIL`/`LUME_SEED_PASSWORD` to control them. The database lives in `.data/pglite`; uploads in `.data/uploads`.
 
-## 2. Subir com Docker Compose (PostgreSQL 16 + MinIO + Redis)
+## 2. Run with Docker Compose (PostgreSQL 16 + MinIO + Redis)
 
 ```bash
 cp .env.example .env
-# Obrigatório em produção: gere um segredo forte
+# Required in production: generate a strong secret
 export LUME_SIGNING_SECRET=$(openssl rand -hex 32)
 docker compose up --build -d
 docker compose logs -f api
 curl -fsS curl -fsS http://localhost:8787/healthz
 ```
 
-- Web: `http://localhost:8080` (Nginx faz proxy de `/api`, `/v1`, `/ws`, `/mcp`, `/scim`, `/openapi.yaml` para `api:8787`).
-- API: `http://localhost:8787` (migração automática no start do container).
-- Perfis opcionais: `docker compose --profile search up -d opensearch`, `--profile events up -d redpanda`.
-- Para storage S3/MinIO: `LUME_STORAGE_DRIVER=s3`, `LUME_S3_ENDPOINT=http://minio:9000`, `LUME_S3_BUCKET=lume`, chaves em `.env` (MinIO dev: `lume`/`lumeminio123` - troque em produção).
+- Web: `http://localhost:8080` (Nginx proxies `/api`, `/v1`, `/ws`, `/mcp`, `/scim`, `/openapi.yaml` to `api:8787`).
+- API: `http://localhost:8787` (automatic migration on container start).
+- Optional profiles: `docker compose --profile search up -d opensearch`, `--profile events up -d redpanda`.
+- For S3/MinIO storage: `LUME_STORAGE_DRIVER=s3`, `LUME_S3_ENDPOINT=http://minio:9000`, `LUME_S3_BUCKET=lume`, keys in `.env` (dev MinIO: `lume`/`lumeminio123` - change in production).
 
-## 3. Produção
+## 3. Production
 
-- Defina `NODE_ENV=production`, `DATABASE_URL=postgres://...`, `LUME_SIGNING_SECRET` (32+ bytes aleatórios), `LUME_PUBLIC_URL`, `LUME_WEB_ORIGIN`.
-- Nunca commite `.env`; segredos apenas em variáveis de ambiente/secret manager.
-- TLS deve ser terminado no proxy reverso (HSTS/CSP são emitidos pela API em produção; configure CSP no Nginx se servir o web separadamente).
-- IA é opcional: padrão `LUME_AI_PROVIDER=none` (desativada; plataforma funciona normalmente). Para ativar globalmente use `openai|anthropic|ollama` com `LUME_AI_API_KEY`/`LUME_AI_BASE_URL`/`LUME_AI_MODEL`, ou configure por workspace em Configurações → IA (opcional) (chave criptografada em repouso). `stub` existe apenas como duplo de teste explícito.
-- Backups: `pg_dump` diário + snapshot do bucket de uploads; teste de restore mensal.
-- Escala: réplicas da API stateless (WebSocket exige sticky session ou gateway com afinidade); worker de jobs pode ser separado chamando `runJobTick` periodicamente.
+- Set `NODE_ENV=production`, `DATABASE_URL=postgres://...`, `LUME_SIGNING_SECRET` (32+ random bytes), `LUME_PUBLIC_URL`, `LUME_WEB_ORIGIN`.
+- Never commit `.env`; secrets only in environment variables/secret manager.
+- TLS should be terminated at the reverse proxy (HSTS/CSP are emitted by the API in production; configure CSP in Nginx if serving the web app separately).
+- AI is optional: default `LUME_AI_PROVIDER=none` (disabled; the platform works normally). To enable globally use `openai|anthropic|ollama` with `LUME_AI_API_KEY`/`LUME_AI_BASE_URL`/`LUME_AI_MODEL`, or configure per workspace in Settings -> AI (optional) (key encrypted at rest). `stub` exists only as an explicit test double.
+- Backups: daily `pg_dump` + uploads bucket snapshot; monthly restore test.
+- Scaling: stateless API replicas (WebSocket requires sticky sessions or a gateway with affinity); the jobs worker can be separated by calling `runJobTick` periodically.
 
-## 4. Backup e restore (procedimento)
+## 4. Backup and restore (procedure)
 
 ```bash
 # Backup
 pg_dump "$DATABASE_URL" -Fc -f backup-$(date +%F).dump
-aws s3 sync s3://$LUME_S3_BUCKET ./backup-uploads/   # ou copiar LUME_UPLOADS_DIR
-# Restore em banco vazio
+aws s3 sync s3://$LUME_S3_BUCKET ./backup-uploads/   # or copy LUME_UPLOADS_DIR
+# Restore into an empty database
 createdb lume_restore
 pg_restore -d postgres://user:pass@host/lume_restore backup-YYYY-MM-DD.dump
 DATABASE_URL=postgres://user:pass@host/lume_restore pnpm db:migrate
-pnpm --filter @lume/server exec tsx src/db/migrate-cli.ts   # confirma schema_migrations
+pnpm --filter @lume/server exec tsx src/db/migrate-cli.ts   # confirms schema_migrations
 ```
-Verificação de integridade pós-restore: `GET /api/workspaces/:wid/audit/verify` deve retornar `valid: true`; abra páginas/databases de amostra; confira contagem de registros e blobs referenciados em `files`.
+Post-restore integrity check: `GET /api/workspaces/:wid/audit/verify` must return `valid: true`; open sample pages/databases; check record counts and blobs referenced in `files`.
 
-## 5. Rollback de migração
+## 5. Migration rollback
 
-Cada migração tem `.down.sql`. Use `rollbackLatestMigration` (`apps/server/src/db/migrator.ts`) em ambiente controlado; em produção prefira expand-contract e rollback de aplicação antes de reverter schema.
+Each migration has a `.down.sql`. Use `rollbackLatestMigration` (`apps/server/src/db/migrator.ts`) in a controlled environment; in production prefer expand-contract and application rollback before reverting the schema.
 
-## 6. Incidentes comuns
+## 6. Common incidents
 
-| Sintoma                                 | Diagnóstico                                    | Ação                                                                                                                                    |
-| --------------------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `/readyz` falha                         | banco indisponível ou credenciais              | verificar `DATABASE_URL`, logs do Postgres, `docker compose ps`                                                                         |
-| Webhooks em `dlq`                       | destino fora do ar / 4xx/5xx após 8 tentativas | corrigir destino e usar `POST /api/workspaces/:wid/webhooks/deliveries/:id/replay`                                                      |
-| Acesso negado após mudança de permissão | cache de sessão/WS                             | usuário deve refazer login; WS é encerrado com código 4003 em revogação                                                                 |
-| Fila offline não sincroniza             | token/sessão expirada ou conflito de versão    | reautenticar; conflitos retornam `results[].status=rejected` e o cliente recarrega o estado canônico                                    |
-| IA sem API configurada ou provedor fora | provedor não configurado/indisponível          | endpoints de IA retornam 503 `ai_not_configured` (ou 502 do provedor); plataforma segue estável; configure em Configurações → IA ou env |
-| Jobs parados                            | worker desabilitado                            | garantir `LUME_WORKER_ENABLED=1` ou invocar `runJobTick` em worker dedicado                                                             |
+| Symptom                                    | Diagnosis                                   | Action                                                                                                                                |
+| ------------------------------------------ | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `/readyz` fails                            | database unavailable or credentials         | check `DATABASE_URL`, Postgres logs, `docker compose ps`                                                                              |
+| Webhooks in `dlq`                          | destination down / 4xx/5xx after 8 attempts | fix the destination and use `POST /api/workspaces/:wid/webhooks/deliveries/:id/replay`                                                |
+| Access denied after permission change      | session/WS cache                            | user must sign in again; WS is closed with code 4003 on revocation                                                                    |
+| Offline queue does not sync                | expired token/session or version conflict   | reauthenticate; conflicts return `results[].status=rejected` and the client reloads the canonical state                               |
+| AI without configured API or provider down | provider not configured/unavailable         | AI endpoints return 503 `ai_not_configured` (or 502 from the provider); the platform stays stable; configure in Settings -> AI or env |
+| Jobs stuck                                 | worker disabled                             | ensure `LUME_WORKER_ENABLED=1` or invoke `runJobTick` in a dedicated worker                                                           |
 
-## 7. Observabilidade e auditoria
+## 7. Observability and audit
 
 - `GET /healthz`, `GET /readyz`, `GET /metrics` (Prometheus text).
-- Logs JSON com `reqId`/`request_id`; headers sensíveis redigidos.
-- Auditoria: `GET /api/workspaces/:wid/audit`, `.../audit/verify`, `.../audit/export?format=jsonl|csv`.
-- Retenção: `PUT /api/workspaces/:wid/admin/retention` e `POST .../retention/run`.
-- Legal hold: bloqueia exclusão permanente e retenção automática; exportação em `GET .../legal-holds/:id/export`.
+- JSON logs with `reqId`/`request_id`; sensitive headers redacted.
+- Audit: `GET /api/workspaces/:wid/audit`, `.../audit/verify`, `.../audit/export?format=jsonl|csv`.
+- Retention: `PUT /api/workspaces/:wid/admin/retention` and `POST .../retention/run`.
+- Legal hold: blocks permanent deletion and automatic retention; export at `GET .../legal-holds/:id/export`.
 
-## 8. Testes e evidências
+## 8. Tests and evidence
 
 ```bash
 pnpm lint && pnpm typecheck && pnpm test && pnpm build
@@ -81,4 +81,4 @@ pnpm exec tsx scripts/validate-openapi.ts
 pnpm exec tsx scripts/check-contrast.ts
 pnpm exec tsx scripts/bench.ts
 ```
-Evidências da build candidata em `evidence/onda-5/v1.0.0-candidate/`.
+Candidate build evidence in `evidence/onda-5/v1.0.0-candidate/`.

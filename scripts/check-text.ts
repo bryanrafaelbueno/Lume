@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-/** Regra editorial do projeto: sem travessões em-dash/en-dash (marca d'água de IA). */
+/** Project editorial rule: no em-dash/en-dash characters (AI watermark). */
 const forbidden = { "\u2014": "em-dash", "\u2013": "en-dash" } as Record<string, string>;
 const roots = ["apps", "packages", "tests", "scripts", "api", "infra", "docs", ".github"];
 const rootFiles = [

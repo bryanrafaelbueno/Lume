@@ -10,7 +10,7 @@ async function register(email: string): Promise<Session> {
   const response = await built.app.inject({
     method: "POST",
     url: "/api/auth/register",
-    payload: { email, name: "Hardening", password: "SenhaForte123" },
+    payload: { email, name: "Hardening", password: "StrongPassword123" },
   });
   expect(response.statusCode, response.body).toBe(201);
   const setCookie = response.headers["set-cookie"];
@@ -27,8 +27,8 @@ afterAll(async () => {
   await built.close();
 });
 
-describe("Plataforma - tokens PAT/internal/service/mcp e revogação (VFY-TC-040)", () => {
-  it("cria os quatro tipos de token, autentica na API /v1 e invalida imediatamente após revogação", async () => {
+describe("Platform - PAT/internal/service/mcp tokens and revocation (VFY-TC-040)", () => {
+  it("creates all four token types, authenticates on the /v1 API and invalidates immediately after revocation", async () => {
     const owner = await register(`tok-${Date.now()}@example.com`);
     const wsRes = await built.app.inject({
       method: "POST",
@@ -79,12 +79,12 @@ describe("Plataforma - tokens PAT/internal/service/mcp e revogação (VFY-TC-040
       headers: { authorization: `Bearer ${pat.token}`, "notion-version": "2026-12-01" },
     });
     expect(meAfter.statusCode).toBe(401);
-    // Revogação é idempotente? segundo DELETE retorna 404 (token já revogado).
+    // Is revocation idempotent? second DELETE returns 404 (token already revoked).
     const again = await built.app.inject({ method: "DELETE", url: `/api/tokens/${pat.id}`, headers: headers(owner) });
     expect(again.statusCode).toBe(404);
   });
 
-  it("rotaciona segredo de webhook e invalida o segredo anterior (VFY-TC-037)", async () => {
+  it("rotates webhook secret and invalidates the previous secret (VFY-TC-037)", async () => {
     const owner = await register(`wh-rot-${Date.now()}@example.com`);
     const wsRes = await built.app.inject({
       method: "POST",
@@ -97,7 +97,7 @@ describe("Plataforma - tokens PAT/internal/service/mcp e revogação (VFY-TC-040
       method: "POST",
       url: `/api/workspaces/${workspace.id}/webhooks`,
       headers: headers(owner),
-      payload: { url: "https://example.com/hook", events: ["page.created"], description: "teste rotação" },
+      payload: { url: "https://example.com/hook", events: ["page.created"], description: "rotation test" },
     });
     expect(created.statusCode, created.body).toBe(201);
     const body = created.json() as { webhook: { id: string }; secret: string };
@@ -111,7 +111,7 @@ describe("Plataforma - tokens PAT/internal/service/mcp e revogação (VFY-TC-040
     const newSecret = (rotated.json() as { secret: string }).secret;
     expect(newSecret).not.toBe(body.secret);
     expect(newSecret.startsWith("whsec_")).toBe(true);
-    // Listagem nunca expõe segredo em claro (apenas metadados).
+    // Listing never exposes the secret in plaintext (metadata only).
     const list = await built.app.inject({
       method: "GET",
       url: `/api/workspaces/${workspace.id}/webhooks`,
@@ -122,7 +122,7 @@ describe("Plataforma - tokens PAT/internal/service/mcp e revogação (VFY-TC-040
     expect(list.body).not.toContain(body.secret);
   });
 
-  it("move página para subpágina, impede ciclo e mantém lixeira/restauração (VFY-TC-014/028)", async () => {
+  it("moves page under subpage, prevents cycles and keeps trash/restore working (VFY-TC-014/028)", async () => {
     const owner = await register(`page-life-${Date.now()}@example.com`);
     const wsRes = await built.app.inject({
       method: "POST",
@@ -136,13 +136,13 @@ describe("Plataforma - tokens PAT/internal/service/mcp e revogação (VFY-TC-040
         method: "POST",
         url: `/api/workspaces/${workspace.id}/pages`,
         headers: headers(owner),
-        payload: { title, text: "Conteúdo" },
+        payload: { title, text: "Content" },
       });
       expect(r.statusCode, r.body).toBe(201);
       return (r.json() as { page: { id: string } }).page.id;
     };
-    const parent = await create("Pai");
-    const child = await create("Filho");
+    const parent = await create("Parent");
+    const child = await create("Child");
     const move = await built.app.inject({
       method: "POST",
       url: `/api/pages/${child}/move`,
@@ -182,7 +182,7 @@ describe("Plataforma - tokens PAT/internal/service/mcp e revogação (VFY-TC-040
     expect([200, 201]).toContain(restore.statusCode);
   });
 
-  it("planeja upload multipart para arquivo acima do limite direto e expira sessão (VFY-TC-029)", async () => {
+  it("plans multipart upload for a file above the direct limit and expires the session (VFY-TC-029)", async () => {
     const owner = await register(`upload-mp-${Date.now()}@example.com`);
     const wsRes = await built.app.inject({
       method: "POST",
@@ -196,7 +196,7 @@ describe("Plataforma - tokens PAT/internal/service/mcp e revogação (VFY-TC-040
       url: `/api/workspaces/${workspace.id}/uploads`,
       headers: headers(owner),
       payload: {
-        name: "grande.bin",
+        name: "large.bin",
         mimeType: "application/octet-stream",
         sizeBytes: 25 * 1024 * 1024,
         sha256: "c".repeat(64),

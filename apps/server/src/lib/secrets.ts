@@ -16,7 +16,7 @@ export function encryptSecret(secret: string, plaintext: string): string {
 export function decryptSecret(secret: string, stored: string): string {
   if (!stored.startsWith("enc:v1:")) return stored;
   const parts = stored.split(":");
-  if (parts.length !== 5) throw new Error("Formato de segredo criptografado inválido");
+  if (parts.length !== 5) throw new Error("Invalid encrypted secret format");
   const iv = Buffer.from(parts[2]!, "base64url");
   const tag = Buffer.from(parts[3]!, "base64url");
   const ciphertext = Buffer.from(parts[4]!, "base64url");

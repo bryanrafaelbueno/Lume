@@ -1,16 +1,16 @@
-# ADR-0008 - Lume Mail: cliente de e-mail standalone (FUN-095)
+# ADR-0008 - Lume Mail: standalone email client (FUN-095)
 
-Data: 2026-12-17 · Status: aceito
+Date: 2026-12-17 · Status: accepted
 
-## Contexto
+## Context
 
-O catálogo estendido do blueprint mantinha `FUN-095` (Notion Mail) como `UNVERIFIED`/`NOT APPLICABLE` no Clean Room. O product owner solicitou resolver `FUN-095` como funcionalidade real do Lume.
+The extended blueprint catalog kept `FUN-095` (Notion Mail) as `UNVERIFIED`/`NOT APPLICABLE` in the Clean Room. The product owner requested resolving `FUN-095` as a real Lume feature.
 
-## Decisão
+## Decision
 
-- Implementar **Lume Mail** como cliente standalone dentro do workspace (`/app/mail`), sem copiar marca/ativos de terceiros:
-  - contas `gmail`, `microsoft` e `imap` por usuário/workspace (modo sandbox local sem credenciais; provedor real configurável no ambiente);
-  - pastas `inbox`, `sent`, `drafts`, `archive`, `trash`, busca full-text (assunto/remetente/conteúdo), labels, lida/não lida, estrela, envio, rascunho, arquivar, excluir/restaurar/permanente e contadores por pasta;
-  - persistência PostgreSQL (`mail_accounts`, `mail_messages`, migração `0003_standalone_mail.sql`) com RLS por `workspace_id`;
-  - auditoria (`mail.account_connected`, `mail.sent`, `mail.draft_saved`, `mail.account_disconnected`), isolamento por usuário/tenant e interface acessível com axe.
-- `FUN-095` passa a `CONFORMANT (escopo automatizado)`; o conector Gmail de IA continua disponível separadamente (`FUN-106`).
+- Implement **Lume Mail** as a standalone client inside the workspace (`/app/mail`), without copying third-party brand/assets:
+  - `gmail`, `microsoft` and `imap` accounts per user/workspace (local sandbox mode without credentials; real provider configurable in the environment);
+  - folders `inbox`, `sent`, `drafts`, `archive`, `trash`, full-text search (subject/sender/content), labels, read/unread, star, send, draft, archive, delete/restore/permanent and per-folder counters;
+  - PostgreSQL persistence (`mail_accounts`, `mail_messages`, migration `0003_standalone_mail.sql`) with RLS per `workspace_id`;
+  - audit (`mail.account_connected`, `mail.sent`, `mail.draft_saved`, `mail.account_disconnected`), per-user/tenant isolation and accessible interface with axe.
+- `FUN-095` becomes `CONFORMANT (automated scope)`; the Gmail AI connector remains available separately (`FUN-106`).

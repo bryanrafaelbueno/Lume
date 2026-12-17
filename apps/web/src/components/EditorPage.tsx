@@ -279,7 +279,7 @@ export function EditorPage(props: {
           if ((message.type === "yjs.sync" || message.type === "yjs.update") && message.update && doc) {
             Y.applyUpdate(doc, fromBase64(message.update), "remote");
             if (message.type === "yjs.sync") {
-              // Envia estado local (inclusive edições offline) para o servidor reconciliar.
+              // Sends local state (including offline edits) to the server for reconciliation.
               socket.send(JSON.stringify({ type: "yjs.update", update: toBase64(Y.encodeStateAsUpdate(doc)) }));
             }
             const currentFlat = flatRef.current;
@@ -351,7 +351,7 @@ export function EditorPage(props: {
       };
       socket.onclose = (event) => {
         if (event.code === 4003) {
-          notify("Seu acesso a esta página foi revogado.", "error");
+          notify("Your access to this page has been revoked.", "error");
           navigate("/app");
           return;
         }
@@ -442,9 +442,8 @@ export function EditorPage(props: {
       updateQueue(remaining);
       setDetail((current) => (current ? { ...current, blocks: result.blocks } : current));
       setSaveState(navigator.onLine ? "saved" : "offline");
-      if (rejected.length > 0)
-        notify(`${rejected.length} operação(ões) rejeitada(s): ${rejected[0]?.error ?? ""}`, "error");
-      else notify("Fila sincronizada com sucesso.");
+      if (rejected.length > 0) notify(`${rejected.length} operation(s) rejected: ${rejected[0]?.error ?? ""}`, "error");
+      else notify("Queue synced successfully.");
     } catch (caught) {
       setSaveState("offline");
       notify(errorMessage(caught), "error");
@@ -602,8 +601,8 @@ export function EditorPage(props: {
         blockText(current).trim() === `/${slash.query}` ||
         blockText(current).length <= queryLength + 1
       ) {
-        // Limpa o texto "/..." do DOM antes de transformar o bloco; o retorno do servidor
-        // tem richText vazio e o React não reescreveria o innerHTML por ser igual.
+        // Clear the "/..." text from the DOM before transforming the block; the server response
+        // has empty richText and React would not rewrite innerHTML because it is unchanged.
         if (element) element.innerText = "";
         const result = await api.post<{ block: Block }>(`/api/blocks/${current.id}/turn-into`, {
           type: command.blockType,
@@ -676,8 +675,8 @@ export function EditorPage(props: {
       }
     }
     setSlash(null);
-    // Sincroniza o texto do bloco no Y.Text (CRDT) em tempo real; a persistência
-    // relacional continua sendo confirmada no blur/fila offline.
+    // Sync the block text to Y.Text (CRDT) in real time; relational persistence
+    // is still confirmed on blur/offline queue.
     syncLocalBlockText(block.id, text);
   }
 
@@ -697,7 +696,7 @@ export function EditorPage(props: {
     if (!selected || selected.rangeCount === 0 || !activeBlockId) return;
     const selectedText = selected.toString();
     if (!selectedText) {
-      notify("Selecione um texto no bloco para formatar.");
+      notify("Select text in the block to format.");
       return;
     }
     const flatBlock = flat.find((item) => item.block.id === activeBlockId)?.block;
@@ -725,7 +724,7 @@ export function EditorPage(props: {
         <ErrorBanner message={error} onRetry={() => void load()} />
       </div>
     );
-  if (!detail) return <LoadingBlock label="Carregando página…" />;
+  if (!detail) return <LoadingBlock label="Loading page…" />;
 
   const font = String(detail.page.layout?.font ?? "sans");
   const smallText = Boolean(detail.page.layout?.smallText);
@@ -756,8 +755,8 @@ export function EditorPage(props: {
           <span>
             <Icon name="wifi-off" size={15} />{" "}
             {online
-              ? `${queue.length} alteração(ões) pendente(s) na fila offline.`
-              : "Você está offline. As alterações serão enfileiradas localmente."}
+              ? `${queue.length} pending change(s) in the offline queue.`
+              : "You are offline. Changes will be queued locally."}
           </span>
           <button
             type="button"
@@ -771,16 +770,16 @@ export function EditorPage(props: {
       ) : null}
       {locked ? (
         <div className="banner" role="status">
-          <Icon name="lock" size={14} /> {t("editor.locked")} - somente leitura. Peça a um owner para desbloquear.
+          <Icon name="lock" size={14} /> {t("editor.locked")} - read-only. Ask an owner to unlock.
         </div>
       ) : null}
       {tocHeadings.length > 1 ? (
-        <nav className="page-toc-rail" aria-label="Sumário da página">
+        <nav className="page-toc-rail" aria-label="Page table of contents">
           {tocHeadings.map((heading) => (
             <button
               key={heading.id}
               type="button"
-              aria-label={`Ir para ${heading.text}`}
+              aria-label={`Go to ${heading.text}`}
               title={heading.text}
               onClick={() => {
                 const target = document.querySelector(`[data-block-id="${heading.id}"]`);
@@ -803,7 +802,7 @@ export function EditorPage(props: {
           )}
         </span>
         {presence.filter((item) => item.userId !== props.userId).length > 0 ? (
-          <div className="presence-stack" aria-label="Pessoas editando agora">
+          <div className="presence-stack" aria-label="People editing now">
             {presence
               .filter((item) => item.userId !== props.userId)
               .slice(0, 5)
@@ -813,7 +812,7 @@ export function EditorPage(props: {
                   name={item.name}
                   color={item.color}
                   className="presence-avatar"
-                  title={`${item.name} está nesta página`}
+                  title={`${item.name} is on this page`}
                 />
               ))}
           </div>
@@ -825,14 +824,14 @@ export function EditorPage(props: {
           className="editor-cover"
           style={{ backgroundImage: `url("${detail.page.cover}")` }}
           role="img"
-          aria-label="Capa da página"
+          aria-label="Page cover"
         />
       ) : null}
 
       <button
         type="button"
         className="page-icon-btn"
-        aria-label="Alterar ícone da página"
+        aria-label="Change page icon"
         disabled={!canEdit}
         onClick={() => setIconPickerOpen(true)}
       >
@@ -840,7 +839,7 @@ export function EditorPage(props: {
       </button>
       <input
         className="page-title-input"
-        aria-label="Título da página"
+        aria-label="Page title"
         placeholder={t("editor.untitled")}
         value={title}
         readOnly={!canEdit}
@@ -865,7 +864,7 @@ export function EditorPage(props: {
           }}
         >
           <Icon name={detail.page.isFavorite ? "star-filled" : "star"} size={14} />{" "}
-          {detail.page.isFavorite ? "Favorito" : "Favoritar"}
+          {detail.page.isFavorite ? "Favorited" : "Favorite"}
         </button>
         <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPanel("comments")}>
           <Icon name="message-circle" size={14} /> {t("common.comments")}
@@ -879,7 +878,7 @@ export function EditorPage(props: {
           <button
             type="button"
             className="btn btn-sm btn-ghost"
-            aria-label="Mais ações"
+            aria-label="More actions"
             aria-haspopup="menu"
             aria-expanded={moreOpen}
             onClick={() => setMoreOpen((open) => !open)}
@@ -887,7 +886,7 @@ export function EditorPage(props: {
             <Icon name="more-horizontal" size={16} />
           </button>
           {moreOpen ? (
-            <div className="editor-more-menu" role="menu" aria-label="Mais ações da página">
+            <div className="editor-more-menu" role="menu" aria-label="More page actions">
               <button
                 type="button"
                 className="btn btn-sm btn-ghost"
@@ -904,7 +903,7 @@ export function EditorPage(props: {
                 }}
               >
                 <Icon name={detail.page.following ? "bell" : "bell-off"} size={14} />{" "}
-                {detail.page.following ? "Seguindo" : "Seguir"}
+                {detail.page.following ? "Following" : "Follow"}
               </button>
               <button
                 type="button"
@@ -943,7 +942,7 @@ export function EditorPage(props: {
                 <div className="row">
                   <select
                     className="select input-sm"
-                    aria-label="Configurações de layout"
+                    aria-label="Layout settings"
                     value={`${font}|${smallText ? "small" : "normal"}|${fullWidth ? "wide" : "narrow"}`}
                     onChange={(event) => {
                       const [nextFont, size, width] = event.target.value.split("|");
@@ -958,10 +957,10 @@ export function EditorPage(props: {
                       setMoreOpen(false);
                     }}
                   >
-                    <option value="sans|normal|narrow">Fonte padrão · texto normal</option>
-                    <option value="serif|normal|narrow">Fonte serifada</option>
-                    <option value="sans|small|narrow">Texto pequeno</option>
-                    <option value="sans|normal|wide">Largura total</option>
+                    <option value="sans|normal|narrow">Default font · normal text</option>
+                    <option value="serif|normal|narrow">Serif font</option>
+                    <option value="sans|small|narrow">Small text</option>
+                    <option value="sans|normal|wide">Full width</option>
                   </select>
                 </div>
               ) : null}
@@ -982,7 +981,7 @@ export function EditorPage(props: {
                     }}
                   >
                     <Icon name={detail.page.isLocked ? "unlock" : "lock"} size={14} />{" "}
-                    {detail.page.isLocked ? "Desbloquear página" : "Bloquear página"}
+                    {detail.page.isLocked ? "Unlock page" : "Lock page"}
                   </button>
                   <button
                     type="button"
@@ -990,14 +989,14 @@ export function EditorPage(props: {
                     role="menuitem"
                     onClick={async () => {
                       setMoreOpen(false);
-                      const url = window.prompt("URL da capa (https://…)", detail.page.cover ?? "");
+                      const url = window.prompt("Cover URL (https://…)", detail.page.cover ?? "");
                       if (url !== null) await patchPage({ cover: url || null });
                     }}
                   >
-                    <Icon name="image" size={14} /> Alterar capa
+                    <Icon name="image" size={14} /> Change cover
                   </button>
                   <div className="row">
-                    <span className="small">Exportar:</span>
+                    <span className="small">Export:</span>
                     {(["markdown", "html", "pdf", "json"] as const).map((format) => (
                       <a
                         key={format}
@@ -1016,7 +1015,7 @@ export function EditorPage(props: {
                     role="menuitem"
                     onClick={async () => {
                       setMoreOpen(false);
-                      if (!window.confirm("Mover esta página para a lixeira?")) return;
+                      if (!window.confirm("Move this page to trash?")) return;
                       try {
                         await api.delete(`/api/pages/${props.pageId}`);
                         props.onPagesChanged();
@@ -1026,7 +1025,7 @@ export function EditorPage(props: {
                       }
                     }}
                   >
-                    <Icon name="trash" size={14} /> Excluir
+                    <Icon name="trash" size={14} /> Delete
                   </button>
                 </>
               ) : null}
@@ -1036,17 +1035,17 @@ export function EditorPage(props: {
       </div>
 
       {canEdit && !locked && activeBlockId ? (
-        <div className="editor-toolbar" role="toolbar" aria-label="Formatação de texto">
-          <button type="button" className="btn btn-sm btn-ghost" title="Negrito" onClick={() => applyFormat("bold")}>
+        <div className="editor-toolbar" role="toolbar" aria-label="Text formatting">
+          <button type="button" className="btn btn-sm btn-ghost" title="Bold" onClick={() => applyFormat("bold")}>
             <strong>B</strong>
           </button>
-          <button type="button" className="btn btn-sm btn-ghost" title="Itálico" onClick={() => applyFormat("italic")}>
+          <button type="button" className="btn btn-sm btn-ghost" title="Italic" onClick={() => applyFormat("italic")}>
             <em>I</em>
           </button>
           <button
             type="button"
             className="btn btn-sm btn-ghost"
-            title="Sublinhado"
+            title="Underline"
             onClick={() => applyFormat("underline")}
           >
             <u>U</u>
@@ -1054,7 +1053,7 @@ export function EditorPage(props: {
           <button
             type="button"
             className="btn btn-sm btn-ghost"
-            title="Tachado"
+            title="Strikethrough"
             onClick={() => applyFormat("strikethrough")}
           >
             <s>S</s>
@@ -1062,18 +1061,18 @@ export function EditorPage(props: {
           <button
             type="button"
             className="btn btn-sm btn-ghost"
-            title="Código inline"
+            title="Inline code"
             onClick={() => applyFormat("code")}
           >
             {"</>"}
           </button>
           <span className="small" style={{ marginLeft: "auto" }}>
-            Dica: digite “/” em um bloco para abrir comandos
+            Tip: type “/” in a block to open commands
           </span>
         </div>
       ) : null}
 
-      <div className="block-list" role="list" aria-label="Blocos da página">
+      <div className="block-list" role="list" aria-label="Page blocks">
         {flat.length === 0 ? (
           <button
             type="button"
@@ -1123,22 +1122,17 @@ export function EditorPage(props: {
           style={{ marginTop: 8 }}
           onClick={() => void addBlock(flat[flat.length - 1]?.block.id ?? null)}
         >
-          <Icon name="plus" size={14} /> Adicionar bloco
+          <Icon name="plus" size={14} /> Add block
         </button>
       ) : null}
 
       {slash ? (
-        <div
-          className="slash-menu"
-          style={{ left: slash.x, top: slash.y }}
-          role="listbox"
-          aria-label="Comandos de bloco"
-        >
+        <div className="slash-menu" style={{ left: slash.x, top: slash.y }} role="listbox" aria-label="Block commands">
           <input
             className="input input-sm"
             autoFocus
-            aria-label="Filtrar comandos"
-            placeholder="Filtrar comandos…"
+            aria-label="Filter commands"
+            placeholder="Filter commands…"
             value={slash.query}
             onChange={(event) => {
               setSlash({ ...slash, query: event.target.value });
@@ -1162,12 +1156,12 @@ export function EditorPage(props: {
               <div key={group}>
                 <div className="slash-group">
                   {group === "basic"
-                    ? "Básico"
+                    ? "Basic"
                     : group === "media"
-                      ? "Mídia"
+                      ? "Media"
                       : group === "database"
                         ? "Database"
-                        : "Avançado"}
+                        : "Advanced"}
                 </div>
                 {commands.map((command) => (
                   <button
@@ -1194,10 +1188,10 @@ export function EditorPage(props: {
 
       {confirmDelete ? (
         <ConfirmDialog
-          title="Excluir bloco"
-          message="O bloco e seus filhos serão arquivados."
+          title="Delete block"
+          message="The block and its children will be archived."
           danger
-          confirmLabel="Excluir"
+          confirmLabel="Delete"
           onCancel={() => setConfirmDelete(null)}
           onConfirm={() => {
             const target = flat.find((item) => item.block.id === confirmDelete)?.block;
@@ -1304,29 +1298,29 @@ function EditorBlock(props: {
           : "";
   const placeholder =
     block.type === "heading_1"
-      ? "Título 1"
+      ? "Heading 1"
       : block.type === "heading_2"
-        ? "Título 2"
+        ? "Heading 2"
         : block.type === "heading_3"
-          ? "Título 3"
+          ? "Heading 3"
           : block.type === "code"
-            ? "Código…"
+            ? "Code…"
             : block.type === "equation"
-              ? "Expressão LaTeX…"
+              ? "LaTeX expression…"
               : block.type === "quote"
-                ? "Citação…"
+                ? "Quote…"
                 : block.type === "callout"
-                  ? "Destaque…"
+                  ? "Callout…"
                   : block.type === "toggle"
                     ? "Toggle…"
-                    : "Digite algo…";
+                    : "Type something…";
   const editableProps = {
     ref: props.editableRef,
     className: `block-editable ${className}`,
     contentEditable: props.editable,
     suppressContentEditableWarning: true,
     role: "textbox",
-    "aria-label": `Bloco ${block.type}`,
+    "aria-label": `Block ${block.type}`,
     "data-placeholder": props.editable ? placeholder : "",
     "data-block-id": block.id,
     onFocus: props.onFocus,
@@ -1346,8 +1340,8 @@ function EditorBlock(props: {
           <button
             type="button"
             className="icon-btn"
-            aria-label="Mover bloco para cima"
-            title="Mover para cima"
+            aria-label="Move block up"
+            title="Move up"
             disabled={!props.editable}
             onClick={() => props.onMove(-1)}
           >
@@ -1356,8 +1350,8 @@ function EditorBlock(props: {
           <button
             type="button"
             className="icon-btn"
-            aria-label="Mover bloco para baixo"
-            title="Mover para baixo"
+            aria-label="Move block down"
+            title="Move down"
             disabled={!props.editable}
             onClick={() => props.onMove(1)}
           >
@@ -1366,7 +1360,7 @@ function EditorBlock(props: {
           <button
             type="button"
             className="icon-btn"
-            aria-label="Opções do bloco"
+            aria-label="Block options"
             aria-expanded={props.menuOpen}
             onClick={props.onOpenMenu}
           >
@@ -1381,7 +1375,7 @@ function EditorBlock(props: {
               <input
                 type="checkbox"
                 className="block-todo-check"
-                aria-label="Tarefa concluída"
+                aria-label="Task completed"
                 checked={Boolean(block.content.checked)}
                 disabled={!props.editable}
                 onChange={(event) => props.onUpdate({ content: { checked: event.target.checked } })}
@@ -1426,7 +1420,7 @@ function EditorBlock(props: {
                   className="btn btn-sm btn-ghost"
                   onClick={() => void navigator.clipboard?.writeText(String(block.content.code ?? text))}
                 >
-                  Copiar
+                  Copy
                 </button>
               </div>
               <div
@@ -1459,12 +1453,12 @@ function EditorBlock(props: {
             <div className="block-bookmark">
               <div style={{ fontWeight: 600 }}>{String(block.content.title ?? text ?? "Link")}</div>
               <a href={String(block.content.url ?? "#")} target="_blank" rel="noopener noreferrer">
-                {String(block.content.url ?? "Defina a URL")}
+                {String(block.content.url ?? "Set URL")}
               </a>
               <div style={{ marginTop: 6, display: "flex", gap: 4 }}>
                 <input
                   className="input input-sm"
-                  aria-label="URL do bookmark"
+                  aria-label="Bookmark URL"
                   defaultValue={String(block.content.url ?? "")}
                   disabled={!props.editable}
                   onBlur={(event) => {
@@ -1476,16 +1470,16 @@ function EditorBlock(props: {
             </div>
           ) : block.type === "child_page" ? (
             <Link to={`/app/page/${String(block.content.pageId ?? "")}`} className="block-bookmark">
-              <Icon name="file-text" size={15} /> {String(block.content.title ?? "Subpágina")}
+              <Icon name="file-text" size={15} /> {String(block.content.title ?? "Subpage")}
             </Link>
           ) : block.type === "child_database" ? (
             <Link to={`/app/db/${String(block.content.databaseId ?? "")}`} className="block-bookmark">
               <Icon name="database" size={15} /> {String(block.content.title ?? "Database")}
             </Link>
           ) : block.type === "table_of_contents" ? (
-            <div className="panel small">Sumário gerado a partir de títulos H1-H3 desta página.</div>
+            <div className="panel small">Table of contents generated from H1-H3 headings on this page.</div>
           ) : block.type === "breadcrumb" ? (
-            <div className="small">Trilha de navegação: workspace / página atual</div>
+            <div className="small">Breadcrumb: workspace / current page</div>
           ) : block.type === "table" ? (
             <SimpleTable block={block} editable={props.editable} onUpdate={props.onUpdate} />
           ) : block.type === "button" ? (
@@ -1497,7 +1491,7 @@ function EditorBlock(props: {
               {text ? (
                 <RichTextDisplay spans={block.richText} />
               ) : (
-                <span className="small">Bloco sincronizado (edite o original)</span>
+                <span className="small">Synced block (edit the original)</span>
               )}
             </div>
           ) : block.type === "column_list" || block.type === "column" || block.type === "tab" ? (
@@ -1514,7 +1508,7 @@ function EditorBlock(props: {
           )}
           {props.menuOpen ? (
             <div className="menu" style={{ top: 30, left: 0, zIndex: 40 }}>
-              <div className="menu-label">Transformar em</div>
+              <div className="menu-label">Turn into</div>
               {SLASH_COMMANDS.filter(
                 (command) =>
                   ![
@@ -1543,7 +1537,7 @@ function EditorBlock(props: {
                 ))}
               <div style={{ borderTop: "1px solid var(--color-border-subtle)", margin: "4px 0" }} />
               <button type="button" className="menu-item" onClick={props.onDuplicate} disabled={!props.editable}>
-                <Icon name="copy" size={14} /> Duplicar bloco
+                <Icon name="copy" size={14} /> Duplicate block
               </button>
               <button
                 type="button"
@@ -1551,7 +1545,7 @@ function EditorBlock(props: {
                 onClick={props.onDelete}
                 disabled={!props.editable}
               >
-                <Icon name="trash" size={14} /> Excluir bloco
+                <Icon name="trash" size={14} /> Delete block
               </button>
             </div>
           ) : null}
@@ -1602,7 +1596,7 @@ function MediaBlock(props: {
       <div className="row" style={{ marginBottom: 6 }}>
         <input
           className="input input-sm"
-          aria-label="URL da mídia"
+          aria-label="Media URL"
           placeholder="https://…"
           defaultValue={url}
           disabled={!props.editable}
@@ -1612,7 +1606,7 @@ function MediaBlock(props: {
         />
         {props.editable ? (
           <label className="btn btn-sm" style={{ cursor: "pointer" }}>
-            <Icon name="upload" size={14} /> Enviar arquivo
+            <Icon name="upload" size={14} /> Upload file
             <input
               type="file"
               className="sr-only"
@@ -1625,17 +1619,17 @@ function MediaBlock(props: {
         ) : null}
       </div>
       {props.block.type === "image" && resolvedUrl ? (
-        <img src={resolvedUrl} alt={String(props.block.content.caption ?? "Imagem")} />
+        <img src={resolvedUrl} alt={String(props.block.content.caption ?? "Image")} />
       ) : null}
       {props.block.type === "video" && resolvedUrl ? <video controls src={resolvedUrl} /> : null}
       {props.block.type === "audio" && resolvedUrl ? <audio controls src={resolvedUrl} /> : null}
       {["file", "pdf"].includes(props.block.type) ? (
         resolvedUrl ? (
           <a href={resolvedUrl} target="_blank" rel="noopener noreferrer">
-            <Icon name="paperclip" size={14} /> {String(props.block.content.caption || "Abrir arquivo")}
+            <Icon name="paperclip" size={14} /> {String(props.block.content.caption || "Open file")}
           </a>
         ) : (
-          <span className="small">Arquivo não enviado.</span>
+          <span className="small">File not uploaded.</span>
         )
       ) : null}
     </div>
@@ -1666,7 +1660,7 @@ function SimpleTable(props: {
               <td key={colIndex}>
                 <input
                   className="cell-input"
-                  aria-label={`Célula ${rowIndex + 1},${colIndex + 1}`}
+                  aria-label={`Cell ${rowIndex + 1},${colIndex + 1}`}
                   defaultValue={cell}
                   disabled={!props.editable}
                   onBlur={(event) => {
@@ -1698,7 +1692,7 @@ function ButtonBlock(props: { block: Block; pageId: string; editable: boolean })
               `/api/pages/${props.pageId}/buttons/${props.block.id}/execute`,
               {},
             );
-            notify(result.notice ?? "Botão executado.");
+            notify(result.notice ?? "Button executed.");
             for (const item of result.results ?? []) {
               const r = item as {
                 type?: string;
@@ -1713,11 +1707,11 @@ function ButtonBlock(props: { block: Block; pageId: string; editable: boolean })
         }}
         disabled={!props.editable || actions.length === 0}
       >
-        <Icon name="play" size={14} /> Executar botão
+        <Icon name="play" size={14} /> Run button
       </button>
       <span className="small">
         {actions.length === 0
-          ? "Configure ações via API (button.actions)"
+          ? "Configure actions via API (button.actions)"
           : actions.map((action) => action.type).join(", ")}
       </span>
     </div>
@@ -1740,7 +1734,7 @@ function CustomBlockRenderer(props: { block: Block; workspaceId: string }) {
   if (!definition)
     return (
       <div className="block-custom" style={{ padding: 12 }}>
-        Custom block não encontrado.
+        Custom block not found.
       </div>
     );
   const html = definition.code.replace(/\{\{\s*props\.([A-Za-z0-9_]+)\s*\}\}/g, (_match, name: string) =>
@@ -1789,7 +1783,7 @@ function CommentsPanel(props: { pageId: string; canComment: boolean; currentUser
     }
   }
   return (
-    <Modal title="Comentários" onClose={props.onClose} wide>
+    <Modal title="Comments" onClose={props.onClose} wide>
       <div className="row-between" style={{ marginBottom: 12 }}>
         <label className="checkbox-row">
           <input
@@ -1797,21 +1791,21 @@ function CommentsPanel(props: { pageId: string; canComment: boolean; currentUser
             checked={includeResolved}
             onChange={(event) => setIncludeResolved(event.target.checked)}
           />{" "}
-          Mostrar resolvidos
+          Show resolved
         </label>
-        <span className="small">{comments.length} comentário(s)</span>
+        <span className="small">{comments.length} comment(s)</span>
       </div>
       <div className="stack">
         {comments.length === 0 ? (
-          <EmptyState title="Nenhum comentário" hint="Inicie uma discussão neste bloco ou página." />
+          <EmptyState title="No comments" hint="Start a discussion on this block or page." />
         ) : null}
         {comments.map((comment) => (
           <article key={comment.id} className={`comment${comment.resolved ? " resolved" : ""}`}>
             <div className="comment-meta">
               <strong>{comment.authorName}</strong>
               <span>{formatDate(comment.createdAt)}</span>
-              {comment.blockId ? <span className="chip">bloco {comment.blockId.slice(-6)}</span> : null}
-              {comment.resolved ? <span className="badge badge-success">Resolvido</span> : null}
+              {comment.blockId ? <span className="chip">block {comment.blockId.slice(-6)}</span> : null}
+              {comment.resolved ? <span className="badge badge-success">Resolved</span> : null}
             </div>
             <p style={{ whiteSpace: "pre-wrap" }}>{comment.content}</p>
             <div className="comment-actions">
@@ -1834,7 +1828,7 @@ function CommentsPanel(props: { pageId: string; canComment: boolean; currentUser
                   key={emoji}
                   type="button"
                   className="btn btn-sm btn-ghost"
-                  aria-label={`Reagir com ${emoji}`}
+                  aria-label={`React with ${emoji}`}
                   onClick={async () => {
                     await api.post(`/api/comments/${comment.id}/reactions`, { emoji });
                     await load();
@@ -1855,7 +1849,7 @@ function CommentsPanel(props: { pageId: string; canComment: boolean; currentUser
                     await load();
                   }}
                 >
-                  {comment.resolved ? "Reabrir" : "Resolver"}
+                  {comment.resolved ? "Reopen" : "Resolve"}
                 </button>
               ) : null}
               {comment.authorId === props.currentUserId ? (
@@ -1867,7 +1861,7 @@ function CommentsPanel(props: { pageId: string; canComment: boolean; currentUser
                     await load();
                   }}
                 >
-                  Excluir
+                  Delete
                 </button>
               ) : null}
             </div>
@@ -1878,20 +1872,20 @@ function CommentsPanel(props: { pageId: string; canComment: boolean; currentUser
         <div className="comment-composer">
           <textarea
             className="textarea"
-            aria-label="Novo comentário"
-            placeholder="Escreva um comentário… use @ para mencionar"
+            aria-label="New comment"
+            placeholder="Write a comment… use @ to mention"
             value={text}
             onChange={(event) => setText(event.target.value)}
           />
           <div className="row" style={{ justifyContent: "flex-end" }}>
             <button type="button" className="btn btn-primary" onClick={() => void submit()} disabled={!text.trim()}>
-              Comentar
+              Comment
             </button>
           </div>
         </div>
       ) : (
         <p className="small" style={{ marginTop: 12 }}>
-          Você tem acesso somente leitura a comentários.
+          You have read-only access to comments.
         </p>
       )}
     </Modal>
@@ -1925,12 +1919,12 @@ function HistoryPanel(props: { pageId: string; canRestore: boolean; onClose: () 
     void load().catch((caught) => notify(errorMessage(caught), "error"));
   }, [load, notify]);
   return (
-    <Modal title="Histórico de versões" onClose={props.onClose} wide>
+    <Modal title="Version history" onClose={props.onClose} wide>
       <div className="row" style={{ marginBottom: 12 }}>
         <input
           className="input"
           style={{ flex: 1 }}
-          placeholder="Rótulo da versão (ex.: antes da revisão)"
+          placeholder="Version label (e.g. before review)"
           value={label}
           onChange={(event) => setLabel(event.target.value)}
         />
@@ -1942,21 +1936,21 @@ function HistoryPanel(props: { pageId: string; canRestore: boolean; onClose: () 
               await api.post(`/api/pages/${props.pageId}/versions`, { label: label || undefined });
               setLabel("");
               await load();
-              notify("Versão salva.");
+              notify("Version saved.");
             } catch (caught) {
               notify(errorMessage(caught), "error");
             }
           }}
         >
-          Salvar versão
+          Save version
         </button>
       </div>
       {diff ? (
         <div className="panel" style={{ marginBottom: 12 }}>
           <div className="row-between">
-            <strong>Diff da versão {diff.version}</strong>
+            <strong>Diff of version {diff.version}</strong>
             <button type="button" className="btn btn-sm" onClick={() => setDiff(null)}>
-              Fechar diff
+              Close diff
             </button>
           </div>
           {diff.added.map((item, index) => (
@@ -1981,7 +1975,7 @@ function HistoryPanel(props: { pageId: string; canRestore: boolean; onClose: () 
             </div>
           ))}
           {diff.added.length + diff.removed.length + diff.changed.length === 0 ? (
-            <p className="small">Sem diferenças textuais.</p>
+            <p className="small">No textual differences.</p>
           ) : null}
         </div>
       ) : null}
@@ -1990,11 +1984,11 @@ function HistoryPanel(props: { pageId: string; canRestore: boolean; onClose: () 
           <div key={version.id} className="item-row">
             <div style={{ flex: 1 }}>
               <strong>
-                v{version.version} · {version.title || "Sem título"}
+                v{version.version} · {version.title || "Untitled"}
               </strong>
               <div className="small">
                 {version.label ? `${version.label} · ` : ""}
-                {version.createdByName ?? "Sistema"} · {formatDate(version.createdAt)}
+                {version.createdByName ?? "System"} · {formatDate(version.createdAt)}
               </div>
             </div>
             <button
@@ -2007,17 +2001,17 @@ function HistoryPanel(props: { pageId: string; canRestore: boolean; onClose: () 
                 setDiff(result.diff);
               }}
             >
-              Ver diff
+              View diff
             </button>
             {props.canRestore ? (
               <button
                 type="button"
                 className="btn btn-sm"
                 onClick={async () => {
-                  if (!window.confirm(`Restaurar versão ${version.version}?`)) return;
+                  if (!window.confirm(`Restore version ${version.version}?`)) return;
                   try {
                     await api.post(`/api/pages/${props.pageId}/versions/${version.id}/restore`, {});
-                    notify("Versão restaurada.");
+                    notify("Version restored.");
                     props.onRestored();
                     await load();
                   } catch (caught) {
@@ -2025,7 +2019,7 @@ function HistoryPanel(props: { pageId: string; canRestore: boolean; onClose: () 
                   }
                 }}
               >
-                Restaurar
+                Restore
               </button>
             ) : null}
           </div>
@@ -2046,12 +2040,9 @@ function BacklinksPanel(props: { pageId: string; onClose: () => void }) {
       .catch(() => undefined);
   }, [props.pageId]);
   return (
-    <Modal title="Backlinks e referências" onClose={props.onClose}>
+    <Modal title="Backlinks and references" onClose={props.onClose}>
       {backlinks.length === 0 ? (
-        <EmptyState
-          title="Nenhum backlink"
-          hint="Use [[Título da página]] ou links para /app/page/:id em outras páginas."
-        />
+        <EmptyState title="No backlinks" hint="Use [[Page title]] or links to /app/page/:id in other pages." />
       ) : null}
       <div className="stack">
         {backlinks.map((link) => (
@@ -2109,7 +2100,7 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
   async function saveAccess(payload: Record<string, unknown>) {
     try {
       await api.put(`/api/pages/${props.pageId}/access`, payload);
-      notify("Compartilhamento atualizado.");
+      notify("Sharing updated.");
       await load();
       props.onChanged();
     } catch (caught) {
@@ -2119,7 +2110,7 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
 
   if (!access)
     return (
-      <Modal title="Compartilhar" onClose={props.onClose}>
+      <Modal title="Share" onClose={props.onClose}>
         <LoadingBlock />
       </Modal>
     );
@@ -2128,34 +2119,34 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
       ? `${window.location.origin}/p/${access.generalAccess.slug}`
       : null;
   return (
-    <Modal title="Compartilhar página" onClose={props.onClose} wide>
-      {!access.canShare ? <div className="banner">Você não tem permissão para alterar o compartilhamento.</div> : null}
+    <Modal title="Share page" onClose={props.onClose} wide>
+      {!access.canShare ? <div className="banner">You do not have permission to change sharing.</div> : null}
       <section className="panel" style={{ marginBottom: 16 }}>
-        <h3 style={{ fontSize: "var(--text-md)", marginBottom: 8 }}>Acesso geral</h3>
+        <h3 style={{ fontSize: "var(--text-md)", marginBottom: 8 }}>General access</h3>
         <div className="row">
           <select
             className="select"
             style={{ maxWidth: 280 }}
-            aria-label="Acesso geral"
+            aria-label="General access"
             disabled={!access.canShare}
             value={access.generalAccess.type}
             onChange={(event) => void saveAccess({ generalAccess: event.target.value })}
           >
-            <option value="private">Somente pessoas convidadas</option>
-            <option value="workspace">Todos do workspace</option>
-            <option value="public">Qualquer pessoa com o link</option>
+            <option value="private">Only invited people</option>
+            <option value="workspace">Everyone in the workspace</option>
+            <option value="public">Anyone with the link</option>
           </select>
           {access.generalAccess.type === "public" ? (
             <select
               className="select"
               style={{ maxWidth: 160 }}
-              aria-label="Nível do link público"
+              aria-label="Public link level"
               disabled={!access.canShare}
               value={access.generalAccess.level}
               onChange={(event) => void saveAccess({ publicLevel: event.target.value })}
             >
-              <option value="view">Leitura</option>
-              <option value="comment">Comentário</option>
+              <option value="view">View</option>
+              <option value="comment">Comment</option>
             </select>
           ) : null}
         </div>
@@ -2169,13 +2160,13 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
               className="btn btn-sm"
               onClick={() => {
                 void navigator.clipboard?.writeText(publicUrl);
-                notify("Link copiado.");
+                notify("Link copied.");
               }}
             >
-              Copiar
+              Copy
             </button>
             <a className="btn btn-sm" href={publicUrl} target="_blank" rel="noopener noreferrer">
-              Abrir
+              Open
             </a>
           </div>
         ) : null}
@@ -2187,17 +2178,15 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
                 checked={access.unlinkedFromParent}
                 onChange={(event) => void saveAccess({ unlinkFromParent: event.target.checked })}
               />{" "}
-              Desvincular permissões herdadas do pai
+              Unlink inherited permissions from parent
             </label>
           </div>
         ) : null}
       </section>
 
       <section style={{ marginBottom: 16 }}>
-        <h3 style={{ fontSize: "var(--text-md)", marginBottom: 8 }}>Pessoas e grupos com acesso</h3>
-        {access.entries.length === 0 ? (
-          <p className="small">Nenhuma concessão direta; criador tem acesso total.</p>
-        ) : null}
+        <h3 style={{ fontSize: "var(--text-md)", marginBottom: 8 }}>People and groups with access</h3>
+        {access.entries.length === 0 ? <p className="small">No direct grants; creator has full access.</p> : null}
         <div className="stack">
           {access.entries.map((entry) => (
             <div key={entry.id} className="item-row">
@@ -2223,7 +2212,7 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
                     }
                   }}
                 >
-                  Remover
+                  Remove
                 </button>
               ) : null}
             </div>
@@ -2234,15 +2223,15 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
             <select
               className="select input-sm"
               style={{ width: "auto" }}
-              aria-label="Tipo de principal"
+              aria-label="Principal type"
               value={principalKind}
               onChange={(event) => {
                 setPrincipalKind(event.target.value);
                 setPrincipalId("");
               }}
             >
-              <option value="user">Usuário</option>
-              <option value="group">Grupo</option>
+              <option value="user">User</option>
+              <option value="group">Group</option>
             </select>
             <select
               className="select input-sm"
@@ -2251,7 +2240,7 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
               value={principalId}
               onChange={(event) => setPrincipalId(event.target.value)}
             >
-              <option value="">Selecione…</option>
+              <option value="">Select…</option>
               {principalKind === "user"
                 ? members.map((member) => (
                     <option key={member.userId} value={member.userId}>
@@ -2267,14 +2256,14 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
             <select
               className="select input-sm"
               style={{ width: "auto" }}
-              aria-label="Nível de acesso"
+              aria-label="Access level"
               value={entryLevel}
               onChange={(event) => setEntryLevel(event.target.value)}
             >
-              <option value="view">Leitura</option>
-              <option value="comment">Comentário</option>
-              <option value="edit">Edição</option>
-              <option value="full">Acesso total</option>
+              <option value="view">View</option>
+              <option value="comment">Comment</option>
+              <option value="edit">Edit</option>
+              <option value="full">Full access</option>
             </select>
             <button
               type="button"
@@ -2282,7 +2271,7 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
               disabled={!principalId}
               onClick={() => void saveAccess({ entries: [{ principalKind, principalId, level: entryLevel }] })}
             >
-              Conceder
+              Grant
             </button>
           </div>
         ) : null}
@@ -2290,41 +2279,41 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
 
       {access.canShare ? (
         <section className="panel">
-          <h3 style={{ fontSize: "var(--text-md)", marginBottom: 8 }}>Convidar por e-mail</h3>
+          <h3 style={{ fontSize: "var(--text-md)", marginBottom: 8 }}>Invite by email</h3>
           <div className="row">
             <input
               className="input"
               style={{ flex: 1, minWidth: 200 }}
               type="email"
-              placeholder="pessoa@exemplo.com"
-              aria-label="E-mail do convidado"
+              placeholder="person@example.com"
+              aria-label="Invitee email"
               value={inviteEmail}
               onChange={(event) => setInviteEmail(event.target.value)}
             />
             <select
               className="select"
               style={{ width: "auto" }}
-              aria-label="Papel do convidado"
+              aria-label="Invitee role"
               value={inviteRole}
               onChange={(event) => setInviteRole(event.target.value)}
             >
-              <option value="member">Membro</option>
-              <option value="guest">Guest (somente esta página)</option>
+              <option value="member">Member</option>
+              <option value="guest">Guest (this page only)</option>
               <option value="admin">Admin</option>
-              <option value="restricted">Membro restrito</option>
+              <option value="restricted">Restricted member</option>
             </select>
             {inviteRole === "guest" ? (
               <select
                 className="select"
                 style={{ width: "auto" }}
-                aria-label="Nível do guest"
+                aria-label="Guest level"
                 value={inviteLevel}
                 onChange={(event) => setInviteLevel(event.target.value)}
               >
-                <option value="view">Leitura</option>
-                <option value="comment">Comentário</option>
-                <option value="edit">Edição</option>
-                <option value="full">Total</option>
+                <option value="view">View</option>
+                <option value="comment">Comment</option>
+                <option value="edit">Edit</option>
+                <option value="full">Full</option>
               </select>
             ) : null}
             <button
@@ -2343,18 +2332,18 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
                   );
                   setInviteResult(result.inviteToken);
                   setInviteEmail("");
-                  notify("Convite criado.");
+                  notify("Invitation created.");
                 } catch (caught) {
                   notify(errorMessage(caught), "error");
                 }
               }}
             >
-              Convidar
+              Invite
             </button>
           </div>
           {inviteResult ? (
             <p className="small" style={{ marginTop: 8 }}>
-              Token do convite: <code>{inviteResult}</code> - link:{" "}
+              Invitation token: <code>{inviteResult}</code> - link:{" "}
               <code>
                 {window.location.origin}/invite/{inviteResult}
               </code>
@@ -2397,39 +2386,39 @@ function AiPanel(props: {
     }
   }
   return (
-    <Modal title="Assistência de IA - Lume IA" onClose={props.onClose} wide>
+    <Modal title="AI assistance - Lume AI" onClose={props.onClose} wide>
       <div className="banner">
-        IA opcional: o texto é enviado ao provedor de IA configurado pelo usuário no workspace ou no servidor. Os custos
-        do provedor são de responsabilidade do usuário.
+        Optional AI: the text is sent to the AI provider configured by the user in the workspace or on the server.
+        Provider costs are the user's responsibility.
       </div>
       <div className="row" style={{ marginBottom: 8 }}>
         <select
           className="select"
           style={{ maxWidth: 200 }}
-          aria-label="Ação de IA"
+          aria-label="AI action"
           value={mode}
           onChange={(event) => setMode(event.target.value)}
         >
-          <option value="improve">Melhorar escrita</option>
-          <option value="fix">Corrigir gramática</option>
-          <option value="summarize">Resumir</option>
-          <option value="translate">Traduzir para inglês</option>
-          <option value="tone">Tom formal</option>
-          <option value="continue">Continuar escrevendo</option>
+          <option value="improve">Improve writing</option>
+          <option value="fix">Fix grammar</option>
+          <option value="summarize">Summarize</option>
+          <option value="translate">Translate to English</option>
+          <option value="tone">Formal tone</option>
+          <option value="continue">Continue writing</option>
         </select>
         <button type="button" className="btn btn-primary" disabled={busy || !text.trim()} onClick={() => void run()}>
           {busy ? (
             <Spinner />
           ) : (
             <>
-              <Icon name="sparkles" size={14} /> Gerar
+              <Icon name="sparkles" size={14} /> Generate
             </>
           )}
         </button>
       </div>
       <div className="field">
         <label className="label" htmlFor="ai-panel-text">
-          Texto
+          Text
         </label>
         <textarea
           id="ai-panel-text"
@@ -2442,16 +2431,16 @@ function AiPanel(props: {
       {result ? (
         <div className="panel">
           <div className="row-between" style={{ marginBottom: 8 }}>
-            <strong>Resultado</strong>
+            <strong>Result</strong>
             <button
               type="button"
               className="btn btn-sm"
               onClick={() => {
                 void navigator.clipboard?.writeText(result);
-                notify("Copiado.");
+                notify("Copied.");
               }}
             >
-              Copiar
+              Copy
             </button>
           </div>
           <p style={{ whiteSpace: "pre-wrap", marginBottom: 12 }}>{result}</p>
@@ -2461,10 +2450,10 @@ function AiPanel(props: {
               className="btn btn-primary btn-sm"
               onClick={async () => {
                 await props.onInsert(result, "append");
-                notify("Inserido como bloco.");
+                notify("Inserted as a block.");
               }}
             >
-              Inserir como novo bloco
+              Insert as new block
             </button>
           </div>
         </div>

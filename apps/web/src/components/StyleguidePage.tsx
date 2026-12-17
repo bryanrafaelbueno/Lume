@@ -17,14 +17,14 @@ export function StyleguidePage() {
         <div>
           <h1>Lume Design System - Styleguide</h1>
           <p className="page-subtitle">
-            Tokens semânticos, componentes e estados de UI da identidade própria Lume (claro/escuro/alto contraste).
+            Semantic tokens, components and UI states of the Lume identity (light/dark/high contrast).
           </p>
         </div>
         <span className="badge">DES-TOK-001 · 185 tokens</span>
       </div>
 
       <section className="card" style={{ marginBottom: 16 }}>
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Cores - superfícies e texto</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Colors - surfaces and text</h2>
         <div className="grid-3">
           {SURFACES.map((name) => (
             <div
@@ -58,7 +58,7 @@ export function StyleguidePage() {
       </section>
 
       <section className="card" style={{ marginBottom: 16 }}>
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Blocos - cores de texto e fundo</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Blocks - text and background colors</h2>
         <div className="row">
           {BLOCK_COLORS.map((color) => (
             <span
@@ -79,27 +79,27 @@ export function StyleguidePage() {
 
       <div className="grid-2" style={{ marginBottom: 16 }}>
         <section className="card">
-          <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Botões e ações</h2>
+          <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Buttons and actions</h2>
           <div className="row" style={{ marginBottom: 10 }}>
             <button type="button" className="btn btn-primary">
-              Primário
+              Primary
             </button>
             <button type="button" className="btn">
-              Secundário
+              Secondary
             </button>
             <button type="button" className="btn btn-ghost">
               Ghost
             </button>
             <button type="button" className="btn btn-danger">
-              Destrutivo
+              Destructive
             </button>
             <button type="button" className="btn" disabled>
-              Desabilitado
+              Disabled
             </button>
           </div>
           <div className="row">
             <button type="button" className="btn btn-sm btn-primary">
-              Pequeno
+              Small
             </button>
             <button
               type="button"
@@ -107,78 +107,78 @@ export function StyleguidePage() {
               onClick={() => setMenuOpen(!menuOpen)}
               aria-expanded={menuOpen}
             >
-              Abrir menu
+              Open menu
             </button>
             <button type="button" className="btn btn-sm" onClick={() => setModalOpen(true)}>
-              Abrir modal
+              Open modal
             </button>
           </div>
           {menuOpen ? (
             <div className="menu" style={{ position: "relative", marginTop: 8, maxWidth: 240 }}>
               <div className="menu-label">Menu</div>
               <button type="button" className="menu-item" onClick={() => setMenuOpen(false)}>
-                <Icon name="check" size={14} /> Item selecionado
+                <Icon name="check" size={14} /> Selected item
               </button>
               <button type="button" className="menu-item">
-                Item padrão
+                Default item
               </button>
               <button type="button" className="menu-item menu-item-danger">
-                Ação destrutiva
+                Destructive action
               </button>
             </div>
           ) : null}
         </section>
         <section className="card">
-          <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Formulários</h2>
+          <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Forms</h2>
           <div className="field">
             <label className="label" htmlFor="sg-input">
-              Campo de texto
+              Text field
             </label>
-            <input id="sg-input" className="input" placeholder="Placeholder acessível" />
+            <input id="sg-input" className="input" placeholder="Accessible placeholder" />
           </div>
           <div className="field">
             <label className="label" htmlFor="sg-select">
               Select
             </label>
             <select id="sg-select" className="select">
-              <option>Opção A</option>
-              <option>Opção B</option>
+              <option>Option A</option>
+              <option>Option B</option>
             </select>
           </div>
           <div className="field">
             <label className="label" htmlFor="sg-error">
-              Campo com erro
+              Field with error
             </label>
             <input
               id="sg-error"
               className="input"
               aria-invalid="true"
               aria-describedby="sg-error-msg"
-              defaultValue="valor inválido"
+              defaultValue="invalid value"
             />
             <span id="sg-error-msg" className="small" style={{ color: "var(--color-danger-fg)" }}>
-              <Icon name="alert-triangle" size={13} /> Mensagem de erro explicativa
+              <Icon name="alert-triangle" size={13} /> Clear error message
             </span>
           </div>
           <label className="checkbox-row">
-            <input type="checkbox" checked={checked} onChange={(event) => setChecked(event.target.checked)} /> Checkbox
-            de exemplo
+            <input type="checkbox" checked={checked} onChange={(event) => setChecked(event.target.checked)} /> Example
+            checkbox
           </label>
         </section>
       </div>
 
       <section className="card" style={{ marginBottom: 16 }}>
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Estados de UI</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>UI states</h2>
         <div className="grid-3">
-          <div className="empty-state">Empty state - nada por aqui ainda.</div>
+          <div className="empty-state">Empty state - nothing here yet.</div>
           <div className="banner" style={{ margin: 0 }}>
-            <Icon name="info" size={15} /> Banner informativo
+            <Icon name="info" size={15} /> Info banner
           </div>
           <div className="banner banner-success" style={{ margin: 0 }}>
-            <Icon name="check-circle" size={15} /> Banner de sucesso
+            <Icon name="check-circle" size={15} /> Success banner
           </div>
           <div className="banner banner-error" style={{ margin: 0 }}>
-            <Icon name="alert-triangle" size={15} /> Banner de erro
+            <Icon name="alert-triangle" size={15} /> Error banner
           </div>
           <div className="loading-block" style={{ padding: 0 }}>
             <span className="spinner" /> Loading / spinner
@@ -191,36 +191,36 @@ export function StyleguidePage() {
       </section>
 
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Tipografia</h2>
-        <h1 style={{ marginBottom: 4 }}>H1 - Título de página</h1>
-        <h2 style={{ fontSize: "var(--text-3xl)", marginBottom: 4 }}>H2 - Seção</h2>
-        <h3 style={{ fontSize: "var(--text-2xl)", marginBottom: 4 }}>H3 - Subseção</h3>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Typography</h2>
+        <h1 style={{ marginBottom: 4 }}>H1 - Page title</h1>
+        <h2 style={{ fontSize: "var(--text-3xl)", marginBottom: 4 }}>H2 - Section</h2>
+        <h3 style={{ fontSize: "var(--text-2xl)", marginBottom: 4 }}>H3 - Subsection</h3>
         <p style={{ marginBottom: 4 }}>
-          Corpo de texto padrão com <strong>negrito</strong>, <em>itálico</em>, <u>sublinhado</u>, <s>tachado</s> e{" "}
-          <span className="rt-code">código inline</span>.
+          Default body text with <strong>bold</strong>, <em>italic</em>, <u>underline</u>, <s>strikethrough</s> and{" "}
+          <span className="rt-code">inline code</span>.
         </p>
-        <p className="small">Legenda / metadado em text-xs.</p>
+        <p className="small">Caption / metadata in text-xs.</p>
         <pre className="code-block" style={{ marginTop: 8 }}>
-          {"const lume = 'código monoespaçado';\nconsole.log(lume);"}
+          {"const lume = 'monospaced code';\nconsole.log(lume);"}
         </pre>
       </section>
 
       {modalOpen ? (
         <Modal
-          title="Exemplo de modal"
+          title="Modal example"
           onClose={() => setModalOpen(false)}
           footer={
             <>
               <button type="button" className="btn" onClick={() => setModalOpen(false)}>
-                Cancelar
+                Cancel
               </button>
               <button type="button" className="btn btn-primary" onClick={() => setModalOpen(false)}>
-                Confirmar
+                Confirm
               </button>
             </>
           }
         >
-          <p>Overlay com foco preso, fechamento por Escape e retorno de foco ao elemento de origem.</p>
+          <p>Overlay with trapped focus, Escape to close and focus return to the originating element.</p>
         </Modal>
       ) : null}
     </div>

@@ -22,7 +22,7 @@ export default defineConfig({
   use: {
     baseURL: process.env.LUME_E2E_URL ?? "http://127.0.0.1:8799",
     viewport: { width: 1366, height: 900 },
-    locale: "pt-BR",
+    locale: "en-US",
     timezoneId: "America/Sao_Paulo",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",

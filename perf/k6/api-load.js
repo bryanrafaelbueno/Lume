@@ -42,7 +42,7 @@ export function setup() {
     }),
     { headers: { "content-type": "application/json" } },
   );
-  if (login.status !== 200) throw new Error(`Login falhou: ${login.status} ${login.body}`);
+  if (login.status !== 200) throw new Error(`Login failed: ${login.status} ${login.body}`);
   const cookieHeader = login.headers["Set-Cookie"] || login.headers["set-cookie"] || "";
   const cookie = String(cookieHeader).split(";")[0];
   const csrf = JSON.parse(login.body).csrfToken;
@@ -51,7 +51,7 @@ export function setup() {
   const workspace = workspaces[0];
   const pages = JSON.parse(http.get(`${BASE}/api/workspaces/${workspace.id}/pages`, { headers }).body).pages;
   const page = pages.find((item) => !item.inTrash) || pages[0];
-  if (!page) throw new Error("Nenhuma página no workspace de seed");
+  if (!page) throw new Error("No page found in the seeded workspace");
   const search = JSON.parse(
     http.get(`${BASE}/api/workspaces/${workspace.id}/search?q=bem-vindo&limit=5`, { headers }).body,
   );
@@ -85,7 +85,7 @@ export function browse(data) {
 export function write(data) {
   const response = http.post(
     `${BASE}/api/pages/${data.pageId}/comments`,
-    JSON.stringify({ content: `Comentário k6 ${__VU}-${__ITER}` }),
+    JSON.stringify({ content: `k6 comment ${__VU}-${__ITER}` }),
     { headers: sessionHeaders(data), tags: { type: "write_comment" } },
   );
   check(response, { "POST comment 201": (r) => r.status === 201 });

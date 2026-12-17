@@ -41,14 +41,14 @@ export function useToast(): ToastContextValue {
 }
 
 export function Spinner() {
-  return <span className="spinner" role="status" aria-label="Carregando" />;
+  return <span className="spinner" role="status" aria-label="Loading" />;
 }
 
 export function LoadingBlock(props: { label?: string }) {
   return (
     <div className="loading-block">
       <Spinner />
-      <span>{props.label ?? "Carregando…"}</span>
+      <span>{props.label ?? "Loading…"}</span>
     </div>
   );
 }
@@ -61,7 +61,7 @@ export function ErrorBanner(props: { message: string | null; onRetry?: () => voi
         <span>{props.message}</span>
         {props.onRetry ? (
           <button type="button" className="btn btn-sm" onClick={props.onRetry}>
-            Tentar novamente
+            Try again
           </button>
         ) : null}
       </div>
@@ -150,7 +150,7 @@ export function Modal(props: {
       >
         <div className="modal-header">
           <h2 style={{ fontSize: "var(--text-xl)" }}>{props.title}</h2>
-          <button type="button" className="icon-btn" aria-label="Fechar" onClick={props.onClose}>
+          <button type="button" className="icon-btn" aria-label="Close" onClick={props.onClose}>
             <Icon name="x" size={15} />
           </button>
         </div>
@@ -176,14 +176,14 @@ export function ConfirmDialog(props: {
       footer={
         <>
           <button type="button" className="btn" onClick={props.onCancel}>
-            Cancelar
+            Cancel
           </button>
           <button
             type="button"
             className={`btn ${props.danger ? "btn-danger" : "btn-primary"}`}
             onClick={props.onConfirm}
           >
-            {props.confirmLabel ?? "Confirmar"}
+            {props.confirmLabel ?? "Confirm"}
           </button>
         </>
       }
@@ -223,7 +223,7 @@ export function Toggle(props: { checked: boolean; onChange: (value: boolean) => 
 
 export function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
-  return "Erro inesperado";
+  return "Unexpected error";
 }
 
 export function formatBytes(bytes: number): string {

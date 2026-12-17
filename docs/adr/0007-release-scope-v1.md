@@ -1,20 +1,22 @@
-# ADR-0007 - Escopo de verificação e release `v1.0.0`
+# ADR-0007 - Verification and release scope `v1.0.0`
 
-Data: 2026-12-17 · Status: aceito pelo product owner
+Date: 2026-12-17 · Status: accepted by the product owner
 
-## Contexto
+## Context
 
-O produto foi implementado por completo e validado localmente/automatizado (Vitest, Playwright/axe, PostgreSQL real, RLS, Yjs, k6, Lighthouse, Docker Compose, PITR, DR, SAST, DAST, audit 0 vulnerabilidades, Electron Linux). O product owner definiu explicitamente:
+The product was fully implemented and validated locally/automated (Vitest, Playwright/axe, real PostgreSQL, RLS, Yjs, k6, Lighthouse, Docker Compose, PITR, DR, SAST, DAST, audit 0 vulnerabilities, legacy Electron Linux evidence). The product owner explicitly defined:
 
-- **não** executar builds nativos iOS/Android;
-- **não** contratar pentest externo de equipe;
-- IA **opcional**, exigindo API configurada pelo usuário;
-- deploy web na **Vercel** (autenticado e publicado em `https://lume-workspace.vercel.app`);
-- concluir e publicar `v1.0.0` com o restante resolvido.
+- **do not** run native iOS/Android builds;
+- **do not** hire an external team pentest;
+- **optional** AI, requiring a user-configured API;
+- web deploy on **Vercel** (authenticated and published at `https://lume-workspace.vercel.app`);
+- finish and publish `v1.0.0` with the rest resolved.
 
-## Decisão
+Product scope is **web only** (browser/PWA); desktop, mobile and Clipper apps are out of product scope.
 
-- `v1.0.0` é liberado com verificação **automatizada e de ambiente local controlado** para todos os `VFY-TC`; o detalhamento de escopo/limites fica em `docs/RELEASE_SCOPE.md` e na evidência de cada caso.
-- Itens de referência formal de performance/escala/soak 24h, auditoria manual assistiva física e multi-região são tratados como limites conhecidos e documentados do ambiente local, com scripts/perfis reproduzíveis (k6, Lighthouse, DR/PITR, Compose) e monitoramento contínuo recomendado em produção.
-- Vercel hospeda web/PWA + proxy API; API Fastify/WebSocket/workers requer host persistente com PostgreSQL gerenciado (documentado em `docs/VERCEL.md`).
-- `FUN-095` standalone foi resolvido com o Lume Mail (ADR-0008); a edição open source (ADR-0001) permanece.
+## Decision
+
+- `v1.0.0` is released with **automated and controlled local environment** verification for all `VFY-TC`; scope/limit details are in `docs/RELEASE_SCOPE.md` and in each case's evidence.
+- Formal reference performance/scale/24h soak items, physical assistive manual audit and multi-region are treated as known, documented limits of the local environment, with reproducible scripts/profiles (k6, Lighthouse, DR/PITR, Compose) and continuous monitoring recommended in production.
+- Vercel hosts web/PWA + API proxy; the Fastify/WebSocket/workers API requires a persistent host with managed PostgreSQL (documented in `docs/VERCEL.md`).
+- Standalone `FUN-095` was resolved with Lume Mail (ADR-0008); the open source edition (ADR-0001) remains.

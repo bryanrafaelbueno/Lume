@@ -1,4 +1,4 @@
-/* Lume Design System - tokens próprios (PROPOSED, 01-design/02-design-tokens.md) */
+/* Lume Design System - custom tokens (PROPOSED, 01-design/02-design-tokens.md) */
 :root {
   --color-surface-canvas: #f3f3ef;
   --color-surface-base: #ffffff;
@@ -2777,7 +2777,7 @@ p {
   }
 }
 
-/* --------------------- Ícones SVG e acabamento premium --------------------- */
+/* --------------------- SVG icons and premium finish --------------------- */
 .lume-icon {
   display: inline-block;
   flex-shrink: 0;
@@ -2858,7 +2858,7 @@ p {
   border-color: var(--color-border-strong);
 }
 
-/* Editor de importação (Markdown/HTML/CSV/JSON) */
+/* Import editor (Markdown/HTML/CSV/JSON) */
 .import-editor {
   border: 1px solid var(--color-border-default);
   border-radius: 12px;
@@ -3504,7 +3504,7 @@ input[type="file"]::file-selector-button:hover {
   }
 }
 
-/* Atividade do workspace */
+/* Workspace activity */
 .activity-row {
   align-items: flex-start;
 }

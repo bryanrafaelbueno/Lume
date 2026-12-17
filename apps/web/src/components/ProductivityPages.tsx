@@ -49,16 +49,16 @@ export function SearchPage(props: { workspaceId: string }) {
   const commands = useMemo(
     () =>
       [
-        { label: "Nova página em branco", path: "__new_page__", hint: "criar página" },
-        { label: "Abrir Inbox", path: "/app/inbox", hint: "notificações" },
-        { label: "Abrir Calendário", path: "/app/calendar", hint: "eventos" },
-        { label: "Abrir Lume IA", path: "/app/ai", hint: "chat ia agentes" },
-        { label: "Abrir Templates", path: "/app/templates", hint: "marketplace" },
-        { label: "Abrir Automações", path: "/app/automations", hint: "regras botões" },
-        { label: "Abrir Configurações", path: "/app/settings", hint: "perfil membros" },
-        { label: "Abrir Admin & Segurança", path: "/app/admin", hint: "audit sso scim" },
-        { label: "Abrir Desenvolvedores", path: "/app/developers", hint: "api tokens webhooks" },
-        { label: "Abrir Lixeira", path: "/app/trash", hint: "restaurar" },
+        { label: "New blank page", path: "__new_page__", hint: "create page" },
+        { label: "Open Inbox", path: "/app/inbox", hint: "notifications" },
+        { label: "Open Calendar", path: "/app/calendar", hint: "events" },
+        { label: "Open Lume AI", path: "/app/ai", hint: "ai chat agents" },
+        { label: "Open Templates", path: "/app/templates", hint: "marketplace" },
+        { label: "Open Automations", path: "/app/automations", hint: "rules buttons" },
+        { label: "Open Settings", path: "/app/settings", hint: "profile members" },
+        { label: "Open Admin & Security", path: "/app/admin", hint: "audit sso scim" },
+        { label: "Open Developers", path: "/app/developers", hint: "api tokens webhooks" },
+        { label: "Open Trash", path: "/app/trash", hint: "restore" },
       ].filter(
         (command) =>
           !query.trim() ||
@@ -99,15 +99,15 @@ export function SearchPage(props: { workspaceId: string }) {
     <div className="page-container narrow">
       <div className="page-header">
         <div>
-          <h1>Busca e Command Search</h1>
+          <h1>Search and Command Search</h1>
           <p className="page-subtitle">
-            Busque páginas, databases, registros e comentários acessíveis. Atalho: Ctrl + K.
+            Search accessible pages, databases, records, and comments. Shortcut: Ctrl + K.
           </p>
         </div>
       </div>
       <div className="panel" style={{ marginBottom: 16 }}>
         <label className="sr-only" htmlFor="search-input">
-          Buscar no workspace
+          Search workspace
         </label>
         <input
           id="search-input"
@@ -116,7 +116,7 @@ export function SearchPage(props: { workspaceId: string }) {
           }}
           className="input"
           autoFocus
-          placeholder="Buscar páginas, databases, registros…"
+          placeholder="Search pages, databases, records…"
           style={{ fontSize: "var(--text-lg)", minHeight: 44 }}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
@@ -125,34 +125,34 @@ export function SearchPage(props: { workspaceId: string }) {
           <select
             className="select"
             style={{ width: "auto" }}
-            aria-label="Escopo da busca"
+            aria-label="Search scope"
             value={scope}
             onChange={(event) => setScope(event.target.value)}
           >
-            <option value="workspace">Todo o workspace</option>
-            <option value="recent">Recentes</option>
-            <option value="favorites">Favoritos</option>
+            <option value="workspace">Entire workspace</option>
+            <option value="recent">Recent</option>
+            <option value="favorites">Favorites</option>
           </select>
           <select
             className="select"
             style={{ width: "auto" }}
-            aria-label="Filtrar por tipo"
+            aria-label="Filter by type"
             value={types}
             onChange={(event) => setTypes(event.target.value)}
           >
-            <option value="">Todos os tipos</option>
-            <option value="page">Páginas</option>
+            <option value="">All types</option>
+            <option value="page">Pages</option>
             <option value="database">Databases</option>
-            <option value="record">Registros</option>
-            <option value="comment">Comentários</option>
+            <option value="record">Records</option>
+            <option value="comment">Comments</option>
           </select>
-          <span className="small">{loading ? "Buscando…" : `${total} resultado(s)`}</span>
+          <span className="small">{loading ? "Searching…" : `${total} result(s)`}</span>
         </div>
       </div>
       {error ? <ErrorBanner message={error} /> : null}
       {commands.length > 0 ? (
         <section style={{ marginBottom: 16 }}>
-          <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Comandos</h2>
+          <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Commands</h2>
           <div className="panel" style={{ padding: 0 }}>
             {commands.map((command) => (
               <button
@@ -177,11 +177,11 @@ export function SearchPage(props: { workspaceId: string }) {
         </section>
       ) : null}
       <section>
-        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Resultados</h2>
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Results</h2>
         {results.length === 0 && !loading ? (
           <EmptyState
-            title="Nenhum resultado"
-            hint="Tente outro termo ou ajuste os filtros. Se a busca parecer desatualizada, peça um reindex em Configurações, aba Workspace."
+            title="No results"
+            hint="Try another term or adjust the filters. If search looks out of date, request a reindex in Settings, Workspace tab."
           />
         ) : null}
         <div className="stack">
@@ -240,102 +240,102 @@ interface ActivityEntry {
 }
 
 const ACTIVITY_VERBS: Record<string, string> = {
-  "page.created": "criou a página",
-  "page.updated": "atualizou a página",
-  "page.trashed": "moveu para a lixeira",
-  "page.deleted_permanently": "excluiu permanentemente",
-  "page.restored": "restaurou",
-  "page.duplicated": "duplicou",
-  "page.moved": "moveu",
-  "page.locked": "bloqueou",
-  "page.unlocked": "desbloqueou",
-  "page.version_restored": "restaurou uma versão de",
-  "page.access_updated": "alterou o compartilhamento de",
-  "page.access_revoked": "removeu um acesso de",
-  "workspace.created": "criou o workspace",
-  "workspace.settings_updated": "atualizou as configurações do workspace",
-  "workspace.deleted": "excluiu o workspace",
-  "workspace.invitation_created": "enviou um convite para o workspace",
-  "workspace.invitation_accepted": "aceitou o convite do workspace",
-  "workspace.member_role_updated": "alterou o papel de um membro",
-  "workspace.member_removed": "removeu um membro do workspace",
-  "database.created": "criou o database",
-  "database.updated": "atualizou o database",
-  "database.deleted": "excluiu o database",
-  "data_source.created": "criou uma fonte de dados em",
-  "data_source.updated": "atualizou uma fonte de dados de",
-  "data_source.deleted": "removeu uma fonte de dados de",
-  "property.created": "criou uma propriedade em",
-  "property.updated": "atualizou uma propriedade de",
-  "property.deleted": "removeu uma propriedade de",
-  "view.created": "criou uma visão em",
-  "record.created": "criou um registro em",
-  "comment.created": "comentou em",
-  comment: "comentou em",
-  "comment.replied": "respondeu um comentário em",
-  "file.uploaded": "enviou um arquivo para",
-  "template.created": "publicou um template",
-  "template.installed": "instalou um template",
-  "automation.created": "criou uma automação",
-  "button.executed": "executou um botão",
-  "teamspace.created": "criou o teamspace",
-  "teamspace.updated": "atualizou o teamspace",
-  "teamspace.member_added": "adicionou uma pessoa ao teamspace",
-  "group.created": "criou um grupo",
-  "integration.connected": "conectou uma integração",
-  "integration.action_executed": "executou uma ação de integração",
-  "integration.inbound_received": "recebeu dados de uma integração",
-  "mail.account_connected": "conectou uma conta de e-mail",
-  "mail.account_disconnected": "desconectou uma conta de e-mail",
-  "webhook.created": "criou um webhook",
-  "webhook.updated": "atualizou um webhook",
-  "webhook.deleted": "removeu um webhook",
-  "webhook.delivery_replayed": "reenviou uma entrega de webhook",
-  "webhook.secret_rotated": "rotacionou o segredo de um webhook",
-  "token.created": "criou um token de acesso",
-  "token.revoked": "revogou um token de acesso",
-  "oauth.authorization_granted": "autorizou um aplicativo OAuth",
-  "ai.config_updated": "atualizou a configuração de IA",
-  "ai.policy_updated": "atualizou a política de IA",
-  "ai.writing_used": "usou a IA para escrita",
-  "ai.meeting_notes_created": "gerou notas de reunião com IA",
-  "ai.agent_created": "criou um agente de IA",
-  "ai.agent_grant_added": "adicionou uma permissão a um agente de IA",
-  "ai.autofill_applied": "aplicou preenchimento automático com IA",
-  "export.completed": "exportou conteúdo do workspace",
-  "import.completed": "importou conteúdo para o workspace",
-  "search.reindexed": "reindexou a busca do workspace",
-  "sso.configured": "configurou o SSO",
-  "sso.test_idp_configured": "configurou um IdP de teste",
-  "sso.login_succeeded": "entrou com SSO",
-  "sso.login_failed": "teve uma tentativa de login SSO recusada",
-  "scim.enabled": "ativou o SCIM",
-  "scim.disabled": "desativou o SCIM",
-  "scim.user_provisioned": "provisionou um usuário via SCIM",
-  "scim.user_deprovisioned": "desprovisionou um usuário via SCIM",
-  "scim.group_created": "criou um grupo via SCIM",
-  "domain.claim_created": "adicionou um domínio",
-  "domain.verified": "verificou um domínio",
-  "domain.removed": "removeu um domínio",
-  "retention.updated": "atualizou a política de retenção",
-  "retention.executed": "executou a política de retenção",
-  "legal_hold.created": "aplicou um legal hold",
-  "legal_hold.released": "liberou um legal hold",
-  "legal_hold.exported": "exportou dados sob legal hold",
-  "admin.report_created": "gerou um relatório administrativo",
-  "admin.session_revoked": "revogou uma sessão",
-  "user.logged_in": "entrou no workspace",
-  "user.registered": "criou a conta",
-  "suggestion.accepted": "aceitou uma sugestão",
-  connected_search: "usou a busca conectada",
-  meeting_notes: "gerou notas de reunião",
-  autofill: "usou o preenchimento automático",
-  writing: "usou a IA para escrita",
-  skill: "usou uma skill de IA",
-  share: "compartilhou um item",
-  view: "visualizou um item",
-  edit_content: "editou o conteúdo",
-  edit_structure: "editou a estrutura",
+  "page.created": "created the page",
+  "page.updated": "updated the page",
+  "page.trashed": "moved to trash",
+  "page.deleted_permanently": "deleted permanently",
+  "page.restored": "restored",
+  "page.duplicated": "duplicated",
+  "page.moved": "moved",
+  "page.locked": "locked",
+  "page.unlocked": "unlocked",
+  "page.version_restored": "restored a version of",
+  "page.access_updated": "changed sharing for",
+  "page.access_revoked": "removed an access from",
+  "workspace.created": "created the workspace",
+  "workspace.settings_updated": "updated workspace settings",
+  "workspace.deleted": "deleted the workspace",
+  "workspace.invitation_created": "sent a workspace invitation",
+  "workspace.invitation_accepted": "accepted the workspace invitation",
+  "workspace.member_role_updated": "changed a member's role",
+  "workspace.member_removed": "removed a member from the workspace",
+  "database.created": "created the database",
+  "database.updated": "updated the database",
+  "database.deleted": "deleted the database",
+  "data_source.created": "created a data source in",
+  "data_source.updated": "updated a data source in",
+  "data_source.deleted": "removed a data source from",
+  "property.created": "created a property in",
+  "property.updated": "updated a property in",
+  "property.deleted": "removed a property from",
+  "view.created": "created a view in",
+  "record.created": "created a record in",
+  "comment.created": "commented on",
+  comment: "commented on",
+  "comment.replied": "replied to a comment on",
+  "file.uploaded": "uploaded a file to",
+  "template.created": "published a template",
+  "template.installed": "installed a template",
+  "automation.created": "created an automation",
+  "button.executed": "ran a button",
+  "teamspace.created": "created the teamspace",
+  "teamspace.updated": "updated the teamspace",
+  "teamspace.member_added": "added a person to the teamspace",
+  "group.created": "created a group",
+  "integration.connected": "connected an integration",
+  "integration.action_executed": "ran an integration action",
+  "integration.inbound_received": "received data from an integration",
+  "mail.account_connected": "connected an email account",
+  "mail.account_disconnected": "disconnected an email account",
+  "webhook.created": "created a webhook",
+  "webhook.updated": "updated a webhook",
+  "webhook.deleted": "removed a webhook",
+  "webhook.delivery_replayed": "replayed a webhook delivery",
+  "webhook.secret_rotated": "rotated a webhook secret",
+  "token.created": "created an access token",
+  "token.revoked": "revoked an access token",
+  "oauth.authorization_granted": "authorized an OAuth application",
+  "ai.config_updated": "updated the AI configuration",
+  "ai.policy_updated": "updated the AI policy",
+  "ai.writing_used": "used AI for writing",
+  "ai.meeting_notes_created": "generated meeting notes with AI",
+  "ai.agent_created": "created an AI agent",
+  "ai.agent_grant_added": "added a permission to an AI agent",
+  "ai.autofill_applied": "applied AI autofill",
+  "export.completed": "exported workspace content",
+  "import.completed": "imported content into the workspace",
+  "search.reindexed": "reindexed workspace search",
+  "sso.configured": "configured SSO",
+  "sso.test_idp_configured": "configured a test IdP",
+  "sso.login_succeeded": "signed in with SSO",
+  "sso.login_failed": "had an SSO login attempt rejected",
+  "scim.enabled": "enabled SCIM",
+  "scim.disabled": "disabled SCIM",
+  "scim.user_provisioned": "provisioned a user via SCIM",
+  "scim.user_deprovisioned": "deprovisioned a user via SCIM",
+  "scim.group_created": "created a group via SCIM",
+  "domain.claim_created": "added a domain",
+  "domain.verified": "verified a domain",
+  "domain.removed": "removed a domain",
+  "retention.updated": "updated the retention policy",
+  "retention.executed": "enforced the retention policy",
+  "legal_hold.created": "applied a legal hold",
+  "legal_hold.released": "released a legal hold",
+  "legal_hold.exported": "exported data under legal hold",
+  "admin.report_created": "generated an admin report",
+  "admin.session_revoked": "revoked a session",
+  "user.logged_in": "signed in to the workspace",
+  "user.registered": "created the account",
+  "suggestion.accepted": "accepted a suggestion",
+  connected_search: "used connected search",
+  meeting_notes: "generated meeting notes",
+  autofill: "used autofill",
+  writing: "used AI for writing",
+  skill: "used an AI skill",
+  share: "shared an item",
+  view: "viewed an item",
+  edit_content: "edited content",
+  edit_structure: "edited structure",
 };
 
 const ACTIVITY_NO_TITLE = new Set([
@@ -367,19 +367,19 @@ const ACTIVITY_NO_TITLE = new Set([
 
 function activityVerb(item: ActivityEntry): string {
   if (item.action === "page.updated") {
-    if (item.count > 1) return "fez atualizações na página";
+    if (item.count > 1) return "made updates to page";
     const fields = Array.isArray(item.metadata?.fields)
       ? (item.metadata.fields as unknown[]).filter((field): field is string => typeof field === "string")
       : [];
     if (fields.length === 1) {
-      if (fields[0] === "title") return "atualizou o título da página";
-      if (fields[0] === "icon") return "alterou o ícone da página";
-      if (fields[0] === "cover") return "alterou a capa da página";
-      if (fields[0] === "layout") return "alterou o layout da página";
+      if (fields[0] === "title") return "updated page title";
+      if (fields[0] === "icon") return "changed the page icon";
+      if (fields[0] === "cover") return "changed the page cover";
+      if (fields[0] === "layout") return "changed the page layout";
     }
-    return "atualizou a página";
+    return "updated the page";
   }
-  return ACTIVITY_VERBS[item.action] ?? "fez uma atualização no workspace";
+  return ACTIVITY_VERBS[item.action] ?? "made an update in the workspace";
 }
 
 function activityShowsTitle(item: ActivityEntry): boolean {
@@ -420,8 +420,8 @@ export function InboxPage(props: { workspaceId: string }) {
     <div className="page-container">
       <div className="page-header">
         <div>
-          <h1>Inbox e atividade</h1>
-          <p className="page-subtitle">Notificações, atividade recente e lembretes.</p>
+          <h1>Inbox and activity</h1>
+          <p className="page-subtitle">Notifications, recent activity, and reminders.</p>
         </div>
         <button
           type="button"
@@ -431,14 +431,14 @@ export function InboxPage(props: { workspaceId: string }) {
             await notifications.reload();
           }}
         >
-          Marcar todas como lidas
+          Mark all as read
         </button>
       </div>
       <div className="grid-2">
         <section>
           <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>
-            Notificações{" "}
-            {notifications.data ? <span className="badge">{notifications.data.unread} não lidas</span> : null}
+            Notifications{" "}
+            {notifications.data ? <span className="badge">{notifications.data.unread} unread</span> : null}
           </h2>
           {notifications.error ? <ErrorBanner message={notifications.error} /> : null}
           <div className="panel" style={{ padding: 0 }}>
@@ -446,7 +446,7 @@ export function InboxPage(props: { workspaceId: string }) {
               <LoadingBlock />
             ) : notifications.data.notifications.length === 0 ? (
               <div style={{ padding: 16 }} className="muted">
-                Nenhuma notificação.
+                No notifications.
               </div>
             ) : (
               notifications.data.notifications.map((item) => (
@@ -463,7 +463,7 @@ export function InboxPage(props: { workspaceId: string }) {
                       {item.pageId ? (
                         <>
                           {" "}
-                          · <Link to={`/app/page/${item.pageId}`}>Abrir página</Link>
+                          · <Link to={`/app/page/${item.pageId}`}>Open page</Link>
                         </>
                       ) : null}
                     </div>
@@ -477,21 +477,21 @@ export function InboxPage(props: { workspaceId: string }) {
                         await notifications.reload();
                       }}
                     >
-                      Lida
+                      Mark read
                     </button>
                   ) : null}
                 </div>
               ))
             )}
           </div>
-          <h2 style={{ fontSize: "var(--text-lg)", margin: "20px 0 8px" }}>Lembretes</h2>
+          <h2 style={{ fontSize: "var(--text-lg)", margin: "20px 0 8px" }}>Reminders</h2>
           <div className="panel" style={{ marginBottom: 10 }}>
             <div className="row">
               <input
                 className="input"
                 style={{ flex: 1 }}
-                placeholder="Título do lembrete"
-                aria-label="Título do lembrete"
+                placeholder="Reminder title"
+                aria-label="Reminder title"
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
               />
@@ -499,21 +499,21 @@ export function InboxPage(props: { workspaceId: string }) {
                 className="input"
                 style={{ width: 210 }}
                 type="datetime-local"
-                aria-label="Data e hora do lembrete"
+                aria-label="Reminder date and time"
                 value={remindAt}
                 onChange={(event) => setRemindAt(event.target.value)}
               />
               <select
                 className="select"
                 style={{ width: "auto" }}
-                aria-label="Recorrência"
+                aria-label="Recurrence"
                 value={recurrence}
                 onChange={(event) => setRecurrence(event.target.value)}
               >
-                <option value="">Uma vez</option>
-                <option value="daily">Diário</option>
-                <option value="weekly">Semanal</option>
-                <option value="monthly">Mensal</option>
+                <option value="">Once</option>
+                <option value="daily">Daily</option>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
               </select>
               <button
                 type="button"
@@ -529,13 +529,13 @@ export function InboxPage(props: { workspaceId: string }) {
                     setTitle("");
                     setRemindAt("");
                     await reminders.reload();
-                    notify("Lembrete criado.");
+                    notify("Reminder created.");
                   } catch (caught) {
                     notify(errorMessage(caught), "error");
                   }
                 }}
               >
-                Criar
+                Create
               </button>
             </div>
           </div>
@@ -548,7 +548,7 @@ export function InboxPage(props: { workspaceId: string }) {
                     <div className="small">
                       {formatDate(reminder.remindAt)} · {reminder.channel}
                       {reminder.recurrence ? ` · ${reminder.recurrence}` : ""}
-                      {reminder.sentAt ? " · enviado" : ""}
+                      {reminder.sentAt ? " · sent" : ""}
                     </div>
                   </div>
                   <button
@@ -559,26 +559,26 @@ export function InboxPage(props: { workspaceId: string }) {
                       await reminders.reload();
                     }}
                   >
-                    Excluir
+                    Delete
                   </button>
                 </div>
               ))
             ) : (
               <div style={{ padding: 16 }} className="muted">
-                Nenhum lembrete agendado.
+                No reminders scheduled.
               </div>
             )}
           </div>
         </section>
         <section>
-          <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Atividade</h2>
+          <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Activity</h2>
           {activity.error ? <ErrorBanner message={activity.error} /> : null}
           <div className="panel" style={{ padding: 0 }}>
             {!activity.data ? (
               <LoadingBlock />
             ) : activity.data.activity.length === 0 ? (
               <div style={{ padding: 16 }} className="muted">
-                Sem atividade registrada.
+                No recorded activity.
               </div>
             ) : (
               activity.data.activity.map((item) => (
@@ -588,7 +588,7 @@ export function InboxPage(props: { workspaceId: string }) {
                   </span>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div className="activity-line">
-                      <strong>{item.actorName ?? "Sistema"}</strong> {activityVerb(item)}
+                      <strong>{item.actorName ?? "System"}</strong> {activityVerb(item)}
                       {activityShowsTitle(item) ? (
                         <>
                           {" "}
@@ -598,7 +598,7 @@ export function InboxPage(props: { workspaceId: string }) {
                     </div>
                     <div className="small">
                       {formatDate(item.createdAt)}
-                      {item.count > 1 ? ` · ${item.count} atualizações agrupadas` : ""}
+                      {item.count > 1 ? ` · ${item.count} grouped updates` : ""}
                     </div>
                   </div>
                 </div>
@@ -618,10 +618,9 @@ export function TrashPage(props: { workspaceId: string; onChanged: () => void })
     <div className="page-container">
       <div className="page-header">
         <div>
-          <h1>Lixeira</h1>
+          <h1>Trash</h1>
           <p className="page-subtitle">
-            Itens excluídos podem ser restaurados ou excluídos permanentemente. Páginas sob legal hold ativo não podem
-            ser purgadas.
+            Deleted items can be restored or permanently deleted. Pages under an active legal hold cannot be purged.
           </p>
         </div>
       </div>
@@ -629,15 +628,15 @@ export function TrashPage(props: { workspaceId: string; onChanged: () => void })
       {!trash.data ? (
         <LoadingBlock />
       ) : trash.data.pages.length === 0 ? (
-        <EmptyState title="Lixeira vazia" hint="Itens excluídos aparecem aqui." />
+        <EmptyState title="Trash is empty" hint="Deleted items appear here." />
       ) : (
         <div className="panel" style={{ padding: 0 }}>
           {trash.data.pages.map((page) => (
             <div key={page.id} className="item-row">
               <PageIcon icon={page.icon} size={16} />
               <div style={{ flex: 1 }}>
-                <strong>{page.title || "Sem título"}</strong>
-                <div className="small">Excluída em {formatDate(page.trashedAt)}</div>
+                <strong>{page.title || "Untitled"}</strong>
+                <div className="small">Deleted on {formatDate(page.trashedAt)}</div>
               </div>
               <button
                 type="button"
@@ -647,19 +646,19 @@ export function TrashPage(props: { workspaceId: string; onChanged: () => void })
                     await api.post(`/api/pages/${page.id}/restore`, {});
                     await trash.reload();
                     props.onChanged();
-                    notify("Página restaurada.");
+                    notify("Page restored.");
                   } catch (caught) {
                     notify(errorMessage(caught), "error");
                   }
                 }}
               >
-                Restaurar
+                Restore
               </button>
               <button
                 type="button"
                 className="btn btn-sm btn-danger"
                 onClick={async () => {
-                  if (!window.confirm("Excluir permanentemente? Esta ação não pode ser desfeita.")) return;
+                  if (!window.confirm("Delete permanently? This action cannot be undone.")) return;
                   try {
                     await api.delete(`/api/pages/${page.id}/permanent`);
                     await trash.reload();
@@ -669,7 +668,7 @@ export function TrashPage(props: { workspaceId: string; onChanged: () => void })
                   }
                 }}
               >
-                Excluir permanentemente
+                Delete permanently
               </button>
             </div>
           ))}
@@ -699,7 +698,7 @@ export function TemplatesPage(props: { workspaceId: string; onChanged: () => voi
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [newCategory, setNewCategory] = useState("geral");
+  const [newCategory, setNewCategory] = useState("general");
   const pages = useLoad<{ pages: PageSummary[] }>(`/api/workspaces/${props.workspaceId}/pages`);
   const [sourcePageId, setSourcePageId] = useState("");
   const filtered = (templates.data?.templates ?? []).filter(
@@ -733,7 +732,7 @@ export function TemplatesPage(props: { workspaceId: string; onChanged: () => voi
       setTitle("");
       setDescription("");
       await templates.reload();
-      notify("Template publicado gratuitamente.");
+      notify("Template published for free.");
     } catch (caught) {
       notify(errorMessage(caught), "error");
     }
@@ -742,27 +741,27 @@ export function TemplatesPage(props: { workspaceId: string; onChanged: () => voi
     <div className="page-container">
       <div className="page-header">
         <div>
-          <h1>Templates e Marketplace</h1>
-          <p className="page-subtitle">Todos os templates são gratuitos.</p>
+          <h1>Templates and Marketplace</h1>
+          <p className="page-subtitle">All templates are free.</p>
         </div>
         <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
-          <Icon name="plus" size={15} /> Publicar template
+          <Icon name="plus" size={15} /> Publish template
         </button>
       </div>
       <div className="row" style={{ marginBottom: 16 }}>
         <input
           className="input"
           style={{ maxWidth: 280 }}
-          placeholder="Buscar templates…"
-          aria-label="Buscar templates"
+          placeholder="Search templates…"
+          aria-label="Search templates"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
         <input
           className="input"
           style={{ maxWidth: 180 }}
-          placeholder="Categoria"
-          aria-label="Filtrar categoria"
+          placeholder="Category"
+          aria-label="Filter category"
           value={category}
           onChange={(event) => setCategory(event.target.value)}
         />
@@ -771,7 +770,7 @@ export function TemplatesPage(props: { workspaceId: string; onChanged: () => voi
       {!templates.data ? (
         <LoadingBlock />
       ) : filtered.length === 0 ? (
-        <EmptyState title="Nenhum template encontrado" />
+        <EmptyState title="No templates found" />
       ) : (
         <div className="grid-3">
           {filtered.map((template) => (
@@ -780,10 +779,10 @@ export function TemplatesPage(props: { workspaceId: string; onChanged: () => voi
               <div>
                 <strong>{template.title}</strong>
                 <div className="small">
-                  {template.category} · {template.blockCount} blocos · {template.installs} instalações
+                  {template.category} · {template.blockCount} blocks · {template.installs} installs
                 </div>
               </div>
-              <p className="small">{template.description || "Sem descrição."}</p>
+              <p className="small">{template.description || "No description."}</p>
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
@@ -793,7 +792,7 @@ export function TemplatesPage(props: { workspaceId: string; onChanged: () => voi
                       `/api/templates/${template.id}/install`,
                       { workspaceId: props.workspaceId },
                     );
-                    notify("Template instalado.");
+                    notify("Template installed.");
                     props.onChanged();
                     await templates.reload();
                     if (result.pageId) navigate(`/app/page/${result.pageId}`);
@@ -803,7 +802,7 @@ export function TemplatesPage(props: { workspaceId: string; onChanged: () => voi
                   }
                 }}
               >
-                Usar template
+                Use template
               </button>
             </article>
           ))}
@@ -811,12 +810,12 @@ export function TemplatesPage(props: { workspaceId: string; onChanged: () => voi
       )}
       {creating ? (
         <Modal
-          title="Publicar template"
+          title="Publish template"
           onClose={() => setCreating(false)}
           footer={
             <>
               <button type="button" className="btn" onClick={() => setCreating(false)}>
-                Cancelar
+                Cancel
               </button>
               <button
                 type="button"
@@ -824,20 +823,20 @@ export function TemplatesPage(props: { workspaceId: string; onChanged: () => voi
                 disabled={!title.trim()}
                 onClick={() => void createTemplate()}
               >
-                Publicar
+                Publish
               </button>
             </>
           }
         >
           <div className="field">
             <label className="label" htmlFor="tpl-title">
-              Título
+              Title
             </label>
             <input id="tpl-title" className="input" value={title} onChange={(event) => setTitle(event.target.value)} />
           </div>
           <div className="field">
             <label className="label" htmlFor="tpl-desc">
-              Descrição
+              Description
             </label>
             <textarea
               id="tpl-desc"
@@ -848,7 +847,7 @@ export function TemplatesPage(props: { workspaceId: string; onChanged: () => voi
           </div>
           <div className="field">
             <label className="label" htmlFor="tpl-cat">
-              Categoria
+              Category
             </label>
             <input
               id="tpl-cat"
@@ -859,7 +858,7 @@ export function TemplatesPage(props: { workspaceId: string; onChanged: () => voi
           </div>
           <div className="field">
             <label className="label" htmlFor="tpl-source">
-              Copiar blocos de uma página (opcional)
+              Copy blocks from a page (optional)
             </label>
             <select
               id="tpl-source"
@@ -867,10 +866,10 @@ export function TemplatesPage(props: { workspaceId: string; onChanged: () => voi
               value={sourcePageId}
               onChange={(event) => setSourcePageId(event.target.value)}
             >
-              <option value="">Usar estrutura padrão</option>
+              <option value="">Use default structure</option>
               {(pages.data?.pages ?? []).map((page) => (
                 <option key={page.id} value={page.id}>
-                  {page.title || "Sem título"}
+                  {page.title || "Untitled"}
                 </option>
               ))}
             </select>
@@ -941,7 +940,7 @@ export function AutomationsPage(props: { workspaceId: string }) {
       setMessage("");
       setUrl("");
       await automations.reload();
-      notify("Automação criada.");
+      notify("Automation created.");
     } catch (caught) {
       notify(errorMessage(caught), "error");
     }
@@ -950,13 +949,13 @@ export function AutomationsPage(props: { workspaceId: string }) {
     <div className="page-container">
       <div className="page-header">
         <div>
-          <h1>Automações e botões</h1>
+          <h1>Automations and buttons</h1>
           <p className="page-subtitle">
-            Regras de gatilho e ação com histórico de execuções e proteção contra loops. Sem cotas comerciais.
+            Trigger and action rules with run history and loop protection. No commercial quotas.
           </p>
         </div>
         <button type="button" className="btn btn-primary" onClick={() => setModal(true)}>
-          <Icon name="plus" size={15} /> Nova automação
+          <Icon name="plus" size={15} /> New automation
         </button>
       </div>
       {automations.error ? <ErrorBanner message={automations.error} /> : null}
@@ -964,11 +963,11 @@ export function AutomationsPage(props: { workspaceId: string }) {
         <LoadingBlock />
       ) : automations.data.automations.length === 0 ? (
         <EmptyState
-          title="Nenhuma automação"
-          hint="Crie regras como: quando o status mudar, enviar notificação."
+          title="No automations"
+          hint="Create rules like: when the status changes, send a notification."
           action={
             <button type="button" className="btn btn-primary" onClick={() => setModal(true)}>
-              Criar automação
+              Create automation
             </button>
           }
         />
@@ -980,12 +979,12 @@ export function AutomationsPage(props: { workspaceId: string }) {
                 <div>
                   <strong>{automation.name}</strong>
                   <div className="small">
-                    Gatilho: {automation.definition.trigger.type} · {automation.definition.actions.length} ação(ões)
+                    Trigger: {automation.definition.trigger.type} · {automation.definition.actions.length} action(s)
                   </div>
                 </div>
                 <div className="row">
                   <span className={`badge ${automation.enabled ? "badge-success" : "badge-muted"}`}>
-                    {automation.enabled ? "Ativa" : "Pausada"}
+                    {automation.enabled ? "Active" : "Paused"}
                   </span>
                   <button
                     type="button"
@@ -1001,7 +1000,7 @@ export function AutomationsPage(props: { workspaceId: string }) {
                       }
                     }}
                   >
-                    {automation.enabled ? "Pausar" : "Ativar"}
+                    {automation.enabled ? "Pause" : "Enable"}
                   </button>
                   <button
                     type="button"
@@ -1009,13 +1008,13 @@ export function AutomationsPage(props: { workspaceId: string }) {
                     onClick={async () => {
                       try {
                         await api.post(`/api/automations/${automation.id}/run`, {});
-                        notify("Execução manual disparada.");
+                        notify("Manual run triggered.");
                       } catch (caught) {
                         notify(errorMessage(caught), "error");
                       }
                     }}
                   >
-                    <Icon name="play" size={13} /> Executar
+                    <Icon name="play" size={13} /> Run
                   </button>
                   <button
                     type="button"
@@ -1026,31 +1025,31 @@ export function AutomationsPage(props: { workspaceId: string }) {
                       setRunsFor(automation.id);
                     }}
                   >
-                    Execuções
+                    Runs
                   </button>
                   <button
                     type="button"
                     className="btn btn-sm btn-danger"
                     onClick={async () => {
-                      if (!window.confirm("Excluir automação?")) return;
+                      if (!window.confirm("Delete automation?")) return;
                       await api.delete(`/api/automations/${automation.id}`);
                       await automations.reload();
                     }}
                   >
-                    Excluir
+                    Delete
                   </button>
                 </div>
               </div>
               {runsFor === automation.id ? (
                 <div className="panel" style={{ marginTop: 10 }}>
                   <div className="row-between">
-                    <strong>Execuções recentes</strong>
+                    <strong>Recent runs</strong>
                     <button type="button" className="btn btn-sm" onClick={() => setRunsFor(null)}>
-                      Fechar
+                      Close
                     </button>
                   </div>
                   {runs.length === 0 ? (
-                    <p className="small">Nenhuma execução registrada.</p>
+                    <p className="small">No recorded runs.</p>
                   ) : (
                     runs.map((run) => (
                       <div key={run.id} className="small">
@@ -1070,28 +1069,28 @@ export function AutomationsPage(props: { workspaceId: string }) {
       )}
       {modal ? (
         <Modal
-          title="Nova automação"
+          title="New automation"
           onClose={() => setModal(false)}
           footer={
             <>
               <button type="button" className="btn" onClick={() => setModal(false)}>
-                Cancelar
+                Cancel
               </button>
               <button type="button" className="btn btn-primary" disabled={!name.trim()} onClick={() => void create()}>
-                Criar automação
+                Create automation
               </button>
             </>
           }
         >
           <div className="field">
             <label className="label" htmlFor="atm-name">
-              Nome
+              Name
             </label>
             <input id="atm-name" className="input" value={name} onChange={(event) => setName(event.target.value)} />
           </div>
           <div className="field">
             <label className="label" htmlFor="atm-trigger">
-              Gatilho
+              Trigger
             </label>
             <select
               id="atm-trigger"
@@ -1099,18 +1098,18 @@ export function AutomationsPage(props: { workspaceId: string }) {
               value={triggerType}
               onChange={(event) => setTriggerType(event.target.value)}
             >
-              <option value="record.created">Registro criado</option>
-              <option value="record.property_changed">Propriedade alterada</option>
-              <option value="record.entered_date_window">Entrou na janela de data</option>
-              <option value="form.submitted">Formulário enviado</option>
-              <option value="button.clicked">Botão clicado</option>
-              <option value="schedule.daily">Agendado (diário)</option>
+              <option value="record.created">Record created</option>
+              <option value="record.property_changed">Property changed</option>
+              <option value="record.entered_date_window">Entered date window</option>
+              <option value="form.submitted">Form submitted</option>
+              <option value="button.clicked">Button clicked</option>
+              <option value="schedule.daily">Scheduled (daily)</option>
             </select>
           </div>
           {triggerType === "record.property_changed" ? (
             <div className="field">
               <label className="label" htmlFor="atm-prop">
-                Propriedade monitorada
+                Monitored property
               </label>
               <input
                 id="atm-prop"
@@ -1123,7 +1122,7 @@ export function AutomationsPage(props: { workspaceId: string }) {
           ) : null}
           <div className="field">
             <label className="label" htmlFor="atm-db">
-              Database (opcional)
+              Database (optional)
             </label>
             <select
               id="atm-db"
@@ -1131,7 +1130,7 @@ export function AutomationsPage(props: { workspaceId: string }) {
               value={databaseId}
               onChange={(event) => setDatabaseId(event.target.value)}
             >
-              <option value="">Qualquer database</option>
+              <option value="">Any database</option>
               {(databases.data?.databases ?? []).map((database) => (
                 <option key={database.id} value={database.id}>
                   {database.name}
@@ -1141,7 +1140,7 @@ export function AutomationsPage(props: { workspaceId: string }) {
           </div>
           <div className="field">
             <label className="label" htmlFor="atm-action">
-              Ação
+              Action
             </label>
             <select
               id="atm-action"
@@ -1149,28 +1148,28 @@ export function AutomationsPage(props: { workspaceId: string }) {
               value={actionType}
               onChange={(event) => setActionType(event.target.value)}
             >
-              <option value="send_notification">Enviar notificação</option>
-              <option value="edit_property">Editar propriedade</option>
-              <option value="send_webhook">Enviar webhook</option>
-              <option value="open_url">Abrir URL</option>
-              <option value="add_comment">Adicionar comentário</option>
-              <option value="create_record">Criar registro</option>
-              <option value="run_ai">Executar IA</option>
+              <option value="send_notification">Send notification</option>
+              <option value="edit_property">Edit property</option>
+              <option value="send_webhook">Send webhook</option>
+              <option value="open_url">Open URL</option>
+              <option value="add_comment">Add comment</option>
+              <option value="create_record">Create record</option>
+              <option value="run_ai">Run AI</option>
             </select>
           </div>
           {actionType === "edit_property" ? (
             <div className="row">
               <input
                 className="input"
-                placeholder="Propriedade"
-                aria-label="Propriedade"
+                placeholder="Property"
+                aria-label="Property"
                 value={propertyName}
                 onChange={(event) => setPropertyName(event.target.value)}
               />
               <input
                 className="input"
-                placeholder="Valor (use {{trigger.Campo}})"
-                aria-label="Valor"
+                placeholder="Value (use {{trigger.Field}})"
+                aria-label="Value"
                 value={propertyValue}
                 onChange={(event) => setPropertyValue(event.target.value)}
               />
@@ -1179,7 +1178,7 @@ export function AutomationsPage(props: { workspaceId: string }) {
           {["send_notification", "add_comment", "run_ai"].includes(actionType) ? (
             <div className="field">
               <label className="label" htmlFor="atm-msg">
-                {actionType === "run_ai" ? "Prompt" : "Mensagem"}
+                {actionType === "run_ai" ? "Prompt" : "Message"}
               </label>
               <textarea
                 id="atm-msg"
@@ -1276,7 +1275,7 @@ export function CalendarPage(props: { workspaceId: string }) {
       setStartAt("");
       setEndAt("");
       await data.reload();
-      notify("Evento criado.");
+      notify("Event created.");
     } catch (caught) {
       notify(errorMessage(caught), "error");
     }
@@ -1285,31 +1284,31 @@ export function CalendarPage(props: { workspaceId: string }) {
     <div className="page-container">
       <div className="page-header">
         <div>
-          <h1>Calendário</h1>
+          <h1>Calendar</h1>
           <p className="page-subtitle">
-            Eventos locais, registros de databases com datas e conexões Google/Microsoft (sandbox).
+            Local events, database records with dates, and Google/Microsoft connections (sandbox).
           </p>
         </div>
         <div className="row">
           <button
             type="button"
             className="btn btn-sm"
-            aria-label="Mês anterior"
+            aria-label="Previous month"
             onClick={() => setCursor(new Date(year, month - 1, 1))}
           >
             <Icon name="chevron-left" size={14} />
           </button>
-          <strong>{cursor.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</strong>
+          <strong>{cursor.toLocaleDateString("en-US", { month: "long", year: "numeric" })}</strong>
           <button
             type="button"
             className="btn btn-sm"
-            aria-label="Próximo mês"
+            aria-label="Next month"
             onClick={() => setCursor(new Date(year, month + 1, 1))}
           >
             <Icon name="chevron-right" size={14} />
           </button>
           <button type="button" className="btn btn-primary btn-sm" onClick={() => setModal(true)}>
-            <Icon name="plus" size={14} /> Evento
+            <Icon name="plus" size={14} /> Event
           </button>
           <a
             className="btn btn-sm"
@@ -1317,13 +1316,13 @@ export function CalendarPage(props: { workspaceId: string }) {
             target="_blank"
             rel="noopener noreferrer"
           >
-            Exportar .ics
+            Export .ics
           </a>
         </div>
       </div>
       {data.error ? <ErrorBanner message={data.error} /> : null}
-      <div className="calendar-grid" role="grid" aria-label="Calendário mensal">
-        {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map((day) => (
+      <div className="calendar-grid" role="grid" aria-label="Monthly calendar">
+        {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
           <div key={day} className="calendar-weekday">
             {day}
           </div>
@@ -1341,7 +1340,7 @@ export function CalendarPage(props: { workspaceId: string }) {
                   title={entry.title}
                   onClick={() => {
                     if (entry.kind === "event") {
-                      if (window.confirm(`Excluir evento "${entry.title}"?`))
+                      if (window.confirm(`Delete event "${entry.title}"?`))
                         void api.delete(`/api/calendar/events/${entry.id}`).then(() => data.reload());
                     } else {
                       void data.reload();
@@ -1356,19 +1355,19 @@ export function CalendarPage(props: { workspaceId: string }) {
         })}
       </div>
       <p className="small" style={{ marginTop: 10 }}>
-        Conexões de calendário:{" "}
+        Calendar connections:{" "}
         {(data.data?.connections ?? []).map((connection) => `${connection.name} (${connection.status})`).join(", ") ||
-          "nenhuma - conecte Google Calendar ou Microsoft 365 em Configurações, aba Integrações (modo sandbox sem credenciais)."}{" "}
-        Itens verdes vêm de databases; clique para detalhes.
+          "none - connect Google Calendar or Microsoft 365 in Settings, Integrations tab (sandbox mode without credentials)."}{" "}
+        Green items come from databases; click for details.
       </p>
       {modal ? (
         <Modal
-          title="Novo evento"
+          title="New event"
           onClose={() => setModal(false)}
           footer={
             <>
               <button type="button" className="btn" onClick={() => setModal(false)}>
-                Cancelar
+                Cancel
               </button>
               <button
                 type="button"
@@ -1376,20 +1375,20 @@ export function CalendarPage(props: { workspaceId: string }) {
                 disabled={!title.trim() || !startAt}
                 onClick={() => void createEvent()}
               >
-                Criar evento
+                Create event
               </button>
             </>
           }
         >
           <div className="field">
             <label className="label" htmlFor="cal-title">
-              Título
+              Title
             </label>
             <input id="cal-title" className="input" value={title} onChange={(event) => setTitle(event.target.value)} />
           </div>
           <div className="field">
             <label className="label" htmlFor="cal-start">
-              Início
+              Start
             </label>
             <input
               id="cal-start"
@@ -1401,7 +1400,7 @@ export function CalendarPage(props: { workspaceId: string }) {
           </div>
           <div className="field">
             <label className="label" htmlFor="cal-end">
-              Fim
+              End
             </label>
             <input
               id="cal-end"
@@ -1413,7 +1412,7 @@ export function CalendarPage(props: { workspaceId: string }) {
           </div>
           <div className="field">
             <label className="label" htmlFor="cal-desc">
-              Descrição
+              Description
             </label>
             <textarea
               id="cal-desc"

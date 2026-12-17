@@ -60,7 +60,7 @@
             "width": 1366,
             "height": 900
           },
-          "locale": "pt-BR",
+          "locale": "en-US",
           "timezoneId": "America/Sao_Paulo",
           "trace": "retain-on-failure",
           "screenshot": "only-on-failure",
@@ -199,9 +199,9 @@
         "OLDPWD": "/home/bryanrbr/Documentos/Projeto Padrão",
         "HYPRCURSOR_SIZE": "24",
         "LUME_E2E_DEMO_EMAIL": "e2e@lume.local",
-        "LUME_E2E_DEMO_PASSWORD": "BZsFLeTu7-8N4CHo3jaXUOyB",
+        "LUME_E2E_DEMO_PASSWORD": "j9Nct-CFl6fpLURq0k5LSUHV",
         "LUME_SEED_EMAIL": "e2e@lume.local",
-        "LUME_SEED_PASSWORD": "BZsFLeTu7-8N4CHo3jaXUOyB"
+        "LUME_SEED_PASSWORD": "j9Nct-CFl6fpLURq0k5LSUHV"
       },
       "url": "http://127.0.0.1:8799/healthz",
       "reuseExistingServer": false,
@@ -219,13 +219,13 @@
       "specs": [],
       "suites": [
         {
-          "title": "VFY-TC-068/069/074/076 - Acessibilidade estendida, reflow, RTL e foco preso",
+          "title": "VFY-TC-068/069/074/076 - Extended accessibility, reflow, RTL and focus trap",
           "file": "accessibility-extended.spec.ts",
           "line": 7,
           "column": 6,
           "specs": [
             {
-              "title": "modal prende foco com Tab, fecha com Escape e devolve foco ao gatilho",
+              "title": "modal traps focus with Tab, closes with Escape and returns focus to the trigger",
               "ok": true,
               "tags": [],
               "tests": [
@@ -240,12 +240,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 2091,
+                      "duration": 1239,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:47:54.990Z",
+                      "startTime": "2026-12-17T05:19:34.889Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -253,13 +253,13 @@
                   "status": "expected"
                 }
               ],
-              "id": "dfd77051ef0bd1854438-1b14b2c579abaf47514f",
+              "id": "dfd77051ef0bd1854438-5b52631c431af1a0de3c",
               "file": "accessibility-extended.spec.ts",
               "line": 8,
               "column": 3
             },
             {
-              "title": "página pública publicada passa em axe WCAG 2.2 AA e mantém hierarquia de headings",
+              "title": "published public page passes WCAG 2.2 AA axe and preserves heading hierarchy",
               "ok": true,
               "tags": [],
               "tests": [
@@ -274,12 +274,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1443,
+                      "duration": 1547,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:47:57.211Z",
+                      "startTime": "2026-12-17T05:19:36.205Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -287,13 +287,13 @@
                   "status": "expected"
                 }
               ],
-              "id": "dfd77051ef0bd1854438-87d2fc8e826a05e141ed",
+              "id": "dfd77051ef0bd1854438-12fc3780b06ab44bbdaa",
               "file": "accessibility-extended.spec.ts",
               "line": 27,
               "column": 3
             },
             {
-              "title": "reflow em 320px e direção RTL sem overflow horizontal nas rotas principais",
+              "title": "reflow at 320px and RTL direction without horizontal overflow on main routes",
               "ok": true,
               "tags": [],
               "tests": [
@@ -308,12 +308,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1665,
+                      "duration": 1343,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:47:58.659Z",
+                      "startTime": "2026-12-17T05:19:37.757Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -321,7 +321,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "dfd77051ef0bd1854438-b604fe905f70ebed5413",
+              "id": "dfd77051ef0bd1854438-d141185498548c1b1ca4",
               "file": "accessibility-extended.spec.ts",
               "line": 50,
               "column": 3
@@ -338,13 +338,13 @@
       "specs": [],
       "suites": [
         {
-          "title": "VFY-TC-074/067/068/069/136 - Acessibilidade WCAG 2.2 AA (axe) e teclado",
+          "title": "VFY-TC-074/067/068/069/136 - WCAG 2.2 AA accessibility (axe) and keyboard",
           "file": "accessibility.spec.ts",
           "line": 27,
           "column": 6,
           "specs": [
             {
-              "title": "página de login é acessível por axe e teclado",
+              "title": "login page is accessible via axe and keyboard",
               "ok": true,
               "tags": [],
               "tests": [
@@ -364,12 +364,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1196,
+                      "duration": 1157,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:00.339Z",
+                      "startTime": "2026-12-17T05:19:39.111Z",
                       "annotations": [
                         {
                           "type": "axe",
@@ -382,13 +382,13 @@
                   "status": "expected"
                 }
               ],
-              "id": "ddd864604af8a6a0198f-309b7e42b17c63200a1b",
+              "id": "ddd864604af8a6a0198f-46843ad0eab01b4016d0",
               "file": "accessibility.spec.ts",
               "line": 28,
               "column": 3
             },
             {
-              "title": "shell, editor, database, styleguide, IA, admin e configurações passam em axe",
+              "title": "shell, editor, database, styleguide, AI, admin and settings pass axe",
               "ok": true,
               "tags": [],
               "tests": [
@@ -432,12 +432,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 6986,
+                      "duration": 6205,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:01.539Z",
+                      "startTime": "2026-12-17T05:19:40.272Z",
                       "annotations": [
                         {
                           "type": "axe",
@@ -474,13 +474,13 @@
                   "status": "expected"
                 }
               ],
-              "id": "ddd864604af8a6a0198f-7b3d1e081ed8ddcbaac6",
+              "id": "ddd864604af8a6a0198f-eccc2873a463ca5d3a84",
               "file": "accessibility.spec.ts",
               "line": 42,
               "column": 3
             },
             {
-              "title": "alvos de toque, foco visível e redução de movimento",
+              "title": "touch targets, visible focus and reduced motion",
               "ok": true,
               "tags": [],
               "tests": [
@@ -495,12 +495,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1028,
+                      "duration": 887,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:08.528Z",
+                      "startTime": "2026-12-17T05:19:46.479Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -508,7 +508,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "ddd864604af8a6a0198f-39768c86323a0cd29067",
+              "id": "ddd864604af8a6a0198f-af4f7c18db3ae651ef0f",
               "file": "accessibility.spec.ts",
               "line": 78,
               "column": 3
@@ -525,13 +525,13 @@
       "specs": [],
       "suites": [
         {
-          "title": "VFY-TC-052/137/138/140/143/154 - Colaboração, presença, comentários e offline",
+          "title": "VFY-TC-052/137/138/140/143/154 - Collaboration, presence, comments and offline",
           "file": "collab.spec.ts",
           "line": 4,
           "column": 6,
           "specs": [
             {
-              "title": "dois usuários editam a mesma página, veem presença, comentam e sincronizam fila offline",
+              "title": "two users edit the same page, see presence, comment and sync the offline queue",
               "ok": true,
               "tags": [],
               "tests": [
@@ -546,12 +546,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 2605,
+                      "duration": 2386,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:09.570Z",
+                      "startTime": "2026-12-17T05:19:47.376Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -559,7 +559,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "dd5be036173d9a599155-3038a05db67b6f76189a",
+              "id": "dd5be036173d9a599155-101720e2628355c41743",
               "file": "collab.spec.ts",
               "line": 5,
               "column": 3
@@ -576,13 +576,13 @@
       "specs": [],
       "suites": [
         {
-          "title": "VFY-TC-049/070 - Todas as 10 views de database renderizam e alternam",
+          "title": "VFY-TC-049/070 - All 10 database views render and switch",
           "file": "database-views.spec.ts",
           "line": 17,
           "column": 6,
           "specs": [
             {
-              "title": "cria e abre table, board, gallery, list, calendar, timeline, chart, map, dashboard e form",
+              "title": "creates and opens table, board, gallery, list, calendar, timeline, chart, map, dashboard and form",
               "ok": true,
               "tags": [],
               "tests": [
@@ -597,12 +597,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 4014,
+                      "duration": 3698,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:12.185Z",
+                      "startTime": "2026-12-17T05:19:49.771Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -610,7 +610,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "f494dfe0e17a6a3fe0e0-fe4fcba815a1f3b134a3",
+              "id": "f494dfe0e17a6a3fe0e0-e59c5a3091686374b666",
               "file": "database-views.spec.ts",
               "line": 18,
               "column": 3
@@ -627,13 +627,13 @@
       "specs": [],
       "suites": [
         {
-          "title": "VFY-TC-047/048/049/050/070 - Database, views e form view",
+          "title": "VFY-TC-047/048/049/050/070 - Database, views and form view",
           "file": "database.spec.ts",
           "line": 4,
           "column": 6,
           "specs": [
             {
-              "title": "abre database pela sidebar, cria/edita registro, alterna views, board e formulário público",
+              "title": "opens database from sidebar, creates/edits record, switches views, board and public form",
               "ok": true,
               "tags": [],
               "tests": [
@@ -648,12 +648,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 3526,
+                      "duration": 3316,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:16.209Z",
+                      "startTime": "2026-12-17T05:19:53.477Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -661,7 +661,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "4add86b697651c504d0f-b35187ab7bc3869875c5",
+              "id": "4add86b697651c504d0f-505f77ec34b61bd23b86",
               "file": "database.spec.ts",
               "line": 5,
               "column": 3
@@ -678,13 +678,13 @@
       "specs": [],
       "suites": [
         {
-          "title": "VFY-TC-043/044/045/050/075/077 - Editor, navegação, workspace e database UI",
+          "title": "VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace and database UI",
           "file": "editor-extended.spec.ts",
           "line": 4,
           "column": 6,
           "specs": [
             {
-              "title": "TOC, toolbar contextual, bloqueio de menu e duplicação de bloco",
+              "title": "TOC, contextual toolbar, block menu and block duplication",
               "ok": true,
               "tags": [],
               "tests": [
@@ -699,12 +699,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 917,
+                      "duration": 846,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:19.749Z",
+                      "startTime": "2026-12-17T05:19:56.808Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -712,13 +712,13 @@
                   "status": "expected"
                 }
               ],
-              "id": "dade909438b3b8125695-083094467bd66fe277c3",
+              "id": "dade909438b3b8125695-b4369bdaea912468239b",
               "file": "editor-extended.spec.ts",
               "line": 5,
               "column": 3
             },
             {
-              "title": "workspace switcher, histórico, deep links e aba IA nas configurações",
+              "title": "workspace switcher, history, deep links and AI tab in settings",
               "ok": true,
               "tags": [],
               "tests": [
@@ -733,12 +733,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1428,
+                      "duration": 1218,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:20.670Z",
+                      "startTime": "2026-12-17T05:19:57.657Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -746,13 +746,13 @@
                   "status": "expected"
                 }
               ],
-              "id": "dade909438b3b8125695-c7aeb19b7b961db03904",
+              "id": "dade909438b3b8125695-482dd28649078f53b8e7",
               "file": "editor-extended.spec.ts",
               "line": 27,
               "column": 3
             },
             {
-              "title": "database UI: filtro, ordenação e criação de database pelo menu lateral",
+              "title": "database UI: filter, sort and database creation from the sidebar menu",
               "ok": true,
               "tags": [],
               "tests": [
@@ -767,12 +767,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1140,
+                      "duration": 1315,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:22.103Z",
+                      "startTime": "2026-12-17T05:19:58.877Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -780,13 +780,13 @@
                   "status": "expected"
                 }
               ],
-              "id": "dade909438b3b8125695-3f1b4662fb8f81775590",
+              "id": "dade909438b3b8125695-9087407719351fcff536",
               "file": "editor-extended.spec.ts",
               "line": 50,
               "column": 3
             },
             {
-              "title": "visibilidade da página: particular, workspace e público",
+              "title": "page visibility: private, workspace and public",
               "ok": true,
               "tags": [],
               "tests": [
@@ -801,12 +801,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1285,
+                      "duration": 1240,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:23.247Z",
+                      "startTime": "2026-12-17T05:20:00.195Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -814,13 +814,13 @@
                   "status": "expected"
                 }
               ],
-              "id": "dade909438b3b8125695-1dd8c235c3d5528ed2ee",
+              "id": "dade909438b3b8125695-953c659c3e0057f4c922",
               "file": "editor-extended.spec.ts",
               "line": 76,
               "column": 3
             },
             {
-              "title": "seletor de ícones: busca, cor, emojis e persistência",
+              "title": "icon picker: search, color, emojis and persistence",
               "ok": true,
               "tags": [],
               "tests": [
@@ -835,12 +835,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1975,
+                      "duration": 1760,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:24.535Z",
+                      "startTime": "2026-12-17T05:20:01.438Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -848,13 +848,13 @@
                   "status": "expected"
                 }
               ],
-              "id": "dade909438b3b8125695-7aee854750197b85a1f7",
+              "id": "dade909438b3b8125695-b6724085ad799d80ff04",
               "file": "editor-extended.spec.ts",
               "line": 95,
               "column": 3
             },
             {
-              "title": "Inbox: atividade legível, agrupada e sem identificadores técnicos",
+              "title": "Inbox: readable, grouped activity without technical identifiers",
               "ok": true,
               "tags": [],
               "tests": [
@@ -869,12 +869,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1386,
+                      "duration": 1302,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:26.513Z",
+                      "startTime": "2026-12-17T05:20:03.201Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -882,7 +882,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "dade909438b3b8125695-fdafbef379ecf7cac5fd",
+              "id": "dade909438b3b8125695-479ed1fa1151fdc27055",
               "file": "editor-extended.spec.ts",
               "line": 129,
               "column": 3
@@ -905,7 +905,7 @@
           "column": 6,
           "specs": [
             {
-              "title": "conecta Gmail sandbox, sincroniza, busca, lê, estrela, arquiva, envia, salva rascunho e exclui/restaura",
+              "title": "connects Gmail sandbox, syncs, searches, reads, stars, archives, sends, saves draft and deletes/restores",
               "ok": true,
               "tags": [],
               "tests": [
@@ -920,12 +920,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 3170,
+                      "duration": 2844,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:27.908Z",
+                      "startTime": "2026-12-17T05:20:04.511Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -933,7 +933,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "4af1cca458e4e1e90acf-eec8ce63cfe7c19493ba",
+              "id": "4af1cca458e4e1e90acf-bfd76fd5fc64d76ea8c2",
               "file": "mail.spec.ts",
               "line": 6,
               "column": 3
@@ -950,13 +950,13 @@
       "specs": [],
       "suites": [
         {
-          "title": "VFY-TC-043/044/046/051/071 - Onboarding, workspace, editor, slash, compartilhamento e lixeira",
+          "title": "VFY-TC-043/044/046/051/071 - Onboarding, workspace, editor, slash, sharing and trash",
           "file": "onboarding-editor.spec.ts",
           "line": 4,
           "column": 6,
           "specs": [
             {
-              "title": "cadastro gratuito, criação de workspace, página, slash command, persistência, link público e lixeira",
+              "title": "free signup, workspace creation, page, slash command, persistence, public link and trash",
               "ok": true,
               "tags": [],
               "tests": [
@@ -971,12 +971,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 4082,
+                      "duration": 3777,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:31.090Z",
+                      "startTime": "2026-12-17T05:20:07.364Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -984,7 +984,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "1a04003b12757bdb522b-0184b284e7a5773b0239",
+              "id": "1a04003b12757bdb522b-35aee473338637254f74",
               "file": "onboarding-editor.spec.ts",
               "line": 5,
               "column": 3
@@ -1001,13 +1001,13 @@
       "specs": [],
       "suites": [
         {
-          "title": "VFY-TC-062/063/064/065/066 - Settings, Admin e Developer Platform no browser",
+          "title": "VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platform in the browser",
           "file": "platform-ui.spec.ts",
           "line": 4,
           "column": 6,
           "specs": [
             {
-              "title": "settings: abas, teamspace, grupo, integração sandbox e import/export",
+              "title": "settings: tabs, teamspace, group, sandbox integration and import/export",
               "ok": true,
               "tags": [],
               "tests": [
@@ -1022,12 +1022,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1868,
+                      "duration": 1762,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:35.182Z",
+                      "startTime": "2026-12-17T05:20:11.150Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -1035,13 +1035,13 @@
                   "status": "expected"
                 }
               ],
-              "id": "70402cbddaae7f36b74b-2aa592e5a9f72c83c22b",
+              "id": "70402cbddaae7f36b74b-d58ac5d5c14aa0559b39",
               "file": "platform-ui.spec.ts",
               "line": 5,
               "column": 3
             },
             {
-              "title": "admin: todas as seções enterprise e IdP de teste",
+              "title": "admin: all enterprise sections and test IdP",
               "ok": true,
               "tags": [],
               "tests": [
@@ -1056,12 +1056,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1797,
+                      "duration": 1858,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:37.060Z",
+                      "startTime": "2026-12-17T05:20:12.915Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -1069,13 +1069,13 @@
                   "status": "expected"
                 }
               ],
-              "id": "70402cbddaae7f36b74b-0d15a9533d204097bf9f",
+              "id": "70402cbddaae7f36b74b-abffd5b46fc2a5ef9d29",
               "file": "platform-ui.spec.ts",
               "line": 51,
               "column": 3
             },
             {
-              "title": "developer platform: tokens, webhooks, OAuth, workers, custom blocks, jobs e docs",
+              "title": "developer platform: tokens, webhooks, OAuth, workers, custom blocks, jobs and docs",
               "ok": true,
               "tags": [],
               "tests": [
@@ -1090,12 +1090,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1330,
+                      "duration": 1263,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:38.860Z",
+                      "startTime": "2026-12-17T05:20:14.776Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -1103,7 +1103,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "70402cbddaae7f36b74b-d1411a8127c6274574ab",
+              "id": "70402cbddaae7f36b74b-034c9a59c10bb347556e",
               "file": "platform-ui.spec.ts",
               "line": 74,
               "column": 3
@@ -1120,13 +1120,13 @@
       "specs": [],
       "suites": [
         {
-          "title": "VFY-TC-053/056/057/059/062/065 - Busca, IA, templates, calendário, admin e styleguide",
+          "title": "VFY-TC-053/056/057/059/062/065 - Search, AI, templates, calendar, admin and styleguide",
           "file": "productivity.spec.ts",
           "line": 5,
           "column": 6,
           "specs": [
             {
-              "title": "Command Search (Ctrl+K), busca e navegação para página",
+              "title": "Command Search (Ctrl+K), search and navigation to page",
               "ok": true,
               "tags": [],
               "tests": [
@@ -1141,12 +1141,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 816,
+                      "duration": 694,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:40.203Z",
+                      "startTime": "2026-12-17T05:20:16.052Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -1154,13 +1154,13 @@
                   "status": "expected"
                 }
               ],
-              "id": "db75230824c68828c34b-d220aa1fdddf667147c0",
+              "id": "db75230824c68828c34b-ccfcb706072cf346fc73",
               "file": "productivity.spec.ts",
               "line": 6,
               "column": 3
             },
             {
-              "title": "Lume IA: opcional sem API, configurável pelo usuário, chat com citação e redação de PII",
+              "title": "Lume AI: optional without API, user configurable, chat with citation and PII redaction",
               "ok": true,
               "tags": [],
               "tests": [
@@ -1175,12 +1175,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1409,
+                      "duration": 1602,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:41.022Z",
+                      "startTime": "2026-12-17T05:20:16.748Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -1188,13 +1188,13 @@
                   "status": "expected"
                 }
               ],
-              "id": "db75230824c68828c34b-7c5d1c1c8633ed1c40ac",
+              "id": "db75230824c68828c34b-4ec37cb5d7564fb3fce1",
               "file": "productivity.spec.ts",
               "line": 23,
               "column": 3
             },
             {
-              "title": "Templates gratuitos, calendário e admin audit chain",
+              "title": "Free templates, calendar and admin audit chain",
               "ok": true,
               "tags": [],
               "tests": [
@@ -1209,12 +1209,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 2121,
+                      "duration": 2009,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:42.435Z",
+                      "startTime": "2026-12-17T05:20:18.354Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -1222,7 +1222,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "db75230824c68828c34b-9b83192d03970b13eb04",
+              "id": "db75230824c68828c34b-a567fa495c5219729d8a",
               "file": "productivity.spec.ts",
               "line": 97,
               "column": 3
@@ -1239,13 +1239,13 @@
       "specs": [],
       "suites": [
         {
-          "title": "VFY-TC-073/132/135 - Responsividade mobile, toque, i18n e deep link",
+          "title": "VFY-TC-073/132/135 - Mobile responsiveness, touch, English UI and deep link",
           "file": "responsive.spec.ts",
           "line": 4,
           "column": 6,
           "specs": [
             {
-              "title": "shell mobile: menu drawer, editor, database com scroll contido e sem overflow horizontal",
+              "title": "mobile shell: menu drawer, editor, database with contained scroll and no horizontal overflow",
               "ok": true,
               "tags": [],
               "tests": [
@@ -1260,12 +1260,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1784,
+                      "duration": 1686,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:44.566Z",
+                      "startTime": "2026-12-17T05:20:20.372Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -1273,13 +1273,13 @@
                   "status": "expected"
                 }
               ],
-              "id": "e0223b006feb3d306446-bd35efacf54d84a731b7",
+              "id": "e0223b006feb3d306446-899d18a3a9ff0a9c9b17",
               "file": "responsive.spec.ts",
               "line": 7,
               "column": 3
             },
             {
-              "title": "troca de idioma e deep link direto para registro",
+              "title": "English-only UI and direct deep link to record",
               "ok": true,
               "tags": [],
               "tests": [
@@ -1294,12 +1294,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1351,
+                      "duration": 934,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:46.353Z",
+                      "startTime": "2026-12-17T05:20:22.061Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -1307,21 +1307,21 @@
                   "status": "expected"
                 }
               ],
-              "id": "e0223b006feb3d306446-8bbc23af8434fabb17eb",
+              "id": "e0223b006feb3d306446-5cc9daa137c57783ef5a",
               "file": "responsive.spec.ts",
-              "line": 41,
+              "line": 43,
               "column": 3
             }
           ]
         },
         {
-          "title": "VFY-TC-073 - Breakpoints 480/768/1024/1280/1536 sem overflow horizontal",
+          "title": "VFY-TC-073 - Breakpoints 480/768/1024/1280/1536 without horizontal overflow",
           "file": "responsive.spec.ts",
-          "line": 59,
+          "line": 58,
           "column": 6,
           "specs": [
             {
-              "title": "workspace, editor e database se adaptam aos breakpoints",
+              "title": "workspace, editor and database adapt to breakpoints",
               "ok": true,
               "tags": [],
               "tests": [
@@ -1336,12 +1336,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 4496,
+                      "duration": 3826,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:47.706Z",
+                      "startTime": "2026-12-17T05:20:22.998Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -1349,9 +1349,9 @@
                   "status": "expected"
                 }
               ],
-              "id": "e0223b006feb3d306446-fd9031efcad2764ef679",
+              "id": "e0223b006feb3d306446-d1f9adc9798490223716",
               "file": "responsive.spec.ts",
-              "line": 60,
+              "line": 59,
               "column": 3
             }
           ]
@@ -1366,13 +1366,13 @@
       "specs": [],
       "suites": [
         {
-          "title": "VFY-TC-067/071/078 - Baseline visual Lume (claro, escuro, alto contraste)",
+          "title": "VFY-TC-067/071/078 - Lume visual baseline (light, dark, high contrast)",
           "file": "visual.spec.ts",
           "line": 6,
           "column": 6,
           "specs": [
             {
-              "title": "login light e dark",
+              "title": "login light and dark",
               "ok": true,
               "tags": [],
               "tests": [
@@ -1387,12 +1387,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1237,
+                      "duration": 947,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:52.215Z",
+                      "startTime": "2026-12-17T05:20:26.832Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -1400,13 +1400,13 @@
                   "status": "expected"
                 }
               ],
-              "id": "8324bb52c49185e48ff4-076e8d8909f185299b24",
+              "id": "8324bb52c49185e48ff4-011d92145f54138bfc52",
               "file": "visual.spec.ts",
               "line": 7,
               "column": 3
             },
             {
-              "title": "styleguide light, dark e high contrast",
+              "title": "styleguide light, dark and high contrast",
               "ok": true,
               "tags": [],
               "tests": [
@@ -1421,12 +1421,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1956,
+                      "duration": 1754,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:53.458Z",
+                      "startTime": "2026-12-17T05:20:27.782Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -1434,13 +1434,13 @@
                   "status": "expected"
                 }
               ],
-              "id": "8324bb52c49185e48ff4-5ad1a3a3445076c37c92",
+              "id": "8324bb52c49185e48ff4-06b1be0f0aa5e8f29c48",
               "file": "visual.spec.ts",
               "line": 18,
               "column": 3
             },
             {
-              "title": "editor e database em light/dark",
+              "title": "editor and database in light/dark",
               "ok": true,
               "tags": [],
               "tests": [
@@ -1455,12 +1455,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 2000,
+                      "duration": 1851,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T04:48:55.417Z",
+                      "startTime": "2026-12-17T05:20:29.539Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -1468,7 +1468,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "8324bb52c49185e48ff4-c17bad3137b0b5cd5ec9",
+              "id": "8324bb52c49185e48ff4-9cd2c9e7b5ca3667e38d",
               "file": "visual.spec.ts",
               "line": 39,
               "column": 3
@@ -1480,8 +1480,8 @@
   ],
   "errors": [],
   "stats": {
-    "startTime": "2026-12-17T04:47:48.122Z",
-    "duration": 69399.64600000001,
+    "startTime": "2026-12-17T05:19:29.262Z",
+    "duration": 62239.153,
     "expected": 29,
     "skipped": 0,
     "unexpected": 0,

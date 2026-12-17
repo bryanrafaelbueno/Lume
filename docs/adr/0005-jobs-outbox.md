@@ -1,5 +1,5 @@
-# ADR-0005 - Jobs, outbox e webhooks em tabelas Postgres com worker in-process
+# ADR-0005 - Jobs, outbox and webhooks in Postgres tables with in-process worker
 
-- Status: Aceito
-- Decisão: `outbox_events`, `webhook_deliveries`, `reminders` e `jobs` são duráveis no PostgreSQL; `runJobTick` processa lotes (outbox, webhooks com HMAC/retry/backoff/DLQ, lembretes recorrentes, jobs de busca/retenção, expiração de uploads). O servidor agenda o tick a cada 5 s (`LUME_WORKER_ENABLED=0` desativa); testes chamam o tick diretamente para determinismo.
-- Consequências: sem dependência obrigatória de Redpanda/Kafka para o núcleo; Redpanda/OpenSearch ficam em perfis opcionais no Compose para evolução. Entrega exactly-once de efeitos é garantida por idempotência de chaves quando aplicável.
+- Status: Accepted
+- Decision: `outbox_events`, `webhook_deliveries`, `reminders` and `jobs` are durable in PostgreSQL; `runJobTick` processes batches (outbox, webhooks with HMAC/retry/backoff/DLQ, recurring reminders, search/retention jobs, upload expiration). The server schedules the tick every 5 s (`LUME_WORKER_ENABLED=0` disables it); tests call the tick directly for determinism.
+- Consequences: no mandatory Redpanda/Kafka dependency for the core; Redpanda/OpenSearch remain in optional Compose profiles for evolution. Exactly-once delivery of effects is guaranteed by key idempotency when applicable.

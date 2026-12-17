@@ -1,32 +1,34 @@
-# Plano do projeto - Lume Workspace
+# Project plan - Lume Workspace
 
-Atualizado: 2026-12-17
+Updated: 2026-12-17
 
-## Regras de design e engenharia
+Product scope: **web only** (browser/PWA). Desktop, mobile and Clipper app targets are out of product scope.
 
-- **Ícones:** nenhum ícone de UI em caractere/emoji; todos em SVG próprios/derivados de catálogo (`apps/web/src/components/Icon.tsx`). Emojis só como conteúdo quando estritamente necessário - minimalismo visual.
-- **Identidade:** Lume DS próprio, tema escuro profundo/premium, bordas arredondadas sutis, superfícies de digitação mais escuras; sem ativos proprietários de terceiros.
-- **Open source:** edição gratuita sob licença MIT, registrada em ADR-0001.
+## Design and engineering rules
 
-## Próximo bloco planejado - Colaboração CRDT com Yjs
+- **Icons:** no UI icon as a character/emoji; all icons use our own SVG or catalog-derived SVGs (`apps/web/src/components/Icon.tsx`). Emojis only as content when strictly necessary - visual minimalism.
+- **Identity:** our own Lume DS, deep dark/premium theme, subtle rounded borders, darker typing surfaces; no third-party proprietary assets.
+- **Open source:** free edition under the MIT license, recorded in ADR-0001.
 
-- [x] Adicionar **Yjs** como engine de colaboração em tempo real (CRDT): https://yjs.dev/ · https://github.com/yjs/yjs
-- [x] Integrar provider WebSocket próprio no Fastify (`/ws` mensagens `yjs.sync`/`yjs.update`) + endpoints HTTP fallback, preservando autenticação/ACL e isolamento por workspace/página.
-- [x] Persistir `Y.Doc` por página no PostgreSQL (`yjs_documents`, migração 0002, RLS) mantendo compatibilidade com batch/outbox.
-- [x] Integrar o editor React ao Yjs: `Y.Text` por bloco com diff incremental, sync WS/HTTP, reconciliação e proteção do bloco em foco.
-- [ ] Evoluir estrutura de blocos/containers para `Y.Map`/`Y.Array`/`Y.XmlFragment` com versionamento/histórico completo (etapa futura; modelo relacional/oplog permanece compatível).
-- [x] Protocolo de sync CRDT via WS/HTTP com persistência e convergência concorrente (teste realtime/yjs).
-- [x] Awareness nativa via `y-protocols/awareness` no cliente, relay WS `yjs.awareness` e cursor por bloco.
-- [x] Testes: convergência concorrente/offline, 25 clientes WS, CSWSH, revogação 4003, persistência/RLS/PostgreSQL real, E2E de 2 clientes no editor.
-- [ ] Atualizar ADR de colaboração, arquitetura, rastreabilidade (VFY-TC-052/115/116/137/138/140/144) e evidências.
+## Next planned block - CRDT collaboration with Yjs
 
-## Roadmap de verificação / release (atual)
+- [x] Add **Yjs** as the real-time collaboration engine (CRDT): https://yjs.dev/ · https://github.com/yjs/yjs
+- [x] Integrate our own WebSocket provider in Fastify (`/ws` `yjs.sync`/`yjs.update` messages) + HTTP fallback endpoints, preserving auth/ACL and per-workspace/page isolation.
+- [x] Persist `Y.Doc` per page in PostgreSQL (`yjs_documents`, migration 0002, RLS) while keeping compatibility with batch/outbox.
+- [x] Integrate the React editor with Yjs: `Y.Text` per block with incremental diff, WS/HTTP sync, reconciliation and focused-block protection.
+- [ ] Evolve the block/container structure to `Y.Map`/`Y.Array`/`Y.XmlFragment` with full versioning/history (future stage; relational/oplog model remains compatible).
+- [x] CRDT sync protocol via WS/HTTP with persistence and concurrent convergence (realtime/yjs test).
+- [x] Native awareness via `y-protocols/awareness` on the client, WS `yjs.awareness` relay and per-block cursor.
+- [x] Tests: concurrent/offline convergence, 25 WS clients, CSWSH, 4003 revocation, persistence/RLS/real PostgreSQL, 2-client editor E2E.
+- [ ] Update the collaboration ADR, architecture and traceability (VFY-TC-052/115/116/137/138/140/144) and evidence.
 
-- [ ] Fechar cobertura dos 156 `VFY-TC` e 112 `SEC-TEST`; manter status honesto em `docs/traceability.md` e `docs/CONFORMANCE_REPORT.md`.
-- [ ] Rodar suíte E2E/axe/visual contínua e ampliar matriz de componentes/estados/views/breakpoints.
-- [x] k6 locais (25+5 e stress 80+20 VUs, 0% falhas), Lighthouse desktop/mobile local, DR/PITR PostgreSQL 18 real e PGlite.
-- [x] Benchmarks/k6/Lighthouse locais, PITR/DR/Docker Compose, Vercel web; profiling oficial/soak 24h em limites aceitos ADR-0007.
-- [x] DR drill PostgreSQL 19 real (cold backup/restore) e PGlite; SAST (Semgrep), DAST local (ZAP), SBOM/audit (0 vulnerabilidades); Electron Linux build+smoke.
-- [x] PITR real com WAL archiving/basebackup/recovery target validado; Docker Compose build/up/seed/login smoke.
-- [x] Escopo final: pentest externo e builds Android/iOS excluídos pelo product owner (ADR-0007); v1.0.0 publicado.
-- [ ] Aprovar Gates 1-7 em ordem e só então tag `v1.0.0`.
+## Verification/release roadmap (current)
+
+- [ ] Close coverage of all 156 `VFY-TC` and 112 `SEC-TEST`; keep status honest in `docs/traceability.md` and `docs/CONFORMANCE_REPORT.md`.
+- [ ] Run the continuous E2E/axe/visual suite and expand the component/state/view/breakpoint matrix.
+- [x] Local k6 (25+5 and stress 80+20 VUs, 0% failures), local Lighthouse desktop/mobile, real PostgreSQL 18 DR/PITR and PGlite.
+- [x] Local benchmarks/k6/Lighthouse, PITR/DR/Docker Compose, Vercel web; official profiling/24h soak within limits accepted by ADR-0007.
+- [x] Real PostgreSQL 19 DR drill (cold backup/restore) and PGlite; SAST (Semgrep), local DAST (ZAP), SBOM/audit (0 vulnerabilities). Historical Electron Linux build+smoke kept only as legacy evidence; Electron is not part of the web-only product.
+- [x] Real PITR with WAL archiving/basebackup/recovery target validated; Docker Compose build/up/seed/login smoke.
+- [x] Final scope: external pentest and Android/iOS builds excluded by the product owner (ADR-0007); v1.0.0 published.
+- [ ] Approve Gates 1-7 in order and only then tag `v1.0.0`.

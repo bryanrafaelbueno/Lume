@@ -44,13 +44,20 @@ export interface UserRow {
   mfa_secret: string | null;
 }
 
-const COMMON_PASSWORDS = new Set(["password123", "1234567890", "qwerty12345", "senha12345", "admin12345", "lume12345"]);
+const COMMON_PASSWORDS = new Set([
+  "password123",
+  "1234567890",
+  "qwerty12345",
+  "password12345",
+  "admin12345",
+  "lume12345",
+]);
 
 export function validatePasswordPolicy(password: string): string | null {
-  if (password.length < 10) return "A senha deve ter ao menos 10 caracteres";
-  if (password.length > 200) return "A senha excede o limite de 200 caracteres";
-  if (!/[A-Za-zÀ-ÿ]/.test(password) || !/[0-9]/.test(password)) return "A senha deve combinar letras e números";
-  if (COMMON_PASSWORDS.has(password.toLowerCase())) return "Senha muito comum; escolha outra";
+  if (password.length < 10) return "Password must be at least 10 characters long";
+  if (password.length > 200) return "Password exceeds the 200 character limit";
+  if (!/\p{L}/u.test(password) || !/[0-9]/.test(password)) return "Password must combine letters and numbers";
+  if (COMMON_PASSWORDS.has(password.toLowerCase())) return "Password is too common; choose another one";
   return null;
 }
 
@@ -177,7 +184,7 @@ export function assertCsrf(request: FastifyRequest): void {
   const header = request.headers["x-csrf-token"];
   const candidate = Array.isArray(header) ? header[0] : header;
   if (!candidate || candidate !== auth.csrfToken) {
-    throw new AppError(403, "csrf_invalid", "Token CSRF ausente ou inválido");
+    throw new AppError(403, "csrf_invalid", "Missing or invalid CSRF token");
   }
 }
 
@@ -220,15 +227,15 @@ export async function registerUser(
   const email = normalizeEmail(input.email);
   const passwordError = validatePasswordPolicy(input.password);
   if (passwordError) throw errors.validation(passwordError);
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw errors.validation("E-mail inválido");
-  if (!input.name || input.name.trim().length === 0) throw errors.validation("Nome obrigatório");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw errors.validation("Invalid email");
+  if (!input.name || input.name.trim().length === 0) throw errors.validation("Name is required");
   const exists = await db.query("SELECT 1 FROM users WHERE email = $1", [email]);
-  if (exists.rows[0]) throw errors.conflict("E-mail já cadastrado");
+  if (exists.rows[0]) throw errors.conflict("Email already registered");
   const id = newId("usr");
   const colors = ["#2352D8", "#0E8A7D", "#C2600B", "#8B3FBF", "#B8346A", "#5B7A00", "#1E88C7", "#8A5A2B"];
   const color = colors[Math.floor(Math.random() * colors.length)]!;
   const result = await db.query<UserRow>(
-    `INSERT INTO users (id, email, name, password_hash, avatar_color) VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+    `INSERT INTO users (id, email, name, password_hash, avatar_color, locale) VALUES ($1, $2, $3, $4, $5, 'en-US') RETURNING *`,
     [id, email, input.name.trim().slice(0, 120), hashPassword(input.password), color],
   );
   return result.rows[0]!;
@@ -264,7 +271,7 @@ function base32Decode(secret: string): Buffer {
   let bits = "";
   for (const char of clean) {
     const index = BASE32_ALPHABET.indexOf(char);
-    if (index === -1) throw new Error("Segredo base32 inválido");
+    if (index === -1) throw new Error("Invalid base32 secret");
     bits += index.toString(2).padStart(5, "0");
   }
   const bytes: number[] = [];

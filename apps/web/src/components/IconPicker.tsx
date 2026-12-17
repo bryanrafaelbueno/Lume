@@ -21,13 +21,13 @@ const EMOJI_CATEGORIES = emojiData.categories as Array<{
 }>;
 
 const ICON_CATEGORY_LABELS: Record<IconCategoryId, string> = {
-  basic: "Básicos",
-  media: "Mídia",
-  data: "Dados",
-  work: "Trabalho",
-  people: "Pessoas",
-  security: "Segurança",
-  tech: "Tecnologia",
+  basic: "Basic",
+  media: "Media",
+  data: "Data",
+  work: "Work",
+  people: "People",
+  security: "Security",
+  tech: "Tech",
 };
 
 const ICON_GROUPS: Record<IconCategoryId, IconName[]> = {
@@ -119,108 +119,108 @@ const ICON_GROUPS: Record<IconCategoryId, IconName[]> = {
 };
 
 const ICON_KEYWORDS: Partial<Record<IconName, string>> = {
-  file: "arquivo",
-  "file-text": "documento página texto",
-  folder: "pasta diretório",
-  home: "início casa",
-  search: "busca pesquisar lupa",
-  menu: "cardápio hambúrguer",
-  plus: "adicionar novo",
-  minus: "remover",
-  x: "fechar cancelar",
-  check: "confirmar feito",
-  "check-circle": "confirmar feito",
-  "arrow-up": "seta cima subir",
-  "arrow-down": "seta baixo descer",
-  "arrow-left": "seta esquerda voltar",
-  "arrow-right": "seta direita avançar",
-  "chevron-down": "seta baixo expandir",
-  "chevron-right": "seta direita",
-  "chevron-left": "seta esquerda",
-  "more-horizontal": "mais opções",
-  "more-vertical": "mais opções",
-  copy: "duplicar copiar",
-  link: "endereço url",
-  paperclip: "anexo clipe",
-  info: "informação",
-  "alert-triangle": "alerta aviso cuidado",
-  lightbulb: "ideia lâmpada",
-  sparkles: "brilho mágica ia",
-  help: "ajuda interrogação",
-  refresh: "atualizar recarregar",
-  star: "favorito estrela",
-  "star-filled": "favorito estrela",
-  heart: "coração amor",
-  "log-out": "sair logout",
-  image: "imagem foto figura",
-  play: "reproduzir vídeo",
-  upload: "enviar subir",
-  download: "baixar",
-  send: "enviar",
-  archive: "arquivar caixa",
-  mail: "email correio mensagem",
-  inbox: "caixa entrada notificações",
-  bell: "sino notificação",
-  "bell-off": "silenciar notificação",
-  "message-circle": "comentário conversa chat",
-  "wifi-off": "sem internet offline",
-  database: "banco dados",
-  table: "tabela planilha",
-  board: "kanban quadro",
-  gallery: "galeria cartões",
-  list: "lista",
-  "bar-chart": "gráfico relatório",
-  "trending-up": "crescimento subir",
-  "map-pin": "localização mapa lugar",
-  dashboard: "painel visão geral",
-  form: "formulário",
-  clipboard: "prancheta tarefas",
-  hash: "cerquilha número",
-  type: "texto tipografia",
-  command: "comando atalho",
-  calendar: "agenda data",
-  clock: "relógio hora tempo",
-  history: "histórico versões",
-  puzzle: "quebra-cabeça integração",
-  zap: "raio automação energia",
-  trash: "lixeira excluir",
-  settings: "configurações engrenagem ajustes",
-  palette: "arte cores tema",
-  wrench: "chave ferramenta ajuste",
-  rocket: "foguete lançamento startup",
-  grip: "arrastar alça",
-  duplicate: "duplicar copiar",
-  "panel-left": "barra lateral painel",
-  user: "usuário pessoa perfil",
-  users: "pessoas equipe time membros",
-  hand: "mão aceno",
-  "thumbs-up": "curtir joinha",
-  "party-popper": "festa comemoração",
-  bot: "robô ia agente",
-  shield: "escudo segurança proteção",
-  lock: "cadeado trancado privado",
-  unlock: "destrancado aberto",
-  code: "código programação desenvolvedor",
-  sun: "sol claro tema",
-  moon: "lua escuro noite tema",
-  contrast: "alto contraste acessibilidade",
-  globe: "mundo público site internet",
-  plug: "conector integração",
+  file: "file archive",
+  "file-text": "document page text",
+  folder: "folder directory",
+  home: "home house start",
+  search: "search find magnifier",
+  menu: "menu hamburger",
+  plus: "add new",
+  minus: "remove",
+  x: "close cancel",
+  check: "confirm done",
+  "check-circle": "confirm done",
+  "arrow-up": "arrow up move up",
+  "arrow-down": "arrow down move down",
+  "arrow-left": "arrow left back",
+  "arrow-right": "arrow right forward",
+  "chevron-down": "arrow down expand",
+  "chevron-right": "arrow right",
+  "chevron-left": "arrow left",
+  "more-horizontal": "more options",
+  "more-vertical": "more options",
+  copy: "duplicate copy",
+  link: "address url",
+  paperclip: "attachment clip",
+  info: "information",
+  "alert-triangle": "alert warning caution",
+  lightbulb: "idea bulb",
+  sparkles: "shine magic ai",
+  help: "help question",
+  refresh: "refresh reload",
+  star: "favorite star",
+  "star-filled": "favorite star",
+  heart: "heart love",
+  "log-out": "log out sign out",
+  image: "image photo picture",
+  play: "play video",
+  upload: "upload send up",
+  download: "download",
+  send: "send",
+  archive: "archive box",
+  mail: "email mail message",
+  inbox: "inbox notifications",
+  bell: "bell notification",
+  "bell-off": "mute notification",
+  "message-circle": "comment conversation chat",
+  "wifi-off": "no internet offline",
+  database: "database data",
+  table: "table spreadsheet",
+  board: "kanban board",
+  gallery: "gallery cards",
+  list: "list",
+  "bar-chart": "chart report",
+  "trending-up": "growth rising",
+  "map-pin": "location map place",
+  dashboard: "dashboard overview",
+  form: "form",
+  clipboard: "clipboard tasks",
+  hash: "hash number",
+  type: "text typography",
+  command: "command shortcut",
+  calendar: "calendar date",
+  clock: "clock time",
+  history: "history versions",
+  puzzle: "puzzle integration",
+  zap: "lightning automation energy",
+  trash: "trash delete",
+  settings: "settings gear adjustments",
+  palette: "art colors theme",
+  wrench: "wrench tool adjust",
+  rocket: "rocket launch startup",
+  grip: "drag handle",
+  duplicate: "duplicate copy",
+  "panel-left": "sidebar panel",
+  user: "user person profile",
+  users: "people team members",
+  hand: "hand wave",
+  "thumbs-up": "like thumbs up",
+  "party-popper": "party celebration",
+  bot: "robot ai agent",
+  shield: "shield security protection",
+  lock: "padlock locked private",
+  unlock: "unlocked open",
+  code: "code programming developer",
+  sun: "sun light theme",
+  moon: "moon dark night theme",
+  contrast: "high contrast accessibility",
+  globe: "world public site internet",
+  plug: "connector integration",
 };
 
 const COLORS: Array<{ value: string | null; label: string }> = [
-  { value: null, label: "Cor padrão" },
-  { value: "#f8fafc", label: "Branco" },
-  { value: "#f87171", label: "Vermelho" },
-  { value: "#fb923c", label: "Laranja" },
-  { value: "#fbbf24", label: "Amarelo" },
-  { value: "#4ade80", label: "Verde" },
-  { value: "#2dd4bf", label: "Menta" },
-  { value: "#38bdf8", label: "Ciano" },
-  { value: "#7aa2ff", label: "Azul" },
-  { value: "#a78bfa", label: "Roxo" },
-  { value: "#f472b6", label: "Rosa" },
-  { value: "#94a3b8", label: "Cinza" },
+  { value: null, label: "Default color" },
+  { value: "#f8fafc", label: "White" },
+  { value: "#f87171", label: "Red" },
+  { value: "#fb923c", label: "Orange" },
+  { value: "#fbbf24", label: "Yellow" },
+  { value: "#4ade80", label: "Green" },
+  { value: "#2dd4bf", label: "Mint" },
+  { value: "#38bdf8", label: "Cyan" },
+  { value: "#7aa2ff", label: "Blue" },
+  { value: "#a78bfa", label: "Purple" },
+  { value: "#f472b6", label: "Pink" },
+  { value: "#94a3b8", label: "Gray" },
 ];
 
 const EMOJI_ITEMS: EmojiItem[] = EMOJI_CATEGORIES.flatMap((category) =>
@@ -299,7 +299,7 @@ export function IconPicker(props: {
 
   const totalCount = ICON_ENTRIES.length + EMOJI_ITEMS.length;
   const tabs: Array<{ id: PickerTabId; label: string; count: number }> = [
-    { id: "all", label: "Todos", count: totalCount },
+    { id: "all", label: "All", count: totalCount },
     ...(Object.keys(ICON_GROUPS) as IconCategoryId[]).map((id) => ({
       id,
       label: ICON_CATEGORY_LABELS[id],
@@ -340,7 +340,7 @@ export function IconPicker(props: {
 
   return (
     <Modal
-      title={props.title ?? "Escolher um ícone"}
+      title={props.title ?? "Choose an icon"}
       onClose={props.onClose}
       className="icon-picker-modal"
       footer={
@@ -353,10 +353,10 @@ export function IconPicker(props: {
           </span>
           <div className="row">
             <button type="button" className="btn" onClick={props.onClose}>
-              Cancelar
+              Cancel
             </button>
             <button type="button" className="btn btn-primary" disabled={applying} onClick={applySelection}>
-              Usar ícone
+              Use icon
             </button>
           </div>
         </div>
@@ -369,21 +369,21 @@ export function IconPicker(props: {
           </span>
           <input
             className="input icon-picker-input"
-            aria-label="Buscar ícones"
-            placeholder="Buscar ícones ou emojis…"
+            aria-label="Search icons"
+            placeholder="Search icons or emojis…"
             data-autofocus
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             autoFocus
           />
           {query ? (
-            <button type="button" className="icon-picker-clear" aria-label="Limpar busca" onClick={() => setQuery("")}>
+            <button type="button" className="icon-picker-clear" aria-label="Clear search" onClick={() => setQuery("")}>
               <Icon name="x" size={13} />
             </button>
           ) : null}
         </div>
 
-        <div className="icon-picker-pills" role="group" aria-label="Categorias de ícones">
+        <div className="icon-picker-pills" role="group" aria-label="Icon categories">
           {tabs.map((item) => (
             <button
               key={item.id}
@@ -401,14 +401,14 @@ export function IconPicker(props: {
         </div>
 
         {tab === "emojis" ? (
-          <div className="icon-picker-pills icon-picker-subpills" role="group" aria-label="Categorias de emojis">
+          <div className="icon-picker-pills icon-picker-subpills" role="group" aria-label="Emoji categories">
             <button
               type="button"
               className={`icon-picker-pill icon-picker-pill-sm${emojiCategory === "all" ? " active" : ""}`}
               aria-pressed={emojiCategory === "all"}
               onClick={() => setEmojiCategory("all")}
             >
-              Todos <span className="icon-picker-count">{EMOJI_ITEMS.length}</span>
+              All <span className="icon-picker-count">{EMOJI_ITEMS.length}</span>
             </button>
             {EMOJI_CATEGORIES.map((category) => (
               <button
@@ -423,7 +423,7 @@ export function IconPicker(props: {
             ))}
           </div>
         ) : (
-          <div className="icon-picker-colors" role="group" aria-label="Cor do ícone">
+          <div className="icon-picker-colors" role="group" aria-label="Icon color">
             {COLORS.map((color) => (
               <button
                 key={color.value ?? "auto"}
@@ -441,11 +441,11 @@ export function IconPicker(props: {
           </div>
         )}
 
-        <div className="icon-picker-grid" role="group" aria-label="Ícones disponíveis">
+        <div className="icon-picker-grid" role="group" aria-label="Available icons">
           {empty ? (
             <div className="icon-picker-empty">
               <Icon name="search" size={20} />
-              <span>Nenhum ícone encontrado para “{query}”.</span>
+              <span>No icons found for “{query}”.</span>
             </div>
           ) : (
             <>
@@ -456,7 +456,7 @@ export function IconPicker(props: {
                     key={entry.name}
                     type="button"
                     className={`icon-picker-cell${selected ? " selected" : ""}`}
-                    aria-label={`Selecionar ${entry.label}`}
+                    aria-label={`Select ${entry.label}`}
                     aria-pressed={selected}
                     title={entry.label}
                     onClick={() => selectIcon(entry.name)}
@@ -478,7 +478,7 @@ export function IconPicker(props: {
                     key={`${item.categoryId}:${item.char}`}
                     type="button"
                     className={`icon-picker-cell emoji${selected ? " selected" : ""}`}
-                    aria-label={`Selecionar emoji ${item.name}`}
+                    aria-label={`Select emoji ${item.name}`}
                     aria-pressed={selected}
                     title={`${item.name}`}
                     onClick={() => selectEmoji(item)}

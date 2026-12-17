@@ -1,19 +1,21 @@
 import { expect, test } from "@playwright/test";
 import { openDemoApp } from "./helpers";
 
-test.describe("VFY-TC-073/132/135 - Responsividade mobile, toque, i18n e deep link", () => {
+test.describe("VFY-TC-073/132/135 - Mobile responsiveness, touch, English UI and deep link", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-  test("shell mobile: menu drawer, editor, database com scroll contido e sem overflow horizontal", async ({ page }) => {
+  test("mobile shell: menu drawer, editor, database with contained scroll and no horizontal overflow", async ({
+    page,
+  }) => {
     await openDemoApp(page);
-    const menuButton = page.getByRole("button", { name: "Abrir menu" });
+    const menuButton = page.getByRole("button", { name: "Open menu" });
     await expect(menuButton).toBeVisible();
     await expect(page.locator(".sidebar")).not.toHaveClass(/open/);
     await menuButton.tap();
     await expect(page.locator(".sidebar")).toHaveClass(/open/);
-    await page.locator(".sidebar.open .page-tree-item", { hasText: "Bem-vindo ao Lume" }).tap();
+    await page.locator(".sidebar.open .page-tree-item", { hasText: "Welcome to Lume" }).tap();
     await expect(page).toHaveURL(/\/app\/page\//);
-    await expect(page.getByLabel("Título da página")).toHaveValue("Bem-vindo ao Lume");
+    await expect(page.getByLabel("Page title")).toHaveValue("Welcome to Lume");
     await expect(page.locator(".sidebar")).not.toHaveClass(/open/);
     const editorOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
     expect(editorOverflow).toBe(true);
@@ -25,11 +27,11 @@ test.describe("VFY-TC-073/132/135 - Responsividade mobile, toque, i18n e deep li
 
     await page.goto("/app");
     await expect(page).toHaveURL(/\/app\/page\//);
-    await expect(page.getByLabel("Título da página")).toHaveValue("Bem-vindo ao Lume");
+    await expect(page.getByLabel("Page title")).toHaveValue("Welcome to Lume");
     await menuButton.tap();
-    await page.locator(".sidebar.open .page-tree-item", { hasText: "Projetos" }).tap();
+    await page.locator(".sidebar.open .page-tree-item", { hasText: "Projects" }).tap();
     await expect(page).toHaveURL(/\/app\/db\//);
-    await expect(page.getByLabel("Nome do database")).toHaveValue("Projetos");
+    await expect(page.getByLabel("Database name")).toHaveValue("Projects");
     const dbOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
     expect(dbOverflow).toBe(true);
     const tableScroll = await page
@@ -38,31 +40,28 @@ test.describe("VFY-TC-073/132/135 - Responsividade mobile, toque, i18n e deep li
     expect(tableScroll).toBe(true);
   });
 
-  test("troca de idioma e deep link direto para registro", async ({ page }) => {
+  test("English-only UI and direct deep link to record", async ({ page }) => {
     await openDemoApp(page);
-    await page.getByRole("button", { name: "Abrir menu" }).tap();
+    await expect(page.locator("html")).toHaveAttribute("lang", /en-US/);
+    await page.getByRole("button", { name: "Open menu" }).tap();
     await expect(page.locator(".sidebar")).toHaveClass(/open/);
-    await page.getByRole("button", { name: /Pessoa Demo/ }).tap();
-    await page.getByRole("button", { name: "en-US" }).tap();
+    await page.getByRole("button", { name: /Demo User/ }).tap();
+    await expect(page.getByRole("menuitem", { name: "Settings" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Sign out" })).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(page.locator(".sidebar-link", { hasText: "Calendar" })).toBeVisible();
-    await page.getByRole("button", { name: /Pessoa Demo/ }).tap();
-    await page.getByRole("button", { name: "es-ES" }).tap();
-    await expect(page.locator(".sidebar-link", { hasText: "Calendario" })).toBeVisible();
-    await page.getByRole("button", { name: /Pessoa Demo/ }).tap();
-    await page.getByRole("button", { name: "pt-BR" }).tap();
-    await expect(page.locator(".sidebar-link", { hasText: "Calendário" })).toBeVisible();
-    await page.goto("/app/db/inexistente");
-    await expect(page.getByRole("alert")).toContainText("Database não encontrado");
+    await page.goto("/app/db/missing");
+    await expect(page.getByRole("alert")).toContainText("Database not found");
   });
 });
 
-test.describe("VFY-TC-073 - Breakpoints 480/768/1024/1280/1536 sem overflow horizontal", () => {
-  test("workspace, editor e database se adaptam aos breakpoints", async ({ page }) => {
+test.describe("VFY-TC-073 - Breakpoints 480/768/1024/1280/1536 without horizontal overflow", () => {
+  test("workspace, editor and database adapt to breakpoints", async ({ page }) => {
     await openDemoApp(page);
     const pageHref = await page
-      .locator(".sidebar .page-tree-item", { hasText: "Bem-vindo ao Lume" })
+      .locator(".sidebar .page-tree-item", { hasText: "Welcome to Lume" })
       .getAttribute("href");
-    const dbHref = await page.locator(".sidebar .page-tree-item", { hasText: "Projetos" }).getAttribute("href");
+    const dbHref = await page.locator(".sidebar .page-tree-item", { hasText: "Projects" }).getAttribute("href");
     expect(pageHref).toContain("/app/");
     expect(dbHref).toContain("/app/db/");
     for (const width of [480, 768, 1024, 1280, 1536]) {
@@ -74,13 +73,13 @@ test.describe("VFY-TC-073 - Breakpoints 480/768/1024/1280/1536 sem overflow hori
         `workspace ${width}`,
       ).toBe(true);
       await page.goto(pageHref!);
-      await expect(page.getByLabel("Título da página")).toHaveValue("Bem-vindo ao Lume");
+      await expect(page.getByLabel("Page title")).toHaveValue("Welcome to Lume");
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
         `editor ${width}`,
       ).toBe(true);
       await page.goto(dbHref!);
-      await expect(page.getByLabel("Nome do database")).toHaveValue("Projetos");
+      await expect(page.getByLabel("Database name")).toHaveValue("Projects");
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
         `db ${width}`,

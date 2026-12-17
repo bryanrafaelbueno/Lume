@@ -1,15 +1,15 @@
 <!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Lume Web Clipper</title>
+<html lang="en-US"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Lume Web Clipper</title>
 <style>body{font-family:system-ui,sans-serif;width:340px;margin:0;padding:16px;background:#0d0e10;color:#f2f3f5;color-scheme:dark}label{display:block;font-size:12px;font-weight:600;margin:10px 0 4px;color:#aab0ba}input,textarea,select{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #2a2d34;border-radius:10px;font:inherit;font-size:13px;background:#090a0c;color:#f2f3f5}input:focus,select:focus{outline:none;border-color:#7aa2ff;box-shadow:0 0 0 3px rgba(122,162,255,.14)}button{margin-top:12px;width:100%;padding:9px;border:0;border-radius:10px;background:#7aa2ff;color:#0a1020;font-weight:700;cursor:pointer}button:disabled{opacity:.55}.brand{display:flex;align-items:center;gap:8px;font-size:15px}.brand svg{width:18px;height:18px;color:#7aa2ff}.small{font-size:11px;color:#7f8691;margin-top:2px}#status{margin-top:10px;font-size:12px;white-space:pre-wrap;color:#aab0ba}</style></head>
 <body>
   <div class="brand"><svg viewBox="0 0 256 256" width="24" height="24" aria-hidden="true"><defs><linearGradient id="cl" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#58B0FF"/><stop offset=".52" stop-color="#4E7BFF"/><stop offset="1" stop-color="#9B8CFF"/></linearGradient><linearGradient id="cs" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#AFCBFF"/></linearGradient></defs><path d="M116 48H70a38 38 0 0 0-38 38v100a38 38 0 0 0 38 38h156v-48a30 30 0 0 0-30-30h-80V48z" fill="url(#cl)"/><path d="M184 38c2.8 31 10.5 43.5 39 44.5-28.5 1-36.2 13.5-39 44.5-2.8-31-10.5-43.5-39-44.5 28.5-1 36.2-13.5 39-44.5z" fill="url(#cs)"/></svg><strong>Lume Web Clipper</strong></div>
-  <div class="small">Open source · salva no seu workspace Lume</div>
-  <label for="baseUrl">URL do Lume</label><input id="baseUrl" value="http://localhost:8787" />
+  <div class="small">Open source · saves to your Lume workspace</div>
+  <label for="baseUrl">Lume URL</label><input id="baseUrl" value="http://localhost:8787" />
   <label for="token">Token PAT (capability insert_content)</label><input id="token" type="password" placeholder="lume_pat_…" />
   <label for="workspaceId">Workspace ID</label><input id="workspaceId" placeholder="ws_…" />
-  <label for="mode">Conteúdo</label><select id="mode"><option value="page">Página completa</option><option value="selection">Seleção atual</option><option value="url">Somente link (bookmark)</option></select>
-  <label for="title">Título</label><input id="title" />
-  <button id="save" type="button">Salvar no Lume</button>
+  <label for="mode">Content</label><select id="mode"><option value="page">Full page</option><option value="selection">Current selection</option><option value="url">Link only (bookmark)</option></select>
+  <label for="title">Title</label><input id="title" />
+  <button id="save" type="button">Save to Lume</button>
   <div id="status" role="status"></div>
   <script src="popup.js"></script>
 </body></html>

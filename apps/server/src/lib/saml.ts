@@ -180,7 +180,7 @@ export function spMetadataXml(input: {
     <md:NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress</md:NameIDFormat>
     <md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="${xmlEscape(input.acsUrl)}" index="0" isDefault="true"/>
   </md:SPSSODescriptor>
-  <md:Organization><md:OrganizationName xml:lang="pt-BR">Lume Workspace</md:OrganizationName></md:Organization>
+  <md:Organization><md:OrganizationName xml:lang="en-US">Lume Workspace</md:OrganizationName></md:Organization>
 </md:EntityDescriptor>`;
 }
 

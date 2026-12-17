@@ -102,13 +102,13 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext):
       ...(input.maxRunsPerDay ? { maxRunsPerDay: input.maxRunsPerDay } : {}),
     };
     const validation = validateAutomation(definition);
-    if (!validation.ok) throw errors.validation("Automação inválida", validation.errors);
+    if (!validation.ok) throw errors.validation("Invalid automation", validation.errors);
     if (input.databaseId) {
       const dbo = await db.query("SELECT 1 FROM databases WHERE id = $1 AND workspace_id = $2", [
         input.databaseId,
         wid,
       ]);
-      if (!dbo.rows[0]) throw errors.notFound("Database não encontrado");
+      if (!dbo.rows[0]) throw errors.notFound("Database not found");
     }
     const id = newId("atm");
     await db.query(
@@ -155,7 +155,7 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext):
       enabled: boolean;
     }>("SELECT * FROM automations WHERE id = $1", [automationId]);
     const row = existing.rows[0];
-    if (!row) throw errors.notFound("Automação não encontrada");
+    if (!row) throw errors.notFound("Automation not found");
     const { membership } = await requireWorkspaceMember(db, row.workspace_id, auth.userId);
     if (membership.role === "guest" || membership.role === "restricted") throw errors.forbidden();
     const input = z
@@ -180,7 +180,7 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext):
           : {}),
     };
     const validation = validateAutomation(nextDefinition);
-    if (!validation.ok) throw errors.validation("Automação inválida", validation.errors);
+    if (!validation.ok) throw errors.validation("Invalid automation", validation.errors);
     await db.query(
       "UPDATE automations SET name = $2, definition = $3::jsonb, enabled = $4, updated_at = now() WHERE id = $1",
       [automationId, nextDefinition.name, JSON.stringify(nextDefinition), nextDefinition.enabled ?? true],
@@ -194,7 +194,7 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext):
     const existing = await db.query<{ workspace_id: string }>("SELECT workspace_id FROM automations WHERE id = $1", [
       automationId,
     ]);
-    if (!existing.rows[0]) throw errors.notFound("Automação não encontrada");
+    if (!existing.rows[0]) throw errors.notFound("Automation not found");
     const { membership } = await requireWorkspaceMember(db, existing.rows[0].workspace_id, auth.userId);
     if (!["owner", "admin"].includes(membership.role)) throw errors.forbidden();
     await db.query("DELETE FROM automations WHERE id = $1", [automationId]);
@@ -207,7 +207,7 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext):
     const existing = await db.query<{ workspace_id: string }>("SELECT workspace_id FROM automations WHERE id = $1", [
       automationId,
     ]);
-    if (!existing.rows[0]) throw errors.notFound("Automação não encontrada");
+    if (!existing.rows[0]) throw errors.notFound("Automation not found");
     await requireWorkspaceMember(db, existing.rows[0].workspace_id, auth.userId);
     const runs = await db.query<{
       id: string;
@@ -246,7 +246,7 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext):
       enabled: boolean;
     }>("SELECT * FROM automations WHERE id = $1", [automationId]);
     const row = existing.rows[0];
-    if (!row) throw errors.notFound("Automação não encontrada");
+    if (!row) throw errors.notFound("Automation not found");
     const { membership } = await requireWorkspaceMember(db, row.workspace_id, auth.userId);
     if (membership.role === "guest") throw errors.forbidden();
     const input = z
@@ -352,7 +352,7 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext):
       timezone: input.timezone,
       channel: input.channel,
     });
-    if (validation.length > 0) throw errors.validation("Lembrete inválido", validation);
+    if (validation.length > 0) throw errors.validation("Invalid reminder", validation);
     const id = newId("rem");
     await db.query(
       "INSERT INTO reminders (id, workspace_id, page_id, record_id, user_id, title, remind_at, timezone, channel, recurrence) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
@@ -377,7 +377,7 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext):
     const { reminderId } = z.object({ reminderId: z.string() }).parse(request.params);
     const userId = requireUserId(request);
     const result = await db.query("DELETE FROM reminders WHERE id = $1 AND user_id = $2", [reminderId, userId]);
-    if (result.rowCount === 0) throw errors.notFound("Lembrete não encontrado");
+    if (result.rowCount === 0) throw errors.notFound("Reminder not found");
     return { ok: true };
   });
 
@@ -405,17 +405,17 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext):
       pageId,
     ]);
     const block = blockRow.rows[0];
-    if (block?.type !== "button") throw errors.notFound("Botão não encontrado");
+    if (block?.type !== "button") throw errors.notFound("Button not found");
     const actions = (Array.isArray(block.content.actions) ? block.content.actions : []) as ButtonAction[];
     const validation = validateButtonActions(actions);
-    if (validation.length > 0) throw errors.validation("Botão inválido", validation);
+    if (validation.length > 0) throw errors.validation("Invalid button", validation);
     const results: Array<{ type: string; result?: unknown }> = [];
     let notice: string | null = null;
     for (const action of actions) {
       const config = action.config ?? {};
       switch (action.type) {
         case "insert_blocks": {
-          const template = String(config.text ?? "Conteúdo inserido pelo botão");
+          const template = String(config.text ?? "Content inserted by the button");
           const newBlockId = newId("blk");
           await db.query(
             "INSERT INTO blocks (id, workspace_id, page_id, type, content, rich_text, position, created_by) VALUES ($1, $2, $3, 'paragraph', '{}'::jsonb, $4::jsonb, $5, $6)",
@@ -442,12 +442,12 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext):
           break;
         case "edit_properties": {
           const recordId = input.recordId ?? (typeof config.recordId === "string" ? config.recordId : null);
-          if (!recordId) throw errors.validation("edit_properties exige recordId");
+          if (!recordId) throw errors.validation("edit_properties requires recordId");
           const record = await db.query<{ properties: Record<string, unknown> }>(
             "SELECT properties FROM records WHERE id = $1 AND workspace_id = $2",
             [recordId, page.workspace_id],
           );
-          if (!record.rows[0]) throw errors.notFound("Registro não encontrado");
+          if (!record.rows[0]) throw errors.notFound("Record not found");
           const updates =
             typeof config.properties === "object" && config.properties !== null
               ? (config.properties as Record<string, unknown>)
@@ -460,7 +460,7 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext):
           break;
         }
         case "add_page": {
-          const title = String(config.title ?? "Nova página");
+          const title = String(config.title ?? "New page");
           const newPageId = newId("pg");
           await db.query(
             "INSERT INTO pages (id, workspace_id, parent_type, parent_id, title, created_by, updated_by, teamspace_id) VALUES ($1, $2, 'page', $3, $4, $5, $5, $6)",
@@ -474,7 +474,7 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext):
           break;
         }
         case "show_confirmation":
-          notice = String(config.message ?? "Ação concluída");
+          notice = String(config.message ?? "Action completed");
           results.push({ type: action.type, result: { message: notice } });
           break;
         case "run_automation": {
@@ -482,7 +482,7 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext):
             "SELECT id FROM automations WHERE id = $1 AND workspace_id = $2 AND enabled = true",
             [String(config.automationId ?? ""), page.workspace_id],
           );
-          if (!automation.rows[0]) throw errors.notFound("Automação não encontrada");
+          if (!automation.rows[0]) throw errors.notFound("Automation not found");
           const runs = await runAutomationsForEvent(db, ctx.config, {
             workspaceId: page.workspace_id,
             triggerType: "button.clicked",
@@ -502,7 +502,7 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext):
               page.workspace_id,
               page.parent_type,
               page.parent_id,
-              `${page.title} (cópia)`,
+              `${page.title} (copy)`,
               page.icon,
               page.cover,
               JSON.stringify(page.layout ?? {}),

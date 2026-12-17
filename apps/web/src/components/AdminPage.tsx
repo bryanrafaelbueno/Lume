@@ -6,14 +6,14 @@ import { EmptyState, ErrorBanner, errorMessage, LoadingBlock, useToast } from ".
 
 const TABS = [
   ["audit", "Audit log & SIEM"],
-  ["analytics", "Analytics & relatórios"],
+  ["analytics", "Analytics & reports"],
   ["sso", "SSO / SAML"],
   ["scim", "SCIM 2.0"],
-  ["domains", "Domínios"],
+  ["domains", "Domains"],
   ["legal", "Legal hold"],
-  ["retention", "Retenção"],
-  ["sessions", "Sessões"],
-  ["compliance", "Postura de compliance"],
+  ["retention", "Retention"],
+  ["sessions", "Sessions"],
+  ["compliance", "Compliance posture"],
 ] as const;
 
 export function AdminPage(props: { workspaceId: string }) {
@@ -22,13 +22,13 @@ export function AdminPage(props: { workspaceId: string }) {
     <div className="page-container">
       <div className="page-header">
         <div>
-          <h1>Administração & Segurança</h1>
+          <h1>Administration & Security</h1>
           <p className="page-subtitle">
-            Controles enterprise da edição open source. Ações administrativas exigem papel owner/admin.
+            Enterprise controls of the open source edition. Administrative actions require owner/admin role.
           </p>
         </div>
       </div>
-      <div className="tabs" role="tablist" aria-label="Seções administrativas">
+      <div className="tabs" role="tablist" aria-label="Admin sections">
         {TABS.map(([id, label]) => (
           <button
             key={id}
@@ -109,7 +109,7 @@ function AuditTab(props: { workspaceId: string }) {
             }
           }}
         >
-          Verificar integridade da cadeia
+          Verify chain integrity
         </button>
         <a
           className="btn btn-sm"
@@ -117,7 +117,7 @@ function AuditTab(props: { workspaceId: string }) {
           target="_blank"
           rel="noopener noreferrer"
         >
-          Exportar JSONL (SIEM)
+          Export JSONL (SIEM)
         </a>
         <a
           className="btn btn-sm"
@@ -125,15 +125,15 @@ function AuditTab(props: { workspaceId: string }) {
           target="_blank"
           rel="noopener noreferrer"
         >
-          Exportar CSV
+          Export CSV
         </a>
-        <span className="small">Cada evento é encadeado por hash SHA-256 ao anterior.</span>
+        <span className="small">Each event is hash-chained with SHA-256 to the previous one.</span>
       </div>
       {verify ? (
         <div className={`banner ${verify.valid ? "banner-success" : "banner-error"}`}>
           {verify.valid
-            ? `Cadeia íntegra: ${verify.checked} eventos verificados.`
-            : `Cadeia violada em ${verify.reason} (${verify.checked} verificados).`}
+            ? `Chain intact: ${verify.checked} events verified.`
+            : `Chain broken at ${verify.reason} (${verify.checked} verified).`}
         </div>
       ) : null}
       {error ? <ErrorBanner message={error} /> : null}
@@ -145,10 +145,10 @@ function AuditTab(props: { workspaceId: string }) {
           <table className="table-simple">
             <thead>
               <tr>
-                <th>Data</th>
-                <th>Ação</th>
-                <th>Ator</th>
-                <th>Recurso</th>
+                <th>Date</th>
+                <th>Action</th>
+                <th>Actor</th>
+                <th>Resource</th>
                 <th>Hash</th>
               </tr>
             </thead>
@@ -219,7 +219,7 @@ function AnalyticsTab(props: { workspaceId: string }) {
       )}
       <section className="card">
         <div className="row-between" style={{ marginBottom: 8 }}>
-          <h2 style={{ fontSize: "var(--text-lg)" }}>Relatórios salvos</h2>
+          <h2 style={{ fontSize: "var(--text-lg)" }}>Saved reports</h2>
           <button
             type="button"
             className="btn btn-sm btn-primary"
@@ -233,13 +233,13 @@ function AnalyticsTab(props: { workspaceId: string }) {
                   periodEnd: end.toISOString(),
                 });
                 await reports.reload();
-                notify("Relatório gerado.");
+                notify("Report generated.");
               } catch (caught) {
                 notify(errorMessage(caught), "error");
               }
             }}
           >
-            Gerar relatório (30 dias)
+            Generate report (30 days)
           </button>
         </div>
         {reports.data?.reports.length ? (
@@ -252,12 +252,12 @@ function AnalyticsTab(props: { workspaceId: string }) {
                 </div>
               </div>
               <a className="btn btn-sm" href={report.downloadUrl} target="_blank" rel="noopener noreferrer">
-                Baixar JSON
+                Download JSON
               </a>
             </div>
           ))
         ) : (
-          <p className="small">Nenhum relatório ainda.</p>
+          <p className="small">No reports yet.</p>
         )}
       </section>
     </div>
@@ -308,7 +308,7 @@ function SsoTab(props: { workspaceId: string }) {
         enforceSso: form.enforceSso,
       });
       await info.reload();
-      notify("SSO atualizado.");
+      notify("SSO updated.");
     } catch (caught) {
       notify(errorMessage(caught), "error");
     }
@@ -333,7 +333,7 @@ function SsoTab(props: { workspaceId: string }) {
             <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Identity Provider (SAML 2.0)</h2>
             <div className="field">
               <label className="label" htmlFor="sso-entity">
-                Issuer / Entity ID do IdP
+                IdP Issuer / Entity ID
               </label>
               <input
                 id="sso-entity"
@@ -355,7 +355,7 @@ function SsoTab(props: { workspaceId: string }) {
             </div>
             <div className="field">
               <label className="label" htmlFor="sso-cert">
-                Certificado/chave pública PEM do IdP (deixe vazio para manter)
+                IdP PEM certificate/public key (leave empty to keep)
               </label>
               <textarea
                 id="sso-cert"
@@ -371,7 +371,7 @@ function SsoTab(props: { workspaceId: string }) {
                   checked={form.enabled}
                   onChange={(event) => setForm({ ...form, enabled: event.target.checked })}
                 />{" "}
-                SSO habilitado
+                SSO enabled
               </label>
               <label className="checkbox-row">
                 <input
@@ -379,12 +379,12 @@ function SsoTab(props: { workspaceId: string }) {
                   checked={form.enforceSso}
                   onChange={(event) => setForm({ ...form, enforceSso: event.target.checked })}
                 />{" "}
-                Exigir SSO
+                Enforce SSO
               </label>
             </div>
             <div className="row" style={{ marginTop: 10 }}>
               <button type="button" className="btn btn-primary" onClick={() => void save()}>
-                Salvar SSO
+                Save SSO
               </button>
               <button
                 type="button"
@@ -393,33 +393,33 @@ function SsoTab(props: { workspaceId: string }) {
                   try {
                     await api.post(`/api/workspaces/${props.workspaceId}/admin/sso/configure-test-idp`, {});
                     await info.reload();
-                    notify("IdP de teste configurado (somente dev/test).");
+                    notify("Test IdP configured (dev/test only).");
                   } catch (caught) {
                     notify(errorMessage(caught), "error");
                   }
                 }}
               >
-                Configurar IdP de teste
+                Configure test IdP
               </button>
               <a
                 className="btn btn-ghost"
                 href={`/api/auth/sso/${encodeURIComponent(window.localStorage.getItem("lume_workspace_slug") ?? "")}/start`}
                 onClick={(event) => event.preventDefault()}
               >
-                Login SSO via /api/auth/sso/:slug/start
+                SSO login via /api/auth/sso/:slug/start
               </a>
             </div>
           </section>
           {info.data.sso?.metadata?.testMode === true ? (
             <section className="card">
-              <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Testar asserção SAML assinada</h2>
+              <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Test signed SAML assertion</h2>
               <div className="row">
                 <input
                   className="input"
                   style={{ maxWidth: 260 }}
                   type="email"
-                  placeholder="email@exemplo.com"
-                  aria-label="E-mail da asserção de teste"
+                  placeholder="email@example.com"
+                  aria-label="Test assertion email"
                   value={testEmail}
                   onChange={(event) => setTestEmail(event.target.value)}
                 />
@@ -440,7 +440,7 @@ function SsoTab(props: { workspaceId: string }) {
                     }
                   }}
                 >
-                  Gerar SAMLResponse
+                  Generate SAMLResponse
                 </button>
               </div>
               {testResult ? (
@@ -453,10 +453,10 @@ function SsoTab(props: { workspaceId: string }) {
                     style={{ marginTop: 6 }}
                     readOnly
                     value={testResult.samlResponse}
-                    aria-label="SAMLResponse de teste"
+                    aria-label="Test SAMLResponse"
                   />
                   <p className="small">
-                    Envie via POST application/x-www-form-urlencoded: SAMLResponse=&lt;valor acima&gt;&amp;RelayState=
+                    Submit via POST application/x-www-form-urlencoded: SAMLResponse=&lt;value above&gt;&amp;RelayState=
                     {props.workspaceId}
                   </p>
                 </>
@@ -485,13 +485,13 @@ function ScimTab(props: { workspaceId: string }) {
           <p>
             Status:{" "}
             <span className={`badge ${info.data.scim.enabled ? "badge-success" : "badge-muted"}`}>
-              {info.data.scim.enabled ? "habilitado" : "desabilitado"}
+              {info.data.scim.enabled ? "enabled" : "disabled"}
             </span>{" "}
             · Base URL: <code>{info.data.scim.baseUrl}</code>
           </p>
           <p className="small">
-            Endpoints SCIM 2.0: /scim/v2/Users, /scim/v2/Groups, /scim/v2/ServiceProviderConfig, /scim/v2/Schemas,
-            /scim/v2/ResourceTypes. Autenticação: Bearer token SCIM.
+            SCIM 2.0 endpoints: /scim/v2/Users, /scim/v2/Groups, /scim/v2/ServiceProviderConfig, /scim/v2/Schemas,
+            /scim/v2/ResourceTypes. Authentication: SCIM Bearer token.
           </p>
           <div className="row">
             <button
@@ -505,13 +505,13 @@ function ScimTab(props: { workspaceId: string }) {
                   );
                   setToken(result.token);
                   await info.reload();
-                  notify("SCIM habilitado; token gerado uma única vez.");
+                  notify("SCIM enabled; token generated only once.");
                 } catch (caught) {
                   notify(errorMessage(caught), "error");
                 }
               }}
             >
-              Habilitar / gerar novo token
+              Enable / generate new token
             </button>
             <button
               type="button"
@@ -521,12 +521,12 @@ function ScimTab(props: { workspaceId: string }) {
                 await info.reload();
               }}
             >
-              Desabilitar SCIM
+              Disable SCIM
             </button>
           </div>
           {token ? (
             <div className="banner">
-              Token SCIM (copie agora): <code>{token}</code>
+              SCIM token (copy now): <code>{token}</code>
             </div>
           ) : null}
         </>
@@ -552,19 +552,19 @@ function DomainsTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Reivindicar domínio</h2>
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Claim domain</h2>
         <div className="row">
           <input
             className="input"
             style={{ flex: 1, maxWidth: 300 }}
-            placeholder="empresa.com"
-            aria-label="Domínio"
+            placeholder="company.com"
+            aria-label="Domain"
             value={domain}
             onChange={(event) => setDomain(event.target.value)}
           />
           <label className="checkbox-row">
-            <input type="checkbox" checked={autoJoin} onChange={(event) => setAutoJoin(event.target.checked)} /> Entrada
-            automática de contas do domínio
+            <input type="checkbox" checked={autoJoin} onChange={(event) => setAutoJoin(event.target.checked)} />{" "}
+            Auto-join accounts from this domain
           </label>
           <button
             type="button"
@@ -583,7 +583,7 @@ function DomainsTab(props: { workspaceId: string }) {
               }
             }}
           >
-            Adicionar domínio
+            Add domain
           </button>
         </div>
       </section>
@@ -591,20 +591,20 @@ function DomainsTab(props: { workspaceId: string }) {
       {!data.data ? (
         <LoadingBlock />
       ) : data.data.domains.length === 0 ? (
-        <EmptyState title="Nenhum domínio reivindicado" />
+        <EmptyState title="No domains claimed" />
       ) : (
         data.data.domains.map((claim) => (
           <div key={claim.id} className="card">
             <div className="row-between">
               <strong>{claim.domain}</strong>
               <span className={`badge ${claim.verifiedAt ? "badge-success" : "badge-warning"}`}>
-                {claim.verifiedAt ? `verificado em ${formatDate(claim.verifiedAt)}` : "pendente"}
+                {claim.verifiedAt ? `verified on ${formatDate(claim.verifiedAt)}` : "pending"}
               </span>
             </div>
             {!claim.verifiedAt ? (
               <>
                 <p className="small" style={{ margin: "8px 0" }}>
-                  Crie o registro DNS TXT <code>{claim.dnsRecord.name}</code> com valor{" "}
+                  Create the DNS TXT record <code>{claim.dnsRecord.name}</code> with value{" "}
                   <code>{claim.dnsRecord.value}</code>.
                 </p>
                 <div className="row">
@@ -617,13 +617,13 @@ function DomainsTab(props: { workspaceId: string }) {
                           sandbox: false,
                         });
                         await data.reload();
-                        notify("Domínio verificado via DNS.");
+                        notify("Domain verified via DNS.");
                       } catch (caught) {
                         notify(errorMessage(caught), "error");
                       }
                     }}
                   >
-                    Verificar via DNS
+                    Verify via DNS
                   </button>
                   <button
                     type="button"
@@ -634,13 +634,13 @@ function DomainsTab(props: { workspaceId: string }) {
                           sandbox: true,
                         });
                         await data.reload();
-                        notify("Domínio verificado em modo sandbox.");
+                        notify("Domain verified in sandbox mode.");
                       } catch (caught) {
                         notify(errorMessage(caught), "error");
                       }
                     }}
                   >
-                    Verificar sandbox (dev)
+                    Verify sandbox (dev)
                   </button>
                 </div>
               </>
@@ -673,39 +673,39 @@ function LegalHoldTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Novo legal hold</h2>
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>New legal hold</h2>
         <div className="row">
           <input
             className="input"
-            placeholder="Nome do hold"
-            aria-label="Nome do legal hold"
+            placeholder="Hold name"
+            aria-label="Legal hold name"
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
           <input
             className="input"
-            placeholder="Descrição / caso"
-            aria-label="Descrição"
+            placeholder="Description / case"
+            aria-label="Description"
             value={description}
             onChange={(event) => setDescription(event.target.value)}
           />
           <select
             className="select"
             style={{ width: "auto" }}
-            aria-label="Escopo"
+            aria-label="Scope"
             value={resourceType}
             onChange={(event) => setResourceType(event.target.value)}
           >
-            <option value="workspace">Workspace inteiro</option>
-            <option value="page">Página específica</option>
-            <option value="user">Usuário</option>
+            <option value="workspace">Entire workspace</option>
+            <option value="page">Specific page</option>
+            <option value="user">User</option>
           </select>
           {resourceType !== "workspace" ? (
             <input
               className="input"
               style={{ maxWidth: 240 }}
-              placeholder={resourceType === "page" ? "ID da página" : "ID do usuário"}
-              aria-label="ID do recurso"
+              placeholder={resourceType === "page" ? "Page ID" : "User ID"}
+              aria-label="Resource ID"
               value={resourceId}
               onChange={(event) => setResourceId(event.target.value)}
             />
@@ -731,7 +731,7 @@ function LegalHoldTab(props: { workspaceId: string }) {
               }
             }}
           >
-            Criar hold
+            Create hold
           </button>
         </div>
       </section>
@@ -739,10 +739,7 @@ function LegalHoldTab(props: { workspaceId: string }) {
       {!data.data ? (
         <LoadingBlock />
       ) : data.data.legalHolds.length === 0 ? (
-        <EmptyState
-          title="Nenhum legal hold"
-          hint="Holds ativos bloqueiam exclusão permanente e retenção automática."
-        />
+        <EmptyState title="No legal holds" hint="Active holds block permanent deletion and automatic retention." />
       ) : (
         data.data.legalHolds.map((hold) => (
           <div key={hold.id} className="card">
@@ -750,7 +747,7 @@ function LegalHoldTab(props: { workspaceId: string }) {
               <div>
                 <strong>{hold.name}</strong>
                 <div className="small">
-                  {hold.resourceType} {hold.resourceId ?? ""} · criado {formatDate(hold.createdAt)} ·{" "}
+                  {hold.resourceType} {hold.resourceId ?? ""} · created {formatDate(hold.createdAt)} ·{" "}
                   <span className={`badge ${hold.status === "active" ? "badge-warning" : "badge-success"}`}>
                     {hold.status}
                   </span>
@@ -763,19 +760,19 @@ function LegalHoldTab(props: { workspaceId: string }) {
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  Exportar conteúdo
+                  Export content
                 </a>
                 {hold.status === "active" ? (
                   <button
                     type="button"
                     className="btn btn-sm btn-danger"
                     onClick={async () => {
-                      if (!window.confirm("Liberar legal hold?")) return;
+                      if (!window.confirm("Release legal hold?")) return;
                       await api.post(`/api/workspaces/${props.workspaceId}/admin/legal-holds/${hold.id}/release`, {});
                       await data.reload();
                     }}
                   >
-                    Liberar
+                    Release
                   </button>
                 ) : null}
               </div>
@@ -799,11 +796,11 @@ function RetentionTab(props: { workspaceId: string }) {
   return (
     <section className="card stack">
       {data.error ? <ErrorBanner message={data.error} /> : null}
-      <h2 style={{ fontSize: "var(--text-lg)" }}>Política de retenção</h2>
+      <h2 style={{ fontSize: "var(--text-lg)" }}>Retention policy</h2>
       <div className="grid-3">
         <div className="field">
           <label className="label" htmlFor="ret-trash">
-            Lixeira (dias)
+            Trash (days)
           </label>
           <input
             id="ret-trash"
@@ -816,7 +813,7 @@ function RetentionTab(props: { workspaceId: string }) {
         </div>
         <div className="field">
           <label className="label" htmlFor="ret-versions">
-            Versões (dias)
+            Versions (days)
           </label>
           <input
             id="ret-versions"
@@ -829,7 +826,7 @@ function RetentionTab(props: { workspaceId: string }) {
         </div>
         <div className="field">
           <label className="label" htmlFor="ret-audit">
-            Auditoria (dias)
+            Audit (days)
           </label>
           <input
             id="ret-audit"
@@ -849,13 +846,13 @@ function RetentionTab(props: { workspaceId: string }) {
             try {
               await api.put(`/api/workspaces/${props.workspaceId}/admin/retention`, form);
               await data.reload();
-              notify("Política salva.");
+              notify("Policy saved.");
             } catch (caught) {
               notify(errorMessage(caught), "error");
             }
           }}
         >
-          Salvar
+          Save
         </button>
         <button
           type="button"
@@ -866,13 +863,13 @@ function RetentionTab(props: { workspaceId: string }) {
                 `/api/workspaces/${props.workspaceId}/admin/retention/run`,
                 {},
               );
-              notify(`Retenção executada: ${JSON.stringify(result.result)}`);
+              notify(`Retention executed: ${JSON.stringify(result.result)}`);
             } catch (caught) {
               notify(errorMessage(caught), "error");
             }
           }}
         >
-          Executar agora
+          Run now
         </button>
       </div>
     </section>
@@ -895,20 +892,19 @@ function SessionsTab(props: { workspaceId: string }) {
   }>(`/api/workspaces/${props.workspaceId}/admin/sessions`);
   return (
     <section className="card">
-      <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Sessões ativas de membros</h2>
+      <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Active member sessions</h2>
       {data.error ? <ErrorBanner message={data.error} /> : null}
       {!data.data ? (
         <LoadingBlock />
       ) : data.data.sessions.length === 0 ? (
-        <p className="small">Nenhuma sessão ativa.</p>
+        <p className="small">No active sessions.</p>
       ) : (
         data.data.sessions.map((session) => (
           <div key={session.id} className="item-row">
             <div style={{ flex: 1 }}>
               <strong>{session.userName}</strong> <span className="small">({session.email})</span>
               <div className="small">
-                {session.ip ?? "IP desconhecido"} · {formatDate(session.createdAt)} · expira{" "}
-                {formatDate(session.expiresAt)}
+                {session.ip ?? "Unknown IP"} · {formatDate(session.createdAt)} · expires {formatDate(session.expiresAt)}
               </div>
             </div>
             <button
@@ -918,13 +914,13 @@ function SessionsTab(props: { workspaceId: string }) {
                 try {
                   await api.delete(`/api/workspaces/${props.workspaceId}/admin/sessions/${session.id}`);
                   await data.reload();
-                  notify("Sessão revogada.");
+                  notify("Session revoked.");
                 } catch (caught) {
                   notify(errorMessage(caught), "error");
                 }
               }}
             >
-              Revogar sessão
+              Revoke session
             </button>
           </div>
         ))
@@ -947,11 +943,11 @@ function ComplianceTab(props: { workspaceId: string }) {
     <div className="stack">
       <div className="banner">{data.data.disclaimer}</div>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Controles técnicos</h2>
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Technical controls</h2>
         <pre className="code-block">{JSON.stringify(data.data.posture, null, 2)}</pre>
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Certificações (declaração honesta)</h2>
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Certifications (honest statement)</h2>
         <pre className="code-block">{JSON.stringify(data.data.certifications, null, 2)}</pre>
       </section>
     </div>

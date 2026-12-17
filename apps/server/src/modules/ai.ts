@@ -25,49 +25,49 @@ export function connectorSandboxDocuments(provider: string, query: string): Arra
   const fixtures: Record<string, Array<{ title: string; content: string; keywords: string[] }>> = {
     slack: [
       {
-        title: "#produto - decisão de roadmap",
-        content: "O time aprovou o roadmap do Q3 com foco em colaboração em tempo real e busca unificada.",
-        keywords: ["roadmap", "produto", "q3", "colaboração"],
+        title: "#product - roadmap decision",
+        content: "The team approved the Q3 roadmap focused on real-time collaboration and unified search.",
+        keywords: ["roadmap", "product", "q3", "collaboration"],
       },
       {
-        title: "#engenharia - incidente 42",
-        content: "Postmortem do incidente 42: latência de webhooks corrigida com retentativas e DLQ.",
-        keywords: ["incidente", "webhook", "latência"],
+        title: "#engineering - incident 42",
+        content: "Incident 42 postmortem: webhook latency fixed with retries and DLQ.",
+        keywords: ["incident", "webhook", "latency"],
       },
     ],
     google_drive: [
       {
-        title: "Planejamento Anual 2026",
-        content: "Documento de planejamento anual com metas de produto, receita e contratações.",
-        keywords: ["planejamento", "metas", "2026", "anual"],
+        title: "Annual Planning 2026",
+        content: "Annual planning document with product, revenue and hiring goals.",
+        keywords: ["planning", "goals", "2026", "annual"],
       },
     ],
     github: [
       {
-        title: "Issue #128 - Editor de blocos",
-        content: "Implementar menu slash, arrastar e soltar e blocos sincronizados no editor.",
-        keywords: ["issue", "editor", "blocos", "slash"],
+        title: "Issue #128 - Block editor",
+        content: "Implement slash menu, drag and drop and synced blocks in the editor.",
+        keywords: ["issue", "editor", "blocks", "slash"],
       },
     ],
     gmail: [
       {
-        title: "Contrato fornecedor - renovação",
-        content: "E-mail sobre renovação de contrato do fornecedor com prazo em 30 dias e reajuste de 4%.",
-        keywords: ["contrato", "fornecedor", "renovação", "email"],
+        title: "Vendor contract - renewal",
+        content: "Email about vendor contract renewal with a 30-day deadline and a 4% adjustment.",
+        keywords: ["contract", "vendor", "renewal", "email"],
       },
     ],
     microsoft_365: [
       {
-        title: "Teams - reunião de diretoria",
-        content: "Ata da reunião de diretoria: orçamento aprovado para expansão e contratação de 5 engenheiros.",
-        keywords: ["diretoria", "orçamento", "contratação"],
+        title: "Teams - board meeting",
+        content: "Board meeting minutes: budget approved for expansion and hiring 5 engineers.",
+        keywords: ["board", "budget", "hiring"],
       },
     ],
     calendar: [
       {
-        title: "Agenda - revisão trimestral",
-        content: "Reunião de revisão trimestral na sexta-feira às 14h com toda a liderança.",
-        keywords: ["agenda", "reunião", "trimestral", "sexta"],
+        title: "Agenda - quarterly review",
+        content: "Quarterly review meeting on Friday at 2 PM with all leadership.",
+        keywords: ["agenda", "meeting", "quarterly", "friday"],
       },
     ],
   };
@@ -89,13 +89,13 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
   async function requireAiMember(workspaceId: string, userId: string) {
     const { workspace, membership } = await requireWorkspaceMember(db, workspaceId, userId);
     if (membership.role === "guest" || membership.role === "restricted")
-      throw errors.forbidden("Guests e membros restritos não usam IA neste workspace");
+      throw errors.forbidden("Guests and restricted members cannot use AI in this workspace");
     const policy = await db.query<{ settings: Record<string, unknown> }>(
       "SELECT settings FROM ai_policies WHERE workspace_id = $1",
       [workspaceId],
     );
     if (policy.rows[0]?.settings.enabled === false)
-      throw errors.forbidden("Recursos de IA desabilitados neste workspace");
+      throw errors.forbidden("AI features are disabled in this workspace");
     return { workspace, membership, policy: policy.rows[0]?.settings ?? {} };
   }
 
@@ -123,7 +123,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
     const { workspace, membership } = await requireWorkspaceMember(db, wid, auth.userId);
-    if (!["owner", "admin"].includes(membership.role)) throw errors.forbidden("Somente owner/admin configura IA");
+    if (!["owner", "admin"].includes(membership.role)) throw errors.forbidden("Only owner/admin can configure AI");
     const input = z
       .object({
         provider: z.enum(["none", "openai", "anthropic", "ollama"]),
@@ -145,10 +145,10 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     const baseUrl = input.baseUrl?.trim() || null;
     const model = input.model?.trim() || null;
     if ((input.provider === "openai" || input.provider === "anthropic") && !apiKeyEnc) {
-      throw errors.validation("Informe a chave de API para o provedor selecionado.");
+      throw errors.validation("Provide the API key for the selected provider.");
     }
     if (input.provider === "ollama" && !baseUrl) {
-      throw errors.validation("Informe a URL base do Ollama (ex.: http://localhost:11434).");
+      throw errors.validation("Provide the Ollama base URL (e.g. http://localhost:11434).");
     }
     const nextSettings = {
       ...workspace.settings,
@@ -259,23 +259,24 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       .object({
         action: z.enum(["improve", "fix", "summarize", "translate", "tone", "continue"]).default("improve"),
         text: z.string().min(1).max(20_000),
-        tone: z.enum(["formal", "casual", "confiante", "amigável"]).optional(),
+        tone: z.enum(["formal", "casual", "confident", "friendly"]).optional(),
         language: z.string().max(40).optional(),
       })
       .parse(request.body);
+    const toneLabel = input.tone ?? "formal";
     const instructionMap: Record<string, string> = {
-      improve: "Melhore a clareza e concisão do texto a seguir, preservando o significado.",
-      fix: "Corrija gramática, ortografia e pontuação do texto a seguir.",
-      summarize: "Resuma o texto a seguir em até 3 frases.",
-      translate: `Traduza o texto a seguir para ${input.language ?? "inglês"}.`,
-      tone: `Reescreva o texto a seguir com tom ${input.tone ?? "formal"}.`,
-      continue: "Continue escrevendo o texto a seguir de forma coerente.",
+      improve: "Improve the clarity and conciseness of the following text while preserving the meaning.",
+      fix: "Fix the grammar, spelling and punctuation of the following text.",
+      summarize: "Summarize the following text in at most 3 sentences.",
+      translate: `Translate the following text to ${input.language ?? "English"}.`,
+      tone: `Rewrite the following text in a ${toneLabel} tone.`,
+      continue: "Continue writing the following text coherently.",
     };
     const result = await generateAiCompletion(db, config, {
       workspaceId: wid,
       userId: auth.userId,
       action: "writing",
-      prompt: `${instructionMap[input.action]}\n\nTexto:\n${input.text}`,
+      prompt: `${instructionMap[input.action]}\n\nText:\n${input.text}`,
       context: [],
     });
     await recordAudit(db, {
@@ -323,10 +324,10 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         tools: unknown[];
       }>("SELECT * FROM ai_agents WHERE id = $1 AND workspace_id = $2", [input.agentId, wid]);
       const agent = agentRow.rows[0];
-      if (!agent) throw errors.notFound("Agente não encontrado");
-      if (!agent.enabled) throw errors.validation("Agente pausado/desabilitado");
+      if (!agent) throw errors.notFound("Agent not found");
+      if (!agent.enabled) throw errors.validation("Agent is paused/disabled");
       agentId = agent.id;
-      systemExtra = `Você é o agente "${agent.name}". Instruções: ${agent.instructions}`;
+      systemExtra = `You are the agent "${agent.name}". Instructions: ${agent.instructions}`;
     }
     if (sessionId) {
       const session = await db.query("SELECT 1 FROM ai_sessions WHERE id = $1 AND workspace_id = $2 AND user_id = $3", [
@@ -334,7 +335,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         wid,
         auth.userId,
       ]);
-      if (!session.rows[0]) throw errors.notFound("Sessão não encontrada");
+      if (!session.rows[0]) throw errors.notFound("Session not found");
     } else {
       sessionId = newId("ais");
       await db.query(
@@ -463,14 +464,14 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       agent_id: string | null;
     }>("SELECT id, workspace_id, user_id, title, agent_id FROM ai_sessions WHERE id = $1", [sessionId]);
     const row = session.rows[0];
-    if (!row) throw errors.notFound("Sessão não encontrada");
+    if (!row) throw errors.notFound("Session not found");
     await requireWorkspaceMember(db, row.workspace_id, auth.userId);
     if (row.user_id !== auth.userId) {
       const member = await db.query<{ role: string }>(
         "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
         [row.workspace_id, auth.userId],
       );
-      if (!["owner", "admin"].includes(member.rows[0]?.role ?? "")) throw errors.notFound("Sessão não encontrada");
+      if (!["owner", "admin"].includes(member.rows[0]?.role ?? "")) throw errors.notFound("Session not found");
     }
     const messages = await db.query<{
       id: string;
@@ -501,7 +502,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       "SELECT workspace_id, user_id FROM ai_sessions WHERE id = $1",
       [sessionId],
     );
-    if (!result.rows[0]) throw errors.notFound("Sessão não encontrada");
+    if (!result.rows[0]) throw errors.notFound("Session not found");
     await requireWorkspaceMember(db, result.rows[0].workspace_id, auth.userId);
     if (result.rows[0].user_id !== auth.userId) throw errors.forbidden();
     await db.query("DELETE FROM ai_sessions WHERE id = $1", [sessionId]);
@@ -580,8 +581,8 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       [recordId],
     );
     const record = recordRow.rows[0];
-    if (!record) throw errors.notFound("Registro não encontrado");
-    if (!record.page_id) throw errors.notFound("Registro sem página");
+    if (!record) throw errors.notFound("Record not found");
+    if (!record.page_id) throw errors.notFound("Record has no page");
     await requirePageAccess(db, {
       workspaceId: record.workspace_id,
       auth,
@@ -591,7 +592,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     const source = await computeSourceRows(db, record.workspace_id, record.data_source_id);
     await requireAiMember(record.workspace_id, auth.userId);
     const property = source.properties.find((item) => item.name === input.property || item.id === input.property);
-    if (!property) throw errors.validation("Propriedade não encontrada");
+    if (!property) throw errors.validation("Property not found");
     if (
       [
         "formula",
@@ -604,13 +605,13 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         "relation",
       ].includes(property.type)
     ) {
-      throw errors.validation("Tipo de propriedade não suportado para autofill");
+      throw errors.validation("Property type not supported for autofill");
     }
     const rendered = source.rendered.get(recordId) ?? record.properties;
     const prompt = [
-      `Preencha a propriedade "${property.name}" (${property.type}) com base no contexto do registro.`,
-      input.instruction ? `Instrução adicional: ${input.instruction}` : "",
-      `Contexto do registro: ${JSON.stringify(rendered).slice(0, 4000)}`,
+      `Fill the property "${property.name}" (${property.type}) based on the record context.`,
+      input.instruction ? `Additional instruction: ${input.instruction}` : "",
+      `Record context: ${JSON.stringify(rendered).slice(0, 4000)}`,
     ]
       .filter(Boolean)
       .join("\n");
@@ -625,7 +626,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     let value: unknown = completion.text.trim();
     if (property.type === "number") {
       const parsed = Number(value);
-      if (!Number.isFinite(parsed)) throw errors.validation("IA não retornou número válido");
+      if (!Number.isFinite(parsed)) throw errors.validation("AI did not return a valid number");
       value = parsed;
     } else if (property.type === "select" || property.type === "status") {
       const options = Array.isArray(property.config.options)
@@ -637,13 +638,13 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         options.find((option) => option.toLowerCase() === String(value).toLowerCase()) ??
         options.find((option) => String(value).toLowerCase().includes(option.toLowerCase()));
       if (!matched)
-        throw errors.validation(`Valor sugerido não corresponde às opções de "${property.name}"`, {
+        throw errors.validation(`Suggested value does not match the options for "${property.name}"`, {
           suggestion: value,
           options,
         });
       value = matched;
     } else if (property.type === "checkbox") {
-      value = /^(true|sim|yes|1)$/i.test(String(value));
+      value = /^(true|yes|1)$/i.test(String(value));
     }
     const validated = await validateRecordInput(db, record.workspace_id, source.properties, {
       ...record.properties,
@@ -692,19 +693,19 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       })
       .parse(request.body);
     if (policy.requireConsentForMeetingNotes !== false && !input.consent) {
-      throw errors.validation("Consentimento explícito (consent=true) é obrigatório para gravação/transcrição");
+      throw errors.validation("Explicit consent (consent=true) is required for recording/transcription");
     }
-    if (!input.transcript && !input.audioBase64) throw errors.validation("Envie transcript ou audioBase64");
+    if (!input.transcript && !input.audioBase64) throw errors.validation("Send transcript or audioBase64");
     const id = newId("mtg");
     // Sandbox transcriber adapter: deterministic stub text for audio uploads; live adapter would call speech-to-text.
     const transcript =
       input.transcript ??
-      `Transcrição simulada (sandbox) do áudio de "${input.title}": reunião discutiu prazos, responsáveis e próximos passos. Ação: enviar resumo até sexta.`;
+      `Simulated transcript (sandbox) of the audio from "${input.title}": the meeting discussed deadlines, owners and next steps. Action: send a summary by Friday.`;
     const completion = await generateAiCompletion(db, config, {
       workspaceId: wid,
       userId: auth.userId,
       action: "meeting_notes",
-      prompt: `Título: ${input.title}\n\nTranscrição:\n${transcript}`,
+      prompt: `Title: ${input.title}\n\nTranscript:\n${transcript}`,
       context: [],
     });
     const summary = completion.text;
@@ -717,11 +718,11 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         workspaceId: wid,
         parentType: input.pageId ? "page" : "workspace",
         parentId: input.pageId ?? null,
-        title: `Notas: ${input.title}`,
+        title: `Notes: ${input.title}`,
         icon: "🎙️",
         createdBy: auth.userId,
         blocks: [
-          { type: "heading_2", content: {}, richText: [{ text: "Resumo" }] },
+          { type: "heading_2", content: {}, richText: [{ text: "Summary" }] },
           ...summary
             .split("\n")
             .filter(Boolean)
@@ -730,7 +731,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
               content: {},
               richText: [{ text: line.replace(/^#+\s*/, "") }],
             })),
-          { type: "heading_2", content: {}, richText: [{ text: "Transcrição" }] },
+          { type: "heading_2", content: {}, richText: [{ text: "Transcript" }] },
           { type: "quote", content: {}, richText: [{ text: transcript.slice(0, 1900) }] },
         ],
       }),
@@ -801,7 +802,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       "SELECT workspace_id, created_by FROM meeting_notes WHERE id = $1",
       [noteId],
     );
-    if (!row.rows[0]) throw errors.notFound("Nota de reunião não encontrada");
+    if (!row.rows[0]) throw errors.notFound("Meeting note not found");
     const { membership } = await requireWorkspaceMember(db, row.rows[0].workspace_id, auth.userId);
     if (row.rows[0].created_by !== auth.userId && !["owner", "admin"].includes(membership.role))
       throw errors.forbidden();
@@ -903,7 +904,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       "SELECT workspace_id, created_by FROM ai_agents WHERE id = $1",
       [agentId],
     );
-    if (!existing.rows[0]) throw errors.notFound("Agente não encontrado");
+    if (!existing.rows[0]) throw errors.notFound("Agent not found");
     const { membership } = await requireWorkspaceMember(db, existing.rows[0].workspace_id, auth.userId);
     if (!["owner", "admin"].includes(membership.role) && existing.rows[0].created_by !== auth.userId)
       throw errors.forbidden();
@@ -945,7 +946,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       "SELECT workspace_id, created_by FROM ai_agents WHERE id = $1",
       [agentId],
     );
-    if (!existing.rows[0]) throw errors.notFound("Agente não encontrado");
+    if (!existing.rows[0]) throw errors.notFound("Agent not found");
     const { membership } = await requireWorkspaceMember(db, existing.rows[0].workspace_id, auth.userId);
     if (!["owner", "admin"].includes(membership.role) && existing.rows[0].created_by !== auth.userId)
       throw errors.forbidden();
@@ -963,7 +964,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     const existing = await db.query<{ workspace_id: string }>("SELECT workspace_id FROM ai_agents WHERE id = $1", [
       agentId,
     ]);
-    if (!existing.rows[0]) throw errors.notFound("Agente não encontrado");
+    if (!existing.rows[0]) throw errors.notFound("Agent not found");
     await requireWorkspaceMember(db, existing.rows[0].workspace_id, auth.userId);
     const rows = await db.query<{
       id: string;
@@ -991,7 +992,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     const existing = await db.query<{ workspace_id: string }>("SELECT workspace_id FROM ai_agents WHERE id = $1", [
       agentId,
     ]);
-    if (!existing.rows[0]) throw errors.notFound("Agente não encontrado");
+    if (!existing.rows[0]) throw errors.notFound("Agent not found");
     const input = z
       .object({
         pageId: z.string(),
@@ -1083,7 +1084,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     const { skillId } = z.object({ skillId: z.string() }).parse(request.params);
     const auth = requireAuth(request);
     const row = await db.query<{ workspace_id: string }>("SELECT workspace_id FROM ai_skills WHERE id = $1", [skillId]);
-    if (!row.rows[0]) throw errors.notFound("Skill não encontrada");
+    if (!row.rows[0]) throw errors.notFound("Skill not found");
     const { membership } = await requireWorkspaceMember(db, row.rows[0].workspace_id, auth.userId);
     if (membership.role === "guest" || membership.role === "restricted") throw errors.forbidden();
     const input = z
@@ -1114,7 +1115,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     const { skillId } = z.object({ skillId: z.string() }).parse(request.params);
     const auth = requireAuth(request);
     const row = await db.query<{ workspace_id: string }>("SELECT workspace_id FROM ai_skills WHERE id = $1", [skillId]);
-    if (!row.rows[0]) throw errors.notFound("Skill não encontrada");
+    if (!row.rows[0]) throw errors.notFound("Skill not found");
     const { membership } = await requireWorkspaceMember(db, row.rows[0].workspace_id, auth.userId);
     if (!["owner", "admin"].includes(membership.role)) throw errors.forbidden();
     await db.query("DELETE FROM ai_skills WHERE id = $1", [skillId]);
@@ -1130,7 +1131,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       name: string;
       instructions: string;
     }>("SELECT * FROM ai_skills WHERE id = $1", [skillId]);
-    if (!row.rows[0]) throw errors.notFound("Skill não encontrada");
+    if (!row.rows[0]) throw errors.notFound("Skill not found");
     await requireAiMember(row.rows[0].workspace_id, auth.userId);
     const input = z.object({ input: z.string().trim().min(1).max(5000) }).parse(request.body);
     const context = await retrieveAccessibleContext(db, {
@@ -1200,7 +1201,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       .parse(request.body);
     if (Object.keys(input.config).some((key) => /token|secret|password|key/i.test(key))) {
       throw errors.validation(
-        "Credenciais não podem ser persistidas em config; configure via variáveis de ambiente do adaptador",
+        "Credentials cannot be persisted in config; configure them via the adapter environment variables",
       );
     }
     const id = newId("con");
@@ -1234,7 +1235,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     const row = await db.query<{ workspace_id: string }>("SELECT workspace_id FROM ai_connectors WHERE id = $1", [
       connectorId,
     ]);
-    if (!row.rows[0]) throw errors.notFound("Conector não encontrado");
+    if (!row.rows[0]) throw errors.notFound("Connector not found");
     const { membership } = await requireWorkspaceMember(db, row.rows[0].workspace_id, auth.userId);
     if (!["owner", "admin"].includes(membership.role)) throw errors.forbidden();
     const input = z
@@ -1256,7 +1257,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     const row = await db.query<{ workspace_id: string }>("SELECT workspace_id FROM ai_connectors WHERE id = $1", [
       connectorId,
     ]);
-    if (!row.rows[0]) throw errors.notFound("Conector não encontrado");
+    if (!row.rows[0]) throw errors.notFound("Connector not found");
     const { membership } = await requireWorkspaceMember(db, row.rows[0].workspace_id, auth.userId);
     if (!["owner", "admin"].includes(membership.role)) throw errors.forbidden();
     await db.query("DELETE FROM ai_connectors WHERE id = $1", [connectorId]);
@@ -1327,7 +1328,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     const row = await db.query<{ workspace_id: string }>("SELECT workspace_id FROM external_agents WHERE id = $1", [
       agentId,
     ]);
-    if (!row.rows[0]) throw errors.notFound("Agente externo não encontrado");
+    if (!row.rows[0]) throw errors.notFound("External agent not found");
     const { membership } = await requireWorkspaceMember(db, row.rows[0].workspace_id, auth.userId);
     if (!["owner", "admin"].includes(membership.role)) throw errors.forbidden();
     await db.query("DELETE FROM external_agents WHERE id = $1", [agentId]);
@@ -1353,7 +1354,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     );
     return {
       ...usage,
-      message: "A IA usa a API configurada pelo usuário; os custos do provedor são de responsabilidade do usuário.",
+      message: "AI uses the user-configured API; provider costs are the user's responsibility.",
       sessions: bySession.rows.map((row) => ({
         id: row.id,
         title: row.title,

@@ -3,14 +3,14 @@ info:
   title: Lume Workspace API
   version: 1.0.0
   description: |
-    API independente e compatível do Lume Workspace (edição open source, licença MIT).
-    Autenticação por Bearer token (PAT, internal connection, service token, OAuth 2.1) e sessão por cookie para rotas /api.
-    Versões aceitas no header Notion-Version: 2026-12-01 (padrão), 2026-03-11, 2025-09-03.
+    Independent, compatible Lume Workspace API (open source edition, MIT license).
+    Bearer token authentication (PAT, internal connection, service token, OAuth 2.1) and cookie session for /api routes.
+    Accepted Notion-Version header values: 2026-12-01 (default), 2026-03-11, 2025-09-03.
   license:
     name: MIT
 servers:
   - url: http://localhost:8787
-    description: Servidor local
+    description: Local server
 tags:
   - name: Auth
   - name: Pages
@@ -57,7 +57,7 @@ components:
       name: If-Match
       in: header
       required: false
-      description: ETag obrigatório em PATCH /v1/pages, /v1/blocks e /v1/data_sources (412 divergente, 428 ausente).
+      description: Required ETag on PATCH /v1/pages, /v1/blocks and /v1/data_sources (412 divergent, 428 missing).
       schema:
         type: string
     PageSize:
@@ -181,7 +181,7 @@ components:
         type: { type: string }
     Filter:
       type: object
-      description: Filtro estilo Notion ou AST Lume (and/or/not/property+operador).
+      description: Notion-style filter or Lume AST (and/or/not/property+operator).
       additionalProperties: true
     Sort:
       type: object
@@ -215,28 +215,28 @@ paths:
   /readyz:
     get:
       security: []
-      summary: Readiness (consulta o banco)
+      summary: Readiness (queries the database)
       responses:
         "200": { description: Ready }
   /v1/users/me:
     get:
       tags: [Auth]
-      summary: Usuário do token
+      summary: Token user
       parameters: [{ $ref: "#/components/parameters/NotionVersion" }]
       responses:
-        "200": { description: Usuário }
-        "401": { description: Não autenticado, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "200": { description: User }
+        "401": { description: Unauthenticated, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
   /v1/users:
     get:
       tags: [Auth]
-      summary: Lista usuários do workspace (requer capability de user info)
+      summary: Lists workspace users (requires user info capability)
       parameters: [{ $ref: "#/components/parameters/NotionVersion" }, { $ref: "#/components/parameters/PageSize" }, { $ref: "#/components/parameters/StartCursor" }]
       responses:
-        "200": { description: Lista, content: { application/json: { schema: { $ref: "#/components/schemas/ListResponse" } } } }
+        "200": { description: List, content: { application/json: { schema: { $ref: "#/components/schemas/ListResponse" } } } }
   /v1/search:
     post:
       tags: [Search]
-      summary: Busca páginas e databases acessíveis por título
+      summary: Searches accessible pages and databases by title
       parameters: [{ $ref: "#/components/parameters/NotionVersion" }]
       requestBody:
         required: false
@@ -251,11 +251,11 @@ paths:
                 page_size: { type: integer, minimum: 1, maximum: 100 }
                 start_cursor: { type: ["string", "null"] }
       responses:
-        "200": { description: Resultados, content: { application/json: { schema: { $ref: "#/components/schemas/ListResponse" } } } }
+        "200": { description: Results, content: { application/json: { schema: { $ref: "#/components/schemas/ListResponse" } } } }
   /v1/pages:
     post:
       tags: [Pages]
-      summary: Cria página ou registro
+      summary: Creates a page or record
       parameters: [{ $ref: "#/components/parameters/NotionVersion" }, { $ref: "#/components/parameters/IdempotencyKey" }]
       requestBody:
         required: true
@@ -276,8 +276,8 @@ paths:
                 children: { type: array, items: { type: object } }
                 icon: { type: ["object", "string"] }
       responses:
-        "200": { description: Página criada, content: { application/json: { schema: { $ref: "#/components/schemas/Page" } } } }
-        "400": { description: Validação, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "200": { description: Page created, content: { application/json: { schema: { $ref: "#/components/schemas/Page" } } } }
+        "400": { description: Validation error, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
   /v1/pages/{page_id}:
     parameters:
       - name: page_id
@@ -286,23 +286,23 @@ paths:
         schema: { type: string }
     get:
       tags: [Pages]
-      summary: Lê página/registro (retorna ETag)
+      summary: Reads a page/record (returns ETag)
       responses:
-        "200": { description: Página, content: { application/json: { schema: { $ref: "#/components/schemas/Page" } } } }
-        "404": { description: Não encontrado, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "200": { description: Page, content: { application/json: { schema: { $ref: "#/components/schemas/Page" } } } }
+        "404": { description: Not found, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
     patch:
       tags: [Pages]
-      summary: Atualiza página/registro (exige If-Match)
+      summary: Updates a page/record (requires If-Match)
       parameters: [{ $ref: "#/components/parameters/IfMatch" }, { $ref: "#/components/parameters/IdempotencyKey" }]
       responses:
-        "200": { description: Atualizado, content: { application/json: { schema: { $ref: "#/components/schemas/Page" } } } }
-        "412": { description: ETag divergente, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
-        "428": { description: If-Match obrigatório, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Page" } } } }
+        "412": { description: Divergent ETag, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "428": { description: If-Match required, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
     delete:
       tags: [Pages]
-      summary: Move página para a lixeira
+      summary: Moves a page to trash
       responses:
-        "200": { description: Arquivada, content: { application/json: { schema: { $ref: "#/components/schemas/Page" } } } }
+        "200": { description: Archived, content: { application/json: { schema: { $ref: "#/components/schemas/Page" } } } }
   /v1/pages/{page_id}/markdown:
     parameters:
       - name: page_id
@@ -311,12 +311,12 @@ paths:
         schema: { type: string }
     get:
       tags: [Pages]
-      summary: Lê conteúdo em Markdown v2
+      summary: Reads content as Markdown v2
       responses:
         "200": { description: Markdown, content: { application/json: { schema: { type: object, properties: { object: { type: string }, id: { type: string }, markdown: { type: string } } } } } }
     patch:
       tags: [Pages]
-      summary: Atualiza conteúdo via Markdown (replace_content, insert_content)
+      summary: Updates content via Markdown (replace_content, insert_content)
       parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
       requestBody:
         required: true
@@ -329,7 +329,7 @@ paths:
                 markdown: { type: string }
                 type: { type: string, enum: [replace_content, insert_content, update_content] }
       responses:
-        "200": { description: Markdown aplicado }
+        "200": { description: Markdown applied }
   /v1/blocks/{block_id}:
     parameters:
       - name: block_id
@@ -338,20 +338,20 @@ paths:
         schema: { type: string }
     get:
       tags: [Blocks]
-      summary: Lê bloco e filhos
+      summary: Reads a block and its children
       responses:
-        "200": { description: Bloco, content: { application/json: { schema: { $ref: "#/components/schemas/Block" } } } }
+        "200": { description: Block, content: { application/json: { schema: { $ref: "#/components/schemas/Block" } } } }
     patch:
       tags: [Blocks]
-      summary: Atualiza bloco (exige If-Match)
+      summary: Updates a block (requires If-Match)
       parameters: [{ $ref: "#/components/parameters/IfMatch" }, { $ref: "#/components/parameters/IdempotencyKey" }]
       responses:
-        "200": { description: Bloco atualizado, content: { application/json: { schema: { $ref: "#/components/schemas/Block" } } } }
+        "200": { description: Block updated, content: { application/json: { schema: { $ref: "#/components/schemas/Block" } } } }
     delete:
       tags: [Blocks]
-      summary: Arquiva bloco
+      summary: Archives a block
       responses:
-        "200": { description: Bloco arquivado }
+        "200": { description: Block archived }
   /v1/blocks/{block_id}/children:
     parameters:
       - name: block_id
@@ -360,20 +360,20 @@ paths:
         schema: { type: string }
     get:
       tags: [Blocks]
-      summary: Lista filhos do bloco ou da página
+      summary: Lists children of a block or page
       parameters: [{ $ref: "#/components/parameters/PageSize" }, { $ref: "#/components/parameters/StartCursor" }]
       responses:
-        "200": { description: Lista de blocos, content: { application/json: { schema: { $ref: "#/components/schemas/ListResponse" } } } }
+        "200": { description: Block list, content: { application/json: { schema: { $ref: "#/components/schemas/ListResponse" } } } }
     patch:
       tags: [Blocks]
-      summary: Acrescenta blocos filhos
+      summary: Appends child blocks
       parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
       responses:
-        "200": { description: Blocos criados, content: { application/json: { schema: { $ref: "#/components/schemas/ListResponse" } } } }
+        "200": { description: Blocks created, content: { application/json: { schema: { $ref: "#/components/schemas/ListResponse" } } } }
   /v1/databases:
     post:
       tags: [Databases]
-      summary: Cria database com data source e view padrão
+      summary: Creates a database with a data source and default view
       parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
       responses:
         "200": { description: Database, content: { application/json: { schema: { $ref: "#/components/schemas/Database" } } } }
@@ -385,20 +385,20 @@ paths:
         schema: { type: string }
     get:
       tags: [Databases]
-      summary: Lê database e data sources
+      summary: Reads a database and its data sources
       responses:
         "200": { description: Database, content: { application/json: { schema: { $ref: "#/components/schemas/Database" } } } }
     patch:
       tags: [Databases]
-      summary: Atualiza título/descrição/arquivamento
+      summary: Updates title/description/archival
       responses:
-        "200": { description: Database atualizado, content: { application/json: { schema: { $ref: "#/components/schemas/Database" } } } }
+        "200": { description: Database updated, content: { application/json: { schema: { $ref: "#/components/schemas/Database" } } } }
   /v1/data_sources:
     post:
       tags: [Databases]
-      summary: Cria data source adicional
+      summary: Creates an additional data source
       responses:
-        "200": { description: Data source criado }
+        "200": { description: Data source created }
   /v1/data_sources/{data_source_id}:
     parameters:
       - name: data_source_id
@@ -407,14 +407,14 @@ paths:
         schema: { type: string }
     get:
       tags: [Databases]
-      summary: Lê schema do data source
+      summary: Reads the data source schema
       responses:
         "200": { description: Data source }
     patch:
       tags: [Databases]
-      summary: Atualiza título e propriedades
+      summary: Updates title and properties
       responses:
-        "200": { description: Data source atualizado }
+        "200": { description: Data source updated }
   /v1/data_sources/{data_source_id}/query:
     parameters:
       - name: data_source_id
@@ -423,7 +423,7 @@ paths:
         schema: { type: string }
     post:
       tags: [Databases]
-      summary: Consulta registros com filtros, sorts e paginação por cursor (limite 10.000)
+      summary: Queries records with filters, sorts and cursor pagination (10,000 limit)
       requestBody:
         content:
           application/json:
@@ -435,14 +435,14 @@ paths:
                 page_size: { type: integer, minimum: 1, maximum: 100 }
                 start_cursor: { type: ["string", "null"] }
       responses:
-        "200": { description: Lista de páginas, content: { application/json: { schema: { $ref: "#/components/schemas/ListResponse" } } } }
-        "400": { description: Filtro inválido, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "200": { description: Page list, content: { application/json: { schema: { $ref: "#/components/schemas/ListResponse" } } } }
+        "400": { description: Invalid filter, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
   /v1/views:
     post:
       tags: [Views]
-      summary: Cria view
+      summary: Creates a view
       responses:
-        "200": { description: View criada, content: { application/json: { schema: { $ref: "#/components/schemas/View" } } } }
+        "200": { description: View created, content: { application/json: { schema: { $ref: "#/components/schemas/View" } } } }
   /v1/views/{view_id}:
     parameters:
       - name: view_id
@@ -451,14 +451,14 @@ paths:
         schema: { type: string }
     get:
       tags: [Views]
-      summary: Lê view
+      summary: Reads a view
       responses:
         "200": { description: View, content: { application/json: { schema: { $ref: "#/components/schemas/View" } } } }
     patch:
       tags: [Views]
-      summary: Atualiza nome/configuração
+      summary: Updates name/configuration
       responses:
-        "200": { description: View atualizada, content: { application/json: { schema: { $ref: "#/components/schemas/View" } } } }
+        "200": { description: View updated, content: { application/json: { schema: { $ref: "#/components/schemas/View" } } } }
   /v1/views/{view_id}/query:
     parameters:
       - name: view_id
@@ -467,35 +467,35 @@ paths:
         schema: { type: string }
     post:
       tags: [Views]
-      summary: Executa query da view
+      summary: Runs a view query
       responses:
-        "200": { description: Lista de páginas, content: { application/json: { schema: { $ref: "#/components/schemas/ListResponse" } } } }
+        "200": { description: Page list, content: { application/json: { schema: { $ref: "#/components/schemas/ListResponse" } } } }
   /v1/comments:
     get:
       tags: [Comments]
-      summary: Lista comentários por page_id ou block_id
+      summary: Lists comments by page_id or block_id
       parameters:
         - { name: page_id, in: query, schema: { type: string } }
         - { name: block_id, in: query, schema: { type: string } }
         - { $ref: "#/components/parameters/PageSize" }
         - { $ref: "#/components/parameters/StartCursor" }
       responses:
-        "200": { description: Lista de comentários, content: { application/json: { schema: { $ref: "#/components/schemas/ListResponse" } } } }
+        "200": { description: Comment list, content: { application/json: { schema: { $ref: "#/components/schemas/ListResponse" } } } }
     post:
       tags: [Comments]
-      summary: Cria comentário (exige insert_comments)
+      summary: Creates a comment (requires insert_comments)
       responses:
-        "200": { description: Comentário criado, content: { application/json: { schema: { $ref: "#/components/schemas/Comment" } } } }
+        "200": { description: Comment created, content: { application/json: { schema: { $ref: "#/components/schemas/Comment" } } } }
   /v1/files:
     post:
       tags: [Files]
-      summary: Cria upload direto (até 20 MiB) com URL assinada
+      summary: Creates a direct upload (up to 20 MiB) with a signed URL
       responses:
-        "200": { description: file_upload com upload_url }
+        "200": { description: file_upload with upload_url }
   /v1/files/{file_id}:
     get:
       tags: [Files]
-      summary: Metadados e URL de download assinada
+      summary: Metadata and signed download URL
       parameters:
         - { name: file_id, in: path, required: true, schema: { type: string } }
       responses:
@@ -504,7 +504,7 @@ paths:
     put:
       tags: [Files]
       servers: [{ url: / }]
-      summary: Envia bytes para URL de upload assinada (não exige Bearer; assinatura na query)
+      summary: Sends bytes to the signed upload URL (no Bearer required; signature in query)
       parameters:
         - { name: file_id, in: path, required: true, schema: { type: string } }
         - { name: expires, in: query, required: true, schema: { type: integer } }
@@ -514,22 +514,22 @@ paths:
           application/octet-stream:
             schema: { type: string, format: binary }
       responses:
-        "204": { description: Upload concluído }
+        "204": { description: Upload completed }
   /api/files/{file_id}/content:
     get:
       tags: [Files]
-      summary: Download via URL assinada
+      summary: Download via signed URL
       security: []
       parameters:
         - { name: file_id, in: path, required: true, schema: { type: string } }
         - { name: expires, in: query, required: true, schema: { type: integer } }
         - { name: signature, in: query, required: true, schema: { type: string } }
       responses:
-        "200": { description: Conteúdo binário }
+        "200": { description: Binary content }
   /v1/oauth/authorize:
     get:
       tags: [OAuth]
-      summary: Inicia autorização OAuth 2.1 com PKCE S256 (sessão do usuário)
+      summary: Starts OAuth 2.1 authorization with PKCE S256 (user session)
       security: [{ CookieAuth: [] }]
       parameters:
         - { name: client_id, in: query, required: true, schema: { type: string } }
@@ -540,12 +540,12 @@ paths:
         - { name: scope, in: query, schema: { type: string } }
         - { name: state, in: query, schema: { type: string } }
       responses:
-        "302": { description: Redirect com code e state }
+        "302": { description: Redirect with code and state }
   /v1/oauth/token:
     post:
       tags: [OAuth]
       security: []
-      summary: Troca code+PKCE ou refresh_token por access_token
+      summary: Exchanges code+PKCE or refresh_token for access_token
       requestBody:
         content:
           application/x-www-form-urlencoded:
@@ -561,25 +561,25 @@ paths:
                 redirect_uri: { type: string }
                 refresh_token: { type: string }
       responses:
-        "200": { description: Tokens emitidos }
+        "200": { description: Tokens issued }
   /v1/oauth/introspect:
     post:
       tags: [OAuth]
       security: []
-      summary: Introspecção de token
+      summary: Token introspection
       responses:
         "200": { description: active/scope/sub/exp }
   /v1/oauth/revoke:
     post:
       tags: [OAuth]
       security: []
-      summary: Revogação de token
+      summary: Token revocation
       responses:
-        "200": { description: Revogado }
+        "200": { description: Revoked }
   /mcp:
     post:
       tags: [MCP]
-      summary: Servidor MCP Streamable HTTP (JSON-RPC 2.0; initialize, tools/list, tools/call)
+      summary: MCP Streamable HTTP server (JSON-RPC 2.0; initialize, tools/list, tools/call)
       requestBody:
         content:
           application/json:
@@ -592,43 +592,43 @@ paths:
                 method: { type: string }
                 params: { type: object }
       responses:
-        "200": { description: Resposta JSON-RPC }
+        "200": { description: JSON-RPC response }
   /api/workspaces/{wid}/webhooks:
     get:
       tags: [Webhooks]
-      summary: Lista webhooks do workspace
+      summary: Lists workspace webhooks
       responses:
-        "200": { description: Lista }
+        "200": { description: List }
     post:
       tags: [Webhooks]
-      summary: Cria webhook (retorna secret uma única vez; HMAC sha256 de timestamp.rawBody; retries com backoff e DLQ)
+      summary: Creates a webhook (returns the secret once; HMAC sha256 of timestamp.rawBody; retries with backoff and DLQ)
       responses:
-        "201": { description: Webhook criado }
+        "201": { description: Webhook created }
   /api/workspaces/{wid}/export:
     get:
       tags: [Pages]
-      summary: Exporta página/database/workspace em json, notion-export, html, markdown, pdf, csv
+      summary: Exports a page/database/workspace as json, notion-export, html, markdown, pdf, csv
       parameters:
         - { name: format, in: query, schema: { type: string, enum: [json, notion-export, html, markdown, pdf, csv] } }
         - { name: pageId, in: query, schema: { type: string } }
         - { name: databaseId, in: query, schema: { type: string } }
       responses:
-        "200": { description: Arquivo exportado }
+        "200": { description: Exported file }
   /api/workspaces/{wid}/import:
     post:
       tags: [Pages]
-      summary: Importa markdown, html, csv, json portável ou ZIP (notion-export) com idempotência
+      summary: Imports markdown, html, csv, portable json or ZIP (notion-export) with idempotency
       responses:
-        "201": { description: Importação concluída }
+        "201": { description: Import completed }
   /api/workspaces/{wid}/ai/chat:
     post:
       tags: [AI]
-      summary: Chat/Q&A com recuperação filtrada por ACL e citações
+      summary: Chat/Q&A with ACL-filtered retrieval and citations
       responses:
-        "200": { description: Resposta com citações }
+        "200": { description: Response with citations }
   /api/workspaces/{wid}/admin/audit:
     get:
       tags: [Admin]
-      summary: Lista audit logs encadeados por hash (owner/admin)
+      summary: Lists hash-chained audit logs (owner/admin)
       responses:
-        "200": { description: Eventos de auditoria }
+        "200": { description: Audit events }

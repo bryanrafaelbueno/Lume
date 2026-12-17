@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# DR drill local com PostgreSQL 19 real (binários embutidos do devDependency local):
-# initdb -> migrate/seed -> cold backup (tar) -> restore em novo diretório -> verificação de integridade.
+# Local DR drill with real PostgreSQL 19 (embedded binaries from the local devDependency):
+# initdb -> migrate/seed -> cold backup (tar) -> restore into a new directory -> integrity check.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="${LUME_DR_PG_WORKDIR:-/tmp/lume-dr-pg}"
 PORT="${LUME_DR_PG_PORT:-55433}"
 NATIVE="$(find "${ROOT}/node_modules/.pnpm" -path '*@embedded-postgres+linux-x64*/node_modules/@embedded-postgres/linux-x64/native' -type d | head -1)"
-if [ -z "${NATIVE}" ]; then echo "binários embedded-postgres não encontrados (pnpm install)"; exit 2; fi
+if [ -z "${NATIVE}" ]; then echo "embedded-postgres binaries not found (pnpm install)"; exit 2; fi
 export LD_LIBRARY_PATH="${NATIVE}/lib"
 pg() { "${NATIVE}/bin/$1" "${@:2}"; }
 
@@ -48,7 +48,7 @@ const users = await c.query("SELECT count(*)::int AS n FROM users");
 const workspace = await c.query("SELECT slug FROM workspaces WHERE slug = \x27lume-demo\x27");
 const migrations = await c.query("SELECT version FROM schema_migrations ORDER BY version");
 await c.end();
-if (pages.rows[0].n < 3 || users.rows[0].n < 1 || workspace.rows.length !== 1) throw new Error("estado restaurado inválido");
+if (pages.rows[0].n < 3 || users.rows[0].n < 1 || workspace.rows.length !== 1) throw new Error("invalid restored state");
 console.log(JSON.stringify({ drill: "postgres-cold-backup-restore", passed: true, pages: pages.rows[0].n, users: users.rows[0].n, workspace: workspace.rows[0].slug, migrations: migrations.rows.map((r) => r.version), backupBytes: Number(process.env.BACKUP_BYTES) }));
 '
 stop_pg "${WORK}/restored"

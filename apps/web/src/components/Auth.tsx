@@ -61,22 +61,22 @@ export function AuthPage(props: {
         props.onAuthenticated(result.user, result.csrfToken);
       } else if (mode === "forgot") {
         const result = await api.tokenRequest<{ sandboxResetToken?: string }>("/api/auth/password/forgot", { email });
-        notify("Se o e-mail existir, enviaremos instruções de redefinição.");
+        notify("If the email exists, we will send password reset instructions.");
         if (result.sandboxResetToken) {
           setResetToken(result.sandboxResetToken);
           setMode("reset");
         }
       } else if (mode === "reset") {
         await api.tokenRequest("/api/auth/password/reset", { token: resetToken, newPassword });
-        notify("Senha redefinida com sucesso. Faça login.");
+        notify("Password reset successfully. Please sign in.");
         setMode("login");
       }
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === "mfa_required") {
         setMfaRequired(true);
-        setError("Digite o código de 6 dígitos do seu app autenticador.");
+        setError("Enter the 6-digit code from your authenticator app.");
       } else {
-        setError(caught instanceof Error ? caught.message : "Erro ao autenticar");
+        setError(caught instanceof Error ? caught.message : "Failed to authenticate");
       }
     } finally {
       setSubmitting(false);
@@ -85,37 +85,37 @@ export function AuthPage(props: {
 
   return (
     <main className="auth-page">
-      <section className="auth-hero" aria-label="Sobre o Lume Workspace">
+      <section className="auth-hero" aria-label="About Lume Workspace">
         <div className="brand" style={{ color: "#fff" }}>
           <span className="brand-mark" style={{ background: "transparent" }}>
             <LumeLogo size={30} title="Lume" />
           </span>
           <span style={{ fontSize: "1.2rem" }}>Lume Workspace</span>
         </div>
-        <h1>Seu workspace colaborativo, livre e open source.</h1>
-        <p>Páginas, databases, views, fórmulas, colaboração em tempo real, IA com provedor plugável e API completa.</p>
+        <h1>Your collaborative, free, and open source workspace.</h1>
+        <p>Pages, databases, views, formulas, real-time collaboration, pluggable AI, and a complete API.</p>
         <div className="auth-features">
           <div className="auth-feature">
-            <Icon name="file-text" size={15} /> Editor de blocos completo
+            <Icon name="file-text" size={15} /> Full block editor
           </div>
           <div className="auth-feature">
-            <Icon name="database" size={15} /> Databases e 10 tipos de view
+            <Icon name="database" size={15} /> Databases and 10 view types
           </div>
           <div className="auth-feature">
-            <Icon name="users" size={15} /> Colaboração e comentários
+            <Icon name="users" size={15} /> Collaboration and comments
           </div>
           <div className="auth-feature">
-            <Icon name="bot" size={15} /> IA opcional com sua API
+            <Icon name="bot" size={15} /> Optional AI with your own API
           </div>
           <div className="auth-feature">
-            <Icon name="plug" size={15} /> API, MCP, webhooks e CLI
+            <Icon name="plug" size={15} /> API, MCP, webhooks, and CLI
           </div>
           <div className="auth-feature">
-            <Icon name="lock" size={15} /> RLS e isolamento multi-tenant
+            <Icon name="lock" size={15} /> RLS and multi-tenant isolation
           </div>
         </div>
         <p className="small" style={{ color: "rgba(255,255,255,.75)" }}>
-          Licença MIT · Edição open source
+          MIT License · Open source edition
         </p>
       </section>
       <section className="auth-panel">
@@ -126,17 +126,17 @@ export function AuthPage(props: {
               : mode === "register"
                 ? t("auth.register")
                 : mode === "forgot"
-                  ? "Recuperar senha"
-                  : "Redefinir senha"}
+                  ? "Recover password"
+                  : "Reset password"}
           </h2>
           <p className="muted" style={{ marginBottom: 16, fontSize: "var(--text-sm)" }}>
             {mode === "register"
-              ? "Crie uma conta gratuita."
+              ? "Create a free account."
               : mode === "login"
-                ? "Entre para acessar seus workspaces."
+                ? "Sign in to access your workspaces."
                 : mode === "forgot"
-                  ? "Informe seu e-mail para gerar um token de redefinição."
-                  : "Escolha uma nova senha forte (mínimo 10 caracteres, letras e números)."}
+                  ? "Enter your email to generate a reset token."
+                  : "Choose a new strong password (at least 10 characters, letters and numbers)."}
           </p>
           {error ? (
             <div className="banner banner-error" role="alert">
@@ -190,14 +190,14 @@ export function AuthPage(props: {
                 onChange={(event) => setPassword(event.target.value)}
               />
               {mode === "register" ? (
-                <span className="small">Mínimo de 10 caracteres, combinando letras e números.</span>
+                <span className="small">At least 10 characters, combining letters and numbers.</span>
               ) : null}
             </div>
           )}
           {mode === "login" && mfaRequired && (
             <div className="field">
               <label className="label" htmlFor="auth-mfa">
-                Código MFA
+                MFA code
               </label>
               <input
                 id="auth-mfa"
@@ -215,7 +215,7 @@ export function AuthPage(props: {
             <>
               <div className="field">
                 <label className="label" htmlFor="auth-reset-token">
-                  Token de redefinição
+                  Reset token
                 </label>
                 <input
                   id="auth-reset-token"
@@ -227,7 +227,7 @@ export function AuthPage(props: {
               </div>
               <div className="field">
                 <label className="label" htmlFor="auth-new-password">
-                  Nova senha
+                  New password
                 </label>
                 <input
                   id="auth-new-password"
@@ -249,8 +249,8 @@ export function AuthPage(props: {
               : mode === "register"
                 ? t("auth.register")
                 : mode === "forgot"
-                  ? "Enviar instruções"
-                  : "Redefinir senha"}
+                  ? "Send instructions"
+                  : "Reset password"}
           </button>
           <div className="auth-switch">
             {mode === "login" ? (
@@ -282,7 +282,7 @@ export function AuthPage(props: {
           </div>
           {props.inviteToken ? (
             <p className="small" style={{ marginTop: 12 }}>
-              Você está aceitando um convite. Entre ou crie uma conta com o e-mail convidado.
+              You are accepting an invitation. Sign in or create an account with the invited email.
             </p>
           ) : null}
         </form>

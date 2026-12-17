@@ -17,7 +17,7 @@ async function register(email: string, name: string): Promise<Session> {
   const response = await built.app.inject({
     method: "POST",
     url: "/api/auth/register",
-    payload: { email, name, password: "SenhaForte123" },
+    payload: { email, name, password: "StrongPassword123" },
   });
   expect(response.statusCode, response.body).toBe(201);
   const setCookie = response.headers["set-cookie"];
@@ -51,7 +51,7 @@ function openSocket(session: Session, pageId: string) {
   const waitFor = async (predicate: (m: Array<Record<string, unknown>>) => boolean, timeoutMs = 5000) => {
     const started = Date.now();
     while (!predicate(messages)) {
-      if (Date.now() - started > timeoutMs) throw new Error(`Timeout WS Yjs; mensagens=${JSON.stringify(messages)}`);
+      if (Date.now() - started > timeoutMs) throw new Error(`Timeout WS Yjs; messages=${JSON.stringify(messages)}`);
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
   };
@@ -62,7 +62,7 @@ beforeAll(async () => {
   built = await buildApp({ config: { nodeEnv: "test" }, memoryDb: true });
   await built.app.listen({ port: 0, host: "127.0.0.1" });
   const addr = built.app.server.address();
-  if (!addr || typeof addr === "string") throw new Error("sem endereço");
+  if (!addr || typeof addr === "string") throw new Error("missing address");
   wsBase = `ws://127.0.0.1:${addr.port}`;
 });
 afterAll(async () => {
@@ -70,8 +70,8 @@ afterAll(async () => {
   await built.close();
 });
 
-describe("Yjs CRDT - sync via WebSocket, persistência e autorização (VFY-TC-052/137/138/140)", () => {
-  it("converge edições concorrentes de dois clientes no mesmo Y.Text e persiste o documento", async () => {
+describe("Yjs CRDT - sync via WebSocket, persistence and authorization (VFY-TC-052/137/138/140)", () => {
+  it("converges concurrent edits from two clients on the same Y.Text and persists the document", async () => {
     const stamp = Date.now();
     const owner = await register(`yjs-owner-${stamp}@example.com`, "Owner Yjs");
     const member = await register(`yjs-member-${stamp}@example.com`, "Member Yjs");
@@ -102,7 +102,7 @@ describe("Yjs CRDT - sync via WebSocket, persistência e autorização (VFY-TC-0
       method: "POST",
       url: `/api/workspaces/${workspace.id}/pages`,
       headers: headers(owner),
-      payload: { title: "Página Yjs", text: "Base" },
+      payload: { title: "Yjs Page", text: "Initial" },
     });
     const pageId = (pageRes.json() as { page: { id: string } }).page.id;
     await built.app.inject({
@@ -135,7 +135,7 @@ describe("Yjs CRDT - sync via WebSocket, persistência e autorização (VFY-TC-0
     Y.applyUpdate(docA, unb64(initial));
     updatesA.length = 0;
 
-    // Edições concorrentes offline nos dois clientes.
+    // Concurrent offline edits on both clients.
     textA.insert(0, "AAA ");
     const updA = updatesA[0]!;
     updatesB.length = 0;
@@ -156,7 +156,7 @@ describe("Yjs CRDT - sync via WebSocket, persistência e autorização (VFY-TC-0
     expect(textA.toString()).toContain("AAA");
     expect(textA.toString()).toContain("BBB");
 
-    // Persistência: um terceiro cliente carrega o estado via HTTP.
+    // Persistence: a third client loads the state via HTTP.
     const persisted = await built.app.inject({
       method: "GET",
       url: `/api/pages/${pageId}/yjs`,
@@ -167,7 +167,7 @@ describe("Yjs CRDT - sync via WebSocket, persistência e autorização (VFY-TC-0
     Y.applyUpdate(docC, unb64((persisted.json() as { state: string }).state));
     expect(docC.getText("block:shared").toString()).toBe(textA.toString());
 
-    // Viewer não pode aplicar updates (403).
+    // Viewer cannot apply updates (403).
     const forbidden = await built.app.inject({
       method: "POST",
       url: `/api/pages/${pageId}/yjs/update`,
@@ -175,7 +175,7 @@ describe("Yjs CRDT - sync via WebSocket, persistência e autorização (VFY-TC-0
       payload: { update: b64(updA) },
     });
     expect(forbidden.statusCode).toBe(403);
-    // Owner pode aplicar via HTTP e receber broadcast WS.
+    // Owner can apply via HTTP and receive WS broadcast.
     const beforeBroadcast = clientA.messages.filter((m) => m.type === "yjs.update").length;
     const docD = new Y.Doc();
     Y.applyUpdate(docD, unb64((persisted.json() as { state: string }).state));

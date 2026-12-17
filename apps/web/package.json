@@ -1,6 +1,7 @@
 {
   "name": "@lume/web",
   "version": "1.0.0",
+  "description": "Lume Workspace web app (React + Vite, PWA)",
   "private": true,
   "type": "module",
   "scripts": {

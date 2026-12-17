@@ -77,8 +77,8 @@ export class RealtimeHub implements RealtimeHubLike {
     >();
     for (const client of set) {
       const existing = seen.get(client.userId);
-      // Mantém o cursor mais recente disponível quando o mesmo usuário tem
-      // múltiplas abas/clientes conectados ao mesmo tempo.
+      // Keep the most recent cursor available when the same user has
+      // multiple tabs/clients connected at the same time.
       if (existing && !client.cursor) continue;
       seen.set(client.userId, {
         userId: client.userId,

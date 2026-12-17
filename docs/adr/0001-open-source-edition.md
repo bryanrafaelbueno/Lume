@@ -1,6 +1,6 @@
-# ADR-0001 - Edição open source gratuita
+# ADR-0001 - Free open source edition
 
-- Status: Aceito
-- Contexto: o Lume Workspace é um projeto open source sob licença MIT.
-- Decisão: edição única `community`, gratuita e sob licença MIT. `FUN-009` é atendido pela informação de entitlements (`/api/workspaces/:wid/entitlements`). `FUN-109` mantém contadores informativos de uso de IA.
-- Consequências: `PLANS` no core expõe `COMMUNITY_LIMITS`; a UI informa a licença MIT e a edição open source; os limites são apenas técnicos e de segurança (ex.: 5 GiB por arquivo, 20 MiB upload direto, rate limits); integrações e IA externas usam credenciais do usuário.
+- Status: Accepted
+- Context: Lume Workspace is an open source project under the MIT license.
+- Decision: single `community` edition, free and under the MIT license. `FUN-009` is satisfied by the entitlements information (`/api/workspaces/:wid/entitlements`). `FUN-109` keeps informational AI usage counters.
+- Consequences: `PLANS` in the core exposes `COMMUNITY_LIMITS`; the UI states the MIT license and the open source edition; limits are technical and security only (e.g. 5 GiB per file, 20 MiB direct upload, rate limits); external integrations and AI use the user's credentials.

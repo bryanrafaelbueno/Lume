@@ -21,7 +21,7 @@ export async function registerViaApi(
   email: string,
   name: string,
 ): Promise<{ userId: string; csrfToken: string }> {
-  const response = await request.post("/api/auth/register", { data: { email, name, password: "SenhaForte123" } });
+  const response = await request.post("/api/auth/register", { data: { email, name, password: "StrongPass123" } });
   expect(response.ok(), await response.text()).toBeTruthy();
   const body = (await response.json()) as { user: { id: string }; csrfToken: string };
   return { userId: body.user.id, csrfToken: body.csrfToken };

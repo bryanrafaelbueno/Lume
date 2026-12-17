@@ -168,34 +168,34 @@ export const LAZY_FUNCTIONS = new Set([
   "map",
 ]);
 
-export function expectNumber(value: FormulaValue, label = "valor"): number {
-  if (value === null) throw new FormulaError("E_EMPTY", `${label} está vazio`);
-  if (typeof value !== "number" || Number.isNaN(value)) throw new FormulaError("E_TYPE", `${label} deve ser número`);
+export function expectNumber(value: FormulaValue, label = "value"): number {
+  if (value === null) throw new FormulaError("E_EMPTY", `${label} is empty`);
+  if (typeof value !== "number" || Number.isNaN(value)) throw new FormulaError("E_TYPE", `${label} must be a number`);
   return value;
 }
 
-export function expectString(value: FormulaValue, label = "valor"): string {
-  if (value === null) throw new FormulaError("E_EMPTY", `${label} está vazio`);
-  if (typeof value !== "string") throw new FormulaError("E_TYPE", `${label} deve ser texto`);
+export function expectString(value: FormulaValue, label = "value"): string {
+  if (value === null) throw new FormulaError("E_EMPTY", `${label} is empty`);
+  if (typeof value !== "string") throw new FormulaError("E_TYPE", `${label} must be a string`);
   return value;
 }
 
-export function expectBoolean(value: FormulaValue, label = "condição"): boolean {
-  if (value === null) throw new FormulaError("E_EMPTY", `${label} está vazia`);
-  if (typeof value !== "boolean") throw new FormulaError("E_TYPE", `${label} deve ser booleana`);
+export function expectBoolean(value: FormulaValue, label = "condition"): boolean {
+  if (value === null) throw new FormulaError("E_EMPTY", `${label} is empty`);
+  if (typeof value !== "boolean") throw new FormulaError("E_TYPE", `${label} must be a boolean`);
   return value;
 }
 
-export function expectDate(value: FormulaValue, label = "data"): Date {
-  if (value === null) throw new FormulaError("E_EMPTY", `${label} está vazia`);
+export function expectDate(value: FormulaValue, label = "date"): Date {
+  if (value === null) throw new FormulaError("E_EMPTY", `${label} is empty`);
   if (value instanceof Date) return value;
   if (isDateRangeValue(value)) return value.start;
-  throw new FormulaError("E_TYPE", `${label} deve ser data`);
+  throw new FormulaError("E_TYPE", `${label} must be a date`);
 }
 
-export function expectList(value: FormulaValue, label = "lista"): FormulaValue[] {
-  if (value === null) throw new FormulaError("E_EMPTY", `${label} está vazia`);
-  if (!Array.isArray(value)) throw new FormulaError("E_TYPE", `${label} deve ser lista`);
+export function expectList(value: FormulaValue, label = "list"): FormulaValue[] {
+  if (value === null) throw new FormulaError("E_EMPTY", `${label} is empty`);
+  if (!Array.isArray(value)) throw new FormulaError("E_TYPE", `${label} must be a list`);
   return value;
 }
 
@@ -296,7 +296,7 @@ export function parseDateString(raw: string, timezone: string): Date {
     /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?)?(Z|[+-]\d{2}:?\d{2})?$/.exec(text);
   if (!match) {
     const parsed = Date.parse(text);
-    if (Number.isNaN(parsed)) throw new FormulaError("E_TYPE", `Data inválida: "${raw}"`);
+    if (Number.isNaN(parsed)) throw new FormulaError("E_TYPE", `Invalid date: "${raw}"`);
     return new Date(parsed);
   }
   const [, year, month, day, hour, minute, second, millis, zone] = match;
@@ -305,7 +305,7 @@ export function parseDateString(raw: string, timezone: string): Date {
       zone === "Z" ? "Z" : zone.includes(":") ? zone : `${zone.slice(0, 3)}:${zone.slice(3)}`
     }`;
     const parsed = Date.parse(iso);
-    if (Number.isNaN(parsed)) throw new FormulaError("E_TYPE", `Data inválida: "${raw}"`);
+    if (Number.isNaN(parsed)) throw new FormulaError("E_TYPE", `Invalid date: "${raw}"`);
     return new Date(parsed);
   }
   return zonedTimeToUtc(
@@ -353,7 +353,7 @@ function addCalendarDays(date: Date, daysToAdd: number, timezone: string): Date 
 
 function normalizeUnit(unit: string): string {
   const lower = unit.toLowerCase();
-  if (!DATE_UNITS.has(lower)) throw new FormulaError("E_TYPE", `Unidade de data inválida: "${unit}"`);
+  if (!DATE_UNITS.has(lower)) throw new FormulaError("E_TYPE", `Invalid date unit: "${unit}"`);
   if (lower.endsWith("s")) return lower;
   return `${lower}s`;
 }
@@ -378,7 +378,7 @@ export function addDate(date: Date, amount: number, unitRaw: string, timezone: s
     case "seconds":
       return new Date(date.getTime() + amount * 1_000);
     default:
-      throw new FormulaError("E_TYPE", `Unidade de data inválida: "${unitRaw}"`);
+      throw new FormulaError("E_TYPE", `Invalid date unit: "${unitRaw}"`);
   }
 }
 
@@ -431,7 +431,7 @@ export function dateBetween(start: Date, end: Date, unitRaw: string, timezone: s
     case "seconds":
       return Math.trunc(diff / 1_000);
     default:
-      throw new FormulaError("E_TYPE", `Unidade de data inválida: "${unitRaw}"`);
+      throw new FormulaError("E_TYPE", `Invalid date unit: "${unitRaw}"`);
   }
 }
 
@@ -515,7 +515,7 @@ function getPagePropertyText(page: PageValue, name: string): string | undefined 
 
 function getPageTitle(page: PageValue): string {
   if (page.title) return page.title;
-  for (const key of ["Name", "Title", "Título", "title", "name"]) {
+  for (const key of ["Name", "Title", "title", "name"]) {
     const value = page.properties[key];
     if (typeof value === "string") return value;
   }
@@ -523,20 +523,20 @@ function getPageTitle(page: PageValue): string {
 }
 
 function toNumberValue(value: FormulaValue, timezone: string): number {
-  if (value === null) throw new FormulaError("E_EMPTY", "Valor vazio não pode ser convertido em número");
+  if (value === null) throw new FormulaError("E_EMPTY", "Empty value cannot be converted to a number");
   if (typeof value === "number") return value;
   if (typeof value === "boolean") return value ? 1 : 0;
   if (value instanceof Date) return value.getTime();
   if (typeof value === "string") {
     const trimmed = value.trim();
-    if (trimmed === "") throw new FormulaError("E_TYPE", "Texto vazio não pode ser convertido em número");
+    if (trimmed === "") throw new FormulaError("E_TYPE", "Empty text cannot be converted to a number");
     const parsed = Number(trimmed);
-    if (Number.isNaN(parsed)) throw new FormulaError("E_TYPE", `Não foi possível converter "${value}" em número`);
+    if (Number.isNaN(parsed)) throw new FormulaError("E_TYPE", `Could not convert "${value}" to a number`);
     return parsed;
   }
-  if (Array.isArray(value)) throw new FormulaError("E_TYPE", "Lista não pode ser convertida em número");
+  if (Array.isArray(value)) throw new FormulaError("E_TYPE", "List cannot be converted to a number");
   void timezone;
-  throw new FormulaError("E_TYPE", "Valor não pode ser convertido em número");
+  throw new FormulaError("E_TYPE", "Value cannot be converted to a number");
 }
 
 function flattenNumbers(args: FormulaValue[]): number[] {
@@ -569,30 +569,30 @@ function compareValues(a: FormulaValue, b: FormulaValue): number {
   if (typeof a === "number" && typeof b === "number") return a - b;
   if (typeof a === "string" && typeof b === "string") return a < b ? -1 : a > b ? 1 : 0;
   if (typeof a === "boolean" && typeof b === "boolean") return Number(a) - Number(b);
-  throw new FormulaError("E_TYPE", "Valores de tipos incompatíveis não podem ser comparados");
+  throw new FormulaError("E_TYPE", "Values of incompatible types cannot be compared");
 }
 
 function regexTestValue(text: string, pattern: string, flags = ""): boolean {
   try {
     return new RegExp(pattern, flags).test(text);
   } catch {
-    throw new FormulaError("E_REGEX", `Expressão regular inválida: ${pattern}`);
+    throw new FormulaError("E_REGEX", `Invalid regular expression: ${pattern}`);
   }
 }
 
 export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
   // ---------- Logic / equality ----------
   equal: (args) => {
-    if (args.length !== 2) throw new FormulaError("E_ARITY", "equal espera 2 argumentos");
+    if (args.length !== 2) throw new FormulaError("E_ARITY", "equal expects 2 arguments");
     return isFormulaValueEqual(args[0] ?? null, args[1] ?? null);
   },
   unequal: (args) => {
-    if (args.length !== 2) throw new FormulaError("E_ARITY", "unequal espera 2 argumentos");
+    if (args.length !== 2) throw new FormulaError("E_ARITY", "unequal expects 2 arguments");
     return !isFormulaValueEqual(args[0] ?? null, args[1] ?? null);
   },
   empty: (args) => {
     if (args.length === 0) return null;
-    if (args.length !== 1) throw new FormulaError("E_ARITY", "empty espera 0 ou 1 argumento");
+    if (args.length !== 1) throw new FormulaError("E_ARITY", "empty expects 0 or 1 argument");
     return isEmptyValue(args[0] ?? null);
   },
 
@@ -602,57 +602,57 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
     if (typeof input === "string") return input.length;
     if (Array.isArray(input)) return input.length;
     if (input === null) return 0;
-    throw new FormulaError("E_TYPE", "length espera texto ou lista");
+    throw new FormulaError("E_TYPE", "length expects text or list");
   },
   substring: (args) => {
-    const text = expectString(args[0] ?? null, "texto");
-    const start = Math.trunc(expectNumber(args[1] ?? null, "início"));
-    const end = args[2] === undefined ? text.length : Math.trunc(expectNumber(args[2], "fim"));
-    if (start < 0 || end < 0) throw new FormulaError("E_RANGE", "Índice negativo não suportado em substring");
+    const text = expectString(args[0] ?? null, "text");
+    const start = Math.trunc(expectNumber(args[1] ?? null, "start"));
+    const end = args[2] === undefined ? text.length : Math.trunc(expectNumber(args[2], "end"));
+    if (start < 0 || end < 0) throw new FormulaError("E_RANGE", "Negative index not supported in substring");
     return text.slice(start, end);
   },
   contains: (args) => {
     const haystack = args[0] ?? null;
     const needle = args[1] ?? null;
     if (Array.isArray(haystack)) return haystack.some((item) => isFormulaValueEqual(item, needle));
-    return expectString(haystack, "texto").includes(expectString(needle, "busca"));
+    return expectString(haystack, "text").includes(expectString(needle, "search"));
   },
-  test: (args) => regexTestValue(expectString(args[0] ?? null, "texto"), expectString(args[1] ?? null, "regex")),
+  test: (args) => regexTestValue(expectString(args[0] ?? null, "text"), expectString(args[1] ?? null, "regex")),
   regexTest: (args) =>
     regexTestValue(
-      expectString(args[0] ?? null, "texto"),
+      expectString(args[0] ?? null, "text"),
       expectString(args[1] ?? null, "regex"),
       args[2] === undefined || args[2] === null ? "" : expectString(args[2], "flags"),
     ),
   match: (args) => {
-    const text = expectString(args[0] ?? null, "texto");
+    const text = expectString(args[0] ?? null, "text");
     const pattern = expectString(args[1] ?? null, "regex");
     try {
       const regex = new RegExp(pattern, "g");
       return [...text.matchAll(regex)].map((item) => item[0]);
     } catch {
-      throw new FormulaError("E_REGEX", `Expressão regular inválida: ${pattern}`);
+      throw new FormulaError("E_REGEX", `Invalid regular expression: ${pattern}`);
     }
   },
   replace: (args) => {
-    const text = expectString(args[0] ?? null, "texto");
+    const text = expectString(args[0] ?? null, "text");
     const pattern = expectString(args[1] ?? null, "regex");
-    const replacement = expectString(args[2] ?? null, "substituto");
+    const replacement = expectString(args[2] ?? null, "replacement");
     try {
       return text.replace(new RegExp(pattern), replacement);
     } catch {
-      throw new FormulaError("E_REGEX", `Expressão regular inválida: ${pattern}`);
+      throw new FormulaError("E_REGEX", `Invalid regular expression: ${pattern}`);
     }
   },
   replaceAll: (args) => {
-    const text = expectString(args[0] ?? null, "texto");
+    const text = expectString(args[0] ?? null, "text");
     const pattern = expectString(args[1] ?? null, "regex");
-    const replacement = expectString(args[2] ?? null, "substituto");
+    const replacement = expectString(args[2] ?? null, "replacement");
     try {
       const regex = new RegExp(pattern, "g");
       return text.replace(regex, replacement);
     } catch {
-      throw new FormulaError("E_REGEX", `Expressão regular inválida: ${pattern}`);
+      throw new FormulaError("E_REGEX", `Invalid regular expression: ${pattern}`);
     }
   },
   lower: (args) => expectString(args[0] ?? null).toLowerCase(),
@@ -660,11 +660,11 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
   repeat: (args) => {
     const text = expectString(args[0] ?? null);
     const count = Math.trunc(expectNumber(args[1] ?? null, "n"));
-    if (count < 0) throw new FormulaError("E_RANGE", "Número de repetições inválido");
+    if (count < 0) throw new FormulaError("E_RANGE", "Invalid number of repetitions");
     return text.repeat(count);
   },
   link: (args) => {
-    const label = expectString(args[0] ?? null, "rótulo");
+    const label = expectString(args[0] ?? null, "label");
     const url = expectString(args[1] ?? null, "url");
     try {
       new URL(url);
@@ -673,8 +673,8 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
     }
     return label;
   },
-  style: (args) => expectString(args[0] ?? null, "texto"),
-  unstyle: (args) => expectString(args[0] ?? null, "texto"),
+  style: (args) => expectString(args[0] ?? null, "text"),
+  unstyle: (args) => expectString(args[0] ?? null, "text"),
   format: (args, runtime) => formatValue(args[0] ?? null, runtime.timezone),
   trim: (args) => expectString(args[0] ?? null).trim(),
   toText: (args, runtime) => formatValue(args[0] ?? null, runtime.timezone),
@@ -684,14 +684,14 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
     if (typeof value === "number") return value !== 0;
     if (typeof value === "string") {
       const lower = value.trim().toLowerCase();
-      if (["true", "1", "yes", "sim"].includes(lower)) return true;
-      if (["false", "0", "no", "não", "nao", ""].includes(lower)) return false;
+      if (["true", "1", "yes"].includes(lower)) return true;
+      if (["false", "0", "no", ""].includes(lower)) return false;
     }
     if (value === null) return false;
-    throw new FormulaError("E_TYPE", "Valor não pode ser convertido em booleano");
+    throw new FormulaError("E_TYPE", "Value cannot be converted to a boolean");
   },
-  startsWith: (args) => expectString(args[0] ?? null).startsWith(expectString(args[1] ?? null, "prefixo")),
-  endsWith: (args) => expectString(args[0] ?? null).endsWith(expectString(args[1] ?? null, "sufixo")),
+  startsWith: (args) => expectString(args[0] ?? null).startsWith(expectString(args[1] ?? null, "prefix")),
+  endsWith: (args) => expectString(args[0] ?? null).endsWith(expectString(args[1] ?? null, "suffix")),
   indexOf: (args) => {
     const haystack = args[0] ?? null;
     const needle = args[1] ?? null;
@@ -702,113 +702,113 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
   },
   padStart: (args) => {
     const text = expectString(args[0] ?? null);
-    const size = Math.trunc(expectNumber(args[1] ?? null, "tamanho"));
-    const fill = args[2] === undefined || args[2] === null ? " " : expectString(args[2], "preenchimento");
+    const size = Math.trunc(expectNumber(args[1] ?? null, "size"));
+    const fill = args[2] === undefined || args[2] === null ? " " : expectString(args[2], "fill");
     return text.padStart(size, fill);
   },
 
   // ---------- Numbers ----------
   add: (args) => flattenNumbers(args).reduce((total, value) => total + value, 0),
   subtract: (args) => {
-    if (args.length !== 2) throw new FormulaError("E_ARITY", "subtract espera 2 argumentos");
+    if (args.length !== 2) throw new FormulaError("E_ARITY", "subtract expects 2 arguments");
     return expectNumber(args[0] ?? null) - expectNumber(args[1] ?? null);
   },
   multiply: (args) => flattenNumbers(args).reduce((total, value) => total * value, 1),
   divide: (args) => {
-    if (args.length !== 2) throw new FormulaError("E_ARITY", "divide espera 2 argumentos");
+    if (args.length !== 2) throw new FormulaError("E_ARITY", "divide expects 2 arguments");
     const divisor = expectNumber(args[1] ?? null, "divisor");
-    if (divisor === 0) throw new FormulaError("E_MATH", "Divisão por zero");
+    if (divisor === 0) throw new FormulaError("E_MATH", "Division by zero");
     const result = expectNumber(args[0] ?? null) / divisor;
-    if (!Number.isFinite(result)) throw new FormulaError("E_MATH", "Resultado matemático inválido");
+    if (!Number.isFinite(result)) throw new FormulaError("E_MATH", "Invalid mathematical result");
     return result;
   },
   mod: (args) => {
     const divisor = expectNumber(args[1] ?? null, "divisor");
-    if (divisor === 0) throw new FormulaError("E_MATH", "Módulo por zero");
+    if (divisor === 0) throw new FormulaError("E_MATH", "Modulo by zero");
     return expectNumber(args[0] ?? null) % divisor;
   },
   pow: (args) => {
     const result = expectNumber(args[0] ?? null) ** expectNumber(args[1] ?? null);
-    if (!Number.isFinite(result)) throw new FormulaError("E_MATH", "Potência resultou em valor inválido");
+    if (!Number.isFinite(result)) throw new FormulaError("E_MATH", "Exponentiation resulted in an invalid value");
     return result;
   },
   min: (args) => {
     const values = flattenNumbers(args);
-    if (values.length === 0) throw new FormulaError("E_EMPTY", "min sem valores");
+    if (values.length === 0) throw new FormulaError("E_EMPTY", "min without values");
     return Math.min(...values);
   },
   max: (args) => {
     const values = flattenNumbers(args);
-    if (values.length === 0) throw new FormulaError("E_EMPTY", "max sem valores");
+    if (values.length === 0) throw new FormulaError("E_EMPTY", "max without values");
     return Math.max(...values);
   },
   sum: (args) => flattenNumbers(args).reduce((total, value) => total + value, 0),
   median: (args) => {
     const values = flattenNumbers(args).sort((a, b) => a - b);
-    if (values.length === 0) throw new FormulaError("E_EMPTY", "median sem valores");
+    if (values.length === 0) throw new FormulaError("E_EMPTY", "median without values");
     const middle = Math.floor(values.length / 2);
     if (values.length % 2 === 1) return values[middle]!;
     return (values[middle - 1]! + values[middle]!) / 2;
   },
   mean: (args) => {
     const values = flattenNumbers(args);
-    if (values.length === 0) throw new FormulaError("E_EMPTY", "mean sem valores");
+    if (values.length === 0) throw new FormulaError("E_EMPTY", "mean without values");
     return values.reduce((total, value) => total + value, 0) / values.length;
   },
   average: (args) => {
     const values = flattenNumbers(args);
-    if (values.length === 0) throw new FormulaError("E_EMPTY", "average sem valores");
+    if (values.length === 0) throw new FormulaError("E_EMPTY", "average without values");
     return values.reduce((total, value) => total + value, 0) / values.length;
   },
   abs: (args) => Math.abs(expectNumber(args[0] ?? null)),
   round: (args) => {
     const value = expectNumber(args[0] ?? null);
-    const decimals = args[1] === undefined || args[1] === null ? 0 : Math.trunc(expectNumber(args[1], "casas"));
+    const decimals = args[1] === undefined || args[1] === null ? 0 : Math.trunc(expectNumber(args[1], "places"));
     return roundTo(value, decimals);
   },
   ceil: (args) => Math.ceil(expectNumber(args[0] ?? null)),
   floor: (args) => Math.floor(expectNumber(args[0] ?? null)),
   sqrt: (args) => {
     const value = expectNumber(args[0] ?? null);
-    if (value < 0) throw new FormulaError("E_MATH", "Raiz quadrada de número negativo");
+    if (value < 0) throw new FormulaError("E_MATH", "Square root of a negative number");
     return Math.sqrt(value);
   },
   cbrt: (args) => Math.cbrt(expectNumber(args[0] ?? null)),
   exp: (args) => {
     const result = Math.exp(expectNumber(args[0] ?? null));
-    if (!Number.isFinite(result)) throw new FormulaError("E_MATH", "Resultado matemático inválido");
+    if (!Number.isFinite(result)) throw new FormulaError("E_MATH", "Invalid mathematical result");
     return result;
   },
   ln: (args) => {
     const value = expectNumber(args[0] ?? null);
-    if (value <= 0) throw new FormulaError("E_MATH", "Logaritmo de valor não positivo");
+    if (value <= 0) throw new FormulaError("E_MATH", "Logarithm of a non-positive value");
     return Math.log(value);
   },
   log10: (args) => {
     const value = expectNumber(args[0] ?? null);
-    if (value <= 0) throw new FormulaError("E_MATH", "Logaritmo de valor não positivo");
+    if (value <= 0) throw new FormulaError("E_MATH", "Logarithm of a non-positive value");
     return Math.log10(value);
   },
   log2: (args) => {
     const value = expectNumber(args[0] ?? null);
-    if (value <= 0) throw new FormulaError("E_MATH", "Logaritmo de valor não positivo");
+    if (value <= 0) throw new FormulaError("E_MATH", "Logarithm of a non-positive value");
     return Math.log2(value);
   },
   sign: (args) => Math.sign(expectNumber(args[0] ?? null)),
   pi: (args) => {
-    if (args.length !== 0) throw new FormulaError("E_ARITY", "pi não espera argumentos");
+    if (args.length !== 0) throw new FormulaError("E_ARITY", "pi expects no arguments");
     return Math.PI;
   },
   e: (args) => {
-    if (args.length !== 0) throw new FormulaError("E_ARITY", "e não espera argumentos");
+    if (args.length !== 0) throw new FormulaError("E_ARITY", "e expects no arguments");
     return Math.E;
   },
   toNumber: (args, runtime) => toNumberValue(args[0] ?? null, runtime.timezone),
   formatNumber: (args) => {
     const value = expectNumber(args[0] ?? null);
-    const format =
-      args[1] === undefined || args[1] === null ? "number" : expectString(args[1], "formato").toLowerCase();
-    const decimals = args[2] === undefined || args[2] === null ? undefined : Math.trunc(expectNumber(args[2], "casas"));
+    const format = args[1] === undefined || args[1] === null ? "number" : expectString(args[1], "format").toLowerCase();
+    const decimals =
+      args[2] === undefined || args[2] === null ? undefined : Math.trunc(expectNumber(args[2], "places"));
     if (format === "percent" || format === "percentage") {
       return numberFormatter("en-US", {
         style: "percent",
@@ -833,18 +833,18 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
   },
   count: (args) => {
     const input = args[0] ?? null;
-    if (!Array.isArray(input)) throw new FormulaError("E_TYPE", "count espera uma lista");
+    if (!Array.isArray(input)) throw new FormulaError("E_TYPE", "count expects a list");
     return input.length;
   },
   isError: () => false,
 
   // ---------- Dates ----------
   now: (args, runtime) => {
-    if (args.length !== 0) throw new FormulaError("E_ARITY", "now não espera argumentos");
+    if (args.length !== 0) throw new FormulaError("E_ARITY", "now expects no arguments");
     return runtime.now;
   },
   today: (args, runtime) => {
-    if (args.length !== 0) throw new FormulaError("E_ARITY", "today não espera argumentos");
+    if (args.length !== 0) throw new FormulaError("E_ARITY", "today expects no arguments");
     return startOfDay(runtime.now, runtime.timezone);
   },
   minute: (args, runtime) => zonedParts(expectDate(args[0] ?? null), runtime.timezone).minute,
@@ -864,26 +864,26 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
   year: (args, runtime) => zonedParts(expectDate(args[0] ?? null), runtime.timezone).year,
   dateAdd: (args, runtime) => {
     const date = expectDate(args[0] ?? null);
-    const amount = expectNumber(args[1] ?? null, "quantidade");
-    const unit = expectString(args[2] ?? null, "unidade");
+    const amount = expectNumber(args[1] ?? null, "amount");
+    const unit = expectString(args[2] ?? null, "unit");
     return addDate(date, amount, unit, runtime.timezone);
   },
   dateSubtract: (args, runtime) => {
     const date = expectDate(args[0] ?? null);
-    const amount = expectNumber(args[1] ?? null, "quantidade");
-    const unit = expectString(args[2] ?? null, "unidade");
+    const amount = expectNumber(args[1] ?? null, "amount");
+    const unit = expectString(args[2] ?? null, "unit");
     return addDate(date, -amount, unit, runtime.timezone);
   },
   dateBetween: (args, runtime) => {
-    const start = expectDate(args[0] ?? null, "data inicial");
-    const end = expectDate(args[1] ?? null, "data final");
-    const unit = expectString(args[2] ?? null, "unidade");
+    const start = expectDate(args[0] ?? null, "start date");
+    const end = expectDate(args[1] ?? null, "end date");
+    const unit = expectString(args[2] ?? null, "unit");
     return dateBetween(start, end, unit, runtime.timezone);
   },
   dateRange: (args) => {
-    const start = expectDate(args[0] ?? null, "início");
-    const end = expectDate(args[1] ?? null, "fim");
-    if (end.getTime() < start.getTime()) throw new FormulaError("E_RANGE", "Intervalo de datas invertido");
+    const start = expectDate(args[0] ?? null, "start");
+    const end = expectDate(args[1] ?? null, "end");
+    if (end.getTime() < start.getTime()) throw new FormulaError("E_RANGE", "Reversed date range");
     return { kind: "date_range", start, end } satisfies DateRangeValue;
   },
   dateStart: (args) => {
@@ -904,20 +904,20 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
   },
   formatDate: (args, runtime) => {
     const date = expectDate(args[0] ?? null);
-    const pattern = expectString(args[1] ?? null, "formato");
-    const timezone = args[2] === undefined || args[2] === null ? runtime.timezone : expectString(args[2], "fuso");
+    const pattern = expectString(args[1] ?? null, "format");
+    const timezone = args[2] === undefined || args[2] === null ? runtime.timezone : expectString(args[2], "timezone");
     return formatDateValue(date, pattern, timezone);
   },
   dateFormat: (args, runtime) => {
     const date = expectDate(args[0] ?? null);
-    const pattern = expectString(args[1] ?? null, "formato");
-    const timezone = args[2] === undefined || args[2] === null ? runtime.timezone : expectString(args[2], "fuso");
+    const pattern = expectString(args[1] ?? null, "format");
+    const timezone = args[2] === undefined || args[2] === null ? runtime.timezone : expectString(args[2], "timezone");
     return formatDateValue(date, pattern, timezone);
   },
-  parseDate: (args, runtime) => parseDateString(expectString(args[0] ?? null, "texto de data"), runtime.timezone),
+  parseDate: (args, runtime) => parseDateString(expectString(args[0] ?? null, "date text"), runtime.timezone),
   inTimeZone: (args) => {
     const value = args[0] ?? null;
-    const timezone = expectString(args[1] ?? null, "fuso");
+    const timezone = expectString(args[1] ?? null, "timezone");
     // Validate timezone and return the same instant; callers format it with the requested zone.
     new Intl.DateTimeFormat("en-US", { timeZone: timezone });
     return value instanceof Date ? value : expectDate(value);
@@ -929,7 +929,7 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
     if (isPersonValue(value)) return value.name ?? value.email ?? "";
     if (isPageValue(value)) return getPageTitle(value);
     if (value === null) return "";
-    throw new FormulaError("E_TYPE", "name espera uma pessoa ou página");
+    throw new FormulaError("E_TYPE", "name expects a person or page");
   },
   email: (args) => {
     const value = args[0] ?? null;
@@ -939,20 +939,20 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
       return typeof email === "string" ? email : "";
     }
     if (value === null) return "";
-    throw new FormulaError("E_TYPE", "email espera uma pessoa ou página");
+    throw new FormulaError("E_TYPE", "email expects a person or page");
   },
   id: (args) => {
     const value = args[0] ?? null;
     if (isPersonValue(value) || isPageValue(value)) return value.id;
     if (value === null) return "";
-    throw new FormulaError("E_TYPE", "id espera uma pessoa ou página");
+    throw new FormulaError("E_TYPE", "id expects a person or page");
   },
 
   // ---------- Lists ----------
   at: (args) => {
     const list = expectList(args[0] ?? null);
-    const index = Math.trunc(expectNumber(args[1] ?? null, "índice"));
-    if (index < 0) throw new FormulaError("E_RANGE", "Índice negativo não suportado");
+    const index = Math.trunc(expectNumber(args[1] ?? null, "index"));
+    if (index < 0) throw new FormulaError("E_RANGE", "Negative index not supported");
     return list[index] ?? null;
   },
   first: (args) => {
@@ -965,9 +965,9 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
   },
   slice: (args) => {
     const list = expectList(args[0] ?? null);
-    const start = Math.trunc(expectNumber(args[1] ?? null, "início"));
-    const end = args[2] === undefined || args[2] === null ? list.length : Math.trunc(expectNumber(args[2], "fim"));
-    if (start < 0 || end < 0) throw new FormulaError("E_RANGE", "Índice negativo não suportado em slice");
+    const start = Math.trunc(expectNumber(args[1] ?? null, "start"));
+    const end = args[2] === undefined || args[2] === null ? list.length : Math.trunc(expectNumber(args[2], "end"));
+    if (start < 0 || end < 0) throw new FormulaError("E_RANGE", "Negative index not supported in slice");
     return list.slice(start, end);
   },
   concat: (args) => {
@@ -975,14 +975,14 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
     for (const arg of args) {
       if (Array.isArray(arg)) result.push(...arg);
       else if (typeof arg === "string") result.push(arg);
-      else if (arg !== null) throw new FormulaError("E_TYPE", "concat espera listas ou textos");
+      else if (arg !== null) throw new FormulaError("E_TYPE", "concat expects lists or strings");
     }
     return result;
   },
   sort: (args) => {
     const list = expectList(args[0] ?? null);
     const direction =
-      args[1] === undefined || args[1] === null ? "ascending" : expectString(args[1], "direção").toLowerCase();
+      args[1] === undefined || args[1] === null ? "ascending" : expectString(args[1], "direction").toLowerCase();
     const sorted = [...list].sort((a, b) => compareValues(a, b));
     if (direction === "descending" || direction === "desc") sorted.reverse();
     return sorted;
@@ -990,12 +990,12 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
   reverse: (args) => [...expectList(args[0] ?? null)].reverse(),
   join: (args) => {
     const list = expectList(args[0] ?? null);
-    const separator = args[1] === undefined || args[1] === null ? ", " : expectString(args[1], "separador");
+    const separator = args[1] === undefined || args[1] === null ? ", " : expectString(args[1], "separator");
     return list.map((item) => formatValue(item, "UTC")).join(separator);
   },
   split: (args) => {
-    const text = expectString(args[0] ?? null, "texto");
-    const separator = expectString(args[1] ?? null, "separador");
+    const text = expectString(args[0] ?? null, "text");
+    const separator = expectString(args[1] ?? null, "separator");
     if (separator === "") return [...text];
     return text.split(separator);
   },
@@ -1011,11 +1011,11 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
     const collection = args[0] ?? null;
     const value = args[1] ?? null;
     if (Array.isArray(collection)) return collection.some((item) => isFormulaValueEqual(item, value));
-    return expectString(collection, "coleção").includes(expectString(value, "valor"));
+    return expectString(collection, "collection").includes(expectString(value, "value"));
   },
   flat: (args) => {
     const list = expectList(args[0] ?? null);
-    const depth = args[1] === undefined || args[1] === null ? 1 : Math.trunc(expectNumber(args[1], "profundidade"));
+    const depth = args[1] === undefined || args[1] === null ? 1 : Math.trunc(expectNumber(args[1], "depth"));
     let result: FormulaValue[] = list;
     let remaining = Math.max(0, depth);
     while (remaining > 0) {

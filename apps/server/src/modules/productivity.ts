@@ -169,7 +169,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
       price_cents: number;
       installs: number;
     }>("SELECT * FROM templates WHERE id = $1", [templateId]);
-    if (!row.rows[0]) throw errors.notFound("Template não encontrado");
+    if (!row.rows[0]) throw errors.notFound("Template not found");
     return {
       template: {
         id: row.rows[0].id,
@@ -195,7 +195,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
       .object({
         title: z.string().trim().min(1).max(140),
         description: z.string().max(1000).default(""),
-        category: z.string().trim().min(1).max(60).default("geral"),
+        category: z.string().trim().min(1).max(60).default("general"),
         icon: z.string().max(32).default("file-text"),
         payload: z
           .object({
@@ -210,7 +210,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
       })
       .parse(request.body);
     // Open-source marketplace (ADR-0001): public templates are free.
-    if (input.isPaid) throw errors.validation("Publique apenas templates gratuitos.");
+    if (input.isPaid) throw errors.validation("Publish free templates only.");
     if (input.payload.blocks) {
       for (const block of input.payload.blocks) {
         const errorsList = validateBlockPayload({
@@ -269,11 +269,10 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
       is_paid: boolean;
     }>("SELECT * FROM templates WHERE id = $1", [templateId]);
     const template = row.rows[0];
-    if (!template) throw errors.notFound("Template não encontrado");
+    if (!template) throw errors.notFound("Template not found");
     if (template.workspace_id && template.workspace_id !== input.workspaceId)
-      throw errors.notFound("Template não encontrado");
-    if (!template.is_public && template.workspace_id !== input.workspaceId)
-      throw errors.notFound("Template não encontrado");
+      throw errors.notFound("Template not found");
+    if (!template.is_public && template.workspace_id !== input.workspaceId) throw errors.notFound("Template not found");
     if (input.parentPageId)
       await requirePageAccess(db, {
         workspaceId: input.workspaceId,
@@ -391,7 +390,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
       "SELECT author_id, workspace_id FROM templates WHERE id = $1",
       [templateId],
     );
-    if (!row.rows[0]) throw errors.notFound("Template não encontrado");
+    if (!row.rows[0]) throw errors.notFound("Template not found");
     const isAuthor = row.rows[0].author_id === auth.userId;
     let isOwner = false;
     if (row.rows[0].workspace_id) {
@@ -434,7 +433,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
       .parse(request.body);
     const rawContent =
       input.content ?? (input.base64 ? Buffer.from(input.base64, "base64").toString("utf8") : undefined);
-    if (!rawContent && !input.base64) throw errors.validation("Conteúdo de importação ausente");
+    if (!rawContent && !input.base64) throw errors.validation("Missing import content");
     const fingerprint = createHash("sha256")
       .update(`${input.format}:${input.content ?? input.base64 ?? ""}`)
       .digest("hex");
@@ -500,17 +499,17 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
 
     if (input.format === "markdown" || input.format === "html") {
       const parsed = input.format === "markdown" ? markdownToBlocks(rawContent!) : htmlToBlocks(rawContent!);
-      const title = input.title ?? input.filename?.replace(/\.(md|html?)$/i, "") ?? "Importado";
+      const title = input.title ?? input.filename?.replace(/\.(md|html?)$/i, "") ?? "Imported";
       await createPageFromParsed(input.parentPageId ?? null, title, parsed);
     } else if (input.format === "json") {
       let payload: unknown;
       try {
         payload = JSON.parse(rawContent!);
       } catch {
-        throw errors.validation("JSON inválido");
+        throw errors.validation("Invalid JSON");
       }
       const errorsList = validatePortableExport(payload);
-      if (errorsList.length > 0) throw errors.validation("Export portável inválido", errorsList);
+      if (errorsList.length > 0) throw errors.validation("Invalid portable export", errorsList);
       const data = payload as PortableExport;
       const idMap = new Map<string, string>();
       const pending = [...data.pages];
@@ -524,7 +523,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
             next.push(page);
             continue;
           }
-          const newIdPage = await createPageFromParsed(parentExists ?? null, page.title || "Sem título", page.blocks);
+          const newIdPage = await createPageFromParsed(parentExists ?? null, page.title || "Untitled", page.blocks);
           idMap.set(page.id, newIdPage);
         }
         pending.length = 0;
@@ -533,7 +532,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
       for (const database of data.databases ?? []) {
         const created = await createDatabaseInternal(ctx, {
           workspaceId: wid,
-          name: String((database as { name?: string }).name ?? "Banco importado"),
+          name: String((database as { name?: string }).name ?? "Imported database"),
           parentPageId: idMap.get((database as { pageId?: string }).pageId ?? "") ?? input.parentPageId ?? null,
           createdBy: auth.userId,
           ...(Array.isArray((database as { properties?: unknown[] }).properties)
@@ -566,7 +565,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
       }
     } else if (input.format === "csv") {
       const parsed = parseCsv(rawContent!);
-      if (parsed.headers.length === 0) throw errors.validation("CSV vazio");
+      if (parsed.headers.length === 0) throw errors.validation("Empty CSV");
       if (input.dataSourceId) {
         const { dataSource, database, properties } = await loadDataSource(db, input.dataSourceId, wid);
         if (input.parentPageId)
@@ -582,7 +581,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
             const raw = row[property.name];
             if (raw === undefined) continue;
             if (property.type === "number") props[property.name] = raw === "" ? null : Number(raw);
-            else if (property.type === "checkbox") props[property.name] = /^(true|1|sim|yes)$/i.test(raw);
+            else if (property.type === "checkbox") props[property.name] = /^(true|1|yes)$/i.test(raw);
             else if (property.type === "multi_select")
               props[property.name] =
                 raw === ""
@@ -621,8 +620,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
             .map((row) => row[header] ?? "")
             .filter((value) => value !== "");
           const allNumbers = values.length > 0 && values.every((value) => !Number.isNaN(Number(value)));
-          const allBooleans =
-            values.length > 0 && values.every((value) => /^(true|false|sim|não|nao|0|1)$/i.test(value));
+          const allBooleans = values.length > 0 && values.every((value) => /^(true|false|0|1)$/i.test(value));
           return {
             name: header,
             type: index === 0 ? "title" : allNumbers ? "number" : allBooleans ? "checkbox" : "rich_text",
@@ -631,7 +629,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
         void sample;
         const created = await createDatabaseInternal(ctx, {
           workspaceId: wid,
-          name: input.title ?? input.filename?.replace(/\.csv$/i, "") ?? "Importação CSV",
+          name: input.title ?? input.filename?.replace(/\.csv$/i, "") ?? "CSV import",
           parentPageId: input.parentPageId ?? null,
           createdBy: auth.userId,
           properties,
@@ -644,7 +642,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
             const raw = row[property.name];
             if (raw === undefined) continue;
             if (property.type === "number") props[property.name] = raw === "" ? null : Number(raw);
-            else if (property.type === "checkbox") props[property.name] = /^(true|1|sim|yes)$/i.test(raw);
+            else if (property.type === "checkbox") props[property.name] = /^(true|1|yes)$/i.test(raw);
             else props[property.name] = raw;
           }
           await createRecordInternal(ctx, {
@@ -663,11 +661,11 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
       try {
         files = unzipSync(new Uint8Array(Buffer.from(input.base64 ?? "", "base64")));
       } catch {
-        throw errors.validation("Arquivo ZIP inválido");
+        throw errors.validation("Invalid ZIP file");
       }
       const names = Object.keys(files);
       for (const name of names) {
-        if (name.includes("..") || name.startsWith("/")) throw errors.validation("Caminho inválido no arquivo ZIP");
+        if (name.includes("..") || name.startsWith("/")) throw errors.validation("Invalid path in ZIP file");
       }
       for (const name of names.sort()) {
         if (name.endsWith("/")) continue;
@@ -720,7 +718,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
         }
       }
       if (createdPageIds.length === 0 && !createdDatabaseId)
-        throw errors.validation("ZIP não contém arquivos suportados (Markdown, HTML ou CSV)");
+        throw errors.validation("ZIP contains no supported files (Markdown, HTML or CSV)");
     }
     for (const pageId of createdPageIds) await rebuildPageDerivedData(db, await getPageRow(db, pageId));
     const result = {
@@ -794,9 +792,9 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
 
     if (query.databaseId || query.dataSourceId) {
       const dsId = query.dataSourceId ?? (await loadDatabaseBundle(db, query.databaseId!, wid)).dataSources[0]?.id;
-      if (!dsId) throw errors.notFound("Database não encontrado");
+      if (!dsId) throw errors.notFound("Database not found");
       const { database, properties } = await loadDataSource(db, dsId, wid);
-      if (!database.page_id) throw errors.notFound("Database sem página");
+      if (!database.page_id) throw errors.notFound("Database has no page");
       await requirePageView(db, { workspaceId: wid, auth, pageId: database.page_id });
       const result = await queryDataSource(db, {
         workspaceId: wid,
@@ -822,7 +820,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
           records: result.records,
         };
       }
-      throw errors.validation("Formato não suportado para database; use csv ou json");
+      throw errors.validation("Unsupported format for database; use csv or json");
     }
 
     const pageId = query.pageId;
@@ -833,7 +831,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
       const blocks = blocksAsParsed(rows);
       if (query.format === "markdown") {
         reply.header("content-type", "text/markdown; charset=utf-8");
-        reply.header("content-disposition", `attachment; filename="${slugify(page.title || "pagina")}.md"`);
+        reply.header("content-disposition", `attachment; filename="${slugify(page.title || "page")}.md"`);
         return reply.send(`# ${page.title}\n\n${blocksToMarkdown(blocks)}`);
       }
       if (query.format === "html") {
@@ -847,9 +845,9 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
             String(row.content.code ?? row.content.expression ?? "");
           return text ? [text] : [];
         });
-        const pdf = generatePdf({ title: page.title || "Sem título", lines });
+        const pdf = generatePdf({ title: page.title || "Untitled", lines });
         reply.header("content-type", "application/pdf");
-        reply.header("content-disposition", `attachment; filename="${slugify(page.title || "pagina")}.pdf"`);
+        reply.header("content-disposition", `attachment; filename="${slugify(page.title || "page")}.pdf"`);
         return reply.send(pdf);
       }
       if (query.format === "json") {
@@ -860,15 +858,15 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
           workspace: { id: wid, name: workspace.name },
           pages: [portablePage(page, blocks)],
         };
-        reply.header("content-disposition", `attachment; filename="${slugify(page.title || "pagina")}.json"`);
+        reply.header("content-disposition", `attachment; filename="${slugify(page.title || "page")}.json"`);
         return exportData;
       }
       if (query.format === "notion-export") {
         const zip = zipSync({
-          [`${slugify(page.title || "pagina")}.md`]: strToU8(`# ${page.title}\n\n${blocksToMarkdown(blocks)}`),
+          [`${slugify(page.title || "page")}.md`]: strToU8(`# ${page.title}\n\n${blocksToMarkdown(blocks)}`),
         });
         reply.header("content-type", "application/zip");
-        reply.header("content-disposition", `attachment; filename="${slugify(page.title || "pagina")}-export.zip"`);
+        reply.header("content-disposition", `attachment; filename="${slugify(page.title || "page")}-export.zip"`);
         return reply.send(Buffer.from(zip));
       }
     }
@@ -890,7 +888,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
       const blocks = blocksAsParsed(rows);
       portablePages.push(portablePage(page, blocks));
       const markdown = `# ${page.title}\n\n${blocksToMarkdown(blocks)}`;
-      const filename = `${slugify(page.title || "sem-titulo")}-${page.id.slice(-6)}.md`;
+      const filename = `${slugify(page.title || "untitled")}-${page.id.slice(-6)}.md`;
       files[`pages/${filename}`] = strToU8(markdown);
       manifestPages.push({
         id: page.id,
@@ -1010,7 +1008,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
       reply.header("content-type", "application/pdf");
       return reply.send(pdf);
     }
-    throw errors.validation("Formato de export inválido para o escopo solicitado");
+    throw errors.validation("Invalid export format for the requested scope");
   });
 
   // -------------------------------------------------------------------------
@@ -1020,7 +1018,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
     const map = await buildWorkspaceAccessMap(db, { workspaceId: wid, auth });
-    if (!map.membership) throw errors.notFound("Workspace não encontrado");
+    if (!map.membership) throw errors.notFound("Workspace not found");
     const query = z.object({ from: z.string().optional(), to: z.string().optional() }).parse(request.query);
     const from = query.from ? new Date(query.from) : new Date(Date.now() - 30 * 86_400_000);
     const to = query.to ? new Date(query.to) : new Date(Date.now() + 60 * 86_400_000);
@@ -1087,7 +1085,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
             items.push({
               id: `${record.id}:${property.id}`,
               source: `database:${database.id}`,
-              title: String(titleProp ? (record.properties[titleProp] ?? "Registro") : "Registro"),
+              title: String(titleProp ? (record.properties[titleProp] ?? "Record") : "Record"),
               startAt: startDate.toISOString(),
               endAt: endDate.toISOString(),
               pageId: record.pageId,
@@ -1141,7 +1139,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
       })
       .parse(request.body);
     if (new Date(input.endAt).getTime() < new Date(input.startAt).getTime())
-      throw errors.validation("endAt deve ser posterior a startAt");
+      throw errors.validation("endAt must be after startAt");
     const id = newId("cal");
     await db.query(
       "INSERT INTO calendar_events (id, workspace_id, title, description, start_at, end_at, all_day, timezone, location, page_id, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
@@ -1170,7 +1168,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
       "SELECT workspace_id, created_by FROM calendar_events WHERE id = $1",
       [eventId],
     );
-    if (!existing.rows[0]) throw errors.notFound("Evento não encontrado");
+    if (!existing.rows[0]) throw errors.notFound("Event not found");
     const { membership } = await requireWorkspaceMember(db, existing.rows[0].workspace_id, auth.userId);
     if (existing.rows[0].created_by !== auth.userId && !["owner", "admin"].includes(membership.role))
       throw errors.forbidden();
@@ -1205,7 +1203,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
       "SELECT workspace_id, created_by FROM calendar_events WHERE id = $1",
       [eventId],
     );
-    if (!existing.rows[0]) throw errors.notFound("Evento não encontrado");
+    if (!existing.rows[0]) throw errors.notFound("Event not found");
     const { membership } = await requireWorkspaceMember(db, existing.rows[0].workspace_id, auth.userId);
     if (existing.rows[0].created_by !== auth.userId && !["owner", "admin"].includes(membership.role))
       throw errors.forbidden();
@@ -1271,7 +1269,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
         parentPageId: z.string().nullable().optional(),
       })
       .parse(request.body);
-    if (!/^https?:\/\//i.test(input.url)) throw errors.validation("URL do Clipper deve usar http(s)");
+    if (!/^https?:\/\//i.test(input.url)) throw errors.validation("Clipper URL must use http(s)");
     if (input.parentPageId)
       await requirePageAccess(db, {
         workspaceId: wid,
@@ -1329,7 +1327,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
         blockLimit: null,
       },
       license: "MIT",
-      message: "Projeto open source sob licença MIT. Integrações e IA externas usam credenciais do usuário.",
+      message: "Open source project under the MIT license. External integrations and AI use user credentials.",
     };
   });
 
@@ -1341,7 +1339,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
 
 function renderHtmlDocument(title: string, body: string): string {
   return `<!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title>
+<html lang="en-US"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title>
 <style>body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;max-width:860px;margin:32px auto;padding:0 24px;line-height:1.6;color:#191C21;background:#fff}h1,h2,h3{line-height:1.25}pre{background:#ECECE7;padding:12px;border-radius:8px;overflow:auto}blockquote{border-left:3px solid #CFD0CA;margin:0;padding-left:16px;color:#434B59}aside.callout{background:#E8F0FF;border:1px solid #9DBEEA;padding:12px 16px;border-radius:8px}code{background:#ECECE7;padding:1px 4px;border-radius:4px}img{max-width:100%}</style></head>
 <body><article>${body}</article></body></html>`;
 }

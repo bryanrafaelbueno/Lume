@@ -8,7 +8,7 @@ const loginPassword = process.env.LUME_SCREENSHOT_PASSWORD ?? process.env.LUME_S
 const browser = await chromium.launch();
 const context = await browser.newContext({
   viewport: { width: 1440, height: 900 },
-  locale: "pt-BR",
+  locale: "en-US",
   timezoneId: "America/Sao_Paulo",
 });
 const page = await context.newPage();
@@ -20,7 +20,7 @@ async function fontsReady() {
 
 // Login (dark)
 await page.goto(`${base}/app`);
-await page.getByRole("heading", { name: "Entrar" }).waitFor();
+await page.getByRole("heading", { name: "Sign in" }).waitFor();
 await fontsReady();
 await page.screenshot({ path: `${out}/login-dark.png` });
 
@@ -28,22 +28,22 @@ await page.request.post(`${base}/api/auth/login`, {
   data: { email: loginEmail, password: loginPassword },
 });
 
-// Abre direto no último projeto/página visitada
+// Opens directly to the last visited project/page
 await page.evaluate(() => window.localStorage.setItem("lume_theme", "dark"));
 await page.goto(`${base}/app`);
 await page.locator(".sidebar").waitFor();
 await page.waitForURL(/\/app\/(?:page|db)\//);
 
 // Editor dark
-await page.locator(".sidebar .page-tree-item", { hasText: "Bem-vindo ao Lume" }).click();
-await page.getByLabel("Título da página").waitFor();
+await page.locator(".sidebar .page-tree-item", { hasText: "Welcome to Lume" }).click();
+await page.getByLabel("Page title").waitFor();
 await fontsReady();
 await page.screenshot({ path: `${out}/editor-dark.png` });
 
 // Database dark
-await page.locator(".sidebar .page-tree-item", { hasText: "Projetos" }).click();
-await page.getByLabel("Nome do database").waitFor();
-await page.getByRole("cell", { name: "Lançamento do site", exact: true }).waitFor();
+await page.locator(".sidebar .page-tree-item", { hasText: "Projects" }).click();
+await page.getByLabel("Database name").waitFor();
+await page.getByRole("cell", { name: "Website launch", exact: true }).waitFor();
 await fontsReady();
 await page.screenshot({ path: `${out}/database-dark.png` });
 
@@ -63,12 +63,12 @@ for (const [theme, file] of [
 // IA e Admin (dark)
 await page.evaluate(() => window.localStorage.setItem("lume_theme", "dark"));
 await page.goto(`${base}/app/ai`);
-await page.getByRole("heading", { name: "Lume IA" }).waitFor();
+await page.getByRole("heading", { name: "Lume AI" }).waitFor();
 await fontsReady();
 await page.screenshot({ path: `${out}/ai-dark.png` });
 
 await page.goto(`${base}/app/admin`);
-await page.getByRole("heading", { name: "Administração & Segurança" }).waitFor();
+await page.getByRole("heading", { name: "Administration & Security" }).waitFor();
 await fontsReady();
 await page.screenshot({ path: `${out}/admin-dark.png` });
 
@@ -77,7 +77,7 @@ const mobile = await browser.newContext({
   viewport: { width: 390, height: 844 },
   isMobile: true,
   hasTouch: true,
-  locale: "pt-BR",
+  locale: "en-US",
   timezoneId: "America/Sao_Paulo",
 });
 const mobilePage = await mobile.newPage();
@@ -87,12 +87,12 @@ await mobilePage.request.post(`${base}/api/auth/login`, {
 await mobilePage.goto(`${base}/app`);
 await mobilePage.locator(".sidebar").waitFor();
 await mobilePage.waitForURL(/\/app\/(?:page|db)\//);
-await mobilePage.getByRole("button", { name: "Abrir menu" }).tap();
-await mobilePage.locator(".sidebar.open .page-tree-item", { hasText: "Bem-vindo ao Lume" }).tap();
-await mobilePage.getByLabel("Título da página").waitFor();
+await mobilePage.getByRole("button", { name: "Open menu" }).tap();
+await mobilePage.locator(".sidebar.open .page-tree-item", { hasText: "Welcome to Lume" }).tap();
+await mobilePage.getByLabel("Page title").waitFor();
 await mobilePage.evaluate(() => document.fonts.ready);
 await mobilePage.waitForTimeout(300);
 await mobilePage.screenshot({ path: `${out}/mobile-editor.png` });
 
 await browser.close();
-console.log("Screenshots salvas em docs/screenshots/");
+console.log("Screenshots saved to docs/screenshots/");

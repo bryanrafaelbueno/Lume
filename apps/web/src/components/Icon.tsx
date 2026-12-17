@@ -1,9 +1,9 @@
 import { type CSSProperties, type ReactNode, useId } from "react";
 
 /**
- * Regra do projeto: nenhum ícone de UI pode ser renderizado como caractere/emoji.
- * Todos os ícones da interface são SVG próprios (ou derivados deste catálogo),
- * usando `currentColor` para acompanhar o tema e tamanho consistente.
+ * Project rule: no UI icon may be rendered as a character/emoji.
+ * All interface icons are custom SVGs (or derived from this catalog),
+ * using `currentColor` to follow the theme with consistent sizing.
  */
 const ICONS = {
   lume: (
@@ -574,5 +574,5 @@ export function ReactionIcon(props: { emoji: string; size?: number }) {
   return <Icon name={map[props.emoji] ?? "sparkles"} size={props.size ?? 14} />;
 }
 
-/** Valores canônicos de reação (armazenados como chave); a renderização é sempre SVG. */
+/** Canonical reaction values (stored as keys); rendering is always SVG. */
 export const REACTION_EMOJIS = ["👍", "❤️", "🎉"] as const;

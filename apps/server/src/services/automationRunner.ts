@@ -74,7 +74,7 @@ async function recordAutomationMutation(
         "SELECT page_id, created_by FROM databases WHERE id = $1",
         [ds.rows[0].database_id],
       );
-      const titleValue = interpolate(typeof config.title === "string" ? config.title : "Registro automático");
+      const titleValue = interpolate(typeof config.title === "string" ? config.title : "Automatic record");
       const props =
         typeof config.properties === "object" && config.properties !== null
           ? (config.properties as Record<string, unknown>)
@@ -115,7 +115,7 @@ async function recordAutomationMutation(
       return { recordId, pageId };
     }
     case "create_page": {
-      const titleValue = interpolate(typeof config.title === "string" ? config.title : "Página automática");
+      const titleValue = interpolate(typeof config.title === "string" ? config.title : "Automatic page");
       const body = typeof config.content === "string" ? interpolate(config.content) : "";
       const parentPageId = typeof config.parentPageId === "string" ? config.parentPageId : null;
       const pageId = newId("pg");
@@ -144,12 +144,12 @@ async function recordAutomationMutation(
             ? (event.record.created_by as string)
             : (event.actorId ?? null);
       if (!userId) return { skipped: true };
-      const message = String(interpolate(typeof config.message === "string" ? config.message : "Automação executada"));
+      const message = String(interpolate(typeof config.message === "string" ? config.message : "Automation executed"));
       await createNotification(db, {
         workspaceId: event.workspaceId,
         userId,
         type: "automation",
-        title: typeof config.title === "string" ? String(interpolate(config.title)) : "Automação",
+        title: typeof config.title === "string" ? String(interpolate(config.title)) : "Automation",
         body: message,
         pageId: event.pageId ?? null,
       });
@@ -171,7 +171,7 @@ async function recordAutomationMutation(
     }
     case "add_comment": {
       if (!event.pageId) return { skipped: true };
-      const text = String(interpolate(typeof config.text === "string" ? config.text : "Comentário automático"));
+      const text = String(interpolate(typeof config.text === "string" ? config.text : "Automatic comment"));
       const id = newId("cmt");
       await db.query(
         "INSERT INTO comments (id, workspace_id, page_id, author_id, content) VALUES ($1, $2, $3, $4, $5)",
@@ -278,7 +278,7 @@ export async function runAutomationsForEvent(
       }
     } catch (error) {
       status = "failed";
-      errorMessage = error instanceof Error ? error.message : "Erro desconhecido";
+      errorMessage = error instanceof Error ? error.message : "Unknown error";
     }
     runsInWindow += 1;
     await db.query(

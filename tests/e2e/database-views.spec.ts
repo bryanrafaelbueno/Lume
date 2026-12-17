@@ -2,28 +2,28 @@ import { expect, test } from "@playwright/test";
 import { openDemoApp } from "./helpers";
 
 const VIEWS: Array<[type: string, label: string, selector: string]> = [
-  ["table", "Tabela", "table"],
-  ["board", "Board", 'section[aria-label^="Coluna"]'],
-  ["gallery", "Galeria", ".gallery-grid, .gallery-card, .card"],
-  ["list", "Lista", ".list-view"],
-  ["calendar", "Calendário", '[role="grid"][aria-label="Calendário do database"]'],
+  ["table", "Table", "table"],
+  ["board", "Board", 'section[aria-label^="Column"]'],
+  ["gallery", "Gallery", ".gallery-grid, .gallery-card, .card"],
+  ["list", "List", ".list-view"],
+  ["calendar", "Calendar", '[role="grid"][aria-label="Database calendar"]'],
   ["timeline", "Timeline", ".timeline, .timeline-row"],
-  ["chart", "Gráfico", '[role="img"][aria-label^="Gráfico"]'],
-  ["map", "Mapa", "section, .card, .empty-state"],
+  ["chart", "Chart", '[role="img"][aria-label^="Bar chart"]'],
+  ["map", "Map", "section, .card, .empty-state"],
   ["dashboard", "Dashboard", ".dashboard-grid"],
-  ["form", "Formulário", "form, .form-view, .panel"],
+  ["form", "Form", "form, .form-view, .panel"],
 ];
 
-test.describe("VFY-TC-049/070 - Todas as 10 views de database renderizam e alternam", () => {
-  test("cria e abre table, board, gallery, list, calendar, timeline, chart, map, dashboard e form", async ({
+test.describe("VFY-TC-049/070 - All 10 database views render and switch", () => {
+  test("creates and opens table, board, gallery, list, calendar, timeline, chart, map, dashboard and form", async ({
     page,
   }) => {
     await openDemoApp(page);
-    await page.locator(".sidebar .page-tree-item", { hasText: "Projetos" }).click();
+    await page.locator(".sidebar .page-tree-item", { hasText: "Projects" }).click();
     await expect(page).toHaveURL(/\/app\/db\//);
-    await expect(page.getByLabel("Nome do database")).toHaveValue("Projetos");
+    await expect(page.getByLabel("Database name")).toHaveValue("Projects");
 
-    // Adiciona propriedade place para permitir a view de mapa.
+    // Adds a place property to enable the map view.
     const dbId = page.url().split("/").pop()!;
     const me = (await (await page.request.get("/api/auth/me")).json()) as { csrfToken: string };
     const bundle = (await (await page.request.get(`/api/databases/${dbId}`)).json()) as {
@@ -32,26 +32,26 @@ test.describe("VFY-TC-049/070 - Todas as 10 views de database renderizam e alter
     const dsId = bundle.database.dataSources[0]!.id;
     const propertyResponse = await page.request.post(`/api/data-sources/${dsId}/properties`, {
       headers: { "x-csrf-token": me.csrfToken },
-      data: { name: "Local", type: "place" },
+      data: { name: "Location", type: "place" },
     });
     expect(propertyResponse.ok()).toBeTruthy();
     await page.reload();
-    await expect(page.getByLabel("Nome do database")).toHaveValue("Projetos");
+    await expect(page.getByLabel("Database name")).toHaveValue("Projects");
 
     const configs: Record<string, string> = {
-      map: JSON.stringify({ placeProperty: "Local" }),
+      map: JSON.stringify({ placeProperty: "Location" }),
       dashboard: JSON.stringify({ widgets: [{ id: "w1", type: "count", title: "Total", aggregate: "count" }] }),
     };
 
     for (const [type, label, selector] of VIEWS) {
       await page.getByRole("button", { name: "View", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "Nova view" });
+      const dialog = page.getByRole("dialog", { name: "New view" });
       await expect(dialog).toBeVisible();
       const name = `E2E ${label}`;
       await dialog.locator("#view-name").fill(name);
       await dialog.locator("#view-type").selectOption(type);
       if (configs[type]) await dialog.locator("#view-config").fill(configs[type]!);
-      await dialog.getByRole("button", { name: "Criar view" }).click();
+      await dialog.getByRole("button", { name: "Create view" }).click();
       await expect(dialog).toBeHidden();
       const tab = page.getByRole("tab", { name: new RegExp(name) });
       await expect(tab).toBeVisible();

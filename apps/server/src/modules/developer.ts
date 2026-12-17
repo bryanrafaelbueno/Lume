@@ -76,7 +76,7 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
 
   app.post("/api/tokens", async (request, reply) => {
     const auth = requireAuth(request);
-    if (auth.kind !== "session") throw errors.forbidden("Criação de tokens exige sessão de usuário");
+    if (auth.kind !== "session") throw errors.forbidden("Token creation requires a user session");
     const input = z
       .object({
         name: z.string().trim().min(1).max(100),
@@ -88,9 +88,9 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
       .parse(request.body);
     if (input.workspaceId) {
       const membership = await getMembership(db, input.workspaceId, auth.userId);
-      if (!membership) throw errors.notFound("Workspace não encontrado");
+      if (!membership) throw errors.notFound("Workspace not found");
       if (input.kind === "service" && !["owner", "admin"].includes(membership.role))
-        throw errors.forbidden("Service tokens exigem papel owner ou admin");
+        throw errors.forbidden("Service tokens require an owner or admin role");
     }
     const capabilities = normalizeCapabilities(input.capabilities);
     const created = await createApiToken(db, {
@@ -115,7 +115,7 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
       id: created.id,
       prefix: created.prefix,
       capabilities,
-      warning: "Guarde o token; ele não será exibido novamente.",
+      warning: "Save the token; it will not be shown again.",
     };
   });
 
@@ -126,7 +126,7 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
       "UPDATE api_tokens SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL RETURNING workspace_id",
       [tokenId, userId],
     );
-    if (!result.rows[0]) throw errors.notFound("Token não encontrado");
+    if (!result.rows[0]) throw errors.notFound("Token not found");
     await recordAudit(db, {
       workspaceId: result.rows[0].workspace_id,
       actorId: userId,
@@ -142,12 +142,11 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
   // -------------------------------------------------------------------------
   async function requireWorkspaceManager(request: FastifyRequest, workspaceId: string) {
     const auth = requireAuth(request);
-    if (auth.kind !== "session") throw errors.forbidden("Gerenciamento de webhooks exige sessão de usuário");
+    if (auth.kind !== "session") throw errors.forbidden("Webhook management requires a user session");
     const { membership } = await import("../lib/access").then((module) =>
       module.requireWorkspaceMember(db, workspaceId, auth.userId),
     );
-    if (!["owner", "admin"].includes(membership.role))
-      throw errors.forbidden("Somente owners/admins gerenciam webhooks");
+    if (!["owner", "admin"].includes(membership.role)) throw errors.forbidden("Only owners/admins manage webhooks");
     return auth;
   }
 
@@ -187,7 +186,7 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
       "SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 AND status = 'active'",
       [workspaceId, userId],
     );
-    if (!member.rows[0]) throw errors.notFound("Workspace não encontrado");
+    if (!member.rows[0]) throw errors.notFound("Workspace not found");
   }
 
   app.post("/api/workspaces/:wid/webhooks", async (request, reply) => {
@@ -203,7 +202,7 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
       .parse(request.body);
     for (const event of input.events) {
       if (!(WEBHOOK_EVENTS as readonly string[]).includes(event))
-        throw errors.validation(`Evento de webhook inválido: ${event}`);
+        throw errors.validation(`Invalid webhook event: ${event}`);
     }
     const urlError = validateWebhookUrl(input.url);
     if (urlError && !config.allowPrivateWebhooks) throw errors.validation(urlError);
@@ -241,7 +240,7 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
         secretMasked: "whsec_••••••••",
       },
       secret,
-      warning: "Guarde o secret; ele não será exibido novamente.",
+      warning: "Save the secret; it will not be shown again.",
     };
   });
 
@@ -258,15 +257,14 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
       .parse(request.body);
     if (input.events) {
       for (const event of input.events)
-        if (!(WEBHOOK_EVENTS as readonly string[]).includes(event))
-          throw errors.validation(`Evento inválido: ${event}`);
+        if (!(WEBHOOK_EVENTS as readonly string[]).includes(event)) throw errors.validation(`Invalid event: ${event}`);
     }
     if (input.url) {
       const urlError = validateWebhookUrl(input.url);
       if (urlError && !config.allowPrivateWebhooks) throw errors.validation(urlError);
     }
     const existing = await db.query("SELECT 1 FROM webhooks WHERE id = $1 AND workspace_id = $2", [webhookId, wid]);
-    if (!existing.rows[0]) throw errors.notFound("Webhook não encontrado");
+    if (!existing.rows[0]) throw errors.notFound("Webhook not found");
     await db.query(
       "UPDATE webhooks SET url = COALESCE($2, url), events = COALESCE($3::jsonb, events), description = COALESCE($4, description), active = COALESCE($5, active), updated_at = now() WHERE id = $1",
       [
@@ -291,7 +289,7 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
     const { wid, webhookId } = z.object({ wid: z.string(), webhookId: z.string() }).parse(request.params);
     const auth = await requireWorkspaceManager(request, wid);
     const result = await db.query("DELETE FROM webhooks WHERE id = $1 AND workspace_id = $2", [webhookId, wid]);
-    if (result.rowCount === 0) throw errors.notFound("Webhook não encontrado");
+    if (result.rowCount === 0) throw errors.notFound("Webhook not found");
     await recordAudit(db, {
       workspaceId: wid,
       actorId: auth.userId,
@@ -306,7 +304,7 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
     const { wid, webhookId } = z.object({ wid: z.string(), webhookId: z.string() }).parse(request.params);
     const auth = await requireWorkspaceManager(request, wid);
     const existing = await db.query("SELECT 1 FROM webhooks WHERE id = $1 AND workspace_id = $2", [webhookId, wid]);
-    if (!existing.rows[0]) throw errors.notFound("Webhook não encontrado");
+    if (!existing.rows[0]) throw errors.notFound("Webhook not found");
     const secret = newToken("whsec", 24);
     await db.query("UPDATE webhooks SET secret = $2, updated_at = now() WHERE id = $1", [
       webhookId,
@@ -329,13 +327,13 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
       "SELECT id, events FROM webhooks WHERE id = $1 AND workspace_id = $2",
       [webhookId, wid],
     );
-    if (!webhook.rows[0]) throw errors.notFound("Webhook não encontrado");
+    if (!webhook.rows[0]) throw errors.notFound("Webhook not found");
     const eventId = newId("evt");
     const envelope = buildWebhookEnvelope({
       id: eventId,
       type: "webhook.test",
       workspaceId: wid,
-      data: { message: "Evento de teste do Lume", webhookId },
+      data: { message: "Lume test event", webhookId },
     });
     const deliveryId = newId("whd");
     await db.query(
@@ -389,7 +387,7 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
       "UPDATE webhook_deliveries SET status = 'pending', attempts = 0, next_attempt_at = now(), last_error = NULL, delivered_at = NULL WHERE id = $1 AND workspace_id = $2 RETURNING id",
       [deliveryId, wid],
     );
-    if (!result.rows[0]) throw errors.notFound("Entrega não encontrada");
+    if (!result.rows[0]) throw errors.notFound("Delivery not found");
     await recordAudit(db, {
       workspaceId: wid,
       actorId: auth.userId,
@@ -495,7 +493,7 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
         input.enabled ?? null,
       ],
     );
-    if (!result.rows[0]) throw errors.notFound("Worker não encontrado");
+    if (!result.rows[0]) throw errors.notFound("Worker not found");
     return { ok: true };
   });
 
@@ -508,8 +506,8 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
       "SELECT id, code, enabled FROM workers WHERE id = $1 AND workspace_id = $2",
       [workerId, wid],
     );
-    if (!worker.rows[0]) throw errors.notFound("Worker não encontrado");
-    if (!worker.rows[0].enabled) throw errors.validation("Worker desabilitado");
+    if (!worker.rows[0]) throw errors.notFound("Worker not found");
+    if (!worker.rows[0].enabled) throw errors.validation("Worker disabled");
     const input = z.object({ input: z.unknown().default({}) }).parse(request.body ?? {});
     const runId = newId("wrn");
     const started = Date.now();
@@ -529,12 +527,12 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
       );
       return { ok: true, runId, output: value ?? null, logs, durationMs: Date.now() - started };
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Erro no worker";
+      const message = error instanceof Error ? error.message : "Worker error";
       await db.query(
         "INSERT INTO worker_runs (id, workspace_id, worker_id, status, input, error, logs, finished_at) VALUES ($1, $2, $3, 'failed', $4::jsonb, $5, $6::jsonb, now())",
         [runId, wid, workerId, JSON.stringify(input.input ?? {}), message, JSON.stringify(logs)],
       );
-      throw errors.validation(`Worker falhou: ${message}`);
+      throw errors.validation(`Worker failed: ${message}`);
     }
   });
 
@@ -655,7 +653,7 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
       "UPDATE custom_blocks SET name = COALESCE($3, name), code = COALESCE($4, code), manifest = COALESCE($5::jsonb, manifest), updated_at = now() WHERE id = $1 AND workspace_id = $2 RETURNING id",
       [blockId, wid, input.name ?? null, input.code ?? null, input.manifest ? JSON.stringify(input.manifest) : null],
     );
-    if (!result.rows[0]) throw errors.notFound("Custom block não encontrado");
+    if (!result.rows[0]) throw errors.notFound("Custom block not found");
     return { ok: true };
   });
 
@@ -664,7 +662,7 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
     const auth = requireAuth(request);
     if (auth.kind !== "session") throw errors.forbidden();
     const result = await db.query("DELETE FROM custom_blocks WHERE id = $1 AND workspace_id = $2", [blockId, wid]);
-    if (result.rowCount === 0) throw errors.notFound("Custom block não encontrado");
+    if (result.rowCount === 0) throw errors.notFound("Custom block not found");
     return { ok: true };
   });
 
@@ -715,8 +713,8 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
   // -------------------------------------------------------------------------
   app.post("/mcp", async (request, reply) => {
     const auth = requireAuth(request);
-    if (auth.kind !== "token") throw errors.unauthorized("MCP exige token de API (Bearer)");
-    if (!auth.workspaceId) throw errors.validation("Token MCP deve estar vinculado a um workspace");
+    if (auth.kind !== "token") throw errors.unauthorized("MCP requires an API token (Bearer)");
+    if (!auth.workspaceId) throw errors.validation("MCP token must be linked to a workspace");
     const workspaceId = auth.workspaceId;
     const rpc = z
       .object({
@@ -742,14 +740,13 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
         protocolVersion: "2025-06-18",
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "lume-mcp", version: "1.0.0" },
-        instructions:
-          "Servidor MCP do Lume Workspace. Ferramentas de escrita exigem confirm=true e capabilities adequadas.",
+        instructions: "Lume Workspace MCP server. Write tools require confirm=true and appropriate capabilities.",
       });
     }
     const tools = mcpTools();
     if (rpc.method === "tools/list") return respond({ tools });
     if (rpc.method === "ping") return respond({});
-    if (rpc.method !== "tools/call") return rpcError(-32601, `Método não suportado: ${rpc.method}`);
+    if (rpc.method !== "tools/call") return rpcError(-32601, `Unsupported method: ${rpc.method}`);
     const params = rpc.params ?? {};
     const name = String(params.name ?? "");
     const args = (typeof params.arguments === "object" && params.arguments !== null ? params.arguments : {}) as Record<
@@ -766,10 +763,10 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
       switch (name) {
         case "search_pages": {
           if (!hasCapability(auth, "read_content"))
-            return toolResult("Capability read_content ausente", undefined, true);
+            return toolResult("Missing read_content capability", undefined, true);
           const query = String(args.query ?? "");
           const map = await buildWorkspaceAccessMap(db, { workspaceId, auth });
-          if (!map.membership) return toolResult("Workspace não encontrado", undefined, true);
+          if (!map.membership) return toolResult("Workspace not found", undefined, true);
           const rows = await db.query<{
             object_type: string;
             object_id: string;
@@ -802,11 +799,11 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
               pageId: row.metadata.pageId ?? (row.object_type === "page" ? row.object_id : null),
               snippet: row.content.slice(0, 200),
             }));
-          return toolResult(`${results.length} resultado(s) encontrados.`, { results });
+          return toolResult(`${results.length} result(s) found.`, { results });
         }
         case "fetch_page": {
           if (!hasCapability(auth, "read_content"))
-            return toolResult("Capability read_content ausente", undefined, true);
+            return toolResult("Missing read_content capability", undefined, true);
           const pageId = String(args.pageId ?? "");
           const page = await getPageRow(db, pageId);
           await requirePageView(db, { workspaceId: page.workspace_id, auth, pageId });
@@ -819,7 +816,7 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
             )
             .filter(Boolean)
             .join("\n");
-          return toolResult(`Página "${page.title}" (${blocks.length} blocos).`, {
+          return toolResult(`Page "${page.title}" (${blocks.length} blocks).`, {
             page: { id: page.id, title: page.title, icon: page.icon, updatedAt: page.updated_at },
             text,
             blocks: blocks.map((block) => ({
@@ -833,13 +830,13 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
         case "create_page": {
           if (args.confirm !== true)
             return toolResult(
-              "Confirmação humana obrigatória: envie arguments.confirm=true para criar a página.",
+              "Human confirmation required: send arguments.confirm=true to create the page.",
               undefined,
               true,
             );
           if (!hasCapability(auth, "insert_content"))
-            return toolResult("Capability insert_content ausente", undefined, true);
-          const title = String(args.title ?? "Nova página");
+            return toolResult("Missing insert_content capability", undefined, true);
+          const title = String(args.title ?? "New page");
           const parentPageId = typeof args.parentPageId === "string" ? args.parentPageId : null;
           if (parentPageId)
             await requirePageAccess(db, {
@@ -874,17 +871,17 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
             resourceType: "page",
             resourceId: page.id,
           });
-          return toolResult(`Página criada: ${page.id}`, { pageId: page.id, title: page.title });
+          return toolResult(`Page created: ${page.id}`, { pageId: page.id, title: page.title });
         }
         case "append_blocks": {
           if (args.confirm !== true)
             return toolResult(
-              "Confirmação humana obrigatória: envie arguments.confirm=true para inserir blocos.",
+              "Human confirmation required: send arguments.confirm=true to insert blocks.",
               undefined,
               true,
             );
           if (!hasCapability(auth, "insert_content"))
-            return toolResult("Capability insert_content ausente", undefined, true);
+            return toolResult("Missing insert_content capability", undefined, true);
           const pageId = String(args.pageId ?? "");
           const access = await requirePageAccess(db, {
             workspaceId,
@@ -910,7 +907,7 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
               content: {},
               richText: block.text ? [{ text: String(block.text) }] : [],
             });
-            if (validation.length > 0) throw errors.validation("Bloco inválido", validation);
+            if (validation.length > 0) throw errors.validation("Invalid block", validation);
             const position = core.generateFractionalIndex(previous, null);
             previous = position;
             const id = newId("blk");
@@ -938,37 +935,37 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
             resourceId: pageId,
             metadata: { count: inserted.length },
           });
-          return toolResult(`${inserted.length} bloco(s) inserido(s).`, { blockIds: inserted });
+          return toolResult(`${inserted.length} block(s) inserted.`, { blockIds: inserted });
         }
         case "list_databases": {
           if (!hasCapability(auth, "read_content"))
-            return toolResult("Capability read_content ausente", undefined, true);
+            return toolResult("Missing read_content capability", undefined, true);
           const map = await buildWorkspaceAccessMap(db, { workspaceId, auth });
           const rows = await db.query<{ id: string; name: string; page_id: string | null }>(
             "SELECT id, name, page_id FROM databases WHERE workspace_id = $1 AND archived_at IS NULL",
             [workspaceId],
           );
           const visible = rows.rows.filter((row) => row.page_id && (map.levels.get(row.page_id) ?? "none") !== "none");
-          return toolResult(`${visible.length} database(s) acessíveis.`, { databases: visible });
+          return toolResult(`${visible.length} accessible database(s).`, { databases: visible });
         }
         case "query_database": {
           if (!hasCapability(auth, "read_content"))
-            return toolResult("Capability read_content ausente", undefined, true);
+            return toolResult("Missing read_content capability", undefined, true);
           if (typeof args.viewId === "string") {
             const viewRow = await db.query<{ database_id: string }>(
               "SELECT database_id FROM views WHERE id = $1 AND workspace_id = $2",
               [args.viewId, workspaceId],
             );
-            if (!viewRow.rows[0]) return toolResult("View não encontrada", undefined, true);
+            if (!viewRow.rows[0]) return toolResult("View not found", undefined, true);
             const bundle = await loadDatabaseBundle(db, viewRow.rows[0].database_id, workspaceId);
-            if (!bundle.database.page_id) return toolResult("Database sem página", undefined, true);
+            if (!bundle.database.page_id) return toolResult("Database has no page", undefined, true);
             await requirePageView(db, { workspaceId, auth, pageId: bundle.database.page_id });
             const result = await queryView(db, {
               workspaceId,
               viewId: args.viewId,
               limit: Number(args.limit ?? 25),
             });
-            return toolResult(`${result.result.records.length} registro(s) retornados.`, {
+            return toolResult(`${result.result.records.length} record(s) returned.`, {
               records: result.result.records,
               total: result.result.total,
               nextCursor: result.result.nextCursor,
@@ -979,28 +976,28 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
               "SELECT database_id FROM data_sources WHERE id = $1 AND workspace_id = $2",
               [args.dataSourceId, workspaceId],
             );
-            if (!ds.rows[0]) return toolResult("Data source não encontrado", undefined, true);
+            if (!ds.rows[0]) return toolResult("Data source not found", undefined, true);
             const database = await db.query<{ page_id: string | null }>("SELECT page_id FROM databases WHERE id = $1", [
               ds.rows[0].database_id,
             ]);
-            if (!database.rows[0]?.page_id) return toolResult("Database sem página", undefined, true);
+            if (!database.rows[0]?.page_id) return toolResult("Database has no page", undefined, true);
             await requirePageView(db, { workspaceId, auth, pageId: database.rows[0].page_id });
             const result = await queryDataSource(db, {
               workspaceId,
               dataSourceId: args.dataSourceId,
               limit: Number(args.limit ?? 25),
             });
-            return toolResult(`${result.records.length} registro(s) retornados.`, {
+            return toolResult(`${result.records.length} record(s) returned.`, {
               records: result.records,
               total: result.total,
               nextCursor: result.nextCursor,
             });
           }
-          return toolResult("Informe viewId ou dataSourceId", undefined, true);
+          return toolResult("Provide viewId or dataSourceId", undefined, true);
         }
         case "list_comments": {
           if (!hasCapability(auth, "read_comments"))
-            return toolResult("Capability read_comments ausente", undefined, true);
+            return toolResult("Missing read_comments capability", undefined, true);
           const pageId = String(args.pageId ?? "");
           const page = await getPageRow(db, pageId);
           await requirePageView(db, { workspaceId: page.workspace_id, auth, pageId });
@@ -1013,20 +1010,16 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
             "SELECT id, content, resolved, created_at FROM comments WHERE page_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 100",
             [pageId],
           );
-          return toolResult(`${rows.rows.length} comentário(s).`, { comments: rows.rows });
+          return toolResult(`${rows.rows.length} comment(s).`, { comments: rows.rows });
         }
         case "create_comment": {
           if (args.confirm !== true)
-            return toolResult(
-              "Confirmação humana obrigatória: envie arguments.confirm=true para comentar.",
-              undefined,
-              true,
-            );
+            return toolResult("Human confirmation required: send arguments.confirm=true to comment.", undefined, true);
           if (!hasCapability(auth, "insert_comments"))
-            return toolResult("Capability insert_comments ausente", undefined, true);
+            return toolResult("Missing insert_comments capability", undefined, true);
           const pageId = String(args.pageId ?? "");
           const text = String(args.text ?? "").trim();
-          if (!text) return toolResult("text obrigatório", undefined, true);
+          if (!text) return toolResult("text is required", undefined, true);
           const page = await getPageRow(db, pageId);
           await requirePageAccess(db, {
             workspaceId: page.workspace_id,
@@ -1039,11 +1032,11 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
             "INSERT INTO comments (id, workspace_id, page_id, author_id, content) VALUES ($1, $2, $3, $4, $5)",
             [id, workspaceId, pageId, auth.userId, text.slice(0, 10_000)],
           );
-          return toolResult(`Comentário criado: ${id}`, { commentId: id });
+          return toolResult(`Comment created: ${id}`, { commentId: id });
         }
         case "list_skills": {
           if (!hasCapability(auth, "read_content"))
-            return toolResult("Capability read_content ausente", undefined, true);
+            return toolResult("Missing read_content capability", undefined, true);
           const rows = await db.query<{ id: string; name: string; description: string }>(
             "SELECT id, name, description FROM ai_skills WHERE workspace_id = $1 ORDER BY name",
             [workspaceId],
@@ -1051,10 +1044,10 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
           return toolResult(`${rows.rows.length} skill(s).`, { skills: rows.rows });
         }
         default:
-          return rpcError(-32602, `Ferramenta desconhecida: ${name}`);
+          return rpcError(-32602, `Unknown tool: ${name}`);
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Erro na ferramenta";
+      const message = error instanceof Error ? error.message : "Tool error";
       return toolResult(message, undefined, true);
     }
   });
@@ -1062,8 +1055,8 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
 
 function validateWorkerCode(code: string): void {
   if (DANGEROUS_CODE_PATTERN.test(code))
-    throw errors.validation("Código do worker contém construção proibida no sandbox");
-  if (code.length > 20_000) throw errors.validation("Código do worker excede 20 mil caracteres");
+    throw errors.validation("Worker code contains a construct forbidden in the sandbox");
+  if (code.length > 20_000) throw errors.validation("Worker code exceeds 20,000 characters");
 }
 
 function executeWorkerCode(code: string, input: unknown, logs: string[]): unknown {
@@ -1082,17 +1075,17 @@ function executeWorkerCode(code: string, input: unknown, logs: string[]): unknow
 }
 
 function validateCustomBlockCode(code: string): void {
-  if (/<script[^>]+src=/i.test(code)) throw errors.validation("Custom blocks não podem carregar scripts externos");
+  if (/<script[^>]+src=/i.test(code)) throw errors.validation("Custom blocks cannot load external scripts");
   if (/\b(top|parent)\.location\b|document\.cookie|localStorage|sessionStorage/i.test(code))
-    throw errors.validation("Custom blocks não podem acessar topo/armazenamento do host");
-  if (code.length > 40_000) throw errors.validation("Código do custom block excede 40 mil caracteres");
+    throw errors.validation("Custom blocks cannot access host top/storage");
+  if (code.length > 40_000) throw errors.validation("Custom block code exceeds 40,000 characters");
 }
 
 function mcpTools() {
   return [
     {
       name: "search_pages",
-      description: "Busca páginas e conteúdo acessíveis no workspace (respeita ACL e capabilities).",
+      description: "Searches accessible pages and content in the workspace (respects ACL and capabilities).",
       inputSchema: {
         type: "object",
         properties: { query: { type: "string" }, limit: { type: "number" } },
@@ -1101,7 +1094,7 @@ function mcpTools() {
     },
     {
       name: "fetch_page",
-      description: "Lê título, texto e blocos de uma página acessível.",
+      description: "Reads the title, text and blocks of an accessible page.",
       inputSchema: {
         type: "object",
         properties: { pageId: { type: "string" } },
@@ -1110,7 +1103,7 @@ function mcpTools() {
     },
     {
       name: "create_page",
-      description: "Cria página (exige insert_content e confirm=true).",
+      description: "Creates a page (requires insert_content and confirm=true).",
       inputSchema: {
         type: "object",
         properties: {
@@ -1124,7 +1117,7 @@ function mcpTools() {
     },
     {
       name: "append_blocks",
-      description: "Acrescenta blocos a uma página (exige insert_content e confirm=true).",
+      description: "Appends blocks to a page (requires insert_content and confirm=true).",
       inputSchema: {
         type: "object",
         properties: {
@@ -1137,12 +1130,12 @@ function mcpTools() {
     },
     {
       name: "list_databases",
-      description: "Lista databases acessíveis.",
+      description: "Lists accessible databases.",
       inputSchema: { type: "object", properties: {} },
     },
     {
       name: "query_database",
-      description: "Consulta uma view ou data source acessível.",
+      description: "Queries an accessible view or data source.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1154,7 +1147,7 @@ function mcpTools() {
     },
     {
       name: "list_comments",
-      description: "Lista comentários de uma página acessível (exige read_comments).",
+      description: "Lists comments on an accessible page (requires read_comments).",
       inputSchema: {
         type: "object",
         properties: { pageId: { type: "string" } },
@@ -1163,7 +1156,7 @@ function mcpTools() {
     },
     {
       name: "create_comment",
-      description: "Cria comentário (exige insert_comments e confirm=true).",
+      description: "Creates a comment (requires insert_comments and confirm=true).",
       inputSchema: {
         type: "object",
         properties: {
@@ -1176,7 +1169,7 @@ function mcpTools() {
     },
     {
       name: "list_skills",
-      description: "Lista skills do workspace.",
+      description: "Lists workspace skills.",
       inputSchema: { type: "object", properties: {} },
     },
   ];

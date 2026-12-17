@@ -20,14 +20,14 @@ async function scan(page: import("@playwright/test").Page, name: string) {
       })),
     }),
   });
-  expect(critical, `Violações críticas axe em ${name}: ${JSON.stringify(critical.map((v) => v.id))}`).toEqual([]);
-  expect(serious, `Violações sérias axe em ${name}: ${JSON.stringify(serious.map((v) => v.id))}`).toEqual([]);
+  expect(critical, `Critical axe violations on ${name}: ${JSON.stringify(critical.map((v) => v.id))}`).toEqual([]);
+  expect(serious, `Serious axe violations on ${name}: ${JSON.stringify(serious.map((v) => v.id))}`).toEqual([]);
 }
 
-test.describe("VFY-TC-074/067/068/069/136 - Acessibilidade WCAG 2.2 AA (axe) e teclado", () => {
-  test("página de login é acessível por axe e teclado", async ({ page }) => {
+test.describe("VFY-TC-074/067/068/069/136 - WCAG 2.2 AA accessibility (axe) and keyboard", () => {
+  test("login page is accessible via axe and keyboard", async ({ page }) => {
     await page.goto("/app");
-    await expect(page.getByRole("heading", { name: "Entrar" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
     await scan(page, "login");
     await page.keyboard.press("Tab");
     await expect(page.locator("#auth-email")).toBeFocused();
@@ -39,7 +39,7 @@ test.describe("VFY-TC-074/067/068/069/136 - Acessibilidade WCAG 2.2 AA (axe) e t
     expect(themeAfter).toBe(themeBefore);
   });
 
-  test("shell, editor, database, styleguide, IA, admin e configurações passam em axe", async ({ page }) => {
+  test("shell, editor, database, styleguide, AI, admin and settings pass axe", async ({ page }) => {
     await openDemoApp(page);
     await page.keyboard.press("Tab");
     await expect(page.locator(".skip-link")).toBeFocused();
@@ -47,35 +47,35 @@ test.describe("VFY-TC-074/067/068/069/136 - Acessibilidade WCAG 2.2 AA (axe) e t
     await expect(page.getByRole("main")).toBeFocused();
     await expect(page).toHaveURL(/\/app\/(page|db)\//);
     await scan(page, "workspace");
-    await expect(page.locator("html")).toHaveAttribute("lang", /pt-BR/);
+    await expect(page.locator("html")).toHaveAttribute("lang", /en-US/);
     await expect(page.getByRole("main")).toBeVisible();
 
-    await page.locator(".sidebar .page-tree-item", { hasText: "Bem-vindo ao Lume" }).click();
-    await expect(page.getByLabel("Título da página")).toHaveValue("Bem-vindo ao Lume");
+    await page.locator(".sidebar .page-tree-item", { hasText: "Welcome to Lume" }).click();
+    await expect(page.getByLabel("Page title")).toHaveValue("Welcome to Lume");
     await scan(page, "editor");
 
     await page.goto("/app/styleguide");
     await expect(page.getByRole("heading", { name: /Lume Design System/ })).toBeVisible();
     await scan(page, "styleguide");
 
-    await page.locator(".sidebar .page-tree-item", { hasText: "Projetos" }).click();
+    await page.locator(".sidebar .page-tree-item", { hasText: "Projects" }).click();
     await expect(page).toHaveURL(/\/app\/db\//);
     await scan(page, "database-table");
 
     await page.goto("/app/settings");
-    await expect(page.getByRole("heading", { name: "Configurações" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
     await scan(page, "settings-profile");
 
     await page.goto("/app/ai");
-    await expect(page.getByRole("heading", { name: "Lume IA" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Lume AI" })).toBeVisible();
     await scan(page, "ai-chat");
 
     await page.goto("/app/admin");
-    await expect(page.getByRole("heading", { name: "Administração & Segurança" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Administration & Security" })).toBeVisible();
     await scan(page, "admin-audit");
   });
 
-  test("alvos de toque, foco visível e redução de movimento", async ({ page }) => {
+  test("touch targets, visible focus and reduced motion", async ({ page }) => {
     await openDemoApp(page);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/app/styleguide");

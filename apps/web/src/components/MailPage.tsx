@@ -36,11 +36,11 @@ interface MailMessage {
 }
 
 const FOLDERS: Array<[folder: string, label: string]> = [
-  ["inbox", "Caixa de entrada"],
-  ["sent", "Enviados"],
-  ["drafts", "Rascunhos"],
-  ["archive", "Arquivo"],
-  ["trash", "Lixeira"],
+  ["inbox", "Inbox"],
+  ["sent", "Sent"],
+  ["drafts", "Drafts"],
+  ["archive", "Archive"],
+  ["trash", "Trash"],
 ];
 
 export function MailPage(props: { workspaceId: string; userEmail?: string }) {
@@ -108,7 +108,7 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
       });
       await api.post(`/api/workspaces/${props.workspaceId}/mail/accounts/${result.account.id}/sync`, {});
       notify(
-        `${provider === "gmail" ? "Gmail" : provider === "microsoft" ? "Microsoft 365" : "IMAP"} conectado em modo sandbox.`,
+        `${provider === "gmail" ? "Gmail" : provider === "microsoft" ? "Microsoft 365" : "IMAP"} connected in sandbox mode.`,
       );
       await loadAccounts();
       await loadMessages();
@@ -131,7 +131,7 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
         );
         synced += result.synced;
       }
-      notify(synced > 0 ? `${synced} mensagem(ns) sincronizada(s).` : "Caixa de entrada já está atualizada.");
+      notify(synced > 0 ? `${synced} message(s) synced.` : "Inbox is already up to date.");
       await loadMessages();
     } catch (caught) {
       notify(errorMessage(caught), "error");
@@ -176,7 +176,7 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
         `/api/workspaces/${props.workspaceId}/mail/messages/${message.id}`,
       );
       setSelected(null);
-      notify(result.permanent ? "Mensagem excluída permanentemente." : "Mensagem movida para a lixeira.");
+      notify(result.permanent ? "Message deleted permanently." : "Message moved to trash.");
       await loadMessages();
     } catch (caught) {
       notify(errorMessage(caught), "error");
@@ -187,7 +187,7 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
     try {
       await api.post(`/api/workspaces/${props.workspaceId}/mail/messages/${message.id}/restore`, {});
       setSelected(null);
-      notify("Mensagem restaurada.");
+      notify("Message restored.");
       await loadMessages();
     } catch (caught) {
       notify(errorMessage(caught), "error");
@@ -196,7 +196,7 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
 
   async function submitCompose(asDraft: boolean) {
     if (!accounts?.length) {
-      notify("Conecte uma conta de e-mail primeiro.", "error");
+      notify("Connect an email account first.", "error");
       return;
     }
     const recipients = to
@@ -204,7 +204,7 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
       .map((item) => item.trim())
       .filter(Boolean);
     if (recipients.length === 0 || !body.trim()) {
-      notify("Informe ao menos um destinatário e a mensagem.", "error");
+      notify("Provide at least one recipient and the message.", "error");
       return;
     }
     setBusy(true);
@@ -216,7 +216,7 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
           .split(",")
           .map((item) => item.trim())
           .filter(Boolean),
-        subject: subject.trim() || "(sem assunto)",
+        subject: subject.trim() || "(no subject)",
         body,
         folder: asDraft ? "drafts" : "sent",
       });
@@ -225,7 +225,7 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
       setCc("");
       setSubject("");
       setBody("");
-      notify(asDraft ? "Rascunho salvo." : "E-mail enviado.");
+      notify(asDraft ? "Draft saved." : "Email sent.");
       setFolder(asDraft ? "drafts" : "sent");
       await loadMessages();
     } catch (caught) {
@@ -251,8 +251,8 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
             <span className="badge badge-muted">standalone · FUN-095</span>
           </div>
           <p className="page-subtitle">
-            Cliente de e-mail standalone da edição Lume: conecte Gmail, Microsoft 365 ou IMAP, leia, escreva, arquive e
-            organize mensagens no workspace.
+            Standalone email client for the Lume edition: connect Gmail, Microsoft 365 or IMAP, read, write, archive and
+            organize messages in the workspace.
           </p>
         </div>
         <div className="row">
@@ -262,21 +262,21 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
             onClick={() => void syncAll()}
             disabled={busy || !accounts?.length}
           >
-            <Icon name="refresh" size={14} /> Sincronizar
+            <Icon name="refresh" size={14} /> Sync
           </button>
           <button type="button" className="btn btn-primary btn-sm" onClick={() => setComposeOpen(true)}>
-            <Icon name="mail" size={14} /> Novo e-mail
+            <Icon name="mail" size={14} /> New email
           </button>
         </div>
       </div>
 
-      {accounts === null ? <LoadingBlock label="Carregando contas de e-mail…" /> : null}
+      {accounts === null ? <LoadingBlock label="Loading email accounts…" /> : null}
       {accounts && accounts.length === 0 ? (
         <section className="card">
-          <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Conecte uma conta de e-mail</h2>
+          <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Connect an email account</h2>
           <p className="small" style={{ marginBottom: 12 }}>
-            O modo sandbox é gratuito e local (sem credenciais externas). Para uma conta real, configure o provedor no
-            servidor/ambiente; a interface standalone permanece opcional.
+            Sandbox mode is free and local (no external credentials). For a real account, configure the provider on the
+            server/environment; the standalone interface remains optional.
           </p>
           <div className="row">
             <button
@@ -285,13 +285,13 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
               disabled={busy}
               onClick={() => void connectAccount("gmail")}
             >
-              <Icon name="mail" size={14} /> Conectar Gmail
+              <Icon name="mail" size={14} /> Connect Gmail
             </button>
             <button type="button" className="btn" disabled={busy} onClick={() => void connectAccount("microsoft")}>
-              <Icon name="mail" size={14} /> Conectar Microsoft 365
+              <Icon name="mail" size={14} /> Connect Microsoft 365
             </button>
             <button type="button" className="btn" disabled={busy} onClick={() => void connectAccount("imap")}>
-              <Icon name="mail" size={14} /> Conectar IMAP
+              <Icon name="mail" size={14} /> Connect IMAP
             </button>
           </div>
         </section>
@@ -328,18 +328,18 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
               className="input"
               style={{ maxWidth: 340 }}
               role="searchbox"
-              aria-label="Buscar e-mails"
-              placeholder="Buscar por assunto, remetente ou conteúdo…"
+              aria-label="Search emails"
+              placeholder="Search by subject, sender or content…"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
             <button type="button" className="btn btn-sm" onClick={() => void loadMessages()}>
-              Buscar
+              Search
             </button>
           </div>
-          {!messages ? <LoadingBlock label="Carregando mensagens…" /> : null}
+          {!messages ? <LoadingBlock label="Loading messages…" /> : null}
           {messages && messages.length === 0 ? (
-            <EmptyState title="Nenhuma mensagem nesta pasta" hint="Sincronize a conta ou escreva um novo e-mail." />
+            <EmptyState title="No messages in this folder" hint="Sync the account or write a new email." />
           ) : null}
           {messages && messages.length > 0 ? (
             <div className="panel" style={{ padding: 0 }}>
@@ -361,11 +361,11 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
                   <Icon name={message.isStarred ? "star-filled" : "star"} size={15} />
                   <span style={{ minWidth: 150, fontWeight: message.isRead ? 500 : 700 }}>
                     {message.direction === "outbound"
-                      ? `Para: ${message.to.join(", ")}`
+                      ? `To: ${message.to.join(", ")}`
                       : message.from.name || message.from.email}
                   </span>
                   <span style={{ flex: 1, minWidth: 0 }}>
-                    <strong>{message.subject || "(sem assunto)"}</strong>{" "}
+                    <strong>{message.subject || "(no subject)"}</strong>{" "}
                     <span className="small">{message.snippet}</span>
                   </span>
                   <span className="small">{formatDate(message.sentAt ?? message.updatedAt)}</span>
@@ -378,7 +378,7 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
 
       {selected ? (
         <Modal
-          title={selected.subject || "(sem assunto)"}
+          title={selected.subject || "(no subject)"}
           wide
           onClose={() => setSelected(null)}
           footer={
@@ -389,7 +389,7 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
                 onClick={() => void updateMessage(selected, { isStarred: !selected.isStarred })}
               >
                 <Icon name={selected.isStarred ? "star-filled" : "star"} size={14} />{" "}
-                {selected.isStarred ? "Remover estrela" : "Estrelar"}
+                {selected.isStarred ? "Unstar" : "Star"}
               </button>
               {selected.folder !== "archive" && selected.folder !== "trash" ? (
                 <button
@@ -400,12 +400,12 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
                     setSelected(null);
                   }}
                 >
-                  <Icon name="archive" size={14} /> Arquivar
+                  <Icon name="archive" size={14} /> Archive
                 </button>
               ) : null}
               {selected.folder === "trash" ? (
                 <button type="button" className="btn btn-sm" onClick={() => void restoreMessage(selected)}>
-                  Restaurar
+                  Restore
                 </button>
               ) : null}
               <button
@@ -414,16 +414,16 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
                 style={{ marginLeft: "auto" }}
                 onClick={() => void removeMessage(selected)}
               >
-                <Icon name="trash" size={14} /> {selected.folder === "trash" ? "Excluir permanentemente" : "Excluir"}
+                <Icon name="trash" size={14} /> {selected.folder === "trash" ? "Delete permanently" : "Delete"}
               </button>
             </div>
           }
         >
           <div className="stack">
             <div className="small">
-              De: <strong>{selected.from.name || selected.from.email}</strong> &lt;{selected.from.email}&gt;
+              From: <strong>{selected.from.name || selected.from.email}</strong> &lt;{selected.from.email}&gt;
               <br />
-              Para: {selected.to.join(", ")}
+              To: {selected.to.join(", ")}
               {selected.cc.length > 0 ? ` · Cc: ${selected.cc.join(", ")}` : ""}
               <br />
               {formatDate(selected.sentAt ?? selected.createdAt)}
@@ -434,30 +434,30 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
       ) : null}
 
       {composeOpen ? (
-        <Modal title="Novo e-mail" onClose={() => setComposeOpen(false)} wide>
+        <Modal title="New email" onClose={() => setComposeOpen(false)} wide>
           <form className="stack" onSubmit={sendMessage}>
             <div className="field">
               <label className="label" htmlFor="mail-to">
-                Para
+                To
               </label>
               <input
                 id="mail-to"
                 className="input"
                 type="text"
-                placeholder="pessoa@exemplo.com, outra@exemplo.com"
+                placeholder="person@example.com, other@example.com"
                 value={to}
                 onChange={(event) => setTo(event.target.value)}
               />
             </div>
             <div className="field">
               <label className="label" htmlFor="mail-cc">
-                Cc (opcional)
+                Cc (optional)
               </label>
               <input id="mail-cc" className="input" value={cc} onChange={(event) => setCc(event.target.value)} />
             </div>
             <div className="field">
               <label className="label" htmlFor="mail-subject">
-                Assunto
+                Subject
               </label>
               <input
                 id="mail-subject"
@@ -468,7 +468,7 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
             </div>
             <div className="field">
               <label className="label" htmlFor="mail-body">
-                Mensagem
+                Message
               </label>
               <textarea
                 id="mail-body"
@@ -480,10 +480,10 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
             </div>
             <div className="row">
               <button type="button" className="btn" disabled={busy} onClick={() => void submitCompose(true)}>
-                Salvar rascunho
+                Save draft
               </button>
               <button type="submit" className="btn btn-primary" disabled={busy}>
-                <Icon name="send" size={14} /> Enviar
+                <Icon name="send" size={14} /> Send
               </button>
             </div>
           </form>

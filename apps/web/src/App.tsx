@@ -60,13 +60,13 @@ function WorkspaceEmptyState(props: { workspace: Workspace; onChanged: () => voi
           <Icon name="sparkles" size={20} />
         </span>
         <p className="workspace-landing-eyebrow">{props.workspace.name}</p>
-        <h1>Comece com uma página em branco</h1>
+        <h1>Start with a blank page</h1>
         <p className="workspace-landing-hint">
-          Escreva, organize projetos e convide sua equipe. Tudo fica salvo no seu workspace.
+          Write, organize projects, and invite your team. Everything is saved in your workspace.
         </p>
         {error ? <ErrorBanner message={error} /> : null}
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void createFirstPage()}>
-          <Icon name="plus" size={15} /> Criar primeira página
+          <Icon name="plus" size={15} /> Create first page
         </button>
       </div>
     </div>
@@ -140,7 +140,7 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
     void loadPages();
   }, [loadPages, location.pathname]);
 
-  // Lembra a última página/database aberta em cada workspace.
+  // Remembers the last page/database opened in each workspace.
   useEffect(() => {
     if (!workspace) return;
     const route = location.pathname;
@@ -149,7 +149,7 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
     }
   }, [location.pathname, workspace]);
 
-  // /app e / abrem direto no último projeto visitado (ou na primeira página do workspace).
+  // /app and / open directly on the last visited project (or the first page of the workspace).
   useEffect(() => {
     const path = location.pathname;
     if (path !== "/app" && path !== "/") return;
@@ -194,7 +194,7 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
           }
         }
       } catch {
-        /* fallback para a primeira página */
+        /* fallback to the first page */
       }
       if (cancelled) return;
       navigate(target ?? fallback, true);
@@ -252,7 +252,7 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
   if (!workspaces)
     return (
       <div className="page-container">
-        <LoadingBlock label="Carregando workspaces…" />
+        <LoadingBlock label="Loading workspaces…" />
       </div>
     );
   if (!workspace) {
@@ -262,19 +262,19 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
           <div className="auth-card stack">
             <div className="brand">
               <span className="brand-mark">L</span>
-              <span>Bem-vindo(a) ao Lume</span>
+              <span>Welcome to Lume</span>
             </div>
-            <h2>Crie seu primeiro workspace</h2>
-            <p className="muted">É gratuito e open source.</p>
+            <h2>Create your first workspace</h2>
+            <p className="muted">It's free and open source.</p>
             <div className="field">
               <label className="label" htmlFor="first-ws">
-                Nome do workspace
+                Workspace name
               </label>
               <input
                 id="first-ws"
                 className="input"
                 autoFocus
-                placeholder="Ex.: Minha equipe"
+                placeholder="e.g. My team"
                 value={newWorkspaceName}
                 onChange={(event) => setNewWorkspaceName(event.target.value)}
                 onKeyDown={(event) => {
@@ -288,7 +288,7 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
               disabled={creating || !newWorkspaceName.trim()}
               onClick={() => void createFirstWorkspace()}
             >
-              Criar workspace
+              Create workspace
             </button>
           </div>
         </section>
@@ -381,13 +381,13 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
         />
       ) : (
         <div className="page-container">
-          <LoadingBlock label="Abrindo workspace…" />
+          <LoadingBlock label="Opening workspace…" />
         </div>
       );
   } else
     content = (
       <div className="page-container">
-        <LoadingBlock label="Abrindo workspace…" />
+        <LoadingBlock label="Opening workspace…" />
       </div>
     );
 
@@ -448,7 +448,7 @@ function AppInner() {
   if (checking)
     return (
       <div className="page-container">
-        <LoadingBlock label="Verificando sessão…" />
+        <LoadingBlock label="Checking session…" />
       </div>
     );
 

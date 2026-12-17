@@ -26,7 +26,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       try {
         Y.applyUpdate(doc, decodeYjs(existing.rows[0].state));
       } catch {
-        // estado corrompido é ignorado e será regravado no próximo update
+        // corrupted state is ignored and will be rewritten on the next update
       }
     }
     yjsDocs.set(pageId, doc);
@@ -110,7 +110,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
         blockId: row.block_id,
         parentId: row.parent_id,
         authorId: row.author_id,
-        authorName: row.author_name ?? "Usuário",
+        authorName: row.author_name ?? "User",
         authorColor: row.author_color ?? "#2352D8",
         content: row.content,
         resolved: row.resolved,
@@ -159,7 +159,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
         "SELECT page_id FROM comments WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL",
         [input.parentId, page.workspace_id],
       );
-      if (!parent.rows[0] || parent.rows[0].page_id !== pageId) throw errors.validation("Comentário pai inválido");
+      if (!parent.rows[0] || parent.rows[0].page_id !== pageId) throw errors.validation("Invalid parent comment");
     }
     const commentId = newId("cmt");
     await db.transaction(async (tx) => {
@@ -180,7 +180,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
           fileId,
           page.workspace_id,
         ]);
-        if (!file.rows[0]) throw errors.validation("Anexo inválido");
+        if (!file.rows[0]) throw errors.validation("Invalid attachment");
         await tx.query("INSERT INTO comment_attachments (comment_id, file_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [
           commentId,
           fileId,
@@ -204,7 +204,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
         workspaceId: page.workspace_id,
         userId,
         type: "comment",
-        title: `Novo comentário em "${page.title || "Sem título"}"`,
+        title: `New comment on "${page.title || "Untitled"}"`,
         body: input.content.slice(0, 160),
         pageId,
       });
@@ -242,7 +242,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       resolved: boolean;
     }>("SELECT * FROM comments WHERE id = $1 AND deleted_at IS NULL", [commentId]);
     const comment = commentResult.rows[0];
-    if (!comment) throw errors.notFound("Comentário não encontrado");
+    if (!comment) throw errors.notFound("Comment not found");
     const access = await requirePageAccess(db, {
       workspaceId: comment.workspace_id,
       auth,
@@ -257,7 +257,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       })
       .parse(request.body);
     if (input.content !== undefined && comment.author_id !== auth.userId && access.level !== "full") {
-      throw errors.forbidden("Somente o autor ou um editor com acesso total pode editar o comentário");
+      throw errors.forbidden("Only the author or an editor with full access can edit the comment");
     }
     if ((input.resolve || input.reopen) && access.level === "view") throw errors.forbidden();
     const nextResolved = input.resolve ? true : input.reopen ? false : comment.resolved;
@@ -294,7 +294,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       author_id: string | null;
     }>("SELECT * FROM comments WHERE id = $1 AND deleted_at IS NULL", [commentId]);
     const comment = commentResult.rows[0];
-    if (!comment) throw errors.notFound("Comentário não encontrado");
+    if (!comment) throw errors.notFound("Comment not found");
     const access = await requirePageAccess(db, {
       workspaceId: comment.workspace_id,
       auth,
@@ -302,7 +302,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       action: "view",
     });
     if (comment.author_id !== auth.userId && access.level !== "full")
-      throw errors.forbidden("Somente o autor ou um owner da página pode excluir o comentário");
+      throw errors.forbidden("Only the author or a page owner can delete the comment");
     await db.query("UPDATE comments SET deleted_at = now(), updated_at = now() WHERE id = $1", [commentId]);
     await publishEvent(db, {
       workspaceId: comment.workspace_id,
@@ -328,7 +328,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       [commentId],
     );
     const comment = commentResult.rows[0];
-    if (!comment) throw errors.notFound("Comentário não encontrado");
+    if (!comment) throw errors.notFound("Comment not found");
     await requirePageAccess(db, {
       workspaceId: comment.workspace_id,
       auth,
@@ -357,7 +357,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       [commentId],
     );
     const comment = commentResult.rows[0];
-    if (!comment) throw errors.notFound("Comentário não encontrado");
+    if (!comment) throw errors.notFound("Comment not found");
     await requirePageAccess(db, {
       workspaceId: comment.workspace_id,
       auth,
@@ -382,7 +382,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       author_id: string | null;
     }>("SELECT workspace_id, page_id, author_id FROM comments WHERE id = $1 AND deleted_at IS NULL", [commentId]);
     const comment = commentResult.rows[0];
-    if (!comment) throw errors.notFound("Comentário não encontrado");
+    if (!comment) throw errors.notFound("Comment not found");
     const access = await requirePageAccess(db, {
       workspaceId: comment.workspace_id,
       auth,
@@ -394,7 +394,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       input.fileId,
       comment.workspace_id,
     ]);
-    if (!file.rows[0]) throw errors.notFound("Arquivo não encontrado");
+    if (!file.rows[0]) throw errors.notFound("File not found");
     await db.query("INSERT INTO comment_attachments (comment_id, file_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [
       commentId,
       input.fileId,
@@ -469,7 +469,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
         rich_text: unknown[];
         page_id: string;
       }>("SELECT type, content, rich_text, page_id FROM blocks WHERE id = $1 AND archived = false", [input.blockId]);
-      if (!block.rows[0] || block.rows[0].page_id !== pageId) throw errors.validation("Bloco inválido para sugestão");
+      if (!block.rows[0] || block.rows[0].page_id !== pageId) throw errors.validation("Invalid block for suggestion");
       original = {
         type: block.rows[0].type,
         content: block.rows[0].content,
@@ -510,8 +510,8 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       status: string;
     }>("SELECT * FROM suggestions WHERE id = $1", [suggestionId]);
     const suggestion = suggestionResult.rows[0];
-    if (!suggestion) throw errors.notFound("Sugestão não encontrada");
-    if (suggestion.status !== "open") throw errors.conflict("Sugestão já foi revisada");
+    if (!suggestion) throw errors.notFound("Suggestion not found");
+    if (suggestion.status !== "open") throw errors.conflict("Suggestion has already been reviewed");
     await requirePageAccess(db, {
       workspaceId: suggestion.workspace_id,
       auth,
@@ -533,7 +533,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
         suggestion.page_id,
       ]);
       const block = blockResult.rows[0];
-      if (!block) throw errors.notFound("Bloco da sugestão não existe mais");
+      if (!block) throw errors.notFound("The suggestion block no longer exists");
       const proposed = suggestion.proposed as {
         type?: string;
         content?: Record<string, unknown>;
@@ -556,8 +556,8 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
         workspaceId: suggestion.workspace_id,
         userId: suggestion.author_id,
         type: "suggestion",
-        title: "Sua sugestão foi aceita",
-        body: `Sugestão aceita na página.`,
+        title: "Your suggestion was accepted",
+        body: `Suggestion accepted on the page.`,
         pageId: suggestion.page_id,
       });
     }
@@ -587,8 +587,8 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       status: string;
     }>("SELECT * FROM suggestions WHERE id = $1", [suggestionId]);
     const suggestion = suggestionResult.rows[0];
-    if (!suggestion) throw errors.notFound("Sugestão não encontrada");
-    if (suggestion.status !== "open") throw errors.conflict("Sugestão já foi revisada");
+    if (!suggestion) throw errors.notFound("Suggestion not found");
+    if (suggestion.status !== "open") throw errors.conflict("Suggestion has already been reviewed");
     await requirePageAccess(db, {
       workspaceId: suggestion.workspace_id,
       auth,
@@ -604,8 +604,8 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
         workspaceId: suggestion.workspace_id,
         userId: suggestion.author_id,
         type: "suggestion",
-        title: "Sua sugestão foi rejeitada",
-        body: "A sugestão não foi aplicada.",
+        title: "Your suggestion was rejected",
+        body: "The suggestion was not applied.",
         pageId: suggestion.page_id,
       });
     }
@@ -630,10 +630,10 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       })
       .parse(request.query);
     const workspace = await db.query("SELECT 1 FROM workspaces WHERE id = $1 AND deleted_at IS NULL", [wid]);
-    if (!workspace.rows[0]) throw errors.notFound("Workspace não encontrado");
+    if (!workspace.rows[0]) throw errors.notFound("Workspace not found");
     if (query.pageId) {
       const page = await getPageRow(db, query.pageId);
-      if (page.workspace_id !== wid) throw errors.notFound("Página não encontrada");
+      if (page.workspace_id !== wid) throw errors.notFound("Page not found");
       await requirePageView(db, { workspaceId: wid, auth, pageId: query.pageId });
     }
     const rows = await db.query<{
@@ -707,33 +707,33 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       mcp: "plug",
     };
     const labelByType: Record<string, string> = {
-      page: "Página",
+      page: "Page",
       database: "Database",
       workspace: workspaceInfo?.name ?? "Workspace",
-      file: "Arquivo",
-      comment: "Comentário",
+      file: "File",
+      comment: "Comment",
       webhook: "Webhook",
-      integration: "Integração",
-      group: "Grupo",
+      integration: "Integration",
+      group: "Group",
       teamspace: "Teamspace",
-      mail: "Conta de e-mail",
+      mail: "Email account",
       template: "Template",
-      automation: "Automação",
-      domain: "Domínio",
-      data_source: "Fonte de dados",
-      property: "Propriedade",
-      record: "Registro",
-      view: "Visão",
+      automation: "Automation",
+      domain: "Domain",
+      data_source: "Data source",
+      property: "Property",
+      record: "Record",
+      view: "View",
       token: "Token",
-      admin: "Administração",
+      admin: "Administration",
       scim: "SCIM",
       sso: "SSO",
-      retention: "Retenção",
+      retention: "Retention",
       legal_hold: "Legal hold",
-      export: "Exportação",
-      import: "Importação",
-      oauth: "Aplicativo OAuth",
-      mcp: "Servidor MCP",
+      export: "Export",
+      import: "Import",
+      oauth: "OAuth application",
+      mcp: "MCP server",
     };
     const enriched = rows.rows.map((row) => {
       const metadata = (row.metadata ?? {}) as Record<string, unknown>;
@@ -743,7 +743,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       if (row.resource_type === "page") {
         const detail = pageDetails.get(row.resource_id);
         resourceTitle =
-          detail?.title?.trim() || (typeof snapshot.title === "string" ? snapshot.title.trim() : "") || "Sem título";
+          detail?.title?.trim() || (typeof snapshot.title === "string" ? snapshot.title.trim() : "") || "Untitled";
         resourceIcon = detail?.icon ?? resourceIcon;
       } else if (row.resource_type === "database") {
         resourceTitle =
@@ -793,7 +793,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
   });
 
   // -------------------------------------------------------------------------
-  // Yjs CRDT collaboration (Y.Doc por página, persistido no PostgreSQL)
+  // Yjs CRDT collaboration (Y.Doc per page, persisted in PostgreSQL)
   // -------------------------------------------------------------------------
   app.get("/api/pages/:pageId/yjs", async (request) => {
     const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
@@ -829,7 +829,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
   // Realtime WebSocket (FUN-065, FUN-066, FUN-071, FUN-072, FUN-154)
   // -------------------------------------------------------------------------
   app.get("/ws", { websocket: true }, async (socket: WebSocket, request) => {
-    // Proteção CSWSH: navegadores enviam Origin; só aceita origens configuradas do app.
+    // CSWSH protection: browsers send Origin; only configured app origins are accepted.
     const requestOrigin = request.headers.origin;
     if (requestOrigin) {
       try {
@@ -839,7 +839,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
           try {
             allowedOrigins.add(new URL(candidate).origin);
           } catch {
-            // ignora configuração inválida
+            // ignore invalid configuration
           }
         }
         if (!allowedOrigins.has(origin)) {
@@ -897,7 +897,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
     const client: RealtimeClient = {
       socket,
       userId: auth.userId,
-      userName: userRow.rows[0]?.name ?? "Usuário",
+      userName: userRow.rows[0]?.name ?? "User",
       workspaceId: workspaceId!,
       pageId: pageId!,
       color: userRow.rows[0]?.avatar_color ?? "#2352D8",

@@ -130,9 +130,9 @@ export function validateWebhookUrl(url: string): string | null {
   try {
     parsed = new URL(url);
   } catch {
-    return "URL de webhook inválida";
+    return "Invalid webhook URL";
   }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "Webhook exige http(s)";
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "Webhook requires http(s)";
   const host = parsed.hostname.toLowerCase();
   if (
     host === "localhost" ||
@@ -147,7 +147,7 @@ export function validateWebhookUrl(url: string): string | null {
     host === "169.254.169.254"
   ) {
     // SSRF protection: sandbox/test double endpoints may opt in explicitly via allowPrivate=true.
-    return "Destino de webhook privado bloqueado (proteção SSRF)";
+    return "Private webhook destination blocked (SSRF protection)";
   }
   return null;
 }

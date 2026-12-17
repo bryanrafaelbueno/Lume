@@ -22,7 +22,8 @@ export async function runIdempotent(
   const header = request.headers["idempotency-key"];
   const key = Array.isArray(header) ? header[0] : header;
   if (!key) return finish(reply, await work());
-  if (key.length < 8 || key.length > 200) throw errors.validation("Idempotency-Key deve ter entre 8 e 200 caracteres");
+  if (key.length < 8 || key.length > 200)
+    throw errors.validation("Idempotency-Key must be between 8 and 200 characters");
   const path = request.url.split("?")[0]!;
   const existing = await db.query<{
     method: string;
@@ -36,7 +37,7 @@ export async function runIdempotent(
   if (existing.rows[0]) {
     const row = existing.rows[0];
     if (row.method !== request.method || row.path !== path) {
-      throw errors.conflict("Idempotency-Key já utilizada com método/rota diferentes");
+      throw errors.conflict("Idempotency-Key already used with a different method/route");
     }
     reply.header("idempotent-replayed", "true");
     reply.code(row.status_code);

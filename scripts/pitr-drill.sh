@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# PITR real (PostgreSQL 18): basebackup + archive_command + recovery_target_time
-# Verifica restauração para antes e depois de uma mutação.
+# Real PITR (PostgreSQL 18): basebackup + archive_command + recovery_target_time
+# Verifies restore to before and after a mutation.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="${LUME_PITR_WORKDIR:-/tmp/lume-pitr}"
@@ -32,19 +32,19 @@ DATABASE_URL="${URL}" ../../node_modules/.bin/tsx src/db/migrate-cli.ts >/dev/nu
 DATABASE_URL="${URL}" ../../node_modules/.bin/tsx src/db/seed-cli.ts >/dev/null
 BASE_TS=$(psql -h 127.0.0.1 -p "${PORT}" -U postgres -d lume_pitr -Atc "SELECT now()::text")
 pg_basebackup -h 127.0.0.1 -p "${PORT}" -U postgres -D "${WORK}/base" -X stream -c fast >/dev/null 2>&1
-# Mutação 1: renomeia página; captura timestamp entre mutações.
+# Mutation 1: renames page; captures timestamp between mutations.
 psql -h 127.0.0.1 -p "${PORT}" -U lume_app -d lume_pitr -v ON_ERROR_STOP=1 <<'SQL' >/dev/null
-UPDATE pages SET title = 'PITR ANTES' WHERE title = 'Bem-vindo ao Lume';
+UPDATE pages SET title = 'PITR BEFORE' WHERE title = 'Welcome to Lume';
 SQL
 AFTER_FIRST=$(psql -h 127.0.0.1 -p "${PORT}" -U postgres -d lume_pitr -Atc "SELECT now()::text")
-# Mutação 2: depois do ponto de restauração "meio".
+# Mutation 2: after the "middle" restore point.
 psql -h 127.0.0.1 -p "${PORT}" -U lume_app -d lume_pitr -v ON_ERROR_STOP=1 <<'SQL' >/dev/null
-UPDATE pages SET title = 'PITR DEPOIS' WHERE title = 'PITR ANTES';
+UPDATE pages SET title = 'PITR AFTER' WHERE title = 'PITR BEFORE';
 SQL
 AFTER_ALL_TS=$(psql -h 127.0.0.1 -p "${PORT}" -U postgres -d lume_pitr -Atc "SELECT now()::text")
 AFTER_ALL_LSN=$(psql -h 127.0.0.1 -p "${PORT}" -U postgres -d lume_pitr -Atc "SELECT pg_current_wal_lsn()")
 psql -h 127.0.0.1 -p "${PORT}" -U postgres -d lume_pitr -Atc "SELECT pg_switch_wal()" >/dev/null
-# Espera arquivamento de todos os WALs gerados.
+# Wait for all generated WALs to be archived.
 for i in $(seq 1 80); do
   ARCHIVED=$(ls "${WORK}/wal" | grep -vc '\.backup$' || true)
   if [ "${ARCHIVED}" -ge 2 ]; then break; fi
@@ -83,9 +83,9 @@ CONF
 
 BEFORE=$(restore_and_query "${AFTER_FIRST}" "between")
 FINAL=$(psql -h 127.0.0.1 -p "${PORT}" -U postgres -d postgres -Atc "SELECT 1" 2>/dev/null || true)
-# Restaura após a mutação 2 (timestamp atual no arquivo WAL final).
+# Restores after mutation 2 (current timestamp in the final WAL file).
 AFTER_ALL=$(restore_and_query "immediate" "after")
 echo "{\"drill\":\"postgres-pitr\",\"baseTimestamp\":\"${BASE_TS}\",\"targetBetween\":\"${AFTER_FIRST}\",\"restoredBetween\":\"${BEFORE}\",\"restoredAfterAll\":\"${AFTER_ALL}\"}"
-if [ "${BEFORE}" != "PITR ANTES|" ]; then echo "FALHA PITR between=${BEFORE}" >&2; exit 1; fi
-if [ "${AFTER_ALL}" != "PITR DEPOIS|" ]; then echo "FALHA PITR afterAll=${AFTER_ALL}" >&2; exit 1; fi
+if [ "${BEFORE}" != "PITR BEFORE|" ]; then echo "PITR FAILED between=${BEFORE}" >&2; exit 1; fi
+if [ "${AFTER_ALL}" != "PITR AFTER|" ]; then echo "PITR FAILED afterAll=${AFTER_ALL}" >&2; exit 1; fi
 echo "PITR_OK"

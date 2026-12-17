@@ -147,7 +147,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
       const params = request.params as Record<string, string> | undefined;
       const requestedWorkspace = pathMatch?.[1] ?? params?.wid ?? params?.workspaceId;
       if (requestedWorkspace && requestedWorkspace !== request.auth.workspaceId) {
-        const error = errors.notFound("Workspace não encontrado");
+        const error = errors.notFound("Workspace not found");
         throw error;
       }
     }
@@ -181,7 +181,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
       path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../../api/openapi.yaml"),
     ].filter((item): item is string => Boolean(item));
     const found = candidates.find((candidate) => fs.existsSync(candidate));
-    if (!found) throw errors.notFound("OpenAPI não encontrado");
+    if (!found) throw errors.notFound("OpenAPI not found");
     reply.header("content-type", "application/yaml; charset=utf-8");
     return reply.send(fs.readFileSync(found, "utf8"));
   });

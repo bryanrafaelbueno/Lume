@@ -1,4 +1,4 @@
--- Rollback da migração inicial (ordem reversa das dependências).
+-- Rollback for the initial migration (reverse dependency order).
 DROP TABLE IF EXISTS oauth_tokens, oauth_codes, oauth_clients, integration_events, integration_connections,
   invoices, subscriptions, domain_claims, scim_config, sso_configs, retention_policies, legal_holds,
   audit_logs, jobs, custom_blocks, worker_runs, workers, search_index, idempotency_keys, outbox_events,

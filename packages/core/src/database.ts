@@ -90,7 +90,7 @@ const PHONE_PATTERN = /^[+\d][\d\s().-]{4,30}$/;
 export function validatePropertyValue(property: PropertyDefinition, raw: unknown): PropertyValidation {
   if (RAW_READ_ONLY.has(property.type)) {
     if (raw === undefined) return { ok: true, value: undefined };
-    return { ok: false, error: `Propriedade ${property.type} é somente leitura` };
+    return { ok: false, error: `Property ${property.type} is read-only` };
   }
   if (raw === undefined || raw === null || raw === "") {
     if (property.type === "checkbox") return { ok: true, value: false };
@@ -107,29 +107,29 @@ export function validatePropertyValue(property: PropertyDefinition, raw: unknown
   switch (property.type) {
     case "title":
     case "rich_text":
-      if (typeof raw !== "string") return { ok: false, error: `${property.type} deve ser texto` };
-      if (raw.length > 2000) return { ok: false, error: `${property.type} excede 2000 caracteres` };
+      if (typeof raw !== "string") return { ok: false, error: `${property.type} must be a string` };
+      if (raw.length > 2000) return { ok: false, error: `${property.type} exceeds 2000 characters` };
       return { ok: true, value: raw };
     case "number": {
       const value =
         typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : Number.NaN;
-      if (!Number.isFinite(value)) return { ok: false, error: "number deve ser um número finito" };
+      if (!Number.isFinite(value)) return { ok: false, error: "number must be a finite number" };
       return { ok: true, value };
     }
     case "select":
     case "status": {
       const value = typeof raw === "object" && raw !== null && "name" in raw ? (raw as { name: unknown }).name : raw;
-      if (typeof value !== "string") return { ok: false, error: `${property.type} deve ser texto` };
+      if (typeof value !== "string") return { ok: false, error: `${property.type} must be a string` };
       return { ok: true, value };
     }
     case "multi_select": {
       const values = Array.isArray(raw) ? raw : null;
-      if (!values) return { ok: false, error: "multi_select deve ser lista" };
+      if (!values) return { ok: false, error: "multi_select must be a list" };
       const names: string[] = [];
       for (const item of values) {
         const name =
           typeof item === "object" && item !== null && "name" in item ? (item as { name: unknown }).name : item;
-        if (typeof name !== "string") return { ok: false, error: "multi_select contém item inválido" };
+        if (typeof name !== "string") return { ok: false, error: "multi_select contains an invalid item" };
         names.push(name);
       }
       return { ok: true, value: names };
@@ -137,39 +137,40 @@ export function validatePropertyValue(property: PropertyDefinition, raw: unknown
     case "date": {
       if (typeof raw === "string") {
         if (!DATE_PATTERN.test(raw) || Number.isNaN(Date.parse(raw)))
-          return { ok: false, error: "date inválida (use ISO 8601)" };
+          return { ok: false, error: "invalid date (use ISO 8601)" };
         return { ok: true, value: raw };
       }
       if (typeof raw === "object" && raw !== null && "start" in raw) {
         const start = (raw as { start: unknown }).start;
         const end = (raw as { end?: unknown }).end;
         if (typeof start !== "string" || !DATE_PATTERN.test(start) || Number.isNaN(Date.parse(start))) {
-          return { ok: false, error: "date.start inválida" };
+          return { ok: false, error: "invalid date.start" };
         }
         if (end !== undefined && end !== null && (typeof end !== "string" || !DATE_PATTERN.test(end))) {
-          return { ok: false, error: "date.end inválida" };
+          return { ok: false, error: "invalid date.end" };
         }
         return { ok: true, value: end ? { start, end } : { start } };
       }
-      return { ok: false, error: "date deve ser texto ISO ou objeto {start,end}" };
+      return { ok: false, error: "date must be an ISO string or {start,end} object" };
     }
     case "checkbox":
-      if (typeof raw !== "boolean") return { ok: false, error: "checkbox deve ser booleano" };
+      if (typeof raw !== "boolean") return { ok: false, error: "checkbox must be a boolean" };
       return { ok: true, value: raw };
     case "url":
       if (typeof raw !== "string" || !isSafeUrl(raw) || raw.startsWith("/") || raw.startsWith("#")) {
-        return { ok: false, error: "URL inválida ou insegura" };
+        return { ok: false, error: "Invalid or unsafe URL" };
       }
       return { ok: true, value: raw };
     case "email":
-      if (typeof raw !== "string" || !EMAIL_PATTERN.test(raw)) return { ok: false, error: "E-mail inválido" };
+      if (typeof raw !== "string" || !EMAIL_PATTERN.test(raw)) return { ok: false, error: "Invalid email" };
       return { ok: true, value: raw };
     case "phone":
-      if (typeof raw !== "string" || !PHONE_PATTERN.test(raw.trim())) return { ok: false, error: "Telefone inválido" };
+      if (typeof raw !== "string" || !PHONE_PATTERN.test(raw.trim()))
+        return { ok: false, error: "Invalid phone number" };
       return { ok: true, value: raw.trim() };
     case "people":
     case "relation": {
-      if (!Array.isArray(raw)) return { ok: false, error: `${property.type} deve ser lista de IDs` };
+      if (!Array.isArray(raw)) return { ok: false, error: `${property.type} must be a list of IDs` };
       const ids: string[] = [];
       for (const item of raw) {
         const id =
@@ -179,27 +180,27 @@ export function validatePropertyValue(property: PropertyDefinition, raw: unknown
               ? (item as { id: unknown }).id
               : null;
         if (typeof id !== "string" || id.length === 0)
-          return { ok: false, error: `${property.type} contém ID inválido` };
+          return { ok: false, error: `${property.type} contains an invalid ID` };
         ids.push(id);
       }
       const maxItems = property.config?.maxItems;
       if (typeof maxItems === "number" && ids.length > maxItems) {
-        return { ok: false, error: `relation excede limite de ${maxItems} itens` };
+        return { ok: false, error: `relation exceeds the limit of ${maxItems} items` };
       }
       if (property.config?.type === "single_property" && ids.length > 1) {
-        return { ok: false, error: "relation simples aceita apenas 1 item" };
+        return { ok: false, error: "single relation accepts only 1 item" };
       }
       return { ok: true, value: [...new Set(ids)] };
     }
     case "files": {
-      if (!Array.isArray(raw)) return { ok: false, error: "files deve ser lista" };
+      if (!Array.isArray(raw)) return { ok: false, error: "files must be a list" };
       const files: Array<{ name: string; url?: string; fileId?: string }> = [];
       for (const item of raw) {
-        if (typeof item !== "object" || item === null) return { ok: false, error: "files contém item inválido" };
+        if (typeof item !== "object" || item === null) return { ok: false, error: "files contains an invalid item" };
         const record = item as Record<string, unknown>;
-        if (typeof record.name !== "string") return { ok: false, error: "files exige name" };
+        if (typeof record.name !== "string") return { ok: false, error: "files requires name" };
         if (typeof record.url === "string" && !isSafeUrl(record.url))
-          return { ok: false, error: "files contém URL insegura" };
+          return { ok: false, error: "files contains an unsafe URL" };
         files.push({
           name: record.name,
           ...(typeof record.url === "string" ? { url: record.url } : {}),
@@ -209,12 +210,12 @@ export function validatePropertyValue(property: PropertyDefinition, raw: unknown
       return { ok: true, value: files };
     }
     case "place": {
-      if (typeof raw !== "object" || raw === null) return { ok: false, error: "place deve ser objeto {lat,lng}" };
+      if (typeof raw !== "object" || raw === null) return { ok: false, error: "place must be a {lat,lng} object" };
       const record = raw as Record<string, unknown>;
       const lat = Number(record.lat);
       const lng = Number(record.lng);
       if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-        return { ok: false, error: "Coordenadas inválidas" };
+        return { ok: false, error: "Invalid coordinates" };
       }
       return {
         ok: true,
@@ -223,11 +224,11 @@ export function validatePropertyValue(property: PropertyDefinition, raw: unknown
     }
     case "button":
     case "verification": {
-      if (typeof raw !== "object" || raw === null) return { ok: false, error: `${property.type} deve ser objeto` };
+      if (typeof raw !== "object" || raw === null) return { ok: false, error: `${property.type} must be an object` };
       return { ok: true, value: raw };
     }
     default:
-      return { ok: false, error: `Tipo de propriedade não suportado: ${String(property.type)}` };
+      return { ok: false, error: `Unsupported property type: ${String(property.type)}` };
   }
 }
 
@@ -244,11 +245,11 @@ export function validateRecordProperties(
   for (const [key, raw] of Object.entries(input)) {
     const property = schema.find((item) => item.name === key || item.id === key) ?? byName.get(key);
     if (!property) {
-      errors[key] = `Propriedade desconhecida: ${key}`;
+      errors[key] = `Unknown property: ${key}`;
       continue;
     }
     const validation = validatePropertyValue(property, raw);
-    if (!validation.ok) errors[property.name] = validation.error ?? "Valor inválido";
+    if (!validation.ok) errors[property.name] = validation.error ?? "Invalid value";
     else if (validation.value !== undefined) values[property.name] = validation.value;
   }
   return { ok: Object.keys(errors).length === 0, values, errors };
@@ -354,7 +355,7 @@ function toComparable(value: unknown): number | string | boolean | null {
     if (typeof record.name === "string") return record.name;
     if (record.kind === "page" && typeof record.properties === "object" && record.properties !== null) {
       const props = record.properties as Record<string, unknown>;
-      for (const key of ["Name", "Title", "Título", "name", "title"]) {
+      for (const key of ["Name", "Title", "name", "title"]) {
         if (typeof props[key] === "string") return props[key];
       }
       return typeof record.id === "string" ? record.id : null;
@@ -515,7 +516,7 @@ export function applySorts(
       let comparison: number;
       if (typeof aValue === "number" && typeof bValue === "number") comparison = aValue - bValue;
       else
-        comparison = String(aValue).localeCompare(String(bValue), "pt-BR", {
+        comparison = String(aValue).localeCompare(String(bValue), "en-US", {
           numeric: true,
           sensitivity: "base",
         });
@@ -531,7 +532,7 @@ export function groupRecords(
   schema: readonly PropertyDefinition[],
   renderedById?: ReadonlyMap<string, Record<string, unknown>>,
 ): GroupResult[] {
-  if (!groupByProperty) return [{ key: "all", label: "Todos", records: [...records] }];
+  if (!groupByProperty) return [{ key: "all", label: "All", records: [...records] }];
   const groups = new Map<string, GroupResult>();
   for (const record of records) {
     const values = propertyLookup(record, schema, renderedById?.get(record.id));
@@ -545,7 +546,7 @@ export function groupRecords(
     for (const key of keys) {
       let group = groups.get(key);
       if (!group) {
-        group = { key, label: key === "__empty__" ? "Sem valor" : key, records: [] };
+        group = { key, label: key === "__empty__" ? "No value" : key, records: [] };
         groups.set(key, group);
       }
       group.records.push(record);
@@ -554,7 +555,7 @@ export function groupRecords(
   return [...groups.values()].sort((a, b) => {
     if (a.key === "__empty__") return 1;
     if (b.key === "__empty__") return -1;
-    return a.label.localeCompare(b.label, "pt-BR", { numeric: true, sensitivity: "base" });
+    return a.label.localeCompare(b.label, "en-US", { numeric: true, sensitivity: "base" });
   });
 }
 
@@ -803,7 +804,7 @@ export function computeDataSourceRecords(
     const nextVisited = new Set(visitedSources);
     nextVisited.add(source.id);
     if (nextVisited.size > maxSources && depth > 0) {
-      throw new FormulaError("E_DEPTH", `Limite de ${maxSources} data sources excedido`);
+      throw new FormulaError("E_DEPTH", `Limit of ${maxSources} data sources exceeded`);
     }
     const propErrors: Array<{ property: string; code: string; message: string }> = [];
     const localProps = record.properties;
@@ -883,7 +884,7 @@ export function computeDataSourceRecords(
           propErrors.push({
             property: property.name,
             code: "E_TYPE",
-            message: `Função de rollup inválida: ${config.function}`,
+            message: `Invalid rollup function: ${config.function}`,
           });
           page.properties[property.name] = null;
           continue;
@@ -901,12 +902,12 @@ export function computeDataSourceRecords(
         propErrors.push({
           property: property.name,
           code: "E_CYCLE",
-          message: "Ciclo entre propriedades de fórmula",
+          message: "Cycle between formula properties",
         });
         page.properties[property.name] = {
           error: true,
           code: "E_CYCLE",
-          message: "Ciclo entre fórmulas",
+          message: "Cycle between formulas",
         };
         return;
       }
@@ -1071,8 +1072,8 @@ export function defaultViewConfig(type: ViewType, properties: readonly PropertyD
   if (type === "form")
     base.form = {
       fields: properties.map((property) => property.name),
-      submitLabel: "Enviar",
-      successMessage: "Resposta registrada.",
+      submitLabel: "Submit",
+      successMessage: "Response recorded.",
     };
   return base;
 }
@@ -1081,66 +1082,62 @@ export function defaultViewConfig(type: ViewType, properties: readonly PropertyD
 export function validateViewConfig(config: Partial<ViewConfig>, properties: readonly PropertyDefinition[]): string[] {
   const errors: string[] = [];
   if (!config.type || !VIEW_TYPES.includes(config.type)) {
-    errors.push(`Tipo de view inválido: ${String(config.type)}`);
+    errors.push(`Invalid view type: ${String(config.type)}`);
     return errors;
   }
   const propertyByName = new Map(properties.map((property) => [property.name, property]));
   const requireProperty = (name: string | undefined, allowedTypes: PropertyType[], label: string): void => {
     if (!name) {
-      errors.push(`${label} é obrigatória para view ${config.type}`);
+      errors.push(`${label} is required for ${config.type} view`);
       return;
     }
     const property = propertyByName.get(name);
     if (!property) {
-      errors.push(`${label} referencia propriedade inexistente: ${name}`);
+      errors.push(`${label} references a nonexistent property: ${name}`);
       return;
     }
     if (!allowedTypes.includes(property.type)) {
-      errors.push(`${label} exige propriedade do tipo ${allowedTypes.join("/")}, recebido ${property.type}`);
+      errors.push(`${label} requires a property of type ${allowedTypes.join("/")}, received ${property.type}`);
     }
   };
   switch (config.type) {
     case "board":
-      requireProperty(
-        config.boardGroupProperty ?? config.groupBy ?? undefined,
-        ["select", "status"],
-        "Agrupamento do board",
-      );
+      requireProperty(config.boardGroupProperty ?? config.groupBy ?? undefined, ["select", "status"], "Board grouping");
       break;
     case "calendar":
-      requireProperty(config.dateProperty, ["date", "created_time", "last_edited_time"], "Propriedade de data");
+      requireProperty(config.dateProperty, ["date", "created_time", "last_edited_time"], "Date property");
       break;
     case "timeline":
       requireProperty(
         config.startDateProperty ?? config.dateProperty,
         ["date", "created_time", "last_edited_time"],
-        "Data inicial",
+        "Start date",
       );
-      if (config.endDateProperty) requireProperty(config.endDateProperty, ["date"], "Data final");
+      if (config.endDateProperty) requireProperty(config.endDateProperty, ["date"], "End date");
       break;
     case "map":
-      requireProperty(config.placeProperty, ["place"], "Propriedade de local");
+      requireProperty(config.placeProperty, ["place"], "Location property");
       break;
     case "chart":
       if (!config.chartType || !["bar", "line", "pie", "donut", "number"].includes(config.chartType)) {
-        errors.push("chartType inválido");
+        errors.push("Invalid chartType");
       }
-      if (!config.xAxis) errors.push("xAxis é obrigatório para gráficos");
+      if (!config.xAxis) errors.push("xAxis is required for charts");
       else if (!propertyByName.has(config.xAxis))
-        errors.push(`xAxis referencia propriedade inexistente: ${config.xAxis}`);
+        errors.push(`xAxis references a nonexistent property: ${config.xAxis}`);
       if (config.yAxis && !propertyByName.has(config.yAxis))
-        errors.push(`yAxis referencia propriedade inexistente: ${config.yAxis}`);
+        errors.push(`yAxis references a nonexistent property: ${config.yAxis}`);
       break;
     case "dashboard":
       if (!Array.isArray(config.widgets) || config.widgets.length === 0)
-        errors.push("Dashboard exige ao menos um widget");
+        errors.push("Dashboard requires at least one widget");
       break;
     case "form":
       if (!config.form || !Array.isArray(config.form.fields) || config.form.fields.length === 0) {
-        errors.push("Formulário exige ao menos um campo");
+        errors.push("Form requires at least one field");
       } else {
         for (const field of config.form.fields) {
-          if (!propertyByName.has(field)) errors.push(`Campo de formulário inexistente: ${field}`);
+          if (!propertyByName.has(field)) errors.push(`Nonexistent form field: ${field}`);
         }
       }
       break;
@@ -1157,12 +1154,12 @@ export function validateViewConfig(config: Partial<ViewConfig>, properties: read
   }
   if (config.sorts) {
     for (const sort of config.sorts) {
-      if (!propertyByName.has(sort.property)) errors.push(`Sort referencia propriedade inexistente: ${sort.property}`);
-      if (sort.direction !== "ascending" && sort.direction !== "descending") errors.push("Direção de sort inválida");
+      if (!propertyByName.has(sort.property)) errors.push(`Sort references a nonexistent property: ${sort.property}`);
+      if (sort.direction !== "ascending" && sort.direction !== "descending") errors.push("Invalid sort direction");
     }
   }
   if (config.groupBy && !propertyByName.has(config.groupBy))
-    errors.push(`groupBy referencia propriedade inexistente: ${config.groupBy}`);
+    errors.push(`groupBy references a nonexistent property: ${config.groupBy}`);
   return errors;
 }
 
@@ -1171,12 +1168,12 @@ export function validateFilterAst(
   properties: readonly PropertyDefinition[],
   depth = 0,
 ): string | null {
-  if (depth > 10) return "Filtro excede profundidade máxima";
-  if (typeof filter !== "object" || filter === null) return "Filtro inválido";
+  if (depth > 10) return "Filter exceeds maximum depth";
+  if (typeof filter !== "object" || filter === null) return "Invalid filter";
   const node = filter as Record<string, unknown>;
   const names = new Set(properties.flatMap((property) => [property.name, property.id]));
   if ("and" in node) {
-    if (!Array.isArray(node.and)) return "and deve ser lista";
+    if (!Array.isArray(node.and)) return "and must be a list";
     for (const child of node.and) {
       const error = validateFilterAst(child, properties, depth + 1);
       if (error) return error;
@@ -1184,7 +1181,7 @@ export function validateFilterAst(
     return null;
   }
   if ("or" in node) {
-    if (!Array.isArray(node.or)) return "or deve ser lista";
+    if (!Array.isArray(node.or)) return "or must be a list";
     for (const child of node.or) {
       const error = validateFilterAst(child, properties, depth + 1);
       if (error) return error;
@@ -1192,11 +1189,11 @@ export function validateFilterAst(
     return null;
   }
   if ("not" in node) return validateFilterAst(node.not, properties, depth + 1);
-  if (typeof node.property !== "string") return "Filtro exige property";
-  if (!names.has(node.property)) return `Filtro referencia propriedade inexistente: ${node.property}`;
+  if (typeof node.property !== "string") return "Filter requires property";
+  if (!names.has(node.property)) return `Filter references a nonexistent property: ${node.property}`;
   // Ensure no prototype-polluting keys.
   for (const key of Object.keys(node)) {
-    if (["__proto__", "constructor", "prototype"].includes(key)) return "Filtro contém chave proibida";
+    if (["__proto__", "constructor", "prototype"].includes(key)) return "Filter contains a forbidden key";
   }
   return null;
 }

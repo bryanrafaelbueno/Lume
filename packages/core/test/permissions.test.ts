@@ -25,7 +25,7 @@ function map(...nodes: ResourceNode[]): Map<string, ResourceNode> {
   return new Map(nodes.map((item) => [item.id, item]));
 }
 
-describe("Permissões - VFY-TC-007 precedência, herança, unlink e broadest wins", () => {
+describe("Permissions - VFY-TC-007 precedence, inheritance, unlink and broadest wins", () => {
   const parent = node("parent", { createdBy: "owner" });
   const child = node("child", { parentId: "parent", createdBy: "owner" });
   const resources = map(parent, child);
@@ -160,7 +160,7 @@ describe("Permissões - VFY-TC-007 precedência, herança, unlink e broadest win
   });
 });
 
-describe("Permissões - VFY-TC-008 teamspaces, grupos, guests e restricted members", () => {
+describe("Permissions - VFY-TC-008 teamspaces, groups, guests and restricted members", () => {
   const teamspace: TeamspaceInfo = {
     id: "ts1",
     isDefault: true,
@@ -258,7 +258,7 @@ describe("Permissões - VFY-TC-008 teamspaces, grupos, guests e restricted membe
     expect(canWorkspaceAction("admin", "manage_members")).toBe(true);
     expect(canWorkspaceAction("member", "manage_members")).toBe(false);
     expect(canWorkspaceAction("guest", "manage_integrations")).toBe(false);
-    // Edição open source (ADR-0001): sem cota comercial de guests.
+    // Open source edition (ADR-0001): no commercial guest quota.
     expect(guestLimitForPlan("free")).toBe(Number.POSITIVE_INFINITY);
     expect(guestLimitForPlan("plus")).toBe(Number.POSITIVE_INFINITY);
   });
@@ -290,7 +290,7 @@ describe("Permissões - VFY-TC-008 teamspaces, grupos, guests e restricted membe
   });
 });
 
-describe("Permissões - VFY-TC-009 capabilities de conexão, PAT e OAuth", () => {
+describe("Permissions - VFY-TC-009 connection capabilities, PAT and OAuth", () => {
   it("requires exact capability and applies implication rules", () => {
     expect(hasCapability(["read_content"], "read_content")).toBe(true);
     expect(hasCapability(["read_content"], "update_content")).toBe(false);

@@ -27,7 +27,7 @@ const built = await buildApp({ config: { nodeEnv: "test", signingSecret: "bench-
 const register = await built.app.inject({
   method: "POST",
   url: "/api/auth/register",
-  payload: { email: "bench@example.com", name: "Bench", password: "SenhaForte123" },
+  payload: { email: "bench@example.com", name: "Bench", password: "StrongPass123" },
 });
 const csrf = (register.json() as { csrfToken: string }).csrfToken;
 const cookie = String(register.headers["set-cookie"]).split(";")[0]!;
@@ -42,7 +42,7 @@ const page = await built.app.inject({
   method: "POST",
   url: `/api/workspaces/${workspaceId}/pages`,
   headers: { cookie, "x-csrf-token": csrf },
-  payload: { title: "Bench Page", text: "Conteúdo de benchmark com várias palavras para busca." },
+  payload: { title: "Bench Page", text: "Benchmark content with several words for search." },
 });
 const pageId = (page.json() as { page: { id: string } }).page.id;
 for (let index = 0; index < 20; index += 1) {
@@ -50,15 +50,15 @@ for (let index = 0; index < 20; index += 1) {
     method: "POST",
     url: `/api/pages/${pageId}/blocks`,
     headers: { cookie, "x-csrf-token": csrf },
-    payload: { type: "paragraph", text: `Bloco ${index} com texto de preenchimento.` },
+    payload: { type: "paragraph", text: `Block ${index} with filler text.` },
   });
 }
 const docs = Array.from({ length: 2000 }, (_, index) => ({
   id: `p${index}`,
   type: "page" as const,
   workspaceId,
-  title: `Documento ${index} roadmap`,
-  content: "conteúdo colaboração busca unificada ".repeat(10),
+  title: `Document ${index} roadmap`,
+  content: "content collaboration unified search ".repeat(10),
   accessible: true,
 }));
 let counter = 0;
@@ -73,7 +73,7 @@ const results = await Promise.all([
     validateBlock({ type: "paragraph", content: {}, richText: [{ text: "ok" }] }),
   ),
   measure("fractional-index", 2000, () => generateFractionalIndex("V", "W")),
-  measure("search-2000-docs", 200, () => searchDocuments(docs, { text: "roadmap colaboração", limit: 20 })),
+  measure("search-2000-docs", 200, () => searchDocuments(docs, { text: "roadmap collaboration", limit: 20 })),
   measure("api-page-read-20-blocks", 100, () =>
     built.app.inject({ method: "GET", url: `/api/pages/${pageId}`, headers: { cookie } }),
   ),
@@ -82,7 +82,7 @@ const results = await Promise.all([
       method: "POST",
       url: `/api/pages/${pageId}/blocks`,
       headers: { cookie, "x-csrf-token": csrf },
-      payload: { type: "paragraph", text: `Novo bloco ${counter++}` },
+      payload: { type: "paragraph", text: `New block ${counter++}` },
     }),
   ),
 ]);
@@ -97,7 +97,7 @@ console.log(
         cpus: os.cpus().length,
         model: os.cpus()[0]?.model ?? "unknown",
         totalMemoryMb: Math.round(os.totalmem() / 1024 / 1024),
-        hostnote: "container/local; não é o ambiente de referência PER-AC-002",
+        hostnote: "container/local; not the PER-AC-002 reference environment",
       },
       database: built.ctx.db.kind,
       results,

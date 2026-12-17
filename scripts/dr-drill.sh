@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# DR drill local: backup/restore do diretório PGlite (Postgres 17 WASM) + uploads,
-# validando autenticação, leitura de página, busca e upload após restauração.
+# Local DR drill: backup/restore of the PGlite directory (Postgres 17 WASM) + uploads,
+# validating authentication, page reading, search and upload after restore.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -35,7 +35,7 @@ start_server() {
     if curl -sf "${BASE}/healthz" >/dev/null 2>&1; then return 0; fi
     sleep 0.25
   done
-  echo "Servidor não subiu em ${BASE}" >&2
+  echo "Server did not start at ${BASE}" >&2
   return 1
 }
 
@@ -64,7 +64,7 @@ login = json.load(open(f"{work}/login-{label}.json"))
 workspaces = json.load(open(f"{work}/workspaces-{label}.json"))["workspaces"]
 ws = workspaces[0]
 req = urllib.request.Request(f"{base}/api/workspaces/{ws['id']}/pages", headers={"Cookie": open(f"{work}/cookies.txt").read().split("lume_session\t")[-1].splitlines()[0].strip()})
-# Usa cookie bruto do curl para evitar dependência de formato.
+# Uses the raw curl cookie to avoid format dependency.
 cookie_raw = ""
 for line in open(f"{work}/cookies.txt"):
     parts = line.strip().split("\t")
@@ -76,11 +76,11 @@ def get(path):
     with urllib.request.urlopen(r) as resp:
         return json.load(resp)
 pages = get(f"/api/workspaces/{ws['id']}/pages")["pages"]
-search = get(f"/api/workspaces/{ws['id']}/search?q=bem-vindo&limit=5")
-assert login["user"]["email"] == __import__("os").environ["LUME_SEED_EMAIL"], "login inválido"
-assert ws["slug"] == "lume-demo", "workspace demo ausente"
-assert len(pages) >= 3, f"páginas insuficientes após restore: {len(pages)}"
-assert search["total"] >= 1, "busca sem resultados após restore"
+search = get(f"/api/workspaces/{ws['id']}/search?q=welcome&limit=5")
+assert login["user"]["email"] == __import__("os").environ["LUME_SEED_EMAIL"], "invalid login"
+assert ws["slug"] == "lume-demo", "demo workspace missing"
+assert len(pages) >= 3, f"insufficient pages after restore: {len(pages)}"
+assert search["total"] >= 1, "search returned no results after restore"
 print(json.dumps({"stage": label, "ready": True, "workspace": ws["slug"], "pages": len(pages), "searchTotal": search["total"]}))
 PY
 }

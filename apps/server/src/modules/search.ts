@@ -65,7 +65,7 @@ export async function rebuildSearchIndex(
         workspaceId,
         page.id,
         page.parent_id,
-        page.title || "Sem título",
+        page.title || "Untitled",
         text,
         JSON.stringify({ pageId: page.id, parentId: page.parent_id, icon: page.icon }),
       ],
@@ -94,7 +94,7 @@ export async function rebuildSearchIndex(
         workspaceId,
         record.id,
         record.page_id,
-        values[0] ?? "Registro",
+        values[0] ?? "Record",
         values.join(" ").slice(0, 5000),
         JSON.stringify({ pageId: record.page_id }),
       ],
@@ -108,7 +108,7 @@ export async function rebuildSearchIndex(
   for (const comment of comments.rows) {
     await db.query(
       `INSERT INTO search_index (id, workspace_id, object_type, object_id, parent_id, title, content, metadata)
-       VALUES ($1, $2, 'comment', $3, $4, 'Comentário', $5, $6::jsonb)
+       VALUES ($1, $2, 'comment', $3, $4, 'Comment', $5, $6::jsonb)
        ON CONFLICT (workspace_id, object_type, object_id) DO UPDATE SET content = EXCLUDED.content, updated_at = now()`,
       [
         newId("sdx"),
@@ -135,7 +135,7 @@ export function registerSearchRoutes(app: FastifyInstance, ctx: AppContext): voi
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
     const map = await buildWorkspaceAccessMap(db, { workspaceId: wid, auth });
-    if (!map.membership) throw errors.notFound("Workspace não encontrado");
+    if (!map.membership) throw errors.notFound("Workspace not found");
     const query = z
       .object({
         q: z.string().max(200).default(""),
@@ -222,7 +222,9 @@ export function registerSearchRoutes(app: FastifyInstance, ctx: AppContext): voi
         ...(query.cursor ? { cursor: query.cursor } : {}),
       });
     } catch (error) {
-      if (error instanceof Error && error.message.includes("Cursor")) throw errors.validation(error.message);
+      if (error instanceof Error && error.message.toLowerCase().includes("cursor")) {
+        throw errors.validation(error.message);
+      }
       throw error;
     }
     return {

@@ -1,6 +1,6 @@
-# ADR-0002 - PostgreSQL real com fallback embutido PGlite
+# ADR-0002 - Real PostgreSQL with embedded PGlite fallback
 
-- Status: Aceito
-- Contexto: o blueprint exige PostgreSQL 16+ com RLS; o ambiente de desenvolvimento/teste não possui Docker/PostgreSQL instalado.
-- Decisão: porta `DbClient` com dois adaptadores: `pg` quando `DATABASE_URL=postgres://...` (Docker/CI/produção) e `@electric-sql/pglite` (PostgreSQL 17 real compilado para WASM) como padrão local/testes. As mesmas migrações SQL (`infra/migrations/0001_init.sql`) e políticas RLS são aplicadas em ambos. Transações explícitas e `FOR UPDATE` funcionam nos dois.
-- Consequências: testes de integração usam SQL relacional real sem mocks; em PGlite o papel é superuser (RLS não é imposta pelo servidor), então o isolamento é garantido por `workspace_id` em todas as consultas + testes cross-tenant; em PostgreSQL real com papel não-superuser as políticas RLS ficam ativas. Divergência registrada em `IMPLEMENTATION_NOTES.md`.
+- Status: Accepted
+- Context: the blueprint requires PostgreSQL 16+ with RLS; the development/test environment has no Docker/PostgreSQL installed.
+- Decision: `DbClient` port with two adapters: `pg` when `DATABASE_URL=postgres://...` (Docker/CI/production) and `@electric-sql/pglite` (real PostgreSQL 17 compiled to WASM) as the local/test default. The same SQL migrations (`infra/migrations/0001_init.sql`) and RLS policies are applied to both. Explicit transactions and `FOR UPDATE` work on both.
+- Consequences: integration tests use real relational SQL without mocks; in PGlite the role is superuser (RLS is not enforced by the server), so isolation is guaranteed by `workspace_id` in all queries + cross-tenant tests; in real PostgreSQL with a non-superuser role the RLS policies are active. Divergence recorded in `IMPLEMENTATION_NOTES.md`.

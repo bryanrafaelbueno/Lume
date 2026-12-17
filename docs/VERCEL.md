@@ -1,57 +1,58 @@
-# Deploy na Vercel (web/PWA + API + PostgreSQL)
+# Deploy on Vercel (web/PWA + API + PostgreSQL)
 
-O projeto `lume-workspace` na Vercel hospeda o **web/PWA** e a **API HTTP** (Fastify empacotado como Function) com **PostgreSQL persistente do Neon** conectado pelo Marketplace da Vercel.
+The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API** (Fastify bundled as a Function) with **persistent Neon PostgreSQL** connected through the Vercel Marketplace. Lume is a web-only product; no desktop or mobile app build is deployed.
 
-## Produção
+## Production
 
 - URL: **https://lume-workspace.vercel.app**
-- Healthcheck: `GET /readyz` responde `{"status":"ready","database":"postgres"}`.
-- Banco: PostgreSQL do Neon provisionado pela integração `neon` na Vercel; a variável `DATABASE_URL` (pooled) é injetada automaticamente nos ambientes Production, Preview e Development.
-- Migrações aplicadas em produção: `0001_init.sql`, `0002_yjs.sql`, `0003_standalone_mail.sql`.
+- Healthcheck: `GET /readyz` returns `{"status":"ready","database":"postgres"}`.
+- Database: Neon PostgreSQL provisioned by the `neon` integration on Vercel; the `DATABASE_URL` (pooled) variable is injected automatically into Production, Preview and Development environments.
+- Migrations applied in production: `0001_init.sql`, `0002_yjs.sql`, `0003_standalone_mail.sql`.
 
-## Como funciona
+## How it works
 
-1. `vercel.json` define:
-   - `buildCommand`: build do `@lume/web` e geração do bundle `api/proxy.js` via `node scripts/build-vercel-api.mjs` (esbuild).
+1. `vercel.json` defines:
+   - `buildCommand`: build of `@lume/web` and generation of the `api/proxy.js` bundle via `node scripts/build-vercel-api.mjs` (esbuild).
    - `outputDirectory`: `apps/web/dist`.
-   - `functions`: `api/proxy.js` com `maxDuration: 60` e `memory: 1024`.
-   - `rewrites`: `/api/*`, `/v1/*`, `/mcp`, `/scim/*`, `/healthz` e `/readyz` vão para `/api/proxy`; rotas SPA (`/p/*`, `/f/*`, `/app/*`) vão para `/index.html`.
-2. `serverless/proxy.ts` monta o Fastify (`buildApp`) usando `DATABASE_URL` do Neon e executa `app.routing(req, res)` por requisição.
-3. Estado persistente (usuários, sessões, workspaces, páginas, bancos de dados, comentários, mail, auditoria) fica no PostgreSQL do Neon. O segredo `LUME_SIGNING_SECRET` fica nas Environment Variables da Vercel e criptografa segredos de IA/credenciais.
-4. IA é opcional: `LUME_AI_PROVIDER=none` por padrão; o usuário configura a própria API em Configurações -> IA (opcional) no workspace.
+   - `functions`: `api/proxy.js` with `maxDuration: 60` and `memory: 1024`.
+   - `rewrites`: `/api/*`, `/v1/*`, `/mcp`, `/scim/*`, `/healthz` and `/readyz` go to `/api/proxy`; SPA routes (`/p/*`, `/f/*`, `/app/*`) go to `/index.html`.
+2. `serverless/proxy.ts` mounts Fastify (`buildApp`) using Neon's `DATABASE_URL` and runs `app.routing(req, res)` per request.
+3. Persistent state (users, sessions, workspaces, pages, databases, comments, mail, audit) lives in Neon PostgreSQL. The `LUME_SIGNING_SECRET` secret lives in Vercel Environment Variables and encrypts AI secrets/credentials.
+4. AI is optional: `LUME_AI_PROVIDER=none` by default; the user configures their own API in Settings -> AI (optional) in the workspace.
+5. AI provider calls support OpenAI-compatible base URL normalization: a base URL without `/chat/completions` has that path appended, while full `/chat/completions` URLs are used as-is. For OpenCode endpoints on `opencode.ai`, requests send an `x-opencode-session` header and, when the configured `/inference/openai` gateway fails, the API retries against the Go subscriber endpoint `/inference/go/openai` before reporting the provider error.
 
-## Variáveis de ambiente
+## Environment variables
 
-Injetadas pela integração Neon:
+Injected by the Neon integration:
 
 - `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `PG*`, `POSTGRES_*`, `NEON_*`
 
-Configuradas no projeto (Production, Preview e Development):
+Configured in the project (Production, Preview and Development):
 
-- `LUME_SIGNING_SECRET` (AES-256-GCM para chaves de IA e integrações)
+- `LUME_SIGNING_SECRET` (AES-256-GCM for AI keys and integrations)
 - `LUME_PUBLIC_URL=https://lume-workspace.vercel.app`
 - `LUME_WEB_ORIGIN=https://lume-workspace.vercel.app`
 - `LUME_DATA_DIR=/tmp/lume`
 - `LUME_AI_PROVIDER=none`
 
-## Limites da Vercel Functions
+## Vercel Functions limits
 
-- **WebSocket/Yjs em tempo real:** Functions HTTP não mantêm conexão WebSocket de longa duração. A edição HTTP/offline e a persistência Yjs em PostgreSQL funcionam; para presença/colaboração WS em tempo real use um host com processo persistente (Docker Compose, Railway, Fly.io, Render) e aponte `VITE_API_WS_ORIGIN`.
-- **Workers in-process/outbox:** jobs de longa duração não rodam continuamente em serverless; use host persistente quando precisar de processamento em background.
-- **Uploads:** `/tmp` é efêmero no serverless. Para anexos persistentes configure storage S3/MinIO (`LUME_STORAGE_DRIVER=s3`).
+- **Real-time WebSocket/Yjs:** HTTP Functions do not keep long-lived WebSocket connections. HTTP/offline editing and Yjs persistence in PostgreSQL work; for real-time WS presence/collaboration use a host with a persistent process (Docker Compose, Railway, Fly.io, Render) and point `VITE_API_WS_ORIGIN`.
+- **In-process workers/outbox:** long-running jobs do not run continuously in serverless; use a persistent host when you need background processing.
+- **Uploads:** `/tmp` is ephemeral in serverless. For persistent attachments configure S3/MinIO storage (`LUME_STORAGE_DRIVER=s3`).
 
-## Deploy e verificação
+## Deploy and verification
 
 ```bash
 pnpm dlx vercel@latest --prod --yes
 curl -sS https://lume-workspace.vercel.app/readyz
 ```
 
-- Aplicar migrações no Neon (uma vez por mudança de schema):
+- Apply migrations on Neon (once per schema change):
 
 ```bash
 set -a && . ./.env.local && set +a
 DATABASE_URL="$DATABASE_URL_UNPOOLED" pnpm --filter @lume/server exec tsx src/db/migrate-cli.ts
 ```
 
-`.env.local` é obtido com `pnpm dlx vercel@latest env pull` e está no `.gitignore`.
+`.env.local` is obtained with `pnpm dlx vercel@latest env pull` and is in `.gitignore`.

@@ -52,7 +52,7 @@ export function tokenize(source: string): Token[] {
         }
         if (current === "\\") {
           const next = source[index + 1];
-          if (next === undefined) throw new FormulaError("E_SYNTAX", "Sequência de escape incompleta", index);
+          if (next === undefined) throw new FormulaError("E_SYNTAX", "Incomplete escape sequence", index);
           const escapes: Record<string, string> = {
             n: "\n",
             t: "\t",
@@ -64,7 +64,7 @@ export function tokenize(source: string): Token[] {
           if (next === "u") {
             const hex = source.slice(index + 2, index + 6);
             if (!/^[0-9a-fA-F]{4}$/.test(hex)) {
-              throw new FormulaError("E_SYNTAX", "Escape unicode inválido", index);
+              throw new FormulaError("E_SYNTAX", "Invalid unicode escape", index);
             }
             value += String.fromCharCode(Number.parseInt(hex, 16));
             index += 6;
@@ -77,14 +77,14 @@ export function tokenize(source: string): Token[] {
         value += current;
         index += 1;
       }
-      if (!closed) throw new FormulaError("E_SYNTAX", "String não fechada", start);
+      if (!closed) throw new FormulaError("E_SYNTAX", "Unterminated string", start);
       tokens.push({ type: "STRING", value, position: start });
       continue;
     }
     if (/[0-9]/.test(char) || (char === "." && /[0-9]/.test(source[index + 1] ?? ""))) {
       const start = index;
       const match = /^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(source.slice(index));
-      if (!match) throw new FormulaError("E_SYNTAX", "Número inválido", start);
+      if (!match) throw new FormulaError("E_SYNTAX", "Invalid number", start);
       tokens.push({ type: "NUMBER", value: match[0], position: start });
       index += match[0].length;
       continue;
@@ -92,7 +92,7 @@ export function tokenize(source: string): Token[] {
     if (/[A-Za-z_]/.test(char)) {
       const start = index;
       const match = /^[A-Za-z_][A-Za-z0-9_]*/.exec(source.slice(index));
-      if (!match) throw new FormulaError("E_SYNTAX", "Identificador inválido", start);
+      if (!match) throw new FormulaError("E_SYNTAX", "Invalid identifier", start);
       tokens.push({ type: "IDENT", value: match[0], position: start });
       index += match[0].length;
       continue;
@@ -130,7 +130,7 @@ export function tokenize(source: string): Token[] {
       index += 1;
       continue;
     }
-    throw new FormulaError("E_SYNTAX", `Caractere inesperado "${char}"`, index);
+    throw new FormulaError("E_SYNTAX", `Unexpected character "${char}"`, index);
   }
 
   tokens.push({ type: "EOF", value: "", position: source.length });

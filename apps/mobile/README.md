@@ -1,9 +1,8 @@
-# Lume Mobile
+# Lume Mobile (legacy, out of scope)
 
-- **PWA instalável**: o build web inclui `manifest.webmanifest` e service worker (`/sw.js`) com shell offline e fila offline do editor.
-- **Capacitor**: `capacitor.config.ts` aponta `webDir: dist`; após `pnpm --filter @lume/web build && pnpm --filter @lume/mobile build`, rode `npx cap add android` / `npx cap add ios` em ambiente com Android Studio/Xcode e `npx cap sync`.
-- **Toque/entrada**: layout responsivo (breakpoints 480/768/1024/1280) e alvos de toque ≥ 36px.
+Lume is a web-only product. This folder is a legacy packaging experiment kept for historical reference only and is not part of the supported product.
 
-## Verificação neste ambiente
+- The Lume web app is an installable PWA from the browser, including `manifest.webmanifest` and service worker (`/sw.js`) with offline shell and editor offline queue.
+- Native Android/iOS packaging with Capacitor is out of scope.
 
-Build PWA/mobile validado com `pnpm --filter @lume/mobile build`. Builds nativos Android/iOS ficam `BLOCKED` neste ambiente Linux sem Android SDK/Xcode; o pipeline de CI pode executá-los em runners dedicados.
+Use the web app at https://lume-workspace.vercel.app.

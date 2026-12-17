@@ -104,7 +104,7 @@ export async function runJobTick(
         responseBody = (await response.text()).slice(0, 2000);
         if (!response.ok) errorMessage = `HTTP ${response.status}`;
       } catch (error) {
-        errorMessage = error instanceof Error ? error.message : "Erro de rede";
+        errorMessage = error instanceof Error ? error.message : "Network error";
       }
     }
     if (statusCode !== null && statusCode >= 200 && statusCode < 300) {
@@ -155,7 +155,7 @@ export async function runJobTick(
         userId: reminder.user_id,
         type: "reminder",
         title: `Lembrete: ${reminder.title}`,
-        body: `Agendado para ${new Date(reminder.remind_at).toISOString()}`,
+        body: `Scheduled for ${new Date(reminder.remind_at).toISOString()}`,
         pageId: reminder.page_id,
       });
     }
@@ -202,7 +202,7 @@ export async function runJobTick(
       } else if (job.type === "retention.run" && job.workspace_id) {
         jobResult = await applyRetentionPolicies(db, job.workspace_id);
       } else {
-        throw new Error(`Tipo de job não suportado: ${job.type}`);
+        throw new Error(`Unsupported job type: ${job.type}`);
       }
       await db.query("UPDATE jobs SET status = 'done', result = $2::jsonb, updated_at = now() WHERE id = $1", [
         job.id,
@@ -211,7 +211,7 @@ export async function runJobTick(
     } catch (error) {
       await db.query("UPDATE jobs SET status = 'failed', error = $2, updated_at = now() WHERE id = $1", [
         job.id,
-        error instanceof Error ? error.message : "Erro desconhecido",
+        error instanceof Error ? error.message : "Unknown error",
       ]);
     }
     result.jobsProcessed += 1;

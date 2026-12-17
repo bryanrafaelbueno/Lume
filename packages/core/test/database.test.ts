@@ -83,7 +83,7 @@ const records: RecordData[] = [
   },
 ];
 
-describe("Databases - VFY-TC-010 filtros, sorts, agrupamento e cálculos", () => {
+describe("Databases - VFY-TC-010 filters, sorts, grouping and calculations", () => {
   it("evaluates compound AND/OR/NOT filters", () => {
     const filter = {
       and: [
@@ -113,10 +113,10 @@ describe("Databases - VFY-TC-010 filtros, sorts, agrupamento e cálculos", () =>
 
   it("validates filter AST and rejects unknown properties and prototype keys", () => {
     expect(validateFilterAst({ property: "Status", equals: "Done" }, properties)).toBeNull();
-    expect(validateFilterAst({ property: "Nope", equals: 1 }, properties)).toContain("inexistente");
-    expect(validateFilterAst({ and: "x" }, properties)).toContain("lista");
+    expect(validateFilterAst({ property: "Nope", equals: 1 }, properties)).toContain("nonexistent property");
+    expect(validateFilterAst({ and: "x" }, properties)).toContain("list");
     expect(validateFilterAst(JSON.parse('{"property":"Status","__proto__":{"x":1}}'), properties)).toContain(
-      "proibida",
+      "forbidden key",
     );
   });
 
@@ -158,7 +158,7 @@ describe("Databases - VFY-TC-010 filtros, sorts, agrupamento e cálculos", () =>
   });
 });
 
-describe("Databases - VFY-TC-011 validação de tipos de propriedade", () => {
+describe("Databases - VFY-TC-011 property type validation", () => {
   const prop = (type: PropertyDefinition["type"], config?: Record<string, unknown>): PropertyDefinition => ({
     id: `p-${type}`,
     name: type,
@@ -215,11 +215,11 @@ describe("Databases - VFY-TC-011 validação de tipos de propriedade", () => {
     );
     expect(result.ok).toBe(false);
     expect(result.errors.Count).toBeDefined();
-    expect(result.errors.Extra).toContain("desconhecida");
+    expect(result.errors.Extra).toContain("Unknown property");
   });
 });
 
-describe("Databases - VFY-TC-012 relações bidirecionais, auto-relação e rollups", () => {
+describe("Databases - VFY-TC-012 bidirectional relations, self-relation and rollups", () => {
   const projectProps: PropertyDefinition[] = [
     { id: "name", name: "Name", type: "title" },
     { id: "budget", name: "Budget", type: "number" },
@@ -368,7 +368,7 @@ describe("Databases - VFY-TC-012 relações bidirecionais, auto-relação e roll
   });
 });
 
-describe("Databases - VFY-TC-023 configuração e validação de views", () => {
+describe("Databases - VFY-TC-023 view configuration and validation", () => {
   const viewProps: PropertyDefinition[] = [
     { id: "n", name: "Name", type: "title" },
     { id: "s", name: "Status", type: "status" },
@@ -384,26 +384,28 @@ describe("Databases - VFY-TC-023 configuração e validação de views", () => {
   });
 
   it("rejects invalid view requirements", () => {
-    expect(validateViewConfig({ type: "board" }, viewProps)).toContain(
-      "Agrupamento do board é obrigatória para view board",
-    );
+    expect(validateViewConfig({ type: "board" }, viewProps)).toContain("Board grouping is required for board view");
     expect(
-      validateViewConfig({ type: "calendar", dateProperty: "Name" }, viewProps).some((error) => error.includes("tipo")),
+      validateViewConfig({ type: "calendar", dateProperty: "Name" }, viewProps).some((error) =>
+        error.includes("requires a property of type"),
+      ),
     ).toBe(true);
     expect(
-      validateViewConfig({ type: "map", placeProperty: "Due" }, viewProps).some((error) => error.includes("place")),
+      validateViewConfig({ type: "map", placeProperty: "Due" }, viewProps).some((error) =>
+        error.includes("Location property"),
+      ),
     ).toBe(true);
     expect(validateViewConfig({ type: "chart", chartType: "bar" }, viewProps)).toContain(
-      "xAxis é obrigatório para gráficos",
+      "xAxis is required for charts",
     );
     expect(
       validateViewConfig({ type: "form", form: { fields: ["Missing"] } }, viewProps).some((error) =>
-        error.includes("inexistente"),
+        error.includes("Nonexistent form field"),
       ),
     ).toBe(true);
     expect(validateViewConfig({ type: "dashboard", widgets: [] }, viewProps)).toContain(
-      "Dashboard exige ao menos um widget",
+      "Dashboard requires at least one widget",
     );
-    expect(validateViewConfig({ type: "unknown" as never }, viewProps)[0]).toContain("Tipo de view inválido");
+    expect(validateViewConfig({ type: "unknown" as never }, viewProps)[0]).toContain("Invalid view type");
   });
 });

@@ -7,14 +7,14 @@ import { EmptyState, errorMessage, LoadingBlock, Spinner, useToast } from "./ui"
 
 const TABS = [
   ["chat", "Chat & Q&A"],
-  ["writing", "Escrita"],
-  ["search", "Busca conectada"],
+  ["writing", "Writing"],
+  ["search", "Connected search"],
   ["meetings", "Meeting Notes"],
-  ["agents", "Agentes"],
+  ["agents", "Agents"],
   ["skills", "Skills"],
-  ["connectors", "Conectores"],
+  ["connectors", "Connectors"],
   ["external", "External Agents"],
-  ["usage", "Uso & políticas"],
+  ["usage", "Usage & policies"],
 ] as const;
 
 interface Citation {
@@ -36,24 +36,24 @@ export function AiPage(props: { workspaceId: string }) {
     <div className="page-container">
       <div className="page-header">
         <div>
-          <h1>Lume IA</h1>
+          <h1>Lume AI</h1>
           <p className="page-subtitle">
-            Assistência de escrita, chat com contexto do workspace, busca conectada, agentes, MCP e provedor plugável.
-            Opcional: configure sua própria API para ativar.
+            Writing assistance, chat with workspace context, connected search, agents, MCP and a pluggable provider.
+            Optional: configure your own API to enable.
           </p>
         </div>
         <span className={`badge ${configured ? "badge-success" : "badge-muted"}`}>
-          {configured ? "IA configurada" : "IA opcional"}
+          {configured ? "AI configured" : "AI optional"}
         </span>
       </div>
       {configured === false ? (
         <div className="banner" role="status" style={{ marginBottom: 14 }}>
-          <Icon name="info" size={15} /> IA não configurada. A plataforma continua funcionando normalmente; para usar
-          recursos de IA, configure um provedor (OpenAI, Anthropic ou Ollama) em{" "}
-          <Link to="/app/settings">Configurações, aba IA (opcional)</Link>.
+          <Icon name="info" size={15} /> AI not configured. The platform keeps working normally; to use AI features,
+          configure a provider (OpenAI, Anthropic or Ollama) in{" "}
+          <Link to="/app/settings">Settings, AI tab (optional)</Link>.
         </div>
       ) : null}
-      <div className="tabs" role="tablist" aria-label="Recursos de IA">
+      <div className="tabs" role="tablist" aria-label="AI features">
         {TABS.map(([id, label]) => (
           <button
             key={id}
@@ -92,16 +92,16 @@ function WritingTab(props: { workspaceId: string }) {
         <select
           className="select"
           style={{ width: "auto" }}
-          aria-label="Ação de escrita"
+          aria-label="Writing action"
           value={action}
           onChange={(event) => setAction(event.target.value)}
         >
-          <option value="improve">Melhorar</option>
-          <option value="fix">Corrigir</option>
-          <option value="summarize">Resumir</option>
-          <option value="translate">Traduzir</option>
-          <option value="tone">Ajustar tom</option>
-          <option value="continue">Continuar</option>
+          <option value="improve">Improve</option>
+          <option value="fix">Fix</option>
+          <option value="summarize">Summarize</option>
+          <option value="translate">Translate</option>
+          <option value="tone">Adjust tone</option>
+          <option value="continue">Continue</option>
         </select>
         <button
           type="button"
@@ -127,14 +127,14 @@ function WritingTab(props: { workspaceId: string }) {
             <Spinner />
           ) : (
             <>
-              <Icon name="sparkles" size={14} /> Gerar
+              <Icon name="sparkles" size={14} /> Generate
             </>
           )}
         </button>
       </div>
       <div className="field">
         <label className="label" htmlFor="ai-write-text">
-          Texto
+          Text
         </label>
         <textarea
           id="ai-write-text"
@@ -147,16 +147,16 @@ function WritingTab(props: { workspaceId: string }) {
       {result ? (
         <div className="panel">
           <div className="row-between" style={{ marginBottom: 6 }}>
-            <strong>Resultado</strong>
+            <strong>Result</strong>
             <button
               type="button"
               className="btn btn-sm"
               onClick={() => {
                 void navigator.clipboard?.writeText(result);
-                notify("Copiado.");
+                notify("Copied.");
               }}
             >
-              Copiar
+              Copy
             </button>
           </div>
           <p style={{ whiteSpace: "pre-wrap" }}>{result}</p>
@@ -253,7 +253,7 @@ function ChatTab(props: { workspaceId: string }) {
               setMessages([]);
             }}
           >
-            <Icon name="plus" size={14} /> Nova conversa
+            <Icon name="plus" size={14} /> New conversation
           </button>
         </div>
         {sessions.map((session) => (
@@ -268,14 +268,14 @@ function ChatTab(props: { workspaceId: string }) {
         ))}
         {sessions.length === 0 ? (
           <p className="small" style={{ padding: 10 }}>
-            Nenhuma conversa ainda.
+            No conversations yet.
           </p>
         ) : null}
       </aside>
       <section className="card stack">
         <div className="row">
           <label className="label" htmlFor="ai-agent">
-            Agente
+            Agent
           </label>
           <select
             id="ai-agent"
@@ -284,10 +284,10 @@ function ChatTab(props: { workspaceId: string }) {
             value={agentId}
             onChange={(event) => setAgentId(event.target.value)}
           >
-            <option value="">IA pessoal (permissões do usuário)</option>
+            <option value="">Personal AI (user permissions)</option>
             {agents.map((agent) => (
               <option key={agent.id} value={agent.id}>
-                Agente: {agent.name}
+                Agent: {agent.name}
               </option>
             ))}
           </select>
@@ -295,8 +295,8 @@ function ChatTab(props: { workspaceId: string }) {
         <div className="stack" style={{ minHeight: 220, maxHeight: 440, overflowY: "auto" }}>
           {messages.length === 0 ? (
             <EmptyState
-              title="Pergunte algo ao workspace"
-              hint="As respostas usam apenas páginas e fontes que você pode acessar, com citações."
+              title="Ask the workspace something"
+              hint="Answers use only pages and sources you can access, with citations."
             />
           ) : null}
           {messages.map((message) => (
@@ -308,7 +308,7 @@ function ChatTab(props: { workspaceId: string }) {
               }}
             >
               <div className="comment-meta">
-                <strong>{message.role === "user" ? "Você" : "Lume IA"}</strong>
+                <strong>{message.role === "user" ? "You" : "Lume AI"}</strong>
                 <span>{formatDate(message.createdAt)}</span>
               </div>
               <p style={{ whiteSpace: "pre-wrap" }}>{message.content}</p>
@@ -323,14 +323,14 @@ function ChatTab(props: { workspaceId: string }) {
               ) : null}
             </div>
           ))}
-          {busy ? <div className="small">Lume IA está respondendo…</div> : null}
+          {busy ? <div className="small">Lume AI is responding…</div> : null}
         </div>
         <div className="row" style={{ alignItems: "flex-end" }}>
           <textarea
             className="textarea"
             style={{ flex: 1, minHeight: 60 }}
-            placeholder="Pergunte sobre suas páginas… (Enter envia, Shift+Enter quebra linha)"
-            aria-label="Mensagem para Lume IA"
+            placeholder="Ask about your pages… (Enter sends, Shift+Enter adds a line break)"
+            aria-label="Message to Lume AI"
             value={input}
             onChange={(event) => setInput(event.target.value)}
             onKeyDown={(event) => {
@@ -346,7 +346,7 @@ function ChatTab(props: { workspaceId: string }) {
             disabled={!input.trim() || busy}
             onClick={() => void send()}
           >
-            Enviar
+            Send
           </button>
         </div>
       </section>
@@ -369,8 +369,8 @@ function SearchTab(props: { workspaceId: string }) {
         <input
           className="input"
           style={{ flex: 1 }}
-          placeholder="Pergunte com busca em fontes conectadas…"
-          aria-label="Consulta de busca com IA"
+          placeholder="Ask with search across connected sources…"
+          aria-label="AI search query"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
@@ -390,17 +390,17 @@ function SearchTab(props: { workspaceId: string }) {
             }
           }}
         >
-          {busy ? <Spinner /> : "Buscar com IA"}
+          {busy ? <Spinner /> : "Search with AI"}
         </button>
       </div>
       {result ? (
         <>
           <div className="panel">
-            <strong>Resposta</strong>
+            <strong>Answer</strong>
             <p style={{ whiteSpace: "pre-wrap", marginTop: 6 }}>{result.answer}</p>
           </div>
           <div>
-            <strong>Fontes</strong>
+            <strong>Sources</strong>
             <div className="stack" style={{ marginTop: 6 }}>
               {result.sources.map((source) => (
                 <div key={source.id} className="item-row">
@@ -447,16 +447,16 @@ function MeetingsTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Nova nota de reunião</h2>
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>New meeting note</h2>
         <div className="field">
           <label className="label" htmlFor="meet-title">
-            Título
+            Title
           </label>
           <input id="meet-title" className="input" value={title} onChange={(event) => setTitle(event.target.value)} />
         </div>
         <div className="field">
           <label className="label" htmlFor="meet-transcript">
-            Transcrição (ou envie áudio via API)
+            Transcript (or upload audio via API)
           </label>
           <textarea
             id="meet-transcript"
@@ -464,12 +464,12 @@ function MeetingsTab(props: { workspaceId: string }) {
             rows={5}
             value={transcript}
             onChange={(event) => setTranscript(event.target.value)}
-            placeholder="Cole a transcrição da reunião…"
+            placeholder="Paste the meeting transcript…"
           />
         </div>
         <label className="checkbox-row" style={{ marginBottom: 10 }}>
-          <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /> Confirmo
-          que os participantes consentiram com a gravação/transcrição
+          <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /> I confirm
+          that participants consented to recording/transcription
         </label>
         <button
           type="button"
@@ -482,7 +482,7 @@ function MeetingsTab(props: { workspaceId: string }) {
                 `/api/workspaces/${props.workspaceId}/ai/meeting-notes`,
                 { title, transcript, consent },
               );
-              notify("Nota de reunião criada.");
+              notify("Meeting note created.");
               setTitle("");
               setTranscript("");
               setConsent(false);
@@ -494,13 +494,13 @@ function MeetingsTab(props: { workspaceId: string }) {
             }
           }}
         >
-          {busy ? <Spinner /> : "Gerar resumo e página"}
+          {busy ? <Spinner /> : "Generate summary and page"}
         </button>
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Notas salvas</h2>
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Saved notes</h2>
         {notes.length === 0 ? (
-          <p className="small">Nenhuma nota ainda.</p>
+          <p className="small">No notes yet.</p>
         ) : (
           notes.map((note) => (
             <div key={note.id} className="item-row">
@@ -515,7 +515,7 @@ function MeetingsTab(props: { workspaceId: string }) {
               </div>
               {note.pageId ? (
                 <Link className="btn btn-sm" to={`/app/page/${note.pageId}`}>
-                  Abrir página
+                  Open page
                 </Link>
               ) : null}
             </div>
@@ -549,20 +549,20 @@ function AgentsTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Novo Custom Agent</h2>
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>New Custom Agent</h2>
         <p className="small" style={{ marginBottom: 8 }}>
-          Agentes têm permissões próprias (grants explícitos por página); não herdam automaticamente o acesso do
-          criador. Use o chat da Lume IA selecionando o agente e conceda páginas via API /api/ai/agents/:id/grants.
+          Agents have their own permissions (explicit per-page grants); they do not automatically inherit the creator's
+          access. Use Lume AI chat by selecting the agent and grant pages via the /api/ai/agents/:id/grants API.
         </p>
         <div className="field">
           <label className="label" htmlFor="agent-name">
-            Nome
+            Name
           </label>
           <input id="agent-name" className="input" value={name} onChange={(event) => setName(event.target.value)} />
         </div>
         <div className="field">
           <label className="label" htmlFor="agent-instructions">
-            Instruções
+            Instructions
           </label>
           <textarea
             id="agent-instructions"
@@ -585,27 +585,29 @@ function AgentsTab(props: { workspaceId: string }) {
               setName("");
               setInstructions("");
               await load();
-              notify("Agente criado.");
+              notify("Agent created.");
             } catch (caught) {
               notify(errorMessage(caught), "error");
             }
           }}
         >
-          Criar agente
+          Create agent
         </button>
       </section>
       <section className="card">
         {agents.length === 0 ? (
-          <EmptyState title="Nenhum agente" />
+          <EmptyState title="No agents" />
         ) : (
           agents.map((agent) => (
             <div key={agent.id} className="item-row">
               <div style={{ flex: 1 }}>
                 <strong>{agent.name}</strong>{" "}
                 <span className={`badge ${agent.enabled ? "badge-success" : "badge-muted"}`}>
-                  {agent.enabled ? "ativo" : "pausado"}
+                  {agent.enabled ? "active" : "paused"}
                 </span>
-                <div className="small">{agent.description || agent.instructions.slice(0, 140) || "Sem instruções"}</div>
+                <div className="small">
+                  {agent.description || agent.instructions.slice(0, 140) || "No instructions"}
+                </div>
               </div>
               <button
                 type="button"
@@ -615,18 +617,18 @@ function AgentsTab(props: { workspaceId: string }) {
                   await load();
                 }}
               >
-                {agent.enabled ? "Pausar" : "Ativar"}
+                {agent.enabled ? "Pause" : "Enable"}
               </button>
               <button
                 type="button"
                 className="btn btn-sm btn-danger"
                 onClick={async () => {
-                  if (!window.confirm(`Excluir agente ${agent.name}?`)) return;
+                  if (!window.confirm(`Delete agent ${agent.name}?`)) return;
                   await api.delete(`/api/ai/agents/${agent.id}`);
                   await load();
                 }}
               >
-                Excluir
+                Delete
               </button>
             </div>
           ))
@@ -655,18 +657,18 @@ function SkillsTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Nova Skill</h2>
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>New Skill</h2>
         <div className="row" style={{ alignItems: "flex-start" }}>
           <div style={{ flex: 1 }}>
             <div className="field">
               <label className="label" htmlFor="skill-name">
-                Nome
+                Name
               </label>
               <input id="skill-name" className="input" value={name} onChange={(event) => setName(event.target.value)} />
             </div>
             <div className="field">
               <label className="label" htmlFor="skill-instructions">
-                Instruções
+                Instructions
               </label>
               <textarea
                 id="skill-instructions"
@@ -688,21 +690,21 @@ function SkillsTab(props: { workspaceId: string }) {
                   setName("");
                   setInstructions("");
                   await load();
-                  notify("Skill criada.");
+                  notify("Skill created.");
                 } catch (caught) {
                   notify(errorMessage(caught), "error");
                 }
               }}
             >
-              Criar skill
+              Create skill
             </button>
           </div>
         </div>
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Skills disponíveis</h2>
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Available skills</h2>
         {skills.length === 0 ? (
-          <p className="small">Nenhuma skill.</p>
+          <p className="small">No skills.</p>
         ) : (
           skills.map((skill) => (
             <div key={skill.id} className="item-row">
@@ -711,7 +713,7 @@ function SkillsTab(props: { workspaceId: string }) {
                 <div className="small">{skill.instructions.slice(0, 180)}</div>
               </div>
               <button type="button" className="btn btn-sm" onClick={() => setRunSkillId(skill.id)}>
-                Executar
+                Run
               </button>
               <button
                 type="button"
@@ -721,7 +723,7 @@ function SkillsTab(props: { workspaceId: string }) {
                   await load();
                 }}
               >
-                Excluir
+                Delete
               </button>
             </div>
           ))
@@ -730,7 +732,7 @@ function SkillsTab(props: { workspaceId: string }) {
           <div className="panel" style={{ marginTop: 10 }}>
             <div className="field">
               <label className="label" htmlFor="skill-run">
-                Entrada para a skill
+                Input for the skill
               </label>
               <textarea
                 id="skill-run"
@@ -754,7 +756,7 @@ function SkillsTab(props: { workspaceId: string }) {
                 }
               }}
             >
-              Rodar skill
+              Run skill
             </button>
             {runOutput ? (
               <pre className="code-block" style={{ marginTop: 8, whiteSpace: "pre-wrap" }}>
@@ -793,15 +795,15 @@ function ConnectorsTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <div className="banner">
-        Conectores operam em modo sandbox determinístico sem credenciais (Slack, Google Drive, GitHub, Gmail, Microsoft
-        365, Calendar). Em produção os tokens ficam somente em variáveis de ambiente do servidor.
+        Connectors operate in deterministic sandbox mode without credentials (Slack, Google Drive, GitHub, Gmail,
+        Microsoft 365, Calendar). In production, tokens live only in server environment variables.
       </div>
       <section className="card">
         <div className="row">
           <select
             className="select"
             style={{ width: "auto" }}
-            aria-label="Provedor do conector"
+            aria-label="Connector provider"
             value={provider}
             onChange={(event) => setProvider(event.target.value)}
           >
@@ -813,8 +815,8 @@ function ConnectorsTab(props: { workspaceId: string }) {
           </select>
           <input
             className="input"
-            placeholder="Nome do conector"
-            aria-label="Nome do conector"
+            placeholder="Connector name"
+            aria-label="Connector name"
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
@@ -831,21 +833,21 @@ function ConnectorsTab(props: { workspaceId: string }) {
                 });
                 setName("");
                 await load();
-                notify("Conector adicionado.");
+                notify("Connector added.");
               } catch (caught) {
                 notify(errorMessage(caught), "error");
               }
             }}
           >
-            Adicionar conector
+            Add connector
           </button>
         </div>
       </section>
       <section className="card">
         {connectors.length === 0 ? (
           <EmptyState
-            title="Nenhum conector"
-            hint="Adicione Slack, Google Drive, GitHub, Gmail ou Microsoft 365 para enriquecer respostas e buscas com IA."
+            title="No connectors"
+            hint="Add Slack, Google Drive, GitHub, Gmail or Microsoft 365 to enrich AI answers and searches."
           />
         ) : (
           connectors.map((connector) => (
@@ -866,7 +868,7 @@ function ConnectorsTab(props: { workspaceId: string }) {
                   await load();
                 }}
               >
-                {connector.status === "disconnected" ? "Reconectar" : "Desconectar"}
+                {connector.status === "disconnected" ? "Reconnect" : "Disconnect"}
               </button>
               <button
                 type="button"
@@ -876,7 +878,7 @@ function ConnectorsTab(props: { workspaceId: string }) {
                   await load();
                 }}
               >
-                Excluir
+                Delete
               </button>
             </div>
           ))
@@ -904,17 +906,17 @@ function ExternalAgentsTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Registrar External Agent</h2>
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Register External Agent</h2>
         <p className="small" style={{ marginBottom: 8 }}>
-          Agentes externos operam via API/MCP com token próprio (crie em Desenvolvedores, aba Tokens, tipo mcp/service)
-          e confirmação humana para escritas.
+          External agents operate via API/MCP with their own token (create one in Developers, Tokens tab, type
+          mcp/service) and human confirmation for writes.
         </p>
         <div className="row">
           <input
             className="input"
             style={{ flex: 1 }}
-            placeholder="Nome do agente externo"
-            aria-label="Nome do agente externo"
+            placeholder="External agent name"
+            aria-label="External agent name"
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
@@ -927,26 +929,26 @@ function ExternalAgentsTab(props: { workspaceId: string }) {
                 await api.post(`/api/workspaces/${props.workspaceId}/ai/external-agents`, { name });
                 setName("");
                 await load();
-                notify("Agente externo registrado.");
+                notify("External agent registered.");
               } catch (caught) {
                 notify(errorMessage(caught), "error");
               }
             }}
           >
-            Registrar
+            Register
           </button>
         </div>
       </section>
       <section className="card">
         {agents.length === 0 ? (
-          <p className="small">Nenhum agente externo.</p>
+          <p className="small">No external agents.</p>
         ) : (
           agents.map((agent) => (
             <div key={agent.id} className="item-row">
               <div style={{ flex: 1 }}>
                 <strong>{agent.name}</strong>
                 <div className="small">
-                  clientId: <code>{agent.clientId}</code> · escopos: {agent.scopes.join(", ")}
+                  clientId: <code>{agent.clientId}</code> · scopes: {agent.scopes.join(", ")}
                 </div>
               </div>
               <button
@@ -957,18 +959,18 @@ function ExternalAgentsTab(props: { workspaceId: string }) {
                   await load();
                 }}
               >
-                Remover
+                Remove
               </button>
             </div>
           ))
         )}
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Servidor MCP</h2>
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>MCP Server</h2>
         <p className="small">
-          Endpoint Streamable HTTP: <code>{window.location.origin}/mcp</code> - JSON-RPC 2.0 com Bearer token.
-          Ferramentas: search_pages, fetch_page, create_page, append_blocks, list_databases, query_database,
-          list_comments, create_comment, list_skills.
+          Streamable HTTP endpoint: <code>{window.location.origin}/mcp</code> - JSON-RPC 2.0 with Bearer token. Tools:
+          search_pages, fetch_page, create_page, append_blocks, list_databases, query_database, list_comments,
+          create_comment, list_skills.
         </p>
       </section>
     </div>
@@ -1011,40 +1013,40 @@ function UsageTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <div className="banner">
-        A IA usa a API configurada pelo usuário. Os custos do provedor são de responsabilidade do usuário; o Lume não
-        intermedeia o pagamento.
+        AI uses the API configured by the user. Provider costs are the user's responsibility; Lume does not intermediate
+        payment.
       </div>
       <div className="grid-3">
         <div className="stat-card">
-          <div className="stat-label">Sessões de IA</div>
+          <div className="stat-label">AI sessions</div>
           <div className="stat-value">{usage.requests}</div>
         </div>
         <div className="stat-card">
-          <div className="stat-label">Unidades de uso (informativo)</div>
+          <div className="stat-label">Usage units (informational)</div>
           <div className="stat-value">{usage.units}</div>
         </div>
         <div className="stat-card">
-          <div className="stat-label">Provedor</div>
+          <div className="stat-label">Provider</div>
           <div className="stat-value" style={{ fontSize: "var(--text-xl)" }}>
             {status.provider}
           </div>
           <div className="small">
             {status.liveProviderConfigured
-              ? "provedor externo configurado"
-              : "não configurado - configure em Configurações, aba IA (opcional)"}
+              ? "external provider configured"
+              : "not configured - configure in Settings, AI tab (optional)"}
           </div>
         </div>
       </div>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Políticas administrativas de IA</h2>
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>AI administrative policies</h2>
         <div className="stack">
           {(
             [
-              ["enabled", "IA habilitada no workspace"],
-              ["allowConnectedSearch", "Permitir busca conectada"],
-              ["requireConsentForMeetingNotes", "Exigir consentimento em gravações"],
-              ["redactPii", "Redigir PII antes de enviar ao provedor"],
-              ["agentIntersectionPolicy", "Agentes respondem apenas com interseção das permissões do usuário"],
+              ["enabled", "AI enabled in workspace"],
+              ["allowConnectedSearch", "Allow connected search"],
+              ["requireConsentForMeetingNotes", "Require consent for recordings"],
+              ["redactPii", "Redact PII before sending to the provider"],
+              ["agentIntersectionPolicy", "Agents answer only within the intersection of user permissions"],
             ] as Array<[string, string]>
           ).map(([key, label]) => (
             <label key={key} className="checkbox-row">
@@ -1064,26 +1066,26 @@ function UsageTab(props: { workspaceId: string }) {
           onClick={async () => {
             try {
               await api.patch(`/api/workspaces/${props.workspaceId}/ai/policies`, policy);
-              notify("Políticas salvas.");
+              notify("Policies saved.");
               await load();
             } catch (caught) {
               notify(errorMessage(caught), "error");
             }
           }}
         >
-          Salvar políticas
+          Save policies
         </button>
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Sessões recentes</h2>
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Recent sessions</h2>
         {usage.sessions.length === 0 ? (
-          <p className="small">Nenhuma sessão.</p>
+          <p className="small">No sessions.</p>
         ) : (
           usage.sessions.map((session) => (
             <div key={session.id} className="item-row">
               <span style={{ flex: 1 }}>{session.title}</span>
               <span className="small">
-                {formatDate(session.createdAt)} · {session.units} un.
+                {formatDate(session.createdAt)} · {session.units} units
               </span>
             </div>
           ))

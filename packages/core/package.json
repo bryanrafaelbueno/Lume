@@ -1,6 +1,7 @@
 {
   "name": "@lume/core",
   "version": "1.0.0",
+  "description": "Lume Workspace domain core",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",

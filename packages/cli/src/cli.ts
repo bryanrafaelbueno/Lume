@@ -8,22 +8,22 @@ const baseUrl = process.env.LUME_BASE_URL ?? process.env.LUME_URL ?? "http://loc
 function usage(): void {
   console.log(`Lume CLI - open source
 
-Uso: lume <comando> [opções]
+Usage: lume <command> [options]
 
-Comandos:
+Commands:
   users me
   search <query>
-  pages create --title <título> [--parent <pageId>]
+  pages create --title <title> [--parent <pageId>]
   pages get <pageId>
   pages markdown <pageId>
   pages export <pageId> [--format markdown|html|pdf|json] --workspace <wid>
   blocks children <pageId|blockId>
-  databases create --title <título> [--parent <pageId>]
+  databases create --title <title> [--parent <pageId>]
   views query <viewId> [--limit N]
-  files upload <caminho> [--type mime]
+  files upload <path> [--type mime]
   mcp tools
 
-Variáveis: LUME_TOKEN (obrigatória), LUME_BASE_URL (padrão http://localhost:8787)`);
+Variables: LUME_TOKEN (required), LUME_BASE_URL (default http://localhost:8787)`);
 }
 
 function parseArgs(args: string[]): { positional: string[]; flags: Record<string, string> } {
@@ -55,7 +55,7 @@ async function main(): Promise<void> {
     return;
   }
   if (!token) {
-    console.error("Defina LUME_TOKEN com um PAT/service token.");
+    console.error("Set LUME_TOKEN to a PAT/service token.");
     process.exit(2);
   }
   const client = new LumeClient({ token, baseUrl });
@@ -79,7 +79,7 @@ async function main(): Promise<void> {
         const result = await client.pages.create(
           {
             parent,
-            properties: { title: flags.title ?? "Sem título" },
+            properties: { title: flags.title ?? "Untitled" },
             ...(flags.icon ? { icon: flags.icon } : {}),
           },
           flags["idempotency-key"],
@@ -88,28 +88,28 @@ async function main(): Promise<void> {
         break;
       }
       case "pages get":
-        if (!sub) throw new Error("Informe pageId");
+        if (!sub) throw new Error("Provide pageId");
         console.log(JSON.stringify(await client.pages.retrieve(sub), null, 2));
         break;
       case "pages markdown":
-        if (!sub) throw new Error("Informe pageId");
+        if (!sub) throw new Error("Provide pageId");
         console.log((await client.pages.retrieveMarkdown<{ markdown: string }>(sub)).markdown);
         break;
       case "pages export": {
-        if (!sub) throw new Error("Informe pageId");
+        if (!sub) throw new Error("Provide pageId");
         const format = flags.format ?? "markdown";
         const workspaceId = flags.workspace ?? process.env.LUME_WORKSPACE_ID;
-        if (!workspaceId) throw new Error("Defina --workspace ou LUME_WORKSPACE_ID");
+        if (!workspaceId) throw new Error("Set --workspace or LUME_WORKSPACE_ID");
         const response = await fetch(
           `${baseUrl}/api/workspaces/${workspaceId}/export?pageId=${encodeURIComponent(sub)}&format=${encodeURIComponent(format)}`,
           { headers: { authorization: `Bearer ${token}` } },
         );
-        if (!response.ok) throw new Error(`Export falhou: HTTP ${response.status}`);
+        if (!response.ok) throw new Error(`Export failed: HTTP ${response.status}`);
         process.stdout.write(await response.text());
         break;
       }
       case "blocks children":
-        if (!sub) throw new Error("Informe pageId/blockId");
+        if (!sub) throw new Error("Provide pageId/blockId");
         console.log(
           JSON.stringify(await client.blocks.children(sub, { page_size: Number(flags.limit ?? 50) }), null, 2),
         );
@@ -125,7 +125,7 @@ async function main(): Promise<void> {
               title: [{ type: "text", text: { content: flags.title ?? "Database" } }],
               properties: {
                 Name: { title: {} },
-                Status: { select: { options: [{ name: "A fazer" }, { name: "Feito" }] } },
+                Status: { select: { options: [{ name: "To do" }, { name: "Done" }] } },
               },
             }),
             null,
@@ -135,13 +135,13 @@ async function main(): Promise<void> {
         break;
       }
       case "views query":
-        if (!sub) throw new Error("Informe viewId");
+        if (!sub) throw new Error("Provide viewId");
         console.log(JSON.stringify(await client.views.query(sub, { page_size: Number(flags.limit ?? 25) }), null, 2));
         break;
       case "files upload": {
-        if (!sub) throw new Error("Informe o caminho do arquivo");
+        if (!sub) throw new Error("Provide the file path");
         const data = await readFile(sub);
-        const filename = sub.split("/").pop() ?? "arquivo";
+        const filename = sub.split("/").pop() ?? "file";
         const contentType = flags.type ?? "application/octet-stream";
         const upload = await client.files.createUpload<{ id: string; upload_url: string }>({
           filename,
@@ -162,14 +162,14 @@ async function main(): Promise<void> {
         break;
       }
       default:
-        console.error(`Comando desconhecido: ${command} ${sub ?? ""}`);
+        console.error(`Unknown command: ${command} ${sub ?? ""}`);
         usage();
         process.exitCode = 2;
     }
   } catch (error) {
     if (error instanceof LumeApiError) {
       console.error(
-        `Erro ${error.status} ${error.code}: ${error.message}${error.requestId ? ` (request_id ${error.requestId})` : ""}`,
+        `Error ${error.status} ${error.code}: ${error.message}${error.requestId ? ` (request_id ${error.requestId})` : ""}`,
       );
     } else {
       console.error(error instanceof Error ? error.message : String(error));

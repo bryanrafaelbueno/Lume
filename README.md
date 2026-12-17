@@ -3,49 +3,49 @@
 </p>
 
 <p align="center">
-  <b>Seu workspace colaborativo, gratuito e open source</b><br/>
-  Uma alternativa open source ao Notion para organizar páginas, projetos, tarefas, documentos e equipe. Seus dados ficam no seu controle.
+  <b>Your free and open source collaborative web workspace</b><br/>
+  An open source alternative to Notion for organizing pages, projects, tasks, documents and teams. Your data stays under your control.
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/status-Released-green"/>
   <img src="https://img.shields.io/badge/license-MIT-green"/>
-  <img src="https://img.shields.io/badge/web%20%7C%20desktop%20%7C%20mobile-online-blue"/>
+  <img src="https://img.shields.io/badge/web%20app-online-blue"/>
 </p>
 
-## O que é o Lume?
+## What is Lume?
 
-O **Lume** é um aplicativo de workspace feito para ser uma alternativa gratuita e open source ao Notion. Ele reúne, em um só lugar:
+**Lume** is a web workspace built to be a free and open source alternative to Notion. It brings together in one place:
 
-- **Páginas e documentos** com editor visual simples, títulos, listas, tarefas, tabelas, imagens e código.
-- **Organização em bancos de dados** com visões de tabela, quadro kanban, calendário, lista, galeria e formulários.
-- **Projetos e tarefas** com prazos, responsáveis, propriedades personalizadas e acompanhamento.
-- **Colaboração em tempo real** com outras pessoas, comentários, menções e edição offline.
-- **E-mail integrado (Lume Mail)** para ler, escrever, organizar pastas e buscar mensagens no workspace.
-- **IA opcional** para ajudar na escrita e nos estudos, usando a API que você mesmo configurar.
-- **Acesso em qualquer lugar** pelo navegador, como aplicativo de computador ou no celular.
+- **Pages and documents** with a simple visual editor for headings, lists, tasks, tables, images and code.
+- **Databases and views** with table, kanban board, calendar, list, gallery, timeline, chart, map, dashboard and form views.
+- **Projects and tasks** with due dates, assignees, custom properties and progress tracking.
+- **Real-time collaboration** with other people, comments, mentions, presence, CRDT sync with Yjs and offline editing.
+- **Integrated email (Lume Mail)** to read, write, organize folders and search messages inside the workspace.
+- **Optional AI** to help with writing and research, using the API you configure yourself (OpenAI, Anthropic or Ollama).
+- **Access from anywhere** in your browser as an installable PWA, with light, dark and high contrast themes.
 
-O Lume é um projeto independente, sem afiliação com o Notion. A licença é **MIT** e o uso é gratuito.
+Lume is an independent project, not affiliated with Notion. It is released under the **MIT** license and is free to use.
 
-## Prints
+## Screenshots
 
-| Editor de páginas                             | Bancos de dados                                   | Tema e componentes                                    |
-| --------------------------------------------- | ------------------------------------------------- | ----------------------------------------------------- |
-| ![Editor](./docs/screenshots/editor-dark.png) | ![Database](./docs/screenshots/database-dark.png) | ![Styleguide](./docs/screenshots/styleguide-dark.png) |
+| Page editor                                        | Databases                                         | Theme and components                                  |
+| -------------------------------------------------- | ------------------------------------------------- | ----------------------------------------------------- |
+| ![Page editor](./docs/screenshots/editor-dark.png) | ![Database](./docs/screenshots/database-dark.png) | ![Styleguide](./docs/screenshots/styleguide-dark.png) |
 
-Veja mais imagens em [`docs/screenshots/index.html`](./docs/screenshots/index.html).
+See more images in [`docs/screenshots/index.html`](./docs/screenshots/index.html).
 
-## Como começar
+## Getting started
 
-### Usar pelo navegador
+### Use it in your browser
 
-Acesse **https://lume-workspace.vercel.app** e crie sua conta gratuitamente.
+Open **https://lume-workspace.vercel.app** and create your free account.
 
-> O site em produção usa a API serverless na própria Vercel com PostgreSQL Neon persistente (veja [`docs/VERCEL.md`](./docs/VERCEL.md)). Para rodar no seu computador ou servidor, use uma das opções abaixo.
+> The production site runs the serverless API on Vercel itself with persistent Neon PostgreSQL (see [`docs/VERCEL.md`](./docs/VERCEL.md)). To run it on your own computer or server, use one of the options below.
 
-### Rodar no seu computador com Docker
+### Run on your computer with Docker
 
-Se você tem Docker instalado, é só copiar e colar:
+If you have Docker installed, just copy and paste:
 
 ```bash
 git clone https://github.com/bryanrafaelbueno/Lume
@@ -54,9 +54,9 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Depois abra **http://localhost:8080**, clique em **Criar uma conta gratuita** e comece a usar.
+Then open **http://localhost:8080**, click **Create a free account** and start using it.
 
-### Rodar localmente para desenvolvimento
+### Run locally for development
 
 ```bash
 git clone https://github.com/bryanrafaelbueno/Lume
@@ -64,78 +64,80 @@ cd Lume
 pnpm install --allow-build=esbuild
 pnpm db:migrate
 pnpm db:seed
-pnpm dev       # API em http://localhost:8787
-pnpm dev:web   # site em http://localhost:5173
+pnpm dev       # API at http://localhost:8787
+pnpm dev:web   # web app at http://localhost:5173
 ```
 
-O comando `pnpm db:seed` mostra no terminal o usuário e a senha gerados para você entrar. Você também pode criar sua própria conta na tela de cadastro.
+The `pnpm db:seed` command prints the generated user and password in the terminal so you can sign in. You can also create your own account on the sign-up screen.
 
-## O que você pode fazer no Lume
+## What you can do in Lume
 
-### Para o dia a dia
+### Everyday use
 
-- Criar páginas e subpáginas para notas, documentação, estudos e planejamento.
-- Montar listas de tarefas com caixas de seleção, prazos e responsáveis.
-- Organizar projetos em tabelas, quadros kanban, calendários e linhas do tempo.
-- Criar formulários para receber respostas de outras pessoas.
-- Pesquisar rapidamente em todo o workspace com `Ctrl + K`.
-- Usar no modo escuro, claro ou alto contraste.
-- Escolher o ícone de páginas, databases e workspace com busca, categorias, cores e emojis.
+- Create pages and subpages for notes, documentation, study and planning.
+- Build task lists with checkboxes, due dates and assignees.
+- Organize projects in tables, kanban boards, calendars, timelines, charts, maps, dashboards and forms.
+- Create forms to collect responses from other people.
+- Search across the whole workspace quickly with `Ctrl + K`.
+- Use dark, light or high contrast themes.
+- Pick icons for pages, databases and workspaces with search, categories, colors and emojis.
+- Pick where a page lives with the visibility selector: **Private**, **Workspace** or **Public**.
+- Lume opens the last visited page when you return to a workspace.
 
-### Com outras pessoas
+### With other people
 
-- Convidar membros, administradores e convidados para cada workspace.
-- Editar a mesma página ao mesmo tempo e ver quem está presente.
-- Comentar, responder, mencionar pessoas e acompanhar o histórico de versões.
-- Compartilhar uma página por link público quando quiser.
-- Continuar editando mesmo sem internet; as alterações são sincronizadas depois.
+- Invite members, admins and guests to each workspace.
+- Edit the same page at the same time and see who is present.
+- Comment, reply, mention people and follow the version history.
+- Share a page via public link whenever you want.
+- Keep editing even without internet; changes sync when the connection returns.
 
 ### Lume Mail
 
-- Conectar contas Gmail, Microsoft 365 ou IMAP.
-- Ler mensagens na caixa de entrada, enviar e-mails e salvar rascunhos.
-- Buscar por assunto, remetente ou conteúdo.
-- Marcar com estrela, arquivar, excluir e restaurar mensagens.
+- Connect Gmail, Microsoft 365 or IMAP accounts.
+- Read messages in the inbox, send email and save drafts.
+- Search by subject, sender or content.
+- Star, archive, delete and restore messages.
 
-### IA opcional
+### Optional AI
 
-A IA não vem ligada por padrão e não é gratuita nem ilimitada. Se você quiser usar os recursos de IA, configure sua própria chave de API (OpenAI, Anthropic ou Ollama) em **Configurações - IA (opcional)**. O custo do provedor escolhido é de sua responsabilidade e a chave fica criptografada no servidor.
+AI is off by default and is not free or unlimited. If you want to use AI features, configure your own API key (OpenAI, Anthropic or Ollama) in **Settings - AI (optional)**. The cost of the provider you choose is your responsibility and the key is encrypted on the server.
 
-## Perguntas frequentes
+## Frequently asked questions
 
-**O Lume é realmente gratuito?**
-Sim. O Lume é open source sob licença MIT e pode ser usado gratuitamente.
+**Is Lume really free?**
+Yes. Lume is open source under the MIT license and can be used for free.
 
-**Onde ficam meus dados?**
-Quando você roda o Lume no seu computador ou servidor, os dados ficam no seu PostgreSQL. Você controla backup, acesso e hospedagem.
+**Where is my data stored?**
+When you run Lume on your own computer or server, your data lives in your PostgreSQL database. You control backups, access and hosting.
 
-**Preciso de IA para usar o Lume?**
-Não. O Lume funciona normalmente sem IA. A IA é um recurso opcional que usa a API configurada por você.
+**Do I need AI to use Lume?**
+No. Lume works normally without AI. AI is an optional feature that uses the API you configure.
 
-**Funciona no celular e no computador?**
-Sim. O Lume funciona no navegador como PWA instalável, tem aplicativo desktop Electron e build mobile com Capacitor.
+**Does it work on different screen sizes?**
+Yes. Lume runs in any modern web browser as an installable PWA and adapts to different screen sizes with a responsive layout.
 
-**Consigo usar offline?**
-Sim. O editor mantém uma fila local e sincroniza as alterações quando a conexão volta.
+**Can I use it offline?**
+Yes. The editor keeps a local queue and syncs changes when the connection returns.
 
-**O Lume é uma cópia do Notion?**
-Não. É uma implementação independente, feita do zero, com identidade visual própria (Lume Design System) e sem afiliação com o Notion.
+**Is Lume a copy of Notion?**
+No. It is an independent implementation, built from scratch, with its own visual identity (Lume Design System) and no affiliation with Notion.
 
-**Posso hospedar no meu servidor?**
-Sim. Você pode usar Docker Compose ou PostgreSQL próprio. Veja [`docs/RUNBOOK.md`](./docs/RUNBOOK.md).
+**Can I host it on my own server?**
+Yes. You can use Docker Compose or your own PostgreSQL. See [`docs/RUNBOOK.md`](./docs/RUNBOOK.md).
 
-## Para desenvolvedores
+## For developers
 
-O guia técnico completo está em [`docs/DEVELOPMENT.md`](./docs/DEVELOPMENT.md). Lá estão arquitetura, comandos, testes, API, variáveis de ambiente e opções de deploy.
+The full technical guide is in [`docs/DEVELOPMENT.md`](./docs/DEVELOPMENT.md). It covers architecture, commands, tests, API, environment variables and deployment options.
 
-Documentação útil:
+Useful documentation:
 
-- [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md): visão técnica da arquitetura
-- [`api/openapi.yaml`](./api/openapi.yaml): API pública
-- [`docs/RUNBOOK.md`](./docs/RUNBOOK.md): operação e manutenção
-- [`docs/CONFORMANCE_REPORT.md`](./docs/CONFORMANCE_REPORT.md): conformidade e verificação
-- [`docs/VERCEL.md`](./docs/VERCEL.md): publicação web na Vercel
+- [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md): technical architecture overview
+- [`api/openapi.yaml`](./api/openapi.yaml): public API
+- [`docs/RUNBOOK.md`](./docs/RUNBOOK.md): operations and maintenance
+- [`docs/CONFORMANCE_REPORT.md`](./docs/CONFORMANCE_REPORT.md): conformance and verification
+- [`docs/VERCEL.md`](./docs/VERCEL.md): web deployment on Vercel
 
-## Licença
+## License
 
-MIT. Projeto open source e gratuito.
+MIT. Open source and free project.

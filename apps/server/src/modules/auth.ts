@@ -64,7 +64,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     const limit = registerLimiter.consume(request.ip);
     if (!limit.allowed) {
       reply.header("retry-after", String(limit.retryAfterSeconds));
-      throw errors.rateLimited("Muitas tentativas de cadastro; tente novamente em instantes");
+      throw errors.rateLimited("Too many registration attempts; try again shortly");
     }
     const input = registerSchema.parse(request.body);
     const user = await registerUser(db, input);
@@ -92,14 +92,14 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     const limit = loginLimiter.consume(key);
     if (!limit.allowed) {
       reply.header("retry-after", String(limit.retryAfterSeconds));
-      throw errors.rateLimited("Muitas tentativas de login; aguarde antes de tentar novamente");
+      throw errors.rateLimited("Too many login attempts; wait before trying again");
     }
     const user = await loginUser(db, input.email, input.password);
-    if (!user) throw errors.unauthorized("Credenciais inválidas");
+    if (!user) throw errors.unauthorized("Invalid credentials");
     if (user.mfa_enabled) {
-      if (!input.mfaCode) throw new AppError(401, "mfa_required", "Código MFA obrigatório");
+      if (!input.mfaCode) throw new AppError(401, "mfa_required", "MFA code required");
       if (!user.mfa_secret || !verifyTotp(user.mfa_secret, input.mfaCode)) {
-        throw errors.unauthorized("Código MFA inválido");
+        throw errors.unauthorized("Invalid MFA code");
       }
     }
     const session = await createSession(db, user.id, {
@@ -182,7 +182,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
       try {
         new Intl.DateTimeFormat("en-US", { timeZone: input.timezone });
       } catch {
-        throw errors.validation("Fuso horário inválido");
+        throw errors.validation("Invalid timezone");
       }
     }
     const updated = await db.query<typeof user>(
@@ -208,7 +208,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
       userId,
     ]);
     if (!current.rows[0] || !verifyPassword(input.currentPassword, current.rows[0].password_hash)) {
-      throw errors.forbidden("Senha atual incorreta");
+      throw errors.forbidden("Current password is incorrect");
     }
     const policyError = validatePasswordPolicy(input.newPassword);
     if (policyError) throw errors.validation(policyError);
@@ -258,7 +258,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
       "UPDATE sessions SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL",
       [sessionId, userId],
     );
-    if (result.rowCount === 0) throw errors.notFound("Sessão não encontrada");
+    if (result.rowCount === 0) throw errors.notFound("Session not found");
     return { ok: true };
   });
 
@@ -280,7 +280,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     // Always same response to prevent enumeration; sandbox exposes token for local flows.
     return {
       ok: true,
-      message: "Se o e-mail existir, enviaremos instruções de redefinição.",
+      message: "If the email exists, we will send password reset instructions.",
       ...(resetToken ? { sandboxResetToken: resetToken } : {}),
     };
   });
@@ -294,7 +294,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
       [sha256(input.token)],
     );
     const tokenRow = row.rows[0];
-    if (!tokenRow) throw errors.validation("Token de redefinição inválido ou expirado");
+    if (!tokenRow) throw errors.validation("Invalid or expired reset token");
     await db.transaction(async (tx) => {
       await tx.query("UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1", [
         tokenRow.user_id,
@@ -325,7 +325,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     const input = z.object({ code: z.string().regex(/^\d{6}$/) }).parse(request.body);
     const user = await db.query<{ mfa_secret: string | null }>("SELECT mfa_secret FROM users WHERE id = $1", [userId]);
     const secret = user.rows[0]?.mfa_secret;
-    if (!secret || !verifyTotp(secret, input.code)) throw errors.validation("Código MFA inválido");
+    if (!secret || !verifyTotp(secret, input.code)) throw errors.validation("Invalid MFA code");
     await db.query("UPDATE users SET mfa_enabled = true WHERE id = $1", [userId]);
     return { ok: true, mfaEnabled: true };
   });
@@ -339,7 +339,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     );
     const row = user.rows[0];
     if (!row?.mfa_enabled || !row.mfa_secret || !verifyTotp(row.mfa_secret, input.code)) {
-      throw errors.validation("Código MFA inválido");
+      throw errors.validation("Invalid MFA code");
     }
     await db.query("UPDATE users SET mfa_enabled = false, mfa_secret = NULL WHERE id = $1", [userId]);
     return { ok: true, mfaEnabled: false };

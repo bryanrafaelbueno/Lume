@@ -7,9 +7,9 @@ const built = await buildApp({ config, runMigrationsOnStart: false });
 
 try {
   await built.app.listen({ port: config.port, host: config.host });
-  console.log(`Lume API ouvindo em http://${config.host}:${config.port} (db=${built.ctx.db.kind})`);
+  console.log(`Lume API listening on http://${config.host}:${config.port} (db=${built.ctx.db.kind})`);
 } catch (error) {
-  console.error("Falha ao iniciar servidor", error);
+  console.error("Failed to start server", error);
   process.exit(1);
 }
 
@@ -33,7 +33,7 @@ if (process.env.LUME_WORKER_ENABLED !== "0") {
 
 const shutdown = async (signal: string) => {
   if (workerTimer) clearInterval(workerTimer);
-  console.log(`Recebido ${signal}; encerrando graciosamente`);
+  console.log(`Received ${signal}; shutting down gracefully`);
   await built.close();
   process.exit(0);
 };

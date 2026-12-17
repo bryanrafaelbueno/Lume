@@ -84,7 +84,7 @@ export async function getWorkspace(db: DbClient, workspaceId: string): Promise<W
     workspaceId,
   ]);
   const workspace = result.rows[0];
-  if (!workspace) throw errors.notFound("Workspace não encontrado");
+  if (!workspace) throw errors.notFound("Workspace not found");
   return workspace;
 }
 
@@ -127,7 +127,7 @@ export async function listWorkspacesForUser(
 
 export function assertWorkspaceAction(role: WorkspaceRole, action: WorkspaceAction): void {
   if (!canWorkspaceAction(role, action)) {
-    throw errors.forbidden("Seu papel não permite executar esta ação administrativa");
+    throw errors.forbidden("Your role does not allow executing this administrative action");
   }
 }
 
@@ -138,7 +138,7 @@ export async function requireWorkspaceMember(
 ): Promise<{ workspace: WorkspaceRow; membership: MembershipRow }> {
   const workspace = await getWorkspace(db, workspaceId);
   const membership = await getMembership(db, workspaceId, userId);
-  if (!membership) throw errors.notFound("Workspace não encontrado");
+  if (!membership) throw errors.notFound("Workspace not found");
   return { workspace, membership };
 }
 
@@ -570,23 +570,23 @@ export async function requirePageAccess(
   },
 ): Promise<AccessResult> {
   const access = await resolvePageAccess(db, input);
-  if (!access) throw errors.notFound("Página não encontrada");
+  if (!access) throw errors.notFound("Page not found");
   if (input.auth?.kind === "token") {
     const required = capabilityForAction(input.action);
     if (!hasCapability(input.auth.capabilities, required)) {
-      throw errors.forbidden(`Token sem capability necessária: ${required}`);
+      throw errors.forbidden(`Token lacks required capability: ${required}`);
     }
     if (
       input.action === "comment" &&
       !hasCapability(input.auth.capabilities, "insert_comments") &&
       access.level === "comment"
     ) {
-      throw errors.forbidden("Token sem capability insert_comments");
+      throw errors.forbidden("Token lacks capability insert_comments");
     }
   }
   if (!canPerform(access.level, input.action)) {
-    if (access.level === "none") throw errors.notFound("Página não encontrada");
-    throw errors.forbidden("Permissão insuficiente para esta ação");
+    if (access.level === "none") throw errors.notFound("Page not found");
+    throw errors.forbidden("Insufficient permission for this action");
   }
   return access;
 }
@@ -620,7 +620,7 @@ export async function buildWorkspaceAccessMap(
   const workspace = await getWorkspace(db, input.workspaceId);
   const auth = input.auth;
   if (auth.kind === "token" && auth.workspaceId && auth.workspaceId !== workspace.id) {
-    throw errors.notFound("Workspace não encontrado");
+    throw errors.notFound("Workspace not found");
   }
   const pageRows = await db.query<PageRow>(
     "SELECT * FROM pages WHERE workspace_id = $1 AND deleted_at IS NULL ORDER BY position ASC, created_at ASC",

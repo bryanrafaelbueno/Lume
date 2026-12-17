@@ -9,9 +9,9 @@ const doc = YAML.parse(fs.readFileSync(file, "utf8")) as {
   paths?: Record<string, unknown>;
 };
 const errors: string[] = [];
-if (!doc.openapi?.startsWith("3.1")) errors.push("openapi deve ser 3.1.x");
-if (!doc.info?.title || !doc.info?.version) errors.push("info.title/version obrigatórios");
-if (!doc.paths || Object.keys(doc.paths).length === 0) errors.push("paths vazio");
+if (!doc.openapi?.startsWith("3.1")) errors.push("openapi must be 3.1.x");
+if (!doc.info?.title || !doc.info?.version) errors.push("info.title/version are required");
+if (!doc.paths || Object.keys(doc.paths).length === 0) errors.push("paths is empty");
 const operationCount = Object.values(doc.paths ?? {}).reduce(
   (total, item) =>
     total +
@@ -21,7 +21,7 @@ const operationCount = Object.values(doc.paths ?? {}).reduce(
   0,
 );
 if (errors.length > 0) {
-  console.error("OpenAPI inválido:", errors);
+  console.error("Invalid OpenAPI:", errors);
   process.exit(1);
 }
 console.log(

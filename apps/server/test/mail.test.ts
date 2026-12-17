@@ -10,7 +10,7 @@ async function register(email: string): Promise<Session> {
   const r = await built.app.inject({
     method: "POST",
     url: "/api/auth/register",
-    payload: { email, name: "Mail User", password: "SenhaForte123" },
+    payload: { email, name: "Mail User", password: "StrongPassword123" },
   });
   expect(r.statusCode, r.body).toBe(201);
   const sc = r.headers["set-cookie"];
@@ -27,8 +27,8 @@ afterAll(async () => {
   await built.close();
 });
 
-describe("Lume Mail standalone (FUN-095) - conta, sync sandbox, pastas, envio, rascunho e lixeira", () => {
-  it("conecta Gmail sandbox, sincroniza caixa, busca, envia, salva rascunho, arquiva, exclui e restaura", async () => {
+describe("Lume Mail standalone (FUN-095) - account, sandbox sync, folders, send, draft and trash", () => {
+  it("connects sandbox Gmail, syncs inbox, searches, sends, saves draft, archives, deletes and restores", async () => {
     const owner = await register(`mail-${Date.now()}@example.com`);
     const ws = await built.app.inject({
       method: "POST",
@@ -96,7 +96,7 @@ describe("Lume Mail standalone (FUN-095) - conta, sync sandbox, pastas, envio, r
       method: "PATCH",
       url: `/api/workspaces/${workspace.id}/mail/messages/${first.id}`,
       headers: headers(owner),
-      payload: { isRead: true, isStarred: true, addLabels: ["importante"] },
+      payload: { isRead: true, isStarred: true, addLabels: ["important"] },
     });
     expect(read.statusCode, read.body).toBe(200);
     expect((read.json() as { message: { isRead: boolean; isStarred: boolean } }).message).toMatchObject({
@@ -111,8 +111,8 @@ describe("Lume Mail standalone (FUN-095) - conta, sync sandbox, pastas, envio, r
       payload: {
         accountId,
         to: ["dest@example.com"],
-        subject: "Teste envio",
-        body: "Corpo do e-mail standalone",
+        subject: "Send test",
+        body: "Standalone email body",
         folder: "sent",
       },
     });
@@ -122,7 +122,7 @@ describe("Lume Mail standalone (FUN-095) - conta, sync sandbox, pastas, envio, r
       method: "POST",
       url: `/api/workspaces/${workspace.id}/mail/messages`,
       headers: headers(owner),
-      payload: { accountId, to: ["dest@example.com"], subject: "Rascunho", body: "Rascunho salvo", folder: "drafts" },
+      payload: { accountId, to: ["dest@example.com"], subject: "Draft", body: "Saved draft", folder: "drafts" },
     });
     expect(draft.statusCode, draft.body).toBe(201);
     const sentList = await built.app.inject({
@@ -167,7 +167,7 @@ describe("Lume Mail standalone (FUN-095) - conta, sync sandbox, pastas, envio, r
     expect(purge.statusCode, purge.body).toBe(200);
     expect((purge.json() as { permanent: boolean }).permanent).toBe(true);
 
-    // Outro usuário/tenant não enxerga as mensagens nem contas.
+    // Another user/tenant cannot see the messages or accounts.
     const intruder = await register(`mail-intruder-${Date.now()}@example.com`);
     const intruderWs = await built.app.inject({
       method: "POST",

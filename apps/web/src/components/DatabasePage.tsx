@@ -41,16 +41,16 @@ const PROPERTY_TYPES = [
   "verification",
 ];
 const VIEW_TYPE_LABELS: Record<string, string> = {
-  table: "Tabela",
+  table: "Table",
   board: "Board",
-  gallery: "Galeria",
-  list: "Lista",
-  calendar: "Calendário",
+  gallery: "Gallery",
+  list: "List",
+  calendar: "Calendar",
   timeline: "Timeline",
-  chart: "Gráfico",
-  map: "Mapa",
+  chart: "Chart",
+  map: "Map",
   dashboard: "Dashboard",
-  form: "Formulário",
+  form: "Form",
 };
 const VIEW_TYPE_ICONS: Record<string, IconName> = {
   table: "table",
@@ -67,7 +67,7 @@ const VIEW_TYPE_ICONS: Record<string, IconName> = {
 
 function valueToText(value: unknown): string {
   if (value === null || value === undefined) return "";
-  if (typeof value === "boolean") return value ? "Sim" : "Não";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
   if (typeof value === "string" || typeof value === "number") return String(value);
   if (value instanceof Date) return value.toISOString();
   if (Array.isArray(value))
@@ -87,7 +87,7 @@ function valueToText(value: unknown): string {
     const record = value as Record<string, unknown>;
     if (record.start) return String(record.start) + (record.end ? ` - ${String(record.end)}` : "");
     if (record.name) return String(record.name);
-    if (record.error) return `#${String(record.code ?? "ERRO")}`;
+    if (record.error) return `#${String(record.code ?? "ERROR")}`;
     if (record.title) return String(record.title);
     if (record.kind === "person") return String(record.name ?? record.email ?? record.id ?? "");
     return JSON.stringify(value);
@@ -281,7 +281,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
       list = [...list].sort((a, b) => {
         const left = valueToText(a.properties[sortProperty]).toLowerCase();
         const right = valueToText(b.properties[sortProperty]).toLowerCase();
-        const comparison = left.localeCompare(right, "pt-BR", { numeric: true });
+        const comparison = left.localeCompare(right, "en-US", { numeric: true });
         return sortDirection === "ascending" ? comparison : -comparison;
       });
     }
@@ -290,7 +290,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
 
   function titleOf(record: RecordRow): string {
     const titleProp = properties.find((property) => property.type === "title");
-    return String((titleProp ? record.properties[titleProp.name] : null) ?? "Sem título");
+    return String((titleProp ? record.properties[titleProp.name] : null) ?? "Untitled");
   }
 
   async function createRecord(extra: Record<string, unknown> = {}) {
@@ -300,7 +300,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
       const titleProp = properties.find((property) => property.type === "title");
       const resultCreate = await api.post<{ record: { id: string } }>(`/api/data-sources/${activeDs.id}/records`, {
         properties: {
-          ...(titleProp ? { [titleProp.name]: extra.title ?? "Sem título" } : {}),
+          ...(titleProp ? { [titleProp.name]: extra.title ?? "Untitled" } : {}),
           ...(extra.properties as Record<string, unknown> | undefined),
         },
         ...(templateId ? { templateId } : {}),
@@ -331,7 +331,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
         <ErrorBanner message={error} onRetry={() => void load()} />
       </div>
     );
-  if (loading || !bundle || !activeDs) return <LoadingBlock label="Carregando database…" />;
+  if (loading || !bundle || !activeDs) return <LoadingBlock label="Loading database…" />;
 
   const titleProp = properties.find((property) => property.type === "title");
 
@@ -343,15 +343,15 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
             <button
               type="button"
               className="db-icon-btn"
-              aria-label="Alterar ícone do database"
+              aria-label="Change database icon"
               disabled={!capabilities.canEditContent || !pageInfo?.id}
               onClick={() => setIconPickerOpen(true)}
             >
-              <PageIcon icon={pageInfo?.icon ?? "database"} size={19} emojiLabel="Ícone do database" />
+              <PageIcon icon={pageInfo?.icon ?? "database"} size={19} emojiLabel="Database icon" />
             </button>
             <input
               className="db-title-input"
-              aria-label="Nome do database"
+              aria-label="Database name"
               defaultValue={bundle.database.name}
               disabled={!capabilities.canEditStructure}
               onBlur={async (event) => {
@@ -369,13 +369,13 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           </div>
           <div className="row">
             <span className="badge badge-muted">{bundle.dataSources.length} data source(s)</span>
-            <span className="badge badge-muted">{result?.total ?? 0} registro(s)</span>
+            <span className="badge badge-muted">{result?.total ?? 0} record(s)</span>
             <span className={`badge ${accessLevel === "full" ? "badge-success" : "badge-muted"}`}>
-              Acesso: {accessLevel}
+              Access: {accessLevel}
             </span>
             {pageInfo?.id ? (
               <Link to={`/app/page/${pageInfo.id}`} className="btn btn-sm btn-ghost">
-                <Icon name="file-text" size={14} /> Abrir como página
+                <Icon name="file-text" size={14} /> Open as page
               </Link>
             ) : null}
             <a
@@ -412,7 +412,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
             >
               {bundle.dataSources.map((ds) => (
                 <option key={ds.id} value={ds.id}>
-                  Fonte: {ds.name}
+                  Source: {ds.name}
                 </option>
               ))}
             </select>
@@ -423,13 +423,13 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
                 <Icon name="plus" size={14} /> View
               </button>
               <button type="button" className="btn btn-sm" onClick={() => setPropertyModal(true)}>
-                <Icon name="settings" size={14} /> Propriedades
+                <Icon name="settings" size={14} /> Properties
               </button>
               <button
                 type="button"
                 className="btn btn-sm"
                 onClick={async () => {
-                  const name = window.prompt("Nome do novo data source");
+                  const name = window.prompt("New data source name");
                   if (!name) return;
                   try {
                     await api.post(`/api/databases/${bundle.database.id}/data-sources`, { name });
@@ -439,13 +439,13 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
                   }
                 }}
               >
-                <Icon name="plus" size={14} /> Fonte
+                <Icon name="plus" size={14} /> Source
               </button>
             </>
           ) : null}
           {capabilities.canEditContent ? (
             <button type="button" className="btn btn-primary btn-sm" onClick={() => setNewRecordOpen(true)}>
-              <Icon name="plus" size={14} /> Novo registro
+              <Icon name="plus" size={14} /> New record
             </button>
           ) : null}
         </div>
@@ -454,7 +454,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
       <div className="db-views">
         <div
           role="tablist"
-          aria-label="Views do database"
+          aria-label="Database views"
           style={{ display: "flex", alignItems: "center", gap: "var(--space-1)" }}
         >
           {bundle.views
@@ -481,8 +481,8 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           <button
             type="button"
             className="icon-btn"
-            title="Duplicar view"
-            aria-label="Duplicar view atual"
+            title="Duplicate view"
+            aria-label="Duplicate current view"
             onClick={async () => {
               try {
                 const resultDup = await api.post<{ view: ViewDef }>(`/api/views/${activeView.id}/duplicate`, {});
@@ -503,19 +503,19 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           <input
             className="input"
             style={{ maxWidth: 220 }}
-            placeholder="Buscar nos registros…"
-            aria-label="Buscar nos registros"
+            placeholder="Search records…"
+            aria-label="Search records"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
           <select
             className="select"
             style={{ width: "auto" }}
-            aria-label="Filtrar por propriedade"
+            aria-label="Filter by property"
             value={filterProperty}
             onChange={(event) => setFilterProperty(event.target.value)}
           >
-            <option value="">Filtrar por…</option>
+            <option value="">Filter by…</option>
             {properties.map((property) => (
               <option key={property.id} value={property.name}>
                 {property.name}
@@ -526,8 +526,8 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
             <input
               className="input"
               style={{ maxWidth: 160 }}
-              placeholder="Contém…"
-              aria-label="Valor do filtro"
+              placeholder="Contains…"
+              aria-label="Filter value"
               value={filterValue}
               onChange={(event) => setFilterValue(event.target.value)}
             />
@@ -535,11 +535,11 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           <select
             className="select"
             style={{ width: "auto" }}
-            aria-label="Ordenar por"
+            aria-label="Sort by"
             value={sortProperty}
             onChange={(event) => setSortProperty(event.target.value)}
           >
-            <option value="">Ordenar por…</option>
+            <option value="">Sort by…</option>
             {properties.map((property) => (
               <option key={property.id} value={property.name}>
                 {property.name}
@@ -558,7 +558,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           ) : null}
           {queryLoading ? <Spinner /> : null}
           <span className="small" style={{ marginLeft: "auto" }}>
-            {records.length} de {result?.total ?? 0}
+            {records.length} of {result?.total ?? 0}
           </span>
         </div>
       ) : null}
@@ -605,7 +605,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
       ) : null}
       {activeView?.type === "list" ? (
         <div className="list-view">
-          {records.length === 0 ? <EmptyState title="Nenhum registro" /> : null}
+          {records.length === 0 ? <EmptyState title="No records" /> : null}
           {records.map((record) => (
             <button
               key={record.id}
@@ -679,7 +679,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
             <section key={item.widget.id} className="card">
               <h3 style={{ fontSize: "var(--text-md)", marginBottom: 8 }}>{item.widget.title}</h3>
               <p className="small">
-                {item.result.total} registro(s) · {String(item.widget.aggregate ?? "contagem")}
+                {item.result.total} record(s) · {String(item.widget.aggregate ?? "count")}
               </p>
               {item.result.records.slice(0, 5).map((record) => (
                 <div key={record.id} className="item-row">
@@ -693,8 +693,8 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           ))}
           {(result?.dashboard ?? []).length === 0 ? (
             <EmptyState
-              title="Dashboard sem widgets"
-              hint="Adicione widgets via configuração da view (widgets: [{id,type,title,property,aggregate}])."
+              title="Dashboard without widgets"
+              hint="Add widgets via view configuration (widgets: [{id,type,title,property,aggregate}])."
             />
           ) : null}
         </div>
@@ -713,7 +713,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
 
       {iconPickerOpen && pageInfo ? (
         <IconPicker
-          title="Escolher ícone do database"
+          title="Choose database icon"
           value={pageInfo.icon}
           onSelect={async (icon) => {
             await api.patch(`/api/pages/${pageInfo.id}`, { icon });
@@ -737,36 +737,36 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
 
       {newRecordOpen ? (
         <Modal
-          title="Novo registro"
+          title="New record"
           onClose={() => setNewRecordOpen(false)}
           footer={
             <>
               <button type="button" className="btn" onClick={() => setNewRecordOpen(false)}>
-                Cancelar
+                Cancel
               </button>
               <button
                 type="button"
                 className="btn btn-primary"
                 onClick={() => {
                   const titleInput = document.getElementById("new-record-title") as HTMLInputElement | null;
-                  void createRecord({ title: titleInput?.value || "Sem título" });
+                  void createRecord({ title: titleInput?.value || "Untitled" });
                 }}
               >
-                Criar registro
+                Create record
               </button>
             </>
           }
         >
           <div className="field">
             <label className="label" htmlFor="new-record-title">
-              {titleProp?.name ?? "Título"}
+              {titleProp?.name ?? "Title"}
             </label>
-            <input id="new-record-title" className="input" autoFocus defaultValue="" placeholder="Sem título" />
+            <input id="new-record-title" className="input" autoFocus defaultValue="" placeholder="Untitled" />
           </div>
           {templates.length > 0 ? (
             <div className="field">
               <label className="label" htmlFor="new-record-template">
-                Usar template
+                Use template
               </label>
               <select
                 id="new-record-template"
@@ -774,7 +774,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
                 value={selectedTemplate}
                 onChange={(event) => setSelectedTemplate(event.target.value)}
               >
-                <option value="">Nenhum</option>
+                <option value="">None</option>
                 {templates.map((template) => (
                   <option key={template.id} value={template.id}>
                     {template.name}
@@ -814,10 +814,10 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
       ) : null}
       {dangerRecord ? (
         <ConfirmDialog
-          title="Excluir registro"
-          message="O registro e sua página irão para a lixeira."
+          title="Delete record"
+          message="The record and its page will move to trash."
           danger
-          confirmLabel="Excluir"
+          confirmLabel="Delete"
           onCancel={() => setDangerRecord(null)}
           onConfirm={async () => {
             const id = dangerRecord;
@@ -872,7 +872,7 @@ function TableView(props: {
               </th>
             ))}
             <th scope="col" style={{ minWidth: 70 }}>
-              Ações
+              Actions
             </th>
           </tr>
         </thead>
@@ -883,10 +883,10 @@ function TableView(props: {
                 colSpan={props.properties.length + 1}
                 style={{ textAlign: "center", padding: 24, color: "var(--color-text-secondary)" }}
               >
-                Nenhum registro encontrado.{" "}
+                No records found.{" "}
                 {props.canEdit ? (
                   <button type="button" className="btn btn-sm" onClick={props.onAdd}>
-                    Criar registro
+                    Create record
                   </button>
                 ) : null}
               </td>
@@ -909,7 +909,7 @@ function TableView(props: {
                     <td key={property.id}>
                       <input
                         type="checkbox"
-                        aria-label={`${property.name} de ${props.titleOf(record)}`}
+                        aria-label={`${property.name} of ${props.titleOf(record)}`}
                         checked={Boolean(value)}
                         disabled={!props.canEdit}
                         onChange={(event) => props.onUpdate(record, property, event.target.checked)}
@@ -929,7 +929,7 @@ function TableView(props: {
                       {props.canEdit ? (
                         <select
                           className="cell-input"
-                          aria-label={`${property.name} de ${props.titleOf(record)}`}
+                          aria-label={`${property.name} of ${props.titleOf(record)}`}
                           value={current}
                           onChange={(event) => props.onUpdate(record, property, event.target.value || null)}
                         >
@@ -962,7 +962,7 @@ function TableView(props: {
                           <input
                             className="cell-input"
                             autoFocus
-                            aria-label={`Editar ${property.name}`}
+                            aria-label={`Edit ${property.name}`}
                             value={draft}
                             onChange={(event) => setDraft(event.target.value)}
                             onBlur={() => {
@@ -985,7 +985,7 @@ function TableView(props: {
                           <button
                             type="button"
                             className="btn btn-sm btn-ghost"
-                            aria-label={`Editar ${property.name}`}
+                            aria-label={`Edit ${property.name}`}
                             onClick={() => {
                               setEditing(key);
                               setDraft(items.map((item) => valueToText(item)).join(", "));
@@ -1002,7 +1002,7 @@ function TableView(props: {
                   <td key={property.id}>
                     <input
                       className="cell-input"
-                      aria-label={`${property.name} de ${props.titleOf(record)}`}
+                      aria-label={`${property.name} of ${props.titleOf(record)}`}
                       type={
                         property.type === "number"
                           ? "number"
@@ -1031,7 +1031,7 @@ function TableView(props: {
               })}
               <td>
                 <button type="button" className="btn btn-sm btn-ghost" onClick={() => props.onOpen(record.id)}>
-                  Abrir
+                  Open
                 </button>
               </td>
             </tr>
@@ -1104,7 +1104,7 @@ function BoardView(props: {
           <section
             key={groupValue}
             className="kanban-column"
-            aria-label={`Coluna ${groupValue === "__empty__" ? "Sem valor" : groupValue}`}
+            aria-label={`Column ${groupValue === "__empty__" ? "No value" : groupValue}`}
             onDragOver={(event) => event.preventDefault()}
             onDrop={() => {
               if (dragId && groupProperty && groupValue !== "__empty__") {
@@ -1115,7 +1115,7 @@ function BoardView(props: {
             }}
           >
             <h3>
-              <span>{groupValue === "__empty__" ? "Sem valor" : groupValue}</span>
+              <span>{groupValue === "__empty__" ? "No value" : groupValue}</span>
               <span className="badge badge-muted">{groupRecords.length}</span>
             </h3>
             {groupRecords.map((record) => (
@@ -1141,7 +1141,7 @@ function BoardView(props: {
             ))}
             {props.canEdit ? (
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => props.onAdd(groupValue)}>
-                <Icon name="plus" size={13} /> Adicionar
+                <Icon name="plus" size={13} /> Add
               </button>
             ) : null}
           </section>
@@ -1157,7 +1157,7 @@ function GalleryView(props: {
   titleOf: (record: RecordRow) => string;
   onOpen: (id: string) => void;
 }) {
-  if (props.records.length === 0) return <EmptyState title="Galeria vazia" />;
+  if (props.records.length === 0) return <EmptyState title="Empty gallery" />;
   return (
     <div className="gallery-grid">
       {props.records.map((record) => (
@@ -1231,15 +1231,15 @@ function CalendarView(props: {
     <div>
       <div className="row-between" style={{ marginBottom: 8 }}>
         <button type="button" className="btn btn-sm" onClick={() => props.setCursor(new Date(year, month - 1, 1))}>
-          <Icon name="chevron-left" size={14} /> Anterior
+          <Icon name="chevron-left" size={14} /> Previous
         </button>
-        <strong>{props.cursor.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</strong>
+        <strong>{props.cursor.toLocaleDateString("en-US", { month: "long", year: "numeric" })}</strong>
         <button type="button" className="btn btn-sm" onClick={() => props.setCursor(new Date(year, month + 1, 1))}>
-          Próximo <Icon name="chevron-right" size={14} />
+          Next <Icon name="chevron-right" size={14} />
         </button>
       </div>
-      <div className="calendar-grid" role="grid" aria-label="Calendário do database">
-        {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map((day) => (
+      <div className="calendar-grid" role="grid" aria-label="Database calendar">
+        {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
           <div key={day} className="calendar-weekday" role="columnheader">
             {day}
           </div>
@@ -1253,7 +1253,7 @@ function CalendarView(props: {
                   type="button"
                   className="icon-btn"
                   style={{ width: 18, height: 18, fontSize: 11 }}
-                  aria-label={`Adicionar registro em ${cell.iso}`}
+                  aria-label={`Add record on ${cell.iso}`}
                   onClick={() => props.onAddOnDate(cell.iso)}
                 >
                   <Icon name="plus" size={11} />
@@ -1308,16 +1308,13 @@ function TimelineView(props: {
     .filter((row) => row.start !== null);
   if (rows.length === 0)
     return (
-      <EmptyState
-        title="Timeline sem datas"
-        hint="Adicione datas na propriedade configurada para posicionar os registros."
-      />
+      <EmptyState title="Timeline without dates" hint="Add dates to the configured property to position records." />
     );
   const min = Math.min(...rows.map((row) => row.start!));
   const max = Math.max(...rows.map((row) => Math.max(row.start!, row.end ?? row.start!)));
   const span = Math.max(1, max - min);
   return (
-    <div className="timeline" aria-label="Linha do tempo">
+    <div className="timeline" aria-label="Timeline">
       {rows.map((row) => {
         const left = ((row.start! - min) / span) * 100;
         const width = Math.max(2, (((row.end ?? row.start!) - row.start! + 86_400_000) / span) * 100);
@@ -1338,7 +1335,7 @@ function TimelineView(props: {
                   left: `${Math.min(96, left)}%`,
                   width: `${Math.min(100 - Math.min(96, left), width)}%`,
                 }}
-                title={`${new Date(row.start!).toLocaleDateString("pt-BR")} - ${new Date(row.end ?? row.start!).toLocaleDateString("pt-BR")}`}
+                title={`${new Date(row.start!).toLocaleDateString("en-US")} - ${new Date(row.end ?? row.start!).toLocaleDateString("en-US")}`}
               />
             </div>
           </div>
@@ -1361,7 +1358,7 @@ function ChartView(props: { records: RecordRow[]; view: ViewDef; properties: Pro
   const chartType = String(props.view.config.chartType ?? "bar");
   const buckets = new Map<string, number>();
   for (const record of props.records) {
-    const key = valueToText(record.properties[xAxis]) || "Sem valor";
+    const key = valueToText(record.properties[xAxis]) || "No value";
     const yRaw = yAxis ? record.properties[yAxis] : null;
     const numeric = typeof yRaw === "number" ? yRaw : typeof yRaw === "string" && yRaw !== "" ? Number(yRaw) : 1;
     buckets.set(key, (buckets.get(key) ?? 0) + (Number.isFinite(numeric) ? numeric : 1));
@@ -1372,10 +1369,10 @@ function ChartView(props: { records: RecordRow[]; view: ViewDef; properties: Pro
     <div className="card">
       <div className="row-between" style={{ marginBottom: 8 }}>
         <strong>
-          {chartType === "number" ? "Indicador" : `Gráfico de ${chartType}`} - {xAxis || "-"}
-          {yAxis ? ` × ${yAxis}` : " (contagem)"}
+          {chartType === "number" ? "Indicator" : `${chartType} chart`} - {xAxis || "-"}
+          {yAxis ? ` × ${yAxis}` : " (count)"}
         </strong>
-        <span className="small">{props.records.length} registro(s)</span>
+        <span className="small">{props.records.length} record(s)</span>
       </div>
       {chartType === "number" ? (
         <div className="stat-card">
@@ -1383,8 +1380,8 @@ function ChartView(props: { records: RecordRow[]; view: ViewDef; properties: Pro
           <div className="stat-label">total</div>
         </div>
       ) : (
-        <div className="chart-bars" role="img" aria-label={`Gráfico de barras por ${xAxis}`}>
-          {entries.length === 0 ? <span className="muted">Sem dados para exibir.</span> : null}
+        <div className="chart-bars" role="img" aria-label={`Bar chart by ${xAxis}`}>
+          {entries.length === 0 ? <span className="muted">No data to display.</span> : null}
           {entries.map(([key, value]) => (
             <div key={key} className="chart-bar-col" title={`${key}: ${value}`}>
               <span>{value}</span>
@@ -1423,14 +1420,9 @@ function MapView(props: {
     })
     .filter((item) => item.place && typeof item.place.lat === "number" && typeof item.place.lng === "number");
   if (points.length === 0)
-    return (
-      <EmptyState
-        title="Mapa sem localizações"
-        hint="Preencha uma propriedade do tipo local (place) com latitude e longitude."
-      />
-    );
+    return <EmptyState title="Map without locations" hint="Fill in a place property with latitude and longitude." />;
   return (
-    <div className="map-grid" aria-label="Mapa de registros">
+    <div className="map-grid" aria-label="Records map">
       {points.map(({ record, place }) => (
         <button key={record.id} type="button" className="map-pin" onClick={() => props.onOpen(record.id)}>
           <strong>
@@ -1457,15 +1449,15 @@ function FormView(props: {
   const [fields, setFields] = useState<string[]>(
     formConfig.fields ?? props.properties.map((property) => property.name),
   );
-  const [submitLabel, setSubmitLabel] = useState(formConfig.submitLabel ?? "Enviar");
-  const [successMessage, setSuccessMessage] = useState(formConfig.successMessage ?? "Resposta registrada.");
+  const [submitLabel, setSubmitLabel] = useState(formConfig.submitLabel ?? "Send");
+  const [successMessage, setSuccessMessage] = useState(formConfig.successMessage ?? "Response recorded.");
   const [description, setDescription] = useState(String((formConfig as { description?: string }).description ?? ""));
   const [isPublic, setIsPublic] = useState(formConfig.public !== false);
   useEffect(() => {
     const next = props.view.config.form ?? {};
     setFields(next.fields ?? props.properties.map((property) => property.name));
-    setSubmitLabel(next.submitLabel ?? "Enviar");
-    setSuccessMessage(next.successMessage ?? "Resposta registrada.");
+    setSubmitLabel(next.submitLabel ?? "Send");
+    setSuccessMessage(next.successMessage ?? "Response recorded.");
     setDescription(String((next as { description?: string }).description ?? ""));
     setIsPublic(next.public !== false);
   }, [props.view.id, props.properties]);
@@ -1474,7 +1466,7 @@ function FormView(props: {
       await api.patch(`/api/views/${props.view.id}`, {
         config: { form: { fields, submitLabel, successMessage, description, public: isPublic } },
       });
-      notify("Formulário atualizado.");
+      notify("Form updated.");
       props.onSaved();
     } catch (caught) {
       notify(errorMessage(caught), "error");
@@ -1485,23 +1477,23 @@ function FormView(props: {
     <div className="stack">
       <div className="panel">
         <div className="row-between" style={{ marginBottom: 8 }}>
-          <strong>Link público do formulário</strong>
+          <strong>Public form link</strong>
           <div className="row">
             <button
               type="button"
               className="btn btn-sm"
               onClick={() => {
                 void navigator.clipboard?.writeText(formUrl);
-                notify("Link copiado.");
+                notify("Link copied.");
               }}
             >
-              Copiar link
+              Copy link
             </button>
             <a className="btn btn-sm btn-primary" href={formUrl} target="_blank" rel="noopener noreferrer">
-              Abrir formulário
+              Open form
             </a>
             <button type="button" className="btn btn-sm" onClick={() => props.setPreview(!props.preview)}>
-              {props.preview ? "Editar configuração" : "Pré-visualizar"}
+              {props.preview ? "Edit settings" : "Preview"}
             </button>
           </div>
         </div>
@@ -1511,10 +1503,10 @@ function FormView(props: {
         <PublicFormEmbed viewId={props.view.id} />
       ) : (
         <div className="panel">
-          <h3 style={{ fontSize: "var(--text-lg)", marginBottom: 10 }}>Configuração do formulário</h3>
+          <h3 style={{ fontSize: "var(--text-lg)", marginBottom: 10 }}>Form settings</h3>
           <div className="field">
             <label className="label" htmlFor="form-desc">
-              Descrição
+              Description
             </label>
             <textarea
               id="form-desc"
@@ -1526,7 +1518,7 @@ function FormView(props: {
           </div>
           <div className="field">
             <label className="label" htmlFor="form-submit">
-              Texto do botão
+              Button text
             </label>
             <input
               id="form-submit"
@@ -1538,7 +1530,7 @@ function FormView(props: {
           </div>
           <div className="field">
             <label className="label" htmlFor="form-success">
-              Mensagem de sucesso
+              Success message
             </label>
             <input
               id="form-success"
@@ -1555,10 +1547,10 @@ function FormView(props: {
               disabled={!props.canEdit}
               onChange={(event) => setIsPublic(event.target.checked)}
             />{" "}
-            Formulário público (acessível sem login)
+            Public form (accessible without login)
           </label>
           <fieldset style={{ border: "1px solid var(--color-border-subtle)", borderRadius: 8, padding: 12 }}>
-            <legend className="label">Campos exibidos</legend>
+            <legend className="label">Displayed fields</legend>
             {props.properties
               .filter((property) => !isReadOnlyType(property.type))
               .map((property) => (
@@ -1587,7 +1579,7 @@ function FormView(props: {
                 onClick={() => void save()}
                 disabled={fields.length === 0}
               >
-                Salvar configuração
+                Save settings
               </button>
             </div>
           ) : null}
@@ -1691,8 +1683,8 @@ export function PublicFormEmbed(props: { viewId: string }) {
               value={values[field.name] ?? "false"}
               onChange={(event) => setValues({ ...values, [field.name]: event.target.value })}
             >
-              <option value="false">Não</option>
-              <option value="true">Sim</option>
+              <option value="false">No</option>
+              <option value="true">Yes</option>
             </select>
           ) : field.type === "select" || field.type === "status" ? (
             <select
@@ -1702,7 +1694,7 @@ export function PublicFormEmbed(props: { viewId: string }) {
               value={values[field.name] ?? ""}
               onChange={(event) => setValues({ ...values, [field.name]: event.target.value })}
             >
-              <option value="">Selecione…</option>
+              <option value="">Select…</option>
               {(Array.isArray(field.config.options)
                 ? (field.config.options as Array<string | { name?: string }>)
                 : []
@@ -1739,7 +1731,7 @@ export function PublicFormEmbed(props: { viewId: string }) {
       ))}
       <div className="field">
         <label className="label" htmlFor="form-email">
-          Seu e-mail (opcional)
+          Your email (optional)
         </label>
         <input
           id="form-email"
@@ -1790,8 +1782,8 @@ function RecordPeek(props: {
     return (
       <aside className="record-peek">
         <div className="record-peek-header">
-          <strong>Registro</strong>
-          <button type="button" className="icon-btn" onClick={props.onClose} aria-label="Fechar">
+          <strong>Record</strong>
+          <button type="button" className="icon-btn" onClick={props.onClose} aria-label="Close">
             <Icon name="x" size={15} />
           </button>
         </div>
@@ -1800,17 +1792,17 @@ function RecordPeek(props: {
     );
   const titleProp = props.properties.find((property) => property.type === "title");
   return (
-    <aside className="record-peek" aria-label="Detalhes do registro">
+    <aside className="record-peek" aria-label="Record details">
       <div className="record-peek-header">
         <div className="row">
-          <strong>{titleProp ? values[titleProp.name] || "Sem título" : data.record.id.slice(-6)}</strong>
+          <strong>{titleProp ? values[titleProp.name] || "Untitled" : data.record.id.slice(-6)}</strong>
           {data.page ? (
             <Link to={`/app/page/${data.page.id}`} className="btn btn-sm btn-ghost">
-              <Icon name="file-text" size={14} /> Abrir página
+              <Icon name="file-text" size={14} /> Open page
             </Link>
           ) : null}
         </div>
-        <button type="button" className="icon-btn" onClick={props.onClose} aria-label="Fechar painel">
+        <button type="button" className="icon-btn" onClick={props.onClose} aria-label="Close panel">
           <Icon name="x" size={15} />
         </button>
       </div>
@@ -1833,7 +1825,7 @@ function RecordPeek(props: {
               <input
                 id={`peek-${property.id}`}
                 type="checkbox"
-                checked={values[property.name] === "Sim" || values[property.name] === "true"}
+                checked={values[property.name] === "Yes" || values[property.name] === "true"}
                 disabled={!props.canEdit}
                 onChange={(event) => setValues({ ...values, [property.name]: event.target.checked ? "true" : "false" })}
               />
@@ -1893,7 +1885,7 @@ function RecordPeek(props: {
                     if (isReadOnlyType(property.type)) continue;
                     const raw = values[property.name] ?? "";
                     let next: unknown;
-                    if (property.type === "checkbox") next = raw === "true" || raw === "Sim";
+                    if (property.type === "checkbox") next = raw === "true" || raw === "Yes";
                     else next = defaultPropertyValue(property, raw);
                     const previous = valueToText(
                       data.record.properties?.[property.name] ?? data.properties?.[property.name],
@@ -1902,7 +1894,7 @@ function RecordPeek(props: {
                   }
                   if (Object.keys(changed).length > 0)
                     await api.patch(`/api/records/${props.recordId}`, { properties: changed });
-                  notify("Registro salvo.");
+                  notify("Record saved.");
                   await load();
                   props.onChanged();
                 } catch (caught) {
@@ -1912,7 +1904,7 @@ function RecordPeek(props: {
                 }
               }}
             >
-              {saving ? <Spinner /> : "Salvar alterações"}
+              {saving ? <Spinner /> : "Save changes"}
             </button>
             <button
               type="button"
@@ -1923,7 +1915,7 @@ function RecordPeek(props: {
                     `/api/records/${props.recordId}/duplicate`,
                     {},
                   );
-                  notify("Registro duplicado.");
+                  notify("Record duplicated.");
                   props.onChanged();
                   await load();
                   void result;
@@ -1932,10 +1924,10 @@ function RecordPeek(props: {
                 }
               }}
             >
-              <Icon name="copy" size={14} /> Duplicar
+              <Icon name="copy" size={14} /> Duplicate
             </button>
             <button type="button" className="btn btn-sm btn-danger" onClick={() => props.onDelete(props.recordId)}>
-              <Icon name="trash" size={14} /> Excluir
+              <Icon name="trash" size={14} /> Delete
             </button>
           </div>
         ) : null}
@@ -1949,7 +1941,7 @@ function RecordPeek(props: {
                   `/api/data-sources/${data.record.dataSourceId}/records`,
                   { properties: {}, parentRecordId: props.recordId },
                 );
-                notify("Sub-item criado.");
+                notify("Sub-item created.");
                 await load();
                 props.onChanged();
                 setData(await api.get(`/api/records/${result.record.id}`));
@@ -1966,7 +1958,7 @@ function RecordPeek(props: {
             target="_blank"
             rel="noopener noreferrer"
           >
-            Exportar .md
+            Export .md
           </a>
         </div>
       </div>
@@ -2016,7 +2008,7 @@ function PropertyManager(props: {
         type,
         config,
       });
-      notify("Propriedade criada.");
+      notify("Property created.");
       setName("");
       setOptions("");
       setExpression("");
@@ -2028,7 +2020,7 @@ function PropertyManager(props: {
   const relationProps = props.activeDs.properties.filter((property) => property.type === "relation");
   const targetProps = props.dataSources.find((ds) => ds.id === targetDs)?.properties ?? [];
   return (
-    <Modal title={`Propriedades - ${props.activeDs.name}`} onClose={props.onClose} wide>
+    <Modal title={`Properties - ${props.activeDs.name}`} onClose={props.onClose} wide>
       <div className="stack" style={{ marginBottom: 16 }}>
         {props.activeDs.properties.map((property) => (
           <div key={property.id} className="item-row">
@@ -2036,14 +2028,14 @@ function PropertyManager(props: {
               <input
                 className="input input-sm"
                 defaultValue={property.name}
-                aria-label={`Renomear ${property.name}`}
+                aria-label={`Rename ${property.name}`}
                 disabled={!props.canEdit}
                 onBlur={async (event) => {
                   const next = event.target.value.trim();
                   if (!next || next === property.name) return;
                   try {
                     await api.patch(`/api/database-properties/${property.id}`, { name: next });
-                    notify("Propriedade renomeada.");
+                    notify("Property renamed.");
                     props.onChanged();
                   } catch (caught) {
                     notify(errorMessage(caught), "error");
@@ -2070,17 +2062,17 @@ function PropertyManager(props: {
                 type="button"
                 className="btn btn-sm btn-ghost"
                 onClick={async () => {
-                  if (!window.confirm(`Excluir propriedade "${property.name}"?`)) return;
+                  if (!window.confirm(`Delete property "${property.name}"?`)) return;
                   try {
                     await api.delete(`/api/database-properties/${property.id}`);
-                    notify("Propriedade removida.");
+                    notify("Property removed.");
                     props.onChanged();
                   } catch (caught) {
                     notify(errorMessage(caught), "error");
                   }
                 }}
               >
-                Excluir
+                Delete
               </button>
             ) : null}
           </div>
@@ -2088,12 +2080,12 @@ function PropertyManager(props: {
       </div>
       {props.canEdit ? (
         <section className="panel">
-          <h3 style={{ fontSize: "var(--text-md)", marginBottom: 8 }}>Adicionar propriedade</h3>
+          <h3 style={{ fontSize: "var(--text-md)", marginBottom: 8 }}>Add property</h3>
           <div className="row">
             <input
               className="input"
-              placeholder="Nome"
-              aria-label="Nome da nova propriedade"
+              placeholder="Name"
+              aria-label="New property name"
               value={name}
               onChange={(event) => setName(event.target.value)}
               style={{ flex: 1 }}
@@ -2101,7 +2093,7 @@ function PropertyManager(props: {
             <select
               className="select"
               style={{ width: "auto" }}
-              aria-label="Tipo da propriedade"
+              aria-label="Property type"
               value={type}
               onChange={(event) => setType(event.target.value)}
             >
@@ -2115,21 +2107,21 @@ function PropertyManager(props: {
           {type === "select" || type === "status" ? (
             <div className="field" style={{ marginTop: 8 }}>
               <label className="label" htmlFor="prop-options">
-                Opções (separadas por vírgula)
+                Options (comma-separated)
               </label>
               <input
                 id="prop-options"
                 className="input"
                 value={options}
                 onChange={(event) => setOptions(event.target.value)}
-                placeholder="A fazer, Em andamento, Concluído"
+                placeholder="To do, In progress, Done"
               />
             </div>
           ) : null}
           {type === "formula" ? (
             <div className="field" style={{ marginTop: 8 }}>
               <label className="label" htmlFor="prop-formula">
-                Expressão (ex.: prop(&quot;Budget&quot;) * 2)
+                Expression (e.g. prop(&quot;Budget&quot;) * 2)
               </label>
               <input
                 id="prop-formula"
@@ -2144,11 +2136,11 @@ function PropertyManager(props: {
               <select
                 className="select"
                 style={{ width: "auto" }}
-                aria-label="Data source de destino"
+                aria-label="Target data source"
                 value={targetDs}
                 onChange={(event) => setTargetDs(event.target.value)}
               >
-                <option value="">Mesmo data source (auto-relação)</option>
+                <option value="">Same data source (self-relation)</option>
                 {props.dataSources.map((ds) => (
                   <option key={ds.id} value={ds.id}>
                     {ds.name}
@@ -2158,7 +2150,7 @@ function PropertyManager(props: {
               <input
                 className="input"
                 style={{ maxWidth: 200 }}
-                placeholder="Nome da relação reversa"
+                placeholder="Reverse relation name"
                 value={relationName}
                 onChange={(event) => setRelationName(event.target.value)}
               />
@@ -2169,11 +2161,11 @@ function PropertyManager(props: {
               <select
                 className="select"
                 style={{ width: "auto" }}
-                aria-label="Propriedade de relação"
+                aria-label="Relation property"
                 value={rollupRelation}
                 onChange={(event) => setRollupRelation(event.target.value)}
               >
-                <option value="">Relação…</option>
+                <option value="">Relation…</option>
                 {relationProps.map((property) => (
                   <option key={property.id} value={property.name}>
                     {property.name}
@@ -2183,14 +2175,14 @@ function PropertyManager(props: {
               <input
                 className="input"
                 style={{ maxWidth: 180 }}
-                placeholder="Propriedade alvo"
+                placeholder="Target property"
                 value={rollupTarget}
                 onChange={(event) => setRollupTarget(event.target.value)}
               />
               <select
                 className="select"
                 style={{ width: "auto" }}
-                aria-label="Função de rollup"
+                aria-label="Rollup function"
                 value={rollupFunction}
                 onChange={(event) => setRollupFunction(event.target.value)}
               >
@@ -2219,7 +2211,7 @@ function PropertyManager(props: {
                 ))}
               </select>
               {targetProps.length > 0 ? (
-                <span className="small">Alvo disponível no data source de destino selecionado acima.</span>
+                <span className="small">Target available in the destination data source selected above.</span>
               ) : null}
             </div>
           ) : null}
@@ -2230,7 +2222,7 @@ function PropertyManager(props: {
               disabled={!name.trim()}
               onClick={() => void addProperty()}
             >
-              Adicionar propriedade
+              Add property
             </button>
           </div>
         </section>
@@ -2254,12 +2246,12 @@ function ViewCreator(props: {
   const [configText, setConfigText] = useState("{}");
   return (
     <Modal
-      title="Nova view"
+      title="New view"
       onClose={props.onClose}
       footer={
         <>
           <button type="button" className="btn" onClick={props.onClose}>
-            Cancelar
+            Cancel
           </button>
           <button
             type="button"
@@ -2270,7 +2262,7 @@ function ViewCreator(props: {
               try {
                 config = JSON.parse(configText) as Record<string, unknown>;
               } catch {
-                notify("Configuração JSON inválida.", "error");
+                notify("Invalid JSON configuration.", "error");
                 return;
               }
               try {
@@ -2280,21 +2272,21 @@ function ViewCreator(props: {
                   dataSourceId,
                   config,
                 });
-                notify("View criada.");
+                notify("View created.");
                 props.onCreated(result.view.id);
               } catch (caught) {
                 notify(errorMessage(caught), "error");
               }
             }}
           >
-            Criar view
+            Create view
           </button>
         </>
       }
     >
       <div className="field">
         <label className="label" htmlFor="view-name">
-          Nome
+          Name
         </label>
         <input
           id="view-name"
@@ -2306,7 +2298,7 @@ function ViewCreator(props: {
       </div>
       <div className="field">
         <label className="label" htmlFor="view-type">
-          Tipo
+          Type
         </label>
         <select id="view-type" className="select" value={type} onChange={(event) => setType(event.target.value)}>
           {Object.entries(VIEW_TYPE_LABELS).map(([value, label]) => (
@@ -2335,7 +2327,7 @@ function ViewCreator(props: {
       </div>
       <div className="field">
         <label className="label" htmlFor="view-config">
-          Configuração avançada (JSON)
+          Advanced configuration (JSON)
         </label>
         <textarea
           id="view-config"
@@ -2344,7 +2336,7 @@ function ViewCreator(props: {
           onChange={(event) => setConfigText(event.target.value)}
         />
         <span className="small">
-          Ex.: {'{"boardGroupProperty":"Status"} '}ou {'{"chartType":"bar","xAxis":"Status","yAxis":"Budget"}'}.
+          E.g.: {'{"boardGroupProperty":"Status"} '}or {'{"chartType":"bar","xAxis":"Status","yAxis":"Budget"}'}.
         </span>
       </div>
     </Modal>

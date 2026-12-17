@@ -1,13 +1,13 @@
 # Lume Web Clipper
 
-Extensão Manifest V3 (Chrome/Edge/Brave) que salva a página atual, a seleção ou um bookmark no workspace Lume via `POST /api/workspaces/:wid/clipper/clip`.
+Manifest V3 browser extension (Chrome/Edge/Brave) that saves the current page, selection or bookmark to a Lume workspace via `POST /api/workspaces/:wid/clipper/clip`.
 
-## Instalação local
+## Local installation
 
-1. Gere um PAT em **Desenvolvedores → Tokens** com `insert_content` e workspace vinculado.
-2. Abra `chrome://extensions`, ative o Modo do desenvolvedor e clique em **Carregar sem compactação** apontando para `apps/clipper`.
-3. No popup, informe URL do Lume (padrão `http://localhost:8787`), token e workspace ID.
+1. Create a PAT in **Developers -> Tokens** with `insert_content` and a linked workspace.
+2. Open `chrome://extensions`, enable Developer mode and click **Load unpacked**, selecting `apps/clipper`.
+3. In the popup, enter the Lume URL (default `http://localhost:8787`), token and workspace ID.
 
-## Segurança
+## Security
 
-O token fica apenas em `chrome.storage.local`; a extensão só envia dados ao Lume configurado e não executa scripts remotos.
+The token is stored only in `chrome.storage.local`; the extension sends data only to the configured Lume instance and does not run remote scripts.

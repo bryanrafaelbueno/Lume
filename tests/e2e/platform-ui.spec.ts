@@ -1,21 +1,21 @@
 import { expect, test } from "@playwright/test";
 import { openDemoApp } from "./helpers";
 
-test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin e Developer Platform no browser", () => {
-  test("settings: abas, teamspace, grupo, integração sandbox e import/export", async ({ page }) => {
+test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platform in the browser", () => {
+  test("settings: tabs, teamspace, group, sandbox integration and import/export", async ({ page }) => {
     await openDemoApp(page);
     await page.goto("/app/settings");
-    await expect(page.getByRole("heading", { name: "Configurações" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
     for (const label of [
-      "Perfil e conta",
+      "Profile and account",
       "Workspace",
-      "Membros e convites",
+      "Members and invitations",
       "Teamspaces",
-      "Grupos",
-      "Integrações",
-      "Importar e exportar",
-      "IA (opcional)",
-      "Sobre (open source)",
+      "Groups",
+      "Integrations",
+      "Import and export",
+      "AI (optional)",
+      "About (open source)",
     ]) {
       await page.locator(".settings-nav").getByRole("button", { name: label }).click();
       await expect(page.locator(".settings-content")).not.toBeEmpty();
@@ -23,58 +23,58 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin e Developer Platform
 
     // Teamspace
     await page.locator(".settings-nav").getByRole("button", { name: "Teamspaces" }).click();
-    await page.getByLabel("Nome do teamspace").fill("Time E2E");
-    await page.getByRole("button", { name: "Criar", exact: true }).click();
-    await expect(page.getByText("Time E2E").first()).toBeVisible();
+    await page.getByLabel("Teamspace name").fill("E2E Team");
+    await page.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(page.getByText("E2E Team").first()).toBeVisible();
 
-    // Grupo
-    await page.locator(".settings-nav").getByRole("button", { name: "Grupos" }).click();
-    await page.locator("#grp-name").fill("Grupo E2E");
-    await page.getByRole("button", { name: "Criar grupo" }).click();
-    await expect(page.getByText("Grupo E2E").first()).toBeVisible();
+    // Group
+    await page.locator(".settings-nav").getByRole("button", { name: "Groups" }).click();
+    await page.locator("#grp-name").fill("E2E Group");
+    await page.getByRole("button", { name: "Create group" }).click();
+    await expect(page.getByText("E2E Group").first()).toBeVisible();
 
-    // Integração em modo sandbox
-    await page.locator(".settings-nav").getByRole("button", { name: "Integrações" }).click();
-    await expect(page.getByRole("heading", { name: "Catálogo de integrações" })).toBeVisible();
-    await page.getByRole("button", { name: "Conectar" }).first().click();
-    await expect(page.getByText(/conectado\./).first()).toBeVisible();
-    await expect(page.getByText(/modo sandbox/).first()).toBeVisible();
+    // Integration in sandbox mode
+    await page.locator(".settings-nav").getByRole("button", { name: "Integrations" }).click();
+    await expect(page.getByRole("heading", { name: "Integrations catalog" })).toBeVisible();
+    await page.getByRole("button", { name: "Connect" }).first().click();
+    await expect(page.getByText(/connected\./).first()).toBeVisible();
+    await expect(page.getByText(/sandbox/).first()).toBeVisible();
 
-    // Import/export e sobre
-    await page.locator(".settings-nav").getByRole("button", { name: "Importar e exportar" }).click();
-    await expect(page.getByRole("heading", { name: "Importar conteúdo" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Exportar workspace" })).toBeVisible();
-    await page.locator(".settings-nav").getByRole("button", { name: "Sobre (open source)" }).click();
+    // Import/export and about
+    await page.locator(".settings-nav").getByRole("button", { name: "Import and export" }).click();
+    await expect(page.getByRole("heading", { name: "Import content" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Export workspace" })).toBeVisible();
+    await page.locator(".settings-nav").getByRole("button", { name: "About (open source)" }).click();
     await expect(page.getByRole("heading", { name: /Lume Open Source/ })).toBeVisible();
   });
 
-  test("admin: todas as seções enterprise e IdP de teste", async ({ page }) => {
+  test("admin: all enterprise sections and test IdP", async ({ page }) => {
     await openDemoApp(page);
     await page.goto("/app/admin");
-    await expect(page.getByRole("heading", { name: "Administração & Segurança" })).toBeVisible();
-    const tabs = page.getByRole("tablist", { name: "Seções administrativas" }).getByRole("tab");
+    await expect(page.getByRole("heading", { name: "Administration & Security" })).toBeVisible();
+    const tabs = page.getByRole("tablist", { name: "Admin sections" }).getByRole("tab");
     const count = await tabs.count();
     for (let index = 0; index < count; index += 1) {
       await tabs.nth(index).click();
       await expect(page.locator("#main-content")).not.toBeEmpty();
     }
     await page.getByRole("tab", { name: "SSO / SAML" }).click();
-    await page.getByRole("button", { name: "Configurar IdP de teste" }).click();
-    await expect(page.getByRole("heading", { name: "Testar asserção SAML assinada" })).toBeVisible();
-    await page.getByLabel("E-mail da asserção de teste").fill(process.env.LUME_E2E_DEMO_EMAIL ?? "e2e@lume.local");
-    await page.getByRole("button", { name: "Gerar SAMLResponse" }).click();
-    await expect(page.getByLabel("SAMLResponse de teste")).toBeVisible();
-    await page.getByRole("tab", { name: "Postura de compliance" }).click();
-    await expect(page.getByText(/Certificações/).first()).toBeVisible();
+    await page.getByRole("button", { name: "Configure test IdP" }).click();
+    await expect(page.getByRole("heading", { name: "Test signed SAML assertion" })).toBeVisible();
+    await page.getByLabel("Test assertion email").fill(process.env.LUME_E2E_DEMO_EMAIL ?? "e2e@lume.local");
+    await page.getByRole("button", { name: "Generate SAMLResponse" }).click();
+    await expect(page.getByLabel("Test SAMLResponse")).toBeVisible();
+    await page.getByRole("tab", { name: "Compliance posture" }).click();
+    await expect(page.getByText(/Certifications/).first()).toBeVisible();
     await page.getByRole("tab", { name: "Audit log & SIEM" }).click();
-    await page.getByRole("button", { name: "Verificar integridade da cadeia" }).click();
-    await expect(page.getByText(/Cadeia íntegra/)).toBeVisible();
+    await page.getByRole("button", { name: "Verify chain integrity" }).click();
+    await expect(page.getByText(/Chain intact/)).toBeVisible();
   });
 
-  test("developer platform: tokens, webhooks, OAuth, workers, custom blocks, jobs e docs", async ({ page }) => {
+  test("developer platform: tokens, webhooks, OAuth, workers, custom blocks, jobs and docs", async ({ page }) => {
     await openDemoApp(page);
     await page.goto("/app/developers");
-    await expect(page.getByRole("heading", { name: "Plataforma de desenvolvedores" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Developer platform" })).toBeVisible();
     const tabs = page.locator(".tabs").first().getByRole("tab");
     const count = await tabs.count();
     for (let index = 0; index < count; index += 1) {
@@ -82,10 +82,10 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin e Developer Platform
       await expect(page.locator("#main-content")).not.toBeEmpty();
     }
     await page.getByRole("tab", { name: "Tokens & API" }).click();
-    await page.getByLabel("Nome do token").fill("Token E2E");
-    await page.getByRole("button", { name: "Criar token" }).click();
-    await expect(page.getByText(/Token \(exibido uma única vez\)/)).toBeVisible();
-    await expect(page.getByText("Token E2E").first()).toBeVisible();
+    await page.getByLabel("Token name").fill("E2E Token");
+    await page.getByRole("button", { name: "Create token" }).click();
+    await expect(page.getByText(/Token \(shown only once\)/)).toBeVisible();
+    await expect(page.getByText("E2E Token").first()).toBeVisible();
     await page.getByRole("tab", { name: "OpenAPI · SDK · CLI · MCP" }).click();
     await expect(page.getByRole("heading", { name: "OpenAPI 3.1" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "MCP (Streamable HTTP)" })).toBeVisible();

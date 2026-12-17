@@ -35,12 +35,12 @@ async function save() {
   const token = $("token").value.trim();
   const workspaceId = $("workspaceId").value.trim();
   if (!token || !workspaceId) {
-    status.textContent = "Informe token e workspace ID.";
+    status.textContent = "Provide token and workspace ID.";
     return;
   }
   await chrome.storage.local.set({ baseUrl, token, workspaceId, mode: $("mode").value });
   $("save").disabled = true;
-  status.textContent = "Recortando…";
+  status.textContent = "Clipping…";
   try {
     const tab = await getActiveTab();
     const mode = $("mode").value;
@@ -59,9 +59,9 @@ async function save() {
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
-    status.textContent = `Salvo! Página: ${baseUrl}/app/page/${data.pageId} (${data.blocks} blocos)`;
+    status.textContent = `Saved! Page: ${baseUrl}/app/page/${data.pageId} (${data.blocks} blocks)`;
   } catch (error) {
-    status.textContent = `Erro: ${error.message || error}`;
+    status.textContent = `Error: ${error.message || error}`;
   } finally {
     $("save").disabled = false;
   }

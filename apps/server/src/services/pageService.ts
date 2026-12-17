@@ -38,7 +38,7 @@ export async function getPageRow(db: DbClient, pageId: string, workspaceId?: str
     ? await db.query<PageRow>("SELECT * FROM pages WHERE id = $1 AND workspace_id = $2", [pageId, workspaceId])
     : await db.query<PageRow>("SELECT * FROM pages WHERE id = $1", [pageId]);
   const page = result.rows[0];
-  if (!page) throw errors.notFound("Página não encontrada");
+  if (!page) throw errors.notFound("Page not found");
   return page;
 }
 
@@ -71,23 +71,23 @@ export function validateBlockPayload(input: {
     ...(input.content ? { content: input.content } : {}),
     ...(input.richText ? { richText: input.richText } : {}),
   });
-  if (blockErrors.length > 0) throw errors.validation("Bloco inválido", blockErrors);
+  if (blockErrors.length > 0) throw errors.validation("Invalid block", blockErrors);
 }
 
 export function validateRichText(richText: unknown): RichTextSpan[] {
   if (richText === undefined) return [];
-  if (!Array.isArray(richText)) throw errors.validation("richText deve ser uma lista");
+  if (!Array.isArray(richText)) throw errors.validation("richText must be a list");
   const spans: RichTextSpan[] = [];
   let total = 0;
   for (const item of richText) {
-    if (typeof item !== "object" || item === null) throw errors.validation("Rich text inválido");
+    if (typeof item !== "object" || item === null) throw errors.validation("Invalid rich text");
     const span = item as Record<string, unknown>;
-    if (typeof span.text !== "string") throw errors.validation("Rich text exige text");
+    if (typeof span.text !== "string") throw errors.validation("Rich text requires text");
     total += span.text.length;
-    if (total > 100_000) throw errors.validation("Rich text excede limite de 100 mil caracteres");
+    if (total > 100_000) throw errors.validation("Rich text exceeds the 100,000 character limit");
     if (span.link !== undefined && span.link !== null) {
       const link = span.link as Record<string, unknown>;
-      if (typeof link.url !== "string") throw errors.validation("Link inválido em rich text");
+      if (typeof link.url !== "string") throw errors.validation("Invalid link in rich text");
     }
     spans.push(span as unknown as RichTextSpan);
   }
@@ -185,7 +185,7 @@ export async function rebuildPageDerivedData(db: DbClient, page: PageRow): Promi
     objectType: "page",
     objectId: page.id,
     parentId: page.parent_id,
-    title: page.title || "Sem título",
+    title: page.title || "Untitled",
     content,
     metadata: {
       pageId: page.id,
@@ -340,7 +340,7 @@ export async function duplicatePageTree(
     titleSuffix?: string;
   },
 ): Promise<PageRow> {
-  const title = `${sourcePage.title || "Sem título"}${options.titleSuffix ?? " (cópia)"}`.slice(0, 300);
+  const title = `${sourcePage.title || "Untitled"}${options.titleSuffix ?? " (copy)"}`.slice(0, 300);
   const copy = await createPage(db, {
     workspaceId: sourcePage.workspace_id,
     parentType: options.destinationParentType ?? (sourcePage.parent_type === "page" ? "page" : "workspace"),
@@ -415,7 +415,7 @@ export async function updateBlockRow(
   actorId: string | null,
 ): Promise<BlockRow> {
   if (block.synced_from_block_id) {
-    throw errors.forbidden("Instâncias de bloco sincronizado são somente leitura; edite o bloco original");
+    throw errors.forbidden("Synced block instances are read-only; edit the original block");
   }
   const nextType = patch.type ?? block.type;
   const nextContent = patch.content !== undefined ? { ...block.content, ...patch.content } : block.content;

@@ -10,8 +10,8 @@ afterAll(async () => {
   await built.close();
 });
 
-describe("Banco - DDL baseline, PKs, FKs, índices e RLS (VFY-TC-025/127/128)", () => {
-  it("aplica migração baseline com tabelas, chaves, índices e políticas RLS por workspace", async () => {
+describe("Database - baseline DDL, PKs, FKs, indexes and RLS (VFY-TC-025/127/128)", () => {
+  it("applies baseline migration with tables, keys, indexes and per-workspace RLS policies", async () => {
     const db = built.ctx.db;
     const migrations = await db.query<{ version: string }>("SELECT version FROM schema_migrations ORDER BY version");
     expect(migrations.rows.map((row) => row.version)).toContain("0001_init.sql");
@@ -48,7 +48,7 @@ describe("Banco - DDL baseline, PKs, FKs, índices e RLS (VFY-TC-025/127/128)", 
     );
     const policyCount = Number(policies.rows[0]?.count);
     expect(policyCount).toBeGreaterThanOrEqual(60);
-    // Toda tabela com workspace_id (exceto templates, com policy própria) tem policy tenant_isolation.
+    // Every table with workspace_id (except templates, which has its own policy) has a tenant_isolation policy.
     const workspaceWithoutPolicy = await db.query<{ table_name: string }>(
       `SELECT c.table_name FROM information_schema.columns c
        JOIN pg_tables t ON t.tablename = c.table_name AND t.schemaname = c.table_schema
@@ -64,12 +64,12 @@ describe("Banco - DDL baseline, PKs, FKs, índices e RLS (VFY-TC-025/127/128)", 
     expect(templatesPolicy.rows.some((row) => row.policyname === "templates_visibility")).toBe(true);
   });
 
-  it("preserva integridade referencial ao apagar workspace e restaura páginas da lixeira com IDs estáveis", async () => {
+  it("preserves referential integrity when deleting a workspace and restores trashed pages with stable IDs", async () => {
     const register = async (email: string) => {
       const response = await built.app.inject({
         method: "POST",
         url: "/api/auth/register",
-        payload: { email, name: "Schema", password: "SenhaForte123" },
+        payload: { email, name: "Schema", password: "StrongPassword123" },
       });
       expect(response.statusCode, response.body).toBe(201);
       const setCookie = response.headers["set-cookie"];
@@ -92,14 +92,14 @@ describe("Banco - DDL baseline, PKs, FKs, índices e RLS (VFY-TC-025/127/128)", 
       method: "POST",
       url: `/api/workspaces/${workspace.id}/pages`,
       headers: headers(session),
-      payload: { title: "Página Schema", text: "Um" },
+      payload: { title: "Schema Page", text: "One" },
     });
     const pageId = (pageResponse.json() as { page: { id: string } }).page.id;
     const detail = await built.app.inject({ method: "GET", url: `/api/pages/${pageId}`, headers: headers(session) });
     const blockIds = (detail.json() as { blocks: Array<{ id: string }> }).blocks.map((block) => block.id);
     expect(blockIds.length).toBeGreaterThan(0);
 
-    // Trash + restore preserva pageId e blockIds.
+    // Trash + restore preserves pageId and blockIds.
     const trash = await built.app.inject({ method: "DELETE", url: `/api/pages/${pageId}`, headers: headers(session) });
     expect(trash.statusCode, trash.body).toBe(200);
     const restore = await built.app.inject({
@@ -114,7 +114,7 @@ describe("Banco - DDL baseline, PKs, FKs, índices e RLS (VFY-TC-025/127/128)", 
     const restoredBlockIds = (restored.json() as { blocks: Array<{ id: string }> }).blocks.map((block) => block.id);
     expect(restoredBlockIds).toEqual(blockIds);
 
-    // Apagar workspace remove em cascata páginas e blocos (FK ON DELETE CASCADE).
+    // Deleting workspace cascades pages and blocks (FK ON DELETE CASCADE).
     const deleteWs = await built.app.inject({
       method: "DELETE",
       url: `/api/workspaces/${workspace.id}`,
@@ -127,7 +127,7 @@ describe("Banco - DDL baseline, PKs, FKs, índices e RLS (VFY-TC-025/127/128)", 
       [workspace.id],
     );
     expect(softDeleted.rows[0]?.deleted_at).toBeTruthy();
-    // Remoção física (expurgo/retention) respeita FKs em cascata.
+    // Physical deletion (purge/retention) respects cascading FKs.
     await built.ctx.db.query("DELETE FROM workspaces WHERE id = $1", [workspace.id]);
     const orphanPages = await built.ctx.db.query<{ count: string }>(
       "SELECT count(*)::text AS count FROM pages WHERE workspace_id = $1",
@@ -141,12 +141,12 @@ describe("Banco - DDL baseline, PKs, FKs, índices e RLS (VFY-TC-025/127/128)", 
     expect(orphanBlocks.rows[0]?.count).toBe("0");
   });
 
-  it("lê página com 2.000 blocos, move atomicamente e exclui em cascata (VFY-TC-027)", async () => {
+  it("reads a page with 2,000 blocks, moves atomically and deletes in cascade (VFY-TC-027)", async () => {
     const register = async (email: string) => {
       const response = await built.app.inject({
         method: "POST",
         url: "/api/auth/register",
-        payload: { email, name: "Bulk", password: "SenhaForte123" },
+        payload: { email, name: "Bulk", password: "StrongPassword123" },
       });
       expect(response.statusCode, response.body).toBe(201);
       const setCookie = response.headers["set-cookie"];
@@ -168,7 +168,7 @@ describe("Banco - DDL baseline, PKs, FKs, índices e RLS (VFY-TC-025/127/128)", 
       method: "POST",
       url: `/api/workspaces/${workspace.id}/pages`,
       headers,
-      payload: { title: "Página Longa" },
+      payload: { title: "Long Page" },
     });
     const pageId = (pageResponse.json() as { page: { id: string } }).page.id;
     await built.ctx.db.query(

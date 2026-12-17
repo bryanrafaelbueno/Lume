@@ -80,7 +80,7 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
   app.post("/api/workspaces", async (request, reply) => {
     const userId = requireUserId(request);
     if (request.auth?.kind === "token" && request.auth.workspaceId) {
-      throw errors.forbidden("Tokens vinculados a um workspace não podem criar novos workspaces");
+      throw errors.forbidden("Workspace-pinned tokens cannot create new workspaces");
     }
     const input = workspaceCreateSchema.parse(request.body);
     const slug = await uniqueWorkspaceSlug(db, input.name);
@@ -130,7 +130,7 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
       ]);
       const teamId = newId("team");
       await tx.query(
-        `INSERT INTO teams (id, workspace_id, name, description, privacy, is_default, default_level, created_by) VALUES ($1, $2, 'Geral', 'Teamspace padrão do workspace', 'open', true, 'edit', $3)`,
+        `INSERT INTO teams (id, workspace_id, name, description, privacy, is_default, default_level, created_by) VALUES ($1, $2, 'General', 'Default workspace teamspace', 'open', true, 'edit', $3)`,
         [teamId, workspaceId, userId],
       );
       await tx.query(`INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $2, 'owner')`, [teamId, userId]);
@@ -187,10 +187,10 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
     if (auth.kind === "token" && auth.workspaceId && auth.workspaceId !== wid)
-      throw errors.notFound("Workspace não encontrado");
+      throw errors.notFound("Workspace not found");
     const workspace = await getWorkspace(db, wid);
     const membership = await getMembership(db, wid, auth.userId);
-    if (!membership) throw errors.notFound("Workspace não encontrado");
+    if (!membership) throw errors.notFound("Workspace not found");
     const counts = await db.query<{ members: string; pages: string; blocks: string }>(
       `SELECT
          (SELECT count(*) FROM workspace_members WHERE workspace_id = $1 AND status = 'active')::text AS members,
@@ -224,9 +224,9 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
     const nextSettings: Record<string, unknown> = { ...workspace.settings };
     if (input.settings) {
       for (const [key, value] of Object.entries(input.settings)) {
-        if (!ALLOWED_SETTINGS.has(key)) throw errors.validation(`Configuração não permitida: ${key}`);
+        if (!ALLOWED_SETTINGS.has(key)) throw errors.validation(`Setting not allowed: ${key}`);
         if (key === "breakGlassUserIds" && membership.role !== "owner")
-          throw errors.forbidden("Somente owners alteram break-glass");
+          throw errors.forbidden("Only owners can change break-glass");
         nextSettings[key] = value;
       }
     }
@@ -327,7 +327,7 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
     const input = invitationSchema.parse(request.body);
     if (membership.role === "member") assertWorkspaceAction(membership.role, "manage_members");
     if (membership.role === "admin" && (input.role === "owner" || input.role === "admin")) {
-      throw errors.forbidden("Admins não podem convidar owners ou outros admins");
+      throw errors.forbidden("Admins cannot invite owners or other admins");
     }
     if (membership.role === "restricted") throw errors.forbidden();
     const email = normalizeEmail(input.email);
@@ -347,9 +347,9 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
     let effectiveRole = input.role;
     if (claimedByWorkspace.rows[0] && effectiveRole === "guest") effectiveRole = "member";
     if (effectiveRole === "guest") {
-      if (!input.pageId || !input.level) throw errors.validation("Convite de guest exige pageId e level");
+      if (!input.pageId || !input.level) throw errors.validation("Guest invitation requires pageId and level");
       if (workspace.settings.allowMembersInviteGuests === false && membership.role !== "owner") {
-        throw errors.forbidden("Apenas owners podem convidar guests neste workspace");
+        throw errors.forbidden("Only owners can invite guests in this workspace");
       }
       const guestCount = await db.query<{ count: string }>(
         `SELECT ((SELECT count(*) FROM workspace_members WHERE workspace_id = $1 AND role = 'guest' AND status = 'active')
@@ -358,27 +358,27 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
       );
       const limit = guestLimitForPlan(workspace.plan as "free" | "plus" | "business" | "enterprise");
       if (Number(guestCount.rows[0]?.count ?? 0) >= limit)
-        throw errors.forbidden(`Limite de guests do plano ${workspace.plan} atingido`);
+        throw errors.forbidden(`Guest limit for plan ${workspace.plan} reached`);
       const page = await db.query("SELECT id FROM pages WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL", [
         input.pageId,
         wid,
       ]);
-      if (!page.rows[0]) throw errors.notFound("Página do convite não encontrada");
+      if (!page.rows[0]) throw errors.notFound("Invitation page not found");
     } else if (input.role === "guest" && input.pageId && !input.level) {
-      throw errors.validation("Convite de guest exige level");
+      throw errors.validation("Guest invitation requires level");
     }
     if (input.teamspaceId) {
       const team = await db.query("SELECT id FROM teams WHERE id = $1 AND workspace_id = $2 AND archived_at IS NULL", [
         input.teamspaceId,
         wid,
       ]);
-      if (!team.rows[0]) throw errors.notFound("Teamspace não encontrado");
+      if (!team.rows[0]) throw errors.notFound("Teamspace not found");
     }
     const existingMember = await db.query<{ role: string }>(
       "SELECT role FROM workspace_members wm JOIN users u ON u.id = wm.user_id WHERE wm.workspace_id = $1 AND u.email = $2",
       [wid, email],
     );
-    if (existingMember.rows[0]) throw errors.conflict("Usuário já é membro do workspace");
+    if (existingMember.rows[0]) throw errors.conflict("User is already a workspace member");
 
     const token = newToken("lume_inv", 24);
     const invitationId = newId("inv");
@@ -407,8 +407,8 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
         workspaceId: wid,
         userId: invitee.rows[0].id,
         type: "invitation",
-        title: `Convite para ${workspace.name}`,
-        body: `Você foi convidado como ${effectiveRole}.`,
+        title: `Invitation to ${workspace.name}`,
+        body: `You have been invited as ${effectiveRole}.`,
         pageId: input.pageId ?? null,
       });
     }
@@ -455,9 +455,9 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
       [sha256(token)],
     );
     const invitation = row.rows[0];
-    if (!invitation) throw errors.notFound("Convite não encontrado");
-    if (invitation.accepted_at) throw errors.conflict("Convite já utilizado");
-    if (new Date(invitation.expires_at).getTime() < Date.now()) throw errors.validation("Convite expirado");
+    if (!invitation) throw errors.notFound("Invitation not found");
+    if (invitation.accepted_at) throw errors.conflict("Invitation already used");
+    if (new Date(invitation.expires_at).getTime() < Date.now()) throw errors.validation("Invitation expired");
     return {
       workspaceName: invitation.workspace_name,
       email: invitation.email.replace(/^(.{2}).*@/, "$1***@"),
@@ -490,11 +490,11 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
         accepted_at: string | null;
       }>("SELECT * FROM invitations WHERE token_hash = $1 FOR UPDATE", [sha256(token)]);
       const invitation = row.rows[0];
-      if (!invitation) throw errors.notFound("Convite não encontrado");
-      if (invitation.accepted_at) throw errors.conflict("Convite já utilizado");
-      if (new Date(invitation.expires_at).getTime() < Date.now()) throw errors.validation("Convite expirado");
+      if (!invitation) throw errors.notFound("Invitation not found");
+      if (invitation.accepted_at) throw errors.conflict("Invitation already used");
+      if (new Date(invitation.expires_at).getTime() < Date.now()) throw errors.validation("Invitation expired");
       if (normalizeEmail(invitation.email) !== normalizeEmail(userRow.email)) {
-        throw errors.forbidden("Este convite pertence a outro e-mail");
+        throw errors.forbidden("This invitation belongs to another email");
       }
       await tx.query(
         `INSERT INTO workspace_members (workspace_id, user_id, role, status, invited_by, joined_at)
@@ -542,19 +542,18 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
     const { membership } = await requireWorkspaceMember(db, wid, userId);
     assertWorkspaceAction(membership.role, "manage_members");
     const input = z.object({ role: z.enum(["owner", "admin", "member", "restricted", "guest"]) }).parse(request.body);
-    if (input.role === "owner" && membership.role !== "owner")
-      throw errors.forbidden("Somente owners podem promover owners");
+    if (input.role === "owner" && membership.role !== "owner") throw errors.forbidden("Only owners can promote owners");
     const target = await db.query<{ role: WorkspaceRole }>(
       "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
       [wid, memberId],
     );
-    if (!target.rows[0]) throw errors.notFound("Membro não encontrado");
+    if (!target.rows[0]) throw errors.notFound("Member not found");
     if (target.rows[0].role === "owner" && input.role !== "owner") {
       const owners = await db.query<{ count: string }>(
         "SELECT count(*)::text AS count FROM workspace_members WHERE workspace_id = $1 AND role = 'owner' AND status = 'active'",
         [wid],
       );
-      if (Number(owners.rows[0]?.count ?? 0) <= 1) throw errors.validation("O workspace precisa de ao menos um owner");
+      if (Number(owners.rows[0]?.count ?? 0) <= 1) throw errors.validation("The workspace needs at least one owner");
       if (membership.role !== "owner") throw errors.forbidden();
     }
     await db.query("UPDATE workspace_members SET role = $3 WHERE workspace_id = $1 AND user_id = $2", [
@@ -578,20 +577,19 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
     const userId = requireUserId(request);
     const { membership } = await requireWorkspaceMember(db, wid, userId);
     assertWorkspaceAction(membership.role, "manage_members");
-    if (memberId === userId)
-      throw errors.validation("Não é possível remover a si mesmo; transfira a propriedade primeiro");
+    if (memberId === userId) throw errors.validation("You cannot remove yourself; transfer ownership first");
     const target = await db.query<{ role: WorkspaceRole }>(
       "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
       [wid, memberId],
     );
-    if (!target.rows[0]) throw errors.notFound("Membro não encontrado");
+    if (!target.rows[0]) throw errors.notFound("Member not found");
     if (target.rows[0].role === "owner" && membership.role !== "owner") throw errors.forbidden();
     if (target.rows[0].role === "owner") {
       const owners = await db.query<{ count: string }>(
         "SELECT count(*)::text AS count FROM workspace_members WHERE workspace_id = $1 AND role = 'owner' AND status = 'active'",
         [wid],
       );
-      if (Number(owners.rows[0]?.count ?? 0) <= 1) throw errors.validation("O workspace precisa de ao menos um owner");
+      if (Number(owners.rows[0]?.count ?? 0) <= 1) throw errors.validation("The workspace needs at least one owner");
     }
     await db.transaction(async (tx) => {
       await tx.query("DELETE FROM workspace_members WHERE workspace_id = $1 AND user_id = $2", [wid, memberId]);
@@ -684,7 +682,7 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
     const userId = requireUserId(request);
     const { workspace, membership } = await requireWorkspaceMember(db, wid, userId);
     if (workspace.settings.limitTeamspaceCreationToOwners === true && membership.role !== "owner") {
-      throw errors.forbidden("Somente owners podem criar teamspaces neste workspace");
+      throw errors.forbidden("Only owners can create teamspaces in this workspace");
     }
     if (membership.role === "guest" || membership.role === "restricted") throw errors.forbidden();
     const input = z
@@ -741,13 +739,13 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
       "SELECT id, is_default FROM teams WHERE id = $1 AND workspace_id = $2",
       [teamId, wid],
     );
-    if (!team.rows[0]) throw errors.notFound("Teamspace não encontrado");
+    if (!team.rows[0]) throw errors.notFound("Teamspace not found");
     const teamRole = await db.query<{ role: string }>(
       "SELECT role FROM team_members WHERE team_id = $1 AND user_id = $2",
       [teamId, userId],
     );
     if (membership.role !== "owner" && teamRole.rows[0]?.role !== "owner")
-      throw errors.forbidden("Somente owners do teamspace ou do workspace podem alterar settings");
+      throw errors.forbidden("Only teamspace or workspace owners can change settings");
     const input = z
       .object({
         name: z.string().trim().min(1).max(80).optional(),
@@ -818,7 +816,7 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
       "SELECT privacy FROM teams WHERE id = $1 AND workspace_id = $2 AND archived_at IS NULL",
       [teamId, wid],
     );
-    if (!team.rows[0]) throw errors.notFound("Teamspace não encontrado");
+    if (!team.rows[0]) throw errors.notFound("Teamspace not found");
     const isTeamOwner = teamRole.rows[0]?.role === "owner";
     const isOpenSelfJoin =
       team.rows[0].privacy === "open" && membership.role !== "guest" && membership.role !== "restricted";
@@ -837,8 +835,8 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
       "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 AND status = 'active'",
       [wid, targetUserId],
     );
-    if (!targetMember.rows[0]) throw errors.notFound("Usuário não é membro do workspace");
-    if (targetMember.rows[0].role === "guest") throw errors.validation("Guests não podem participar de teamspaces");
+    if (!targetMember.rows[0]) throw errors.notFound("User is not a workspace member");
+    if (targetMember.rows[0].role === "guest") throw errors.validation("Guests cannot participate in teamspaces");
     await db.query(
       `INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $2, $3)
        ON CONFLICT (team_id, user_id) DO UPDATE SET role = EXCLUDED.role`,
@@ -877,7 +875,7 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
         "SELECT count(*)::text AS count FROM team_members WHERE team_id = $1 AND role = 'owner'",
         [teamId],
       );
-      if (Number(owners.rows[0]?.count ?? 0) <= 1) throw errors.validation("Teamspace precisa de ao menos um owner");
+      if (Number(owners.rows[0]?.count ?? 0) <= 1) throw errors.validation("Teamspace needs at least one owner");
     }
     await db.query("DELETE FROM team_members WHERE team_id = $1 AND user_id = $2", [teamId, memberId]);
     return { ok: true };
@@ -940,8 +938,8 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
           "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 AND status = 'active'",
           [wid, memberId],
         );
-        if (!member.rows[0]) throw errors.validation(`Usuário ${memberId} não é membro do workspace`);
-        if (member.rows[0].role === "guest") throw errors.validation("Guests não podem entrar em grupos");
+        if (!member.rows[0]) throw errors.validation(`User ${memberId} is not a workspace member`);
+        if (member.rows[0].role === "guest") throw errors.validation("Guests cannot join groups");
         await tx.query("INSERT INTO group_members (group_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [
           groupId,
           memberId,
@@ -973,7 +971,7 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
       })
       .parse(request.body);
     const group = await db.query("SELECT id FROM groups WHERE id = $1 AND workspace_id = $2", [groupId, wid]);
-    if (!group.rows[0]) throw errors.notFound("Grupo não encontrado");
+    if (!group.rows[0]) throw errors.notFound("Group not found");
     await db.transaction(async (tx) => {
       await tx.query(
         "UPDATE groups SET name = COALESCE($2, name), description = COALESCE($3, description) WHERE id = $1",
@@ -987,7 +985,7 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
             [wid, memberId],
           );
           if (!member.rows[0] || member.rows[0].role === "guest")
-            throw errors.validation("Grupo só aceita membros do workspace");
+            throw errors.validation("Group only accepts workspace members");
           await tx.query("INSERT INTO group_members (group_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [
             groupId,
             memberId,
@@ -1056,7 +1054,7 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
         "SELECT 1 FROM notifications WHERE id = $1 AND workspace_id = $2 AND user_id = $3",
         [notificationId, wid, userId],
       );
-      if (!exists.rows[0]) throw errors.notFound("Notificação não encontrada");
+      if (!exists.rows[0]) throw errors.notFound("Notification not found");
     }
     return { ok: true };
   });

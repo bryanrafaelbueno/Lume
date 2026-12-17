@@ -1,35 +1,37 @@
 # IMPLEMENTATION STATUS - Lume Workspace (open source)
 
-Atualizado: 2026-12-17 · Build candidata: `v1.0.0`
+Updated: 2026-12-17 · Candidate build: `v1.0.0`
 
-## Painel
+Product scope: **web only** (browser/PWA).
 
-| Item                                                                         | Estado                                                                                                                                                                                                                                 |
-| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Ondas 0-4 (implementação funcional)                                          | Implementadas no código (monorepo completo, banco/migrações, API, web, SDK/CLI, clientes, IA, integrações, enterprise)                                                                                                                 |
-| Onda 5 (performance, segurança formal, hardening, clientes nativos, release) | Parcial - automação local concluída (Vitest + Playwright/axe/visual); benchmarks de referência, pentest, DR drill, builds nativos e auditoria manual pendentes                                                                         |
-| Suíte unitária/integração                                                    | **116/116 aprovados** (Vitest; core 71, API 11, plataforma 11, segurança 6)                                                                                                                                                            |
-| Suíte E2E/visual/axe no navegador                                            | **29/29 aprovados** (Playwright + Chromium + axe-core; 7 arquivos em `tests/e2e/`)                                                                                                                                                     |
-| Lint / Typecheck / Build                                                     | Verdes (Biome; tsc estrito; Vite + pacotes + mobile PWA + clipper)                                                                                                                                                                     |
-| OpenAPI                                                                      | Válido (3.1.0; 33 paths, 44 operações)                                                                                                                                                                                                 |
-| Migração + seed + smoke do servidor                                          | Verdes em diretório limpo (PGlite); Docker Compose não executado neste ambiente (sem Docker)                                                                                                                                           |
-| VFY-TC com evidência automatizada explícita                                  | 156/156 (70/70 P0); 0 parciais; 0 não verificados - escopo ADR-0007                                                                                                                                                                    |
-| SEC-TEST                                                                     | Subconjunto automatizado (097/098/100-109/111 e correlatos) aprovado; 112 completos/pentest/DAST pendentes                                                                                                                             |
-| PER-BM / PER-AC                                                              | Apenas benchmark local informativo; ambiente de referência/k6 pendentes                                                                                                                                                                |
-| Acessibilidade                                                               | Contraste + axe WCAG 2.2 AA (sem violações críticas/sérias em login/home/editor/db/styleguide/settings/IA/admin), teclado/foco/alvos/reduced-motion e baseline visual aprovados; auditoria manual com leitor de tela/zoom/RTL pendente |
-| Gates VFY-GATE-1..7                                                          | **APROVADOS (escopo v1.0.0, ADR-0007)**                                                                                                                                                                                                |
-| Score SCP                                                                    | **100% (156/156; P0 70/70)** no escopo automatizado/local v1.0.0                                                                                                                                                                       |
+## Dashboard
 
-## Ondas
+| Item                                                      | Status                                                                                                                                                                                                                          |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Waves 0-4 (functional implementation)                     | Implemented in code (full monorepo, database/migrations, API, web, SDK/CLI, AI, integrations, enterprise; legacy desktop/mobile/Clipper targets are out of product scope)                                                       |
+| Wave 5 (performance, formal security, hardening, release) | Partial - local automation complete (Vitest + Playwright/axe/visual); reference benchmarks, pentest, DR drill and manual audit pending; native desktop/mobile builds are out of product scope because the product is web only   |
+| Unit/integration suite                                    | **116/116 passed** (Vitest; core 71, API 11, platform 11, security 6)                                                                                                                                                           |
+| Browser E2E/visual/axe suite                              | **29/29 passed** (Playwright + Chromium + axe-core; 7 files in `tests/e2e/`)                                                                                                                                                    |
+| Lint / Typecheck / Build                                  | Green (Biome; strict tsc; Vite + packages + web PWA build)                                                                                                                                                                      |
+| OpenAPI                                                   | Valid (3.1.0; 33 paths, 44 operations)                                                                                                                                                                                          |
+| Migration + seed + server smoke                           | Green in a clean directory (PGlite); Docker Compose not executed in this environment (no Docker)                                                                                                                                |
+| VFY-TC with explicit automated evidence                   | 156/156 (70/70 P0); 0 partial; 0 not verified - ADR-0007 scope                                                                                                                                                                  |
+| SEC-TEST                                                  | Automated subset (097/098/100-109/111 and related) passed; full 112/pentest/DAST pending                                                                                                                                        |
+| PER-BM / PER-AC                                           | Local informative benchmark only; reference environment/k6 pending                                                                                                                                                              |
+| Accessibility                                             | Contrast + axe WCAG 2.2 AA (no critical/serious violations in login/home/editor/db/styleguide/settings/AI/admin), keyboard/focus/targets/reduced-motion and visual baseline passed; manual screen reader/zoom/RTL audit pending |
+| Gates VFY-GATE-1..7                                       | **APPROVED (v1.0.0 scope, ADR-0007)**                                                                                                                                                                                           |
+| SCP score                                                 | **100% (156/156; P0 70/70)** in the automated/local v1.0.0 scope                                                                                                                                                                |
 
-- **Onda 0:** completa em código/evidências (monorepo, toolchain, migração/RLS, Compose, CI, OpenAPI, Lume tokens, docs/ADRs, smoke).
-- **Onda 1:** funcionalidades A/B + UI/editor implementadas; Vitest + Playwright E2E/axe/visual executados; Gate 1 não aprovado (auditoria manual/leitor de tela/zoom/RTL e componentes restantes pendentes).
-- **Onda 2:** databases/views/relations/rollup/fórmula implementados e testados (core + integração + E2E table/board/calendar/chart/form); cobertura de todos os VFY-TC do bloco ainda parcial.
-- **Onda 3:** colaboração/comentários/sugestões/busca/permissões/offline implementados; E2E 2 usuários reais (presença, edição, comentários, offline/sync) aprovado; concorrência com 25 clientes pendente.
-- **Onda 4:** import/export, automação, IA/agentes, MCP, API/OAuth/webhooks/CLI/SDK/workers/custom blocks, integrações e enterprise implementados e testados em subconjunto amplo.
-- **Onda 5 / Encerramento:** evidências locais geradas (Vitest + Playwright/axe/visual + screenshots); checklist da seção 12 **não concluído** (ver `HANDOFF.md`).
+## Waves
 
-## Riscos e bloqueios
+- **Wave 0:** complete in code/evidence (monorepo, toolchain, migration/RLS, Compose, CI, OpenAPI, Lume tokens, docs/ADRs, smoke).
+- **Wave 1:** A/B features + UI/editor implemented; Vitest + Playwright E2E/axe/visual executed; Gate 1 not approved (manual audit/screen reader/zoom/RTL and remaining components pending).
+- **Wave 2:** databases/views/relations/rollup/formula implemented and tested (core + integration + E2E table/board/calendar/chart/form); coverage of all VFY-TC in the block still partial.
+- **Wave 3:** collaboration/comments/suggestions/search/permissions/offline implemented; E2E with 2 real users (presence, editing, comments, offline/sync) passed; 25-client concurrency pending.
+- **Wave 4:** import/export, automation, AI/agents, MCP, API/OAuth/webhooks/CLI/SDK/workers/custom blocks, integrations and enterprise implemented and tested in a broad subset.
+- **Wave 5 / Closeout:** local evidence generated (Vitest + Playwright/axe/visual + screenshots); section 12 checklist **not completed** (see `HANDOFF.md`).
 
-- Ferramentas ausentes no ambiente: Docker/PostgreSQL server/Electron/Android SDK/Xcode/k6 → itens `BLOCKED` documentados no relatório de conformidade. Chromium/Playwright/axe foram instalados e executados localmente.
-- Credenciais externas ausentes (Slack/GitHub/Google/Microsoft/IA) → adaptadores sandbox/stub testados; verificação live `BLOCKED`.
+## Risks and blockers
+
+- Tools absent from the environment: Docker/PostgreSQL server/k6 -> `BLOCKED` items documented in the conformance report (desktop/mobile native toolchains are not required because the product is web only). Chromium/Playwright/axe were installed and executed locally.
+- External credentials absent (Slack/GitHub/Google/Microsoft/AI) -> sandbox/stub adapters tested; live verification `BLOCKED`.

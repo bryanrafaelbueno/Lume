@@ -45,7 +45,7 @@ export async function rollbackLatestMigration(db: DbClient, migrationsDir: strin
   const version = existing.rows[0]?.version;
   if (!version) return null;
   const downFile = path.join(migrationsDir, version.replace(/\.sql$/, ".down.sql"));
-  if (!fs.existsSync(downFile)) throw new Error(`Migration ${version} não possui arquivo de rollback`);
+  if (!fs.existsSync(downFile)) throw new Error(`Migration ${version} has no rollback file`);
   const sql = fs.readFileSync(downFile, "utf8");
   await db.transaction(async (tx) => {
     await tx.exec(sql);

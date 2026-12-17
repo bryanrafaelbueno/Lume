@@ -55,17 +55,17 @@ export function registerFileRoutes(app: FastifyInstance, ctx: AppContext): void 
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
     const { workspace } = await requireWorkspaceMember(db, wid, auth.userId);
-    if (!request.isMultipart()) throw errors.validation("Upload exige multipart/form-data");
+    if (!request.isMultipart()) throw errors.validation("Upload requires multipart/form-data");
     const part = await request.file({ limits: { fileSize: UPLOAD_LIMITS.directMaxBytes } }).catch(() => null);
-    if (!part) throw errors.validation("Arquivo ausente");
+    if (!part) throw errors.validation("Missing file");
     const data = await part.toBuffer();
     const limits = getPlanLimits(workspace.plan);
     const maxBytes = Math.min(limits.maxUploadBytes, UPLOAD_LIMITS.directMaxBytes);
     if (data.length > maxBytes)
-      throw errors.payloadTooLarge(`Arquivo excede o limite de ${Math.floor(maxBytes / (1024 * 1024))} MiB do plano`);
-    if (data.length === 0) throw errors.validation("Arquivo vazio");
+      throw errors.payloadTooLarge(`File exceeds the plan limit of ${Math.floor(maxBytes / (1024 * 1024))} MiB`);
+    if (data.length === 0) throw errors.validation("Empty file");
     const fileId = newId("fil");
-    const originalName = part.filename.replace(/[\\/]/g, "_").slice(0, 200) || "arquivo";
+    const originalName = part.filename.replace(/[\\/]/g, "_").slice(0, 200) || "file";
     const sha256 = createHash("sha256").update(data).digest("hex");
     const scan = scanFileContent(data, originalName);
     // Deduplicate blob by sha256; metadata rows stay per workspace.
@@ -118,7 +118,7 @@ export function registerFileRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (!scan.clean) {
       reply.code(422);
       return {
-        error: "arquivo_quarentena",
+        error: "file_quarantined",
         detail: scan.reason,
         file: fileJson(inserted.rows[0]!, request),
       };
@@ -141,7 +141,7 @@ export function registerFileRoutes(app: FastifyInstance, ctx: AppContext): void 
       })
       .parse(request.body);
     const limits = getPlanLimits(workspace.plan);
-    if (input.sizeBytes > limits.maxUploadBytes) throw errors.payloadTooLarge("Arquivo excede o limite do plano");
+    if (input.sizeBytes > limits.maxUploadBytes) throw errors.payloadTooLarge("File exceeds the plan limit");
     const fileId = newId("fil");
     const status = input.sizeBytes > UPLOAD_LIMITS.directMaxBytes ? "pending" : "uploaded";
     const cleanName = input.name.replace(/[\\/]/g, "_");
@@ -182,7 +182,7 @@ export function registerFileRoutes(app: FastifyInstance, ctx: AppContext): void 
     const query = z.object({ expires: z.coerce.number(), signature: z.string() }).parse(request.query);
     const expected = signFileAccess(config.signingSecret, `upload:${fileId}`, query.expires);
     if (!signatureMatches(expected, query.signature) || query.expires < Date.now())
-      throw errors.forbidden("URL de upload inválida ou expirada");
+      throw errors.forbidden("Invalid or expired upload URL");
     const fileRow = await db.query<{
       workspace_id: string;
       status: string;
@@ -192,22 +192,22 @@ export function registerFileRoutes(app: FastifyInstance, ctx: AppContext): void 
       name: string;
     }>("SELECT workspace_id, status, mime_type, size_bytes, sha256, name FROM files WHERE id = $1", [fileId]);
     const file = fileRow.rows[0];
-    if (!file) throw errors.notFound("Arquivo não encontrado");
+    if (!file) throw errors.notFound("File not found");
     const body = Buffer.isBuffer(request.body)
       ? request.body
       : typeof request.body === "string"
         ? Buffer.from(request.body, "utf8")
         : null;
-    if (!body) throw errors.validation("Corpo binário obrigatório");
-    if (body.length === 0) throw errors.validation("Arquivo vazio");
+    if (!body) throw errors.validation("Binary body is required");
+    if (body.length === 0) throw errors.validation("Empty file");
     const plannedSize = Number(file.size_bytes);
     if (plannedSize > 0 && body.length !== plannedSize)
-      throw errors.validation("Tamanho do upload diverge do planejado");
+      throw errors.validation("Upload size differs from the planned size");
     if (body.length > UPLOAD_LIMITS.directMaxBytes)
-      throw errors.payloadTooLarge("Upload direto excede 20 MiB; use upload multipart");
+      throw errors.payloadTooLarge("Direct upload exceeds 20 MiB; use multipart upload");
     const sha256 = createHash("sha256").update(body).digest("hex");
     if (plannedSize > 0 && file.sha256 && file.sha256 !== "0".repeat(64) && file.sha256 !== sha256)
-      throw errors.validation("Checksum SHA-256 divergente");
+      throw errors.validation("Divergent SHA-256 checksum");
     const scan = scanFileContent(body, file.name);
     await storage.put(sha256, body, file.mime_type);
     await db.query(
@@ -235,14 +235,14 @@ export function registerFileRoutes(app: FastifyInstance, ctx: AppContext): void 
         expires_at: string;
       }>("SELECT * FROM upload_sessions WHERE id = $1", [sessionId]);
       const row = session.rows[0];
-      if (!row) throw errors.notFound("Sessão de upload não encontrada");
+      if (!row) throw errors.notFound("Upload session not found");
       await requireWorkspaceMember(db, row.workspace_id, auth);
       if (row.status !== "pending" || new Date(row.expires_at).getTime() < Date.now())
-        throw errors.validation("Sessão de upload expirada ou concluída");
-      if (partNumber > row.total_parts) throw errors.validation("Parte fora do intervalo");
+        throw errors.validation("Upload session expired or completed");
+      if (partNumber > row.total_parts) throw errors.validation("Part out of range");
       const body = request.body;
-      if (!Buffer.isBuffer(body)) throw errors.validation("Parte deve ser binária");
-      if (body.length > row.part_size) throw errors.validation("Parte excede o tamanho definido");
+      if (!Buffer.isBuffer(body)) throw errors.validation("Part must be binary");
+      if (body.length > row.part_size) throw errors.validation("Part exceeds the defined size");
       const file = await db.query<{ mime_type: string; sha256: string }>(
         "SELECT mime_type, sha256 FROM files WHERE id = $1",
         [row.file_id],
@@ -269,10 +269,10 @@ export function registerFileRoutes(app: FastifyInstance, ctx: AppContext): void 
       expires_at: string;
     }>("SELECT * FROM upload_sessions WHERE id = $1", [sessionId]);
     const row = session.rows[0];
-    if (!row) throw errors.notFound("Sessão de upload não encontrada");
+    if (!row) throw errors.notFound("Upload session not found");
     await requireWorkspaceMember(db, row.workspace_id, auth);
     if (row.status !== "pending" || new Date(row.expires_at).getTime() < Date.now())
-      throw errors.validation("Sessão de upload expirada ou concluída");
+      throw errors.validation("Upload session expired or completed");
     const fileRow = await db.query<{
       name: string;
       mime_type: string;
@@ -280,19 +280,20 @@ export function registerFileRoutes(app: FastifyInstance, ctx: AppContext): void 
       sha256: string;
     }>("SELECT name, mime_type, size_bytes, sha256 FROM files WHERE id = $1", [row.file_id]);
     const file = fileRow.rows[0];
-    if (!file) throw errors.notFound("Arquivo não encontrado");
+    if (!file) throw errors.notFound("File not found");
     const chunks: Buffer[] = [];
     for (let part = 1; part <= row.total_parts; part += 1) {
       try {
         chunks.push(await storage.get(`${row.file_id}.part${part}`));
       } catch {
-        throw errors.validation(`Parte ${part} ausente`);
+        throw errors.validation(`Missing part ${part}`);
       }
     }
     const assembled = Buffer.concat(chunks);
-    if (assembled.length !== Number(file.size_bytes)) throw errors.validation("Tamanho final diverge do planejado");
+    if (assembled.length !== Number(file.size_bytes))
+      throw errors.validation("Final size differs from the planned size");
     const sha256 = createHash("sha256").update(assembled).digest("hex");
-    if (sha256 !== file.sha256) throw errors.validation("Checksum SHA-256 divergente");
+    if (sha256 !== file.sha256) throw errors.validation("Divergent SHA-256 checksum");
     const scan = scanFileContent(assembled, file.name);
     await storage.put(sha256, assembled, file.mime_type);
     for (let part = 1; part <= row.total_parts; part += 1) await storage.delete(`${row.file_id}.part${part}`);
@@ -323,10 +324,10 @@ export function registerFileRoutes(app: FastifyInstance, ctx: AppContext): void 
       uploader_id: string | null;
     }>("SELECT * FROM files WHERE id = $1 AND deleted_at IS NULL", [fileId]);
     const file = row.rows[0];
-    if (!file) throw errors.notFound("Arquivo não encontrado");
+    if (!file) throw errors.notFound("File not found");
     const membership = await requireWorkspaceMember(db, file.workspace_id, auth.userId).catch(() => null);
-    if (!membership) throw errors.notFound("Arquivo não encontrado");
-    if (file.status === "quarantined") throw errors.forbidden("Arquivo em quarentena");
+    if (!membership) throw errors.notFound("File not found");
+    if (file.status === "quarantined") throw errors.forbidden("File is quarantined");
     return { file: fileJson(file, request) };
   });
 
@@ -334,8 +335,8 @@ export function registerFileRoutes(app: FastifyInstance, ctx: AppContext): void 
     const { fileId } = z.object({ fileId: z.string() }).parse(request.params);
     const query = z.object({ expires: z.coerce.number(), signature: z.string() }).parse(request.query);
     const expected = signFileAccess(config.signingSecret, fileId, query.expires);
-    if (!signatureMatches(expected, query.signature)) throw errors.forbidden("Assinatura de download inválida");
-    if (query.expires < Date.now()) throw errors.forbidden("URL de download expirada");
+    if (!signatureMatches(expected, query.signature)) throw errors.forbidden("Invalid download signature");
+    if (query.expires < Date.now()) throw errors.forbidden("Expired download URL");
     const row = await db.query<{
       name: string;
       mime_type: string;
@@ -344,9 +345,9 @@ export function registerFileRoutes(app: FastifyInstance, ctx: AppContext): void 
       deleted_at: string | null;
     }>("SELECT name, mime_type, storage_key, status, deleted_at FROM files WHERE id = $1", [fileId]);
     const file = row.rows[0];
-    if (!file || file.deleted_at) throw errors.notFound("Arquivo não encontrado");
-    if (file.status === "quarantined") throw errors.forbidden("Arquivo em quarentena");
-    if (file.status !== "uploaded") throw errors.notFound("Arquivo ainda não enviado");
+    if (!file || file.deleted_at) throw errors.notFound("File not found");
+    if (file.status === "quarantined") throw errors.forbidden("File is quarantined");
+    if (file.status !== "uploaded") throw errors.notFound("File not uploaded yet");
     const data = await storage.get(file.storage_key);
     const inlineSafe = /^(image\/(png|jpeg|gif|webp)|audio\/|video\/|application\/pdf$|text\/plain$)/.test(
       file.mime_type,
@@ -368,7 +369,7 @@ export function registerFileRoutes(app: FastifyInstance, ctx: AppContext): void 
       "SELECT workspace_id, uploader_id FROM files WHERE id = $1 AND deleted_at IS NULL",
       [fileId],
     );
-    if (!row.rows[0]) throw errors.notFound("Arquivo não encontrado");
+    if (!row.rows[0]) throw errors.notFound("File not found");
     const { membership } = await requireWorkspaceMember(db, row.rows[0].workspace_id, auth.userId);
     if (row.rows[0].uploader_id !== auth.userId && !["owner", "admin"].includes(membership.role))
       throw errors.forbidden();

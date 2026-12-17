@@ -77,13 +77,13 @@ export function parseCsv(input: string): CsvParseResult {
     row.push(field);
     if (row.some((cell) => cell !== "")) rows.push(row);
   }
-  if (inQuotes) throw new Error("CSV inválido: aspas não fechadas");
+  if (inQuotes) throw new Error("Invalid CSV: unclosed quotes");
   const headers = rows[0]?.map((header) => header.trim()) ?? [];
   if (headers.length === 0) return { headers: [], rows: [] };
-  if (new Set(headers).size !== headers.length) throw new Error("CSV inválido: cabeçalhos duplicados");
+  if (new Set(headers).size !== headers.length) throw new Error("Invalid CSV: duplicate headers");
   const records: Array<Record<string, string>> = [];
   for (const cells of rows.slice(1)) {
-    if (cells.length > headers.length) throw new Error("CSV inválido: linha com mais colunas que o cabeçalho");
+    if (cells.length > headers.length) throw new Error("Invalid CSV: row has more columns than the header");
     const record: Record<string, string> = {};
     headers.forEach((header, index) => {
       record[header] = cells[index] ?? "";
@@ -395,43 +395,43 @@ function decodeHtml(text: string): string {
 /** Validates a portable import payload, rejecting unsafe links and malformed blocks. */
 export function validatePortableExport(payload: unknown): string[] {
   const errors: string[] = [];
-  if (typeof payload !== "object" || payload === null) return ["Payload inválido"];
+  if (typeof payload !== "object" || payload === null) return ["Invalid payload"];
   const data = payload as Record<string, unknown>;
-  if (data.format !== "lume-portable-export") errors.push("Formato não reconhecido (esperado lume-portable-export)");
-  if (data.version !== 1) errors.push("Versão de export não suportada");
-  if (!Array.isArray(data.pages)) errors.push("pages deve ser lista");
+  if (data.format !== "lume-portable-export") errors.push("Unrecognized format (expected lume-portable-export)");
+  if (data.version !== 1) errors.push("Unsupported export version");
+  if (!Array.isArray(data.pages)) errors.push("pages must be a list");
   else {
     data.pages.forEach((page, pageIndex) => {
       if (typeof page !== "object" || page === null) {
-        errors.push(`Página ${pageIndex} inválida`);
+        errors.push(`Invalid page ${pageIndex}`);
         return;
       }
       const record = page as Record<string, unknown>;
-      if (typeof record.title !== "string") errors.push(`Página ${pageIndex} sem título`);
+      if (typeof record.title !== "string") errors.push(`Page ${pageIndex} has no title`);
       if (!Array.isArray(record.blocks)) {
-        errors.push(`Página ${pageIndex} sem blocos`);
+        errors.push(`Page ${pageIndex} has no blocks`);
         return;
       }
       record.blocks.forEach((block, blockIndex) => {
         if (typeof block !== "object" || block === null) {
-          errors.push(`Bloco ${blockIndex} da página ${pageIndex} inválido`);
+          errors.push(`Invalid block ${blockIndex} on page ${pageIndex}`);
           return;
         }
         const blockRecord = block as Record<string, unknown>;
         if (typeof blockRecord.type !== "string") {
-          errors.push(`Bloco ${blockIndex} sem tipo`);
+          errors.push(`Block ${blockIndex} has no type`);
           return;
         }
         if (blockRecord.richText && !Array.isArray(blockRecord.richText)) {
-          errors.push(`Bloco ${blockIndex} com richText inválido`);
+          errors.push(`Block ${blockIndex} has invalid richText`);
           return;
         }
         for (const span of (blockRecord.richText as RichTextSpan[] | undefined) ?? []) {
-          if (span.link && !isSafeUrl(span.link.url)) errors.push(`Bloco ${blockIndex} contém link inseguro`);
+          if (span.link && !isSafeUrl(span.link.url)) errors.push(`Block ${blockIndex} contains an unsafe link`);
         }
         const content = blockRecord.content as Record<string, unknown> | undefined;
         if (content && typeof content.url === "string" && !isSafeUrl(content.url)) {
-          errors.push(`Bloco ${blockIndex} contém URL insegura`);
+          errors.push(`Block ${blockIndex} contains an unsafe URL`);
         }
       });
     });

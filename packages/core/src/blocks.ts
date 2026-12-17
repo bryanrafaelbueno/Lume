@@ -76,178 +76,178 @@ export interface SlashCommand {
 export const SLASH_COMMANDS: readonly SlashCommand[] = [
   {
     id: "text",
-    label: "Texto",
-    keywords: ["text", "paragraph", "paragrafo", "p"],
+    label: "Text",
+    keywords: ["text", "paragraph", "p"],
     blockType: "paragraph",
-    description: "Parágrafo simples",
+    description: "Simple paragraph",
     group: "basic",
   },
   {
     id: "h1",
-    label: "Título 1",
-    keywords: ["h1", "heading", "titulo"],
+    label: "Heading 1",
+    keywords: ["h1", "heading"],
     blockType: "heading_1",
-    description: "Cabeçalho grande",
+    description: "Large heading",
     group: "basic",
   },
   {
     id: "h2",
-    label: "Título 2",
-    keywords: ["h2", "heading", "titulo"],
+    label: "Heading 2",
+    keywords: ["h2", "heading"],
     blockType: "heading_2",
-    description: "Cabeçalho médio",
+    description: "Medium heading",
     group: "basic",
   },
   {
     id: "h3",
-    label: "Título 3",
-    keywords: ["h3", "heading", "titulo"],
+    label: "Heading 3",
+    keywords: ["h3", "heading"],
     blockType: "heading_3",
-    description: "Cabeçalho pequeno",
+    description: "Small heading",
     group: "basic",
   },
   {
     id: "bulleted",
-    label: "Lista com marcadores",
-    keywords: ["bullet", "ul", "lista"],
+    label: "Bulleted list",
+    keywords: ["bullet", "ul", "list"],
     blockType: "bulleted_list_item",
-    description: "Item de lista",
+    description: "List item",
     group: "basic",
   },
   {
     id: "numbered",
-    label: "Lista numerada",
-    keywords: ["number", "ol", "numerada"],
+    label: "Numbered list",
+    keywords: ["number", "ol", "numbered"],
     blockType: "numbered_list_item",
-    description: "Item numerado",
+    description: "Numbered item",
     group: "basic",
   },
   {
     id: "todo",
-    label: "Lista de tarefas",
-    keywords: ["todo", "check", "tarefa"],
+    label: "To-do list",
+    keywords: ["todo", "check", "task"],
     blockType: "to_do",
-    description: "Checkbox de tarefa",
+    description: "Task checkbox",
     group: "basic",
   },
   {
     id: "toggle",
     label: "Toggle",
-    keywords: ["toggle", "expansivel"],
+    keywords: ["toggle", "expandable"],
     blockType: "toggle",
-    description: "Seção expansível",
+    description: "Expandable section",
     group: "basic",
   },
   {
     id: "callout",
     label: "Callout",
-    keywords: ["callout", "destaque", "nota"],
+    keywords: ["callout", "highlight", "note"],
     blockType: "callout",
-    description: "Bloco de destaque",
+    description: "Callout block",
     group: "basic",
   },
   {
     id: "quote",
-    label: "Citação",
-    keywords: ["quote", "citacao"],
+    label: "Quote",
+    keywords: ["quote"],
     blockType: "quote",
-    description: "Citação",
+    description: "Quote",
     group: "basic",
   },
   {
     id: "divider",
-    label: "Divisor",
-    keywords: ["divider", "hr", "linha"],
+    label: "Divider",
+    keywords: ["divider", "hr", "line"],
     blockType: "divider",
-    description: "Linha divisória",
+    description: "Divider line",
     group: "basic",
   },
   {
     id: "code",
-    label: "Código",
-    keywords: ["code", "codigo", "pre"],
+    label: "Code",
+    keywords: ["code", "pre"],
     blockType: "code",
-    description: "Bloco de código",
+    description: "Code block",
     group: "basic",
   },
   {
     id: "equation",
-    label: "Equação",
+    label: "Equation",
     keywords: ["equation", "math", "latex"],
     blockType: "equation",
-    description: "Fórmula matemática",
+    description: "Mathematical formula",
     group: "basic",
   },
   {
     id: "columns",
-    label: "Colunas",
-    keywords: ["column", "columns", "colunas"],
+    label: "Columns",
+    keywords: ["column", "columns"],
     blockType: "column_list",
-    description: "Layout em colunas",
+    description: "Column layout",
     group: "advanced",
   },
   {
     id: "tab",
-    label: "Abas",
-    keywords: ["tab", "abas"],
+    label: "Tabs",
+    keywords: ["tab", "tabs"],
     blockType: "tab",
-    description: "Conteúdo em abas",
+    description: "Tabbed content",
     group: "advanced",
   },
   {
     id: "table",
-    label: "Tabela simples",
-    keywords: ["table", "tabela"],
+    label: "Simple table",
+    keywords: ["table"],
     blockType: "table",
-    description: "Tabela simples",
+    description: "Simple table",
     group: "advanced",
   },
   {
     id: "synced",
-    label: "Bloco sincronizado",
-    keywords: ["synced", "sincronizado"],
+    label: "Synced block",
+    keywords: ["synced"],
     blockType: "synced_block",
-    description: "Conteúdo compartilhado",
+    description: "Shared content",
     group: "advanced",
   },
   {
     id: "image",
-    label: "Imagem",
-    keywords: ["image", "imagem", "foto"],
+    label: "Image",
+    keywords: ["image", "photo"],
     blockType: "image",
-    description: "Imagem por URL ou upload",
+    description: "Image by URL or upload",
     group: "media",
   },
   {
     id: "video",
-    label: "Vídeo",
+    label: "Video",
     keywords: ["video"],
     blockType: "video",
-    description: "Vídeo incorporado",
+    description: "Embedded video",
     group: "media",
   },
   {
     id: "audio",
-    label: "Áudio",
+    label: "Audio",
     keywords: ["audio"],
     blockType: "audio",
-    description: "Áudio incorporado",
+    description: "Embedded audio",
     group: "media",
   },
   {
     id: "file",
-    label: "Arquivo",
-    keywords: ["file", "arquivo", "pdf"],
+    label: "File",
+    keywords: ["file", "pdf"],
     blockType: "file",
-    description: "Anexo de arquivo",
+    description: "File attachment",
     group: "media",
   },
   {
     id: "embed",
     label: "Embed",
-    keywords: ["embed", "incorporar"],
+    keywords: ["embed"],
     blockType: "embed",
-    description: "Conteúdo externo",
+    description: "External content",
     group: "media",
   },
   {
@@ -255,31 +255,31 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
     label: "Bookmark",
     keywords: ["bookmark", "link"],
     blockType: "bookmark",
-    description: "Cartão de link",
+    description: "Link card",
     group: "media",
   },
   {
     id: "child_page",
-    label: "Subpágina",
-    keywords: ["page", "subpage", "pagina"],
+    label: "Subpage",
+    keywords: ["page", "subpage"],
     blockType: "child_page",
-    description: "Criar subpágina",
+    description: "Create subpage",
     group: "basic",
   },
   {
     id: "child_database",
     label: "Database",
-    keywords: ["database", "db", "banco"],
+    keywords: ["database", "db"],
     blockType: "child_database",
-    description: "Criar database",
+    description: "Create database",
     group: "database",
   },
   {
     id: "toc",
-    label: "Sumário",
-    keywords: ["toc", "sumario", "indice"],
+    label: "Table of contents",
+    keywords: ["toc", "contents", "index"],
     blockType: "table_of_contents",
-    description: "Tabela de conteúdo",
+    description: "Table of contents",
     group: "basic",
   },
   {
@@ -287,15 +287,15 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
     label: "Breadcrumb",
     keywords: ["breadcrumb"],
     blockType: "breadcrumb",
-    description: "Trilha de navegação",
+    description: "Breadcrumb trail",
     group: "basic",
   },
   {
     id: "button",
-    label: "Botão",
-    keywords: ["button", "botao"],
+    label: "Button",
+    keywords: ["button"],
     blockType: "button",
-    description: "Botão com ações",
+    description: "Button with actions",
     group: "database",
   },
 ];
@@ -328,7 +328,7 @@ export function generateFractionalIndex(
   const digits = options.digits ?? DEFAULT_DIGITS;
   const base = digits.length;
   if (before && after && before >= after) {
-    throw new Error(`Ordem inválida: "${before}" deve ser menor que "${after}"`);
+    throw new Error(`Invalid order: "${before}" must be less than "${after}"`);
   }
   if (!before && !after) return digits[Math.floor(base / 2)]!;
   if (!before) {
@@ -425,7 +425,7 @@ export function validateBlock(block: {
 }): string[] {
   const errors: string[] = [];
   if (!BLOCK_TYPES.includes(block.type as BlockType)) {
-    errors.push(`Tipo de bloco não suportado: ${block.type}`);
+    errors.push(`Unsupported block type: ${block.type}`);
     return errors;
   }
   const content = block.content ?? {};
@@ -434,37 +434,37 @@ export function validateBlock(block: {
     const url = content.url;
     if (url !== undefined && url !== null && url !== "") {
       if (typeof url !== "string") {
-        errors.push("URL deve ser texto");
+        errors.push("URL must be a string");
       } else if (!isSafeUrl(url)) {
-        errors.push("URL insegura: apenas http(s), mailto e caminhos locais são permitidos");
+        errors.push("Unsafe URL: only http(s), mailto and local paths are allowed");
       }
     } else if (typeof content.fileId !== "string") {
-      errors.push("Bloco de mídia exige URL ou fileId");
+      errors.push("Media block requires a URL or fileId");
     }
   }
   if (block.type === "code" && typeof content.code === "string" && content.code.length > 200_000) {
-    errors.push("Bloco de código excede o limite de 200 mil caracteres");
+    errors.push("Code block exceeds the 200,000 character limit");
   }
   if (block.type === "column_list") {
     // children must be column blocks; validated by the caller against children.
     if (content.children !== undefined && !Array.isArray(content.children)) {
-      errors.push("column_list deve conter uma lista de colunas");
+      errors.push("column_list must contain a list of columns");
     }
   }
   if (block.type === "table") {
     const rows = content.rows;
-    if (rows !== undefined && !Array.isArray(rows)) errors.push("table deve conter linhas");
+    if (rows !== undefined && !Array.isArray(rows)) errors.push("table must contain rows");
   }
   if (block.type === "synced_block") {
     if (content.originalBlockId !== undefined && typeof content.originalBlockId !== "string") {
-      errors.push("originalBlockId inválido");
+      errors.push("Invalid originalBlockId");
     }
   }
   if (block.richText) {
     for (const span of block.richText) {
-      if (typeof span.text !== "string") errors.push("Rich text inválido");
-      else if (span.text.length > 2000) errors.push("Rich text excede 2000 caracteres por span");
-      if (span.link && !isSafeUrl(span.link.url)) errors.push("Link de rich text inseguro");
+      if (typeof span.text !== "string") errors.push("Invalid rich text");
+      else if (span.text.length > 2000) errors.push("Rich text exceeds 2000 characters per span");
+      if (span.link && !isSafeUrl(span.link.url)) errors.push("Unsafe rich text link");
     }
   }
   return errors;
@@ -516,13 +516,13 @@ export function validateContainerChildren(parentType: BlockType, childrenTypes: 
     showInvalid(childrenTypes, "table_row", errors);
   }
   if (parentType === "tab") {
-    if (childrenTypes.length === 0) errors.push("tab exige conteúdo");
+    if (childrenTypes.length === 0) errors.push("tab requires content");
   }
   return errors;
 }
 
 function showInvalid(types: readonly BlockType[], expected: BlockType, errors: string[]): void {
   for (const type of types) {
-    if (type !== expected) errors.push(`Container espera blocos "${expected}", recebido "${type}"`);
+    if (type !== expected) errors.push(`Container expects "${expected}" blocks, received "${type}"`);
   }
 }

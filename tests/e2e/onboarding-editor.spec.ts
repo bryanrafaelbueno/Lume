@@ -1,105 +1,105 @@
 import { expect, test } from "@playwright/test";
 import { uniqueEmail } from "./helpers";
 
-test.describe("VFY-TC-043/044/046/051/071 - Onboarding, workspace, editor, slash, compartilhamento e lixeira", () => {
-  test("cadastro gratuito, criação de workspace, página, slash command, persistência, link público e lixeira", async ({
+test.describe("VFY-TC-043/044/046/051/071 - Onboarding, workspace, editor, slash, sharing and trash", () => {
+  test("free signup, workspace creation, page, slash command, persistence, public link and trash", async ({
     page,
     context,
   }) => {
     const email = uniqueEmail("e2e-onboarding");
     await page.goto("/app");
-    await expect(page.getByRole("heading", { name: "Entrar" })).toBeVisible();
-    await page.getByRole("button", { name: "Criar uma conta gratuita" }).click();
-    await expect(page.getByRole("heading", { name: "Criar conta" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await page.getByRole("button", { name: "Create a free account" }).click();
+    await expect(page.getByRole("heading", { name: "Create account" })).toBeVisible();
     await page.locator("#auth-email").fill(email);
-    await page.locator("#auth-name").fill("Pessoa E2E");
-    await page.locator("#auth-password").fill("SenhaForte123");
+    await page.locator("#auth-name").fill("E2E Person");
+    await page.locator("#auth-password").fill("StrongPass123");
     await page.locator("button[type=submit]").click();
 
-    await expect(page.getByRole("heading", { name: "Crie seu primeiro workspace" })).toBeVisible();
-    await page.locator("#first-ws").fill("Workspace E2E");
-    await page.getByRole("button", { name: "Criar workspace" }).click();
-    await expect(page.getByRole("heading", { name: "Comece com uma página em branco" })).toBeVisible();
-    await expect(page.getByText("Workspace E2E").first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Create your first workspace" })).toBeVisible();
+    await page.locator("#first-ws").fill("E2E Workspace");
+    await page.getByRole("button", { name: "Create workspace" }).click();
+    await expect(page.getByRole("heading", { name: "Start with a blank page" })).toBeVisible();
+    await expect(page.getByText("E2E Workspace").first()).toBeVisible();
 
-    // Criar página pela topbar
+    // Create page from the topbar
     await page
       .locator(".topbar")
-      .getByRole("button", { name: /Nova página/ })
+      .getByRole("button", { name: /New page/ })
       .click();
     await expect(page).toHaveURL(/\/app\/page\//);
     const pageId = page.url().split("/").pop()!;
-    const titleInput = page.getByLabel("Título da página");
-    await titleInput.fill("Página E2E");
+    const titleInput = page.getByLabel("Page title");
+    await titleInput.fill("E2E Page");
     await titleInput.blur();
-    await expect(page.getByText("Salvo", { exact: true })).toBeVisible();
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
 
-    // Primeiro bloco e Enter cria novo bloco
+    // First block and Enter creates a new block
     const firstBlock = page.locator(".block-editable").first();
     await firstBlock.click();
-    await page.keyboard.type("Primeiro parágrafo E2E");
+    await page.keyboard.type("First E2E paragraph");
     await page.keyboard.press("Enter");
     await expect(page.locator(".block-editable")).toHaveCount(2);
 
-    // Slash command: / + filtro + Enter transforma em heading 1
+    // Slash command: / + filter + Enter turns it into heading 1
     await expect(page.locator(".block-editable").nth(1)).toBeFocused();
     await page.keyboard.type("/");
-    const slashFilter = page.getByLabel("Filtrar comandos");
+    const slashFilter = page.getByLabel("Filter commands");
     await expect(slashFilter).toBeVisible();
-    await slashFilter.fill("Título 1");
+    await slashFilter.fill("Heading 1");
     await slashFilter.press("Enter");
     const heading = page.locator(".block-heading-1");
     await expect(heading).toBeVisible();
     await heading.click();
-    await page.keyboard.type("Cabeçalho E2E");
+    await page.keyboard.type("E2E Heading");
     await page.locator(".page-title-input").click();
-    await expect(page.getByText("Salvo", { exact: true })).toBeVisible();
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
     await page.waitForTimeout(700);
 
-    // Persistência após reload e navegação pela sidebar
+    // Persistence after reload and navigation from sidebar
     await page.reload();
-    await expect(page.getByLabel("Título da página")).toHaveValue("Página E2E");
-    await expect(page.locator(".block-heading-1")).toContainText("Cabeçalho E2E");
-    await expect(page.locator(".block-editable").first()).toContainText("Primeiro parágrafo E2E");
-    await expect(page.locator(".sidebar .page-tree-item", { hasText: "Página E2E" })).toBeVisible();
+    await expect(page.getByLabel("Page title")).toHaveValue("E2E Page");
+    await expect(page.locator(".block-heading-1")).toContainText("E2E Heading");
+    await expect(page.locator(".block-editable").first()).toContainText("First E2E paragraph");
+    await expect(page.locator(".sidebar .page-tree-item", { hasText: "E2E Page" })).toBeVisible();
 
-    // Favoritar
-    await page.getByRole("button", { name: /Favoritar/ }).click();
-    await expect(page.getByRole("button", { name: /Favorito/ })).toBeVisible();
+    // Favorite
+    await page.getByRole("button", { name: "Favorite", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Favorited", exact: true })).toBeVisible();
 
-    // Compartilhar via link público e abrir em outra aba
-    await page.getByRole("button", { name: /Compartilhar/ }).click();
-    const dialog = page.getByRole("dialog", { name: "Compartilhar página" });
+    // Share via public link and open in another tab
+    await page.getByRole("button", { name: /Share/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Share page" });
     await expect(dialog).toBeVisible();
-    await dialog.getByLabel("Acesso geral").selectOption("public");
+    await dialog.getByLabel("General access").selectOption("public");
     const publicCode = dialog.locator("code").first();
     await expect(publicCode).toContainText("/p/");
     const publicUrl = (await publicCode.textContent())!.trim();
     const publicPage = await context.newPage();
     await publicPage.goto(publicUrl);
-    await expect(publicPage.getByRole("heading", { level: 1 })).toContainText("Página E2E");
-    await expect(publicPage.getByText("Primeiro parágrafo E2E")).toBeVisible();
-    await expect(publicPage.getByText("Feito com Lume Workspace")).toBeVisible();
+    await expect(publicPage.getByRole("heading", { level: 1 })).toContainText("E2E Page");
+    await expect(publicPage.getByText("First E2E paragraph")).toBeVisible();
+    await expect(publicPage.getByText("Made with Lume Workspace")).toBeVisible();
     await publicPage.close();
-    await dialog.getByRole("button", { name: "Fechar" }).click();
+    await dialog.getByRole("button", { name: "Close" }).click();
 
-    // Excluir para lixeira e restaurar
+    // Delete to trash and restore
     page.once("dialog", (dialogHandler) => void dialogHandler.accept());
-    await page.getByRole("button", { name: "Mais ações" }).click();
-    await page.getByRole("menuitem", { name: /Excluir/ }).click();
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: /Delete/ }).click();
     await expect(page).toHaveURL(/\/app\/trash$/);
-    await expect(page.getByRole("heading", { name: "Lixeira" })).toBeVisible();
-    await expect(page.getByText("Página E2E").first()).toBeVisible();
-    await page.getByRole("button", { name: "Restaurar" }).click();
-    await expect(page.getByText("Página restaurada.")).toBeVisible();
-    await expect(page.locator(".sidebar .page-tree-item", { hasText: "Página E2E" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Trash" })).toBeVisible();
+    await expect(page.getByText("E2E Page").first()).toBeVisible();
+    await page.getByRole("button", { name: "Restore" }).click();
+    await expect(page.getByText("Page restored.")).toBeVisible();
+    await expect(page.locator(".sidebar .page-tree-item", { hasText: "E2E Page" })).toBeVisible();
 
-    // /app reabre direto na última página visitada (inclusive após reiniciar)
+    // /app reopens directly on the last visited page (even after restart)
     await page.locator(".sidebar .brand").click();
     await expect(page).toHaveURL(new RegExp(`/app/page/${pageId}$`));
-    await expect(page.getByLabel("Título da página")).toHaveValue("Página E2E");
+    await expect(page.getByLabel("Page title")).toHaveValue("E2E Page");
     await page.goto("/app");
     await expect(page).toHaveURL(new RegExp(`/app/page/${pageId}$`));
-    await expect(page.getByLabel("Título da página")).toHaveValue("Página E2E");
+    await expect(page.getByLabel("Page title")).toHaveValue("E2E Page");
   });
 });

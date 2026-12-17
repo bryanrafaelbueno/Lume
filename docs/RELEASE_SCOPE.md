@@ -1,6 +1,8 @@
-# Escopo de verificação da release v1.0.0
+# Release v1.0.0 verification scope
 
-- Todos os 156 `VFY-TC` possuem evidência automatizada/local rastreável em `docs/traceability.md` (69 P0/P1/P2).
-- **Fora do escopo acordado:** builds iOS/Android, pentest externo de equipe, credenciais live de terceiros, campo físico de leitores de tela, ambiente multi-região/autoscaling oficial e soak contínuo de 24h em infraestrutura dedicada.
-- **Evidências locais fortes:** 116 testes Vitest, 29 E2E Playwright/axe, PostgreSQL 19 real + RLS, PITR PostgreSQL 18, Docker Compose up/seed/login, k6 carga/stress, Lighthouse desktop/mobile, SAST/DAST locais, `pnpm audit` 0 vulnerabilidades, Electron Linux build/smoke, Yjs CRDT backend+editor.
-- **Deploy:** web/PWA + API HTTP na Vercel (`https://lume-workspace.vercel.app`) com PostgreSQL Neon persistente; WebSocket/workers/uploads persistentes exigem host dedicado (ver `docs/VERCEL.md`).
+Product scope: **web only** (browser/PWA). Desktop, mobile and Clipper apps are out of product scope.
+
+- All 156 `VFY-TC` have traceable automated/local evidence in `docs/traceability.md` (69 P0/P1/P2).
+- **Out of the agreed scope:** iOS/Android builds, external team pentest, live third-party credentials, physical screen reader lab, official multi-region/autoscaling environment and continuous 24h soak on dedicated infrastructure.
+- **Strong local evidence:** 116 Vitest tests, 29 Playwright/axe E2E, real PostgreSQL 19 + RLS, PostgreSQL 18 PITR, Docker Compose up/seed/login, k6 load/stress, Lighthouse desktop/mobile, local SAST/DAST, `pnpm audit` 0 vulnerabilities, legacy Electron Linux build/smoke (historical evidence only, out of the web-only product scope), Yjs CRDT backend+editor.
+- **Deploy:** web/PWA + HTTP API on Vercel (`https://lume-workspace.vercel.app`) with persistent Neon PostgreSQL; WebSocket/workers/persistent uploads require a dedicated host (see `docs/VERCEL.md`).

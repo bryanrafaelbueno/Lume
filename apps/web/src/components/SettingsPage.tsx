@@ -8,15 +8,15 @@ import { IconPicker } from "./IconPicker";
 import { EmptyState, errorMessage, LoadingBlock, useToast } from "./ui";
 
 const TABS = [
-  ["profile", "Perfil e conta"],
+  ["profile", "Profile and account"],
   ["workspace", "Workspace"],
-  ["members", "Membros e convites"],
+  ["members", "Members and invitations"],
   ["teamspaces", "Teamspaces"],
-  ["groups", "Grupos"],
-  ["integrations", "Integrações"],
-  ["importexport", "Importar e exportar"],
-  ["ai", "IA (opcional)"],
-  ["about", "Sobre (open source)"],
+  ["groups", "Groups"],
+  ["integrations", "Integrations"],
+  ["importexport", "Import and export"],
+  ["ai", "AI (optional)"],
+  ["about", "About (open source)"],
 ] as const;
 
 export function SettingsPage(props: {
@@ -34,11 +34,11 @@ export function SettingsPage(props: {
       <div className="page-header">
         <div>
           <h1>{t("settings.title")}</h1>
-          <p className="page-subtitle">Conta, workspace, membros, integrações e dados.</p>
+          <p className="page-subtitle">Account, workspace, members, integrations, and data.</p>
         </div>
       </div>
       <div className="settings-layout">
-        <nav className="settings-nav" aria-label="Seções de configurações">
+        <nav className="settings-nav" aria-label="Settings sections">
           {TABS.map(([id, label]) => (
             <button key={id} type="button" className={tab === id ? "active" : ""} onClick={() => setTab(id)}>
               {label}
@@ -99,16 +99,16 @@ function ProfileTab(props: { user: CurrentUser; onUserUpdate: (user: CurrentUser
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Perfil</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Profile</h2>
         <div className="field">
           <label className="label" htmlFor="profile-name">
-            Nome
+            Name
           </label>
           <input id="profile-name" className="input" value={name} onChange={(event) => setName(event.target.value)} />
         </div>
         <div className="field">
           <label className="label" htmlFor="profile-tz">
-            Fuso horário (IANA)
+            Time zone (IANA)
           </label>
           <input
             id="profile-tz"
@@ -119,7 +119,7 @@ function ProfileTab(props: { user: CurrentUser; onUserUpdate: (user: CurrentUser
           />
         </div>
         <div className="field">
-          <label className="label">E-mail</label>
+          <label className="label">Email</label>
           <div className="panel">{props.user.email}</div>
         </div>
         <button
@@ -132,19 +132,19 @@ function ProfileTab(props: { user: CurrentUser; onUserUpdate: (user: CurrentUser
                 timezone,
               });
               props.onUserUpdate(result.user);
-              notify("Perfil atualizado.");
+              notify("Profile updated.");
             } catch (caught) {
               notify(errorMessage(caught), "error");
             }
           }}
         >
-          Salvar perfil
+          Save profile
         </button>
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Autenticação em dois fatores (TOTP)</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Two-factor authentication (TOTP)</h2>
         <p className="small" style={{ marginBottom: 8 }}>
-          Status: {props.user.mfaEnabled ? "ativado" : "desativado"}.
+          Status: {props.user.mfaEnabled ? "enabled" : "disabled"}.
         </p>
         {!props.user.mfaEnabled ? (
           !mfaSetup ? (
@@ -159,12 +159,12 @@ function ProfileTab(props: { user: CurrentUser; onUserUpdate: (user: CurrentUser
                 }
               }}
             >
-              Configurar MFA
+              Set up MFA
             </button>
           ) : (
             <div className="stack">
               <p className="small">
-                Adicione ao seu app autenticador: <code className="code-block">{mfaSetup.otpauthUrl}</code>
+                Add this to your authenticator app: <code className="code-block">{mfaSetup.otpauthUrl}</code>
               </p>
               <div className="row">
                 <input
@@ -172,8 +172,8 @@ function ProfileTab(props: { user: CurrentUser; onUserUpdate: (user: CurrentUser
                   style={{ maxWidth: 160 }}
                   inputMode="numeric"
                   maxLength={6}
-                  placeholder="Código 6 dígitos"
-                  aria-label="Código MFA"
+                  placeholder="6-digit code"
+                  aria-label="MFA code"
                   value={mfaCode}
                   onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, ""))}
                 />
@@ -185,13 +185,13 @@ function ProfileTab(props: { user: CurrentUser; onUserUpdate: (user: CurrentUser
                       await api.post("/api/auth/mfa/verify", { code: mfaCode });
                       props.onUserUpdate({ ...props.user, mfaEnabled: true });
                       setMfaSetup(null);
-                      notify("MFA ativado.");
+                      notify("MFA enabled.");
                     } catch (caught) {
                       notify(errorMessage(caught), "error");
                     }
                   }}
                 >
-                  Ativar MFA
+                  Enable MFA
                 </button>
               </div>
             </div>
@@ -203,8 +203,8 @@ function ProfileTab(props: { user: CurrentUser; onUserUpdate: (user: CurrentUser
               style={{ maxWidth: 160 }}
               inputMode="numeric"
               maxLength={6}
-              placeholder="Código 6 dígitos"
-              aria-label="Código MFA para desativar"
+              placeholder="6-digit code"
+              aria-label="MFA code to disable"
               value={mfaCode}
               onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, ""))}
             />
@@ -215,22 +215,22 @@ function ProfileTab(props: { user: CurrentUser; onUserUpdate: (user: CurrentUser
                 try {
                   await api.post("/api/auth/mfa/disable", { code: mfaCode });
                   props.onUserUpdate({ ...props.user, mfaEnabled: false });
-                  notify("MFA desativado.");
+                  notify("MFA disabled.");
                 } catch (caught) {
                   notify(errorMessage(caught), "error");
                 }
               }}
             >
-              Desativar MFA
+              Disable MFA
             </button>
           </div>
         )}
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Senha</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Password</h2>
         <div className="field">
           <label className="label" htmlFor="pwd-current">
-            Senha atual
+            Current password
           </label>
           <input
             id="pwd-current"
@@ -243,7 +243,7 @@ function ProfileTab(props: { user: CurrentUser; onUserUpdate: (user: CurrentUser
         </div>
         <div className="field">
           <label className="label" htmlFor="pwd-new">
-            Nova senha
+            New password
           </label>
           <input
             id="pwd-new"
@@ -263,25 +263,25 @@ function ProfileTab(props: { user: CurrentUser; onUserUpdate: (user: CurrentUser
               await api.post("/api/users/me/password", { currentPassword, newPassword });
               setCurrentPassword("");
               setNewPassword("");
-              notify("Senha alterada; outras sessões foram revogadas.");
+              notify("Password changed; other sessions were revoked.");
               await loadSessions();
             } catch (caught) {
               notify(errorMessage(caught), "error");
             }
           }}
         >
-          Alterar senha
+          Change password
         </button>
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Sessões ativas</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Active sessions</h2>
         <div className="stack">
           {sessions.map((session) => (
             <div key={session.id} className="item-row">
               <div style={{ flex: 1 }}>
-                <strong>{session.current ? "Sessão atual" : "Sessão"}</strong>
+                <strong>{session.current ? "Current session" : "Session"}</strong>
                 <div className="small">
-                  {session.ip ?? "IP desconhecido"} · {formatDate(session.createdAt)}
+                  {session.ip ?? "Unknown IP"} · {formatDate(session.createdAt)}
                 </div>
               </div>
               {!session.current ? (
@@ -293,7 +293,7 @@ function ProfileTab(props: { user: CurrentUser; onUserUpdate: (user: CurrentUser
                     await loadSessions();
                   }}
                 >
-                  Revogar
+                  Revoke
                 </button>
               ) : null}
             </div>
@@ -326,49 +326,49 @@ function WorkspaceTab(props: {
         settings,
       });
       props.onWorkspaceUpdate(result.workspace);
-      notify("Workspace atualizado.");
+      notify("Workspace updated.");
     } catch (caught) {
       notify(errorMessage(caught), "error");
     }
   }
   const flags: Array<[string, string]> = [
-    ["disableGuests", "Desabilitar guests"],
-    ["disablePublicLinks", "Desabilitar links públicos, Sites e formulários"],
-    ["limitTeamspaceCreationToOwners", "Somente owners criam teamspaces"],
-    ["allowMembersInviteGuests", "Membros podem convidar guests"],
-    ["allowPageAccessRequests", "Permitir solicitações de acesso"],
-    ["aiEnabled", "Habilitar recursos de IA"],
-    ["aiPiiRedaction", "Redigir PII antes de enviar à IA"],
-    ["aiRequireConsent", "Exigir consentimento em gravações de reunião"],
-    ["aiAgentIntersectionPolicy", "Agentes só respondem com interseção das permissões do usuário"],
+    ["disableGuests", "Disable guests"],
+    ["disablePublicLinks", "Disable public links, Sites, and forms"],
+    ["limitTeamspaceCreationToOwners", "Only owners can create teamspaces"],
+    ["allowMembersInviteGuests", "Members can invite guests"],
+    ["allowPageAccessRequests", "Allow access requests"],
+    ["aiEnabled", "Enable AI features"],
+    ["aiPiiRedaction", "Redact PII before sending to AI"],
+    ["aiRequireConsent", "Require consent for meeting recordings"],
+    ["aiAgentIntersectionPolicy", "Agents only respond within the intersection of user permissions"],
   ];
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Geral</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>General</h2>
         <div className="field">
           <label className="label" htmlFor="ws-name">
-            Nome
+            Name
           </label>
           <input id="ws-name" className="input" value={name} onChange={(event) => setName(event.target.value)} />
         </div>
         <div className="field">
-          <span className="label">Ícone</span>
+          <span className="label">Icon</span>
           <button
             type="button"
             className="icon-field-btn"
-            aria-label="Alterar ícone do workspace"
+            aria-label="Change workspace icon"
             onClick={() => setIconPickerOpen(true)}
           >
             <span className="icon-field-glyph">
-              <PageIcon icon={icon} size={20} emojiLabel="Ícone do workspace" />
+              <PageIcon icon={icon} size={20} emojiLabel="Workspace icon" />
             </span>
-            <span className="icon-field-value">Escolher ícone</span>
+            <span className="icon-field-value">Choose icon</span>
             <Icon name="chevron-down" size={14} />
           </button>
           {iconPickerOpen ? (
             <IconPicker
-              title="Escolher ícone do workspace"
+              title="Choose workspace icon"
               value={icon}
               onSelect={(value) => setIcon(value)}
               onClose={() => setIconPickerOpen(false)}
@@ -376,14 +376,14 @@ function WorkspaceTab(props: {
           ) : null}
         </div>
         <div className="field">
-          <label className="label">URL do workspace</label>
+          <label className="label">Workspace URL</label>
           <div className="panel">
-            /app · slug público: <code>{props.workspace.slug}</code>
+            /app · public slug: <code>{props.workspace.slug}</code>
           </div>
         </div>
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Políticas e segurança</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Policies and security</h2>
         <div className="stack">
           {flags.map(([key, label]) => (
             <label key={key} className="checkbox-row">
@@ -398,14 +398,14 @@ function WorkspaceTab(props: {
         </div>
         <div className="row" style={{ marginTop: 12 }}>
           <button type="button" className="btn btn-primary" onClick={() => void save()}>
-            Salvar configurações
+            Save settings
           </button>
         </div>
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Índice de busca</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Search index</h2>
         <p className="small" style={{ marginBottom: 8 }}>
-          Reconstrói o índice assíncrono de busca para páginas, registros e comentários.
+          Rebuilds the asynchronous search index for pages, records, and comments.
         </p>
         <button
           type="button"
@@ -416,15 +416,15 @@ function WorkspaceTab(props: {
                 result: { pages: number; records: number; comments: number };
               }>(`/api/workspaces/${props.workspaceId}/search/reindex`, {});
               setImportStatus(
-                `Indexado: ${result.result.pages} páginas, ${result.result.records} registros, ${result.result.comments} comentários.`,
+                `Indexed: ${result.result.pages} pages, ${result.result.records} records, ${result.result.comments} comments.`,
               );
-              notify("Busca reindexada.");
+              notify("Search reindexed.");
             } catch (caught) {
               notify(errorMessage(caught), "error");
             }
           }}
         >
-          Reindexar busca
+          Reindex search
         </button>
         {importStatus ? (
           <p className="small" style={{ marginTop: 8 }}>
@@ -433,22 +433,22 @@ function WorkspaceTab(props: {
         ) : null}
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Zona de risco</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Danger zone</h2>
         <button
           type="button"
           className="btn btn-danger"
           onClick={async () => {
-            if (!window.confirm("Excluir o workspace? Todos os dados ficarão inacessíveis.")) return;
+            if (!window.confirm("Delete the workspace? All data will become inaccessible.")) return;
             try {
               await api.delete(`/api/workspaces/${props.workspaceId}`);
-              notify("Workspace excluído. Recarregando…");
+              notify("Workspace deleted. Reloading…");
               window.location.href = "/app";
             } catch (caught) {
               notify(errorMessage(caught), "error");
             }
           }}
         >
-          Excluir workspace
+          Delete workspace
         </button>
       </section>
     </div>
@@ -490,27 +490,27 @@ function MembersTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Convidar pessoa</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Invite person</h2>
         <div className="row">
           <input
             className="input"
             style={{ flex: 1, minWidth: 200 }}
             type="email"
-            placeholder="email@exemplo.com"
-            aria-label="E-mail do convidado"
+            placeholder="email@example.com"
+            aria-label="Invitee email"
             value={email}
             onChange={(event) => setEmail(event.target.value)}
           />
           <select
             className="select"
             style={{ width: "auto" }}
-            aria-label="Papel"
+            aria-label="Role"
             value={role}
             onChange={(event) => setRole(event.target.value)}
           >
-            <option value="member">Membro</option>
+            <option value="member">Member</option>
             <option value="admin">Admin</option>
-            <option value="restricted">Membro restrito</option>
+            <option value="restricted">Restricted member</option>
             <option value="guest">Guest</option>
             <option value="owner">Owner</option>
           </select>
@@ -519,28 +519,28 @@ function MembersTab(props: { workspaceId: string }) {
               <select
                 className="select"
                 style={{ maxWidth: 200 }}
-                aria-label="Página do guest"
+                aria-label="Guest page"
                 value={pageId}
                 onChange={(event) => setPageId(event.target.value)}
               >
-                <option value="">Página…</option>
+                <option value="">Page…</option>
                 {pages.map((page) => (
                   <option key={page.id} value={page.id}>
-                    {page.title || "Sem título"}
+                    {page.title || "Untitled"}
                   </option>
                 ))}
               </select>
               <select
                 className="select"
                 style={{ width: "auto" }}
-                aria-label="Nível do guest"
+                aria-label="Guest level"
                 value={level}
                 onChange={(event) => setLevel(event.target.value)}
               >
-                <option value="view">Leitura</option>
-                <option value="comment">Comentário</option>
-                <option value="edit">Edição</option>
-                <option value="full">Total</option>
+                <option value="view">View</option>
+                <option value="comment">Comment</option>
+                <option value="edit">Edit</option>
+                <option value="full">Full</option>
               </select>
             </>
           ) : null}
@@ -557,7 +557,7 @@ function MembersTab(props: { workspaceId: string }) {
                 setInviteToken(result.inviteToken);
                 setEmail("");
                 await load();
-                notify("Convite criado.");
+                notify("Invitation created.");
               } catch (caught) {
                 notify(errorMessage(caught), "error");
               }
@@ -568,7 +568,7 @@ function MembersTab(props: { workspaceId: string }) {
         </div>
         {inviteToken ? (
           <p className="small" style={{ marginTop: 8 }}>
-            Link do convite:{" "}
+            Invitation link:{" "}
             <code>
               {window.location.origin}/invite/{inviteToken}
             </code>
@@ -576,7 +576,7 @@ function MembersTab(props: { workspaceId: string }) {
         ) : null}
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Membros ({data.members.length})</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Members ({data.members.length})</h2>
         <div className="stack">
           {data.members.map((member) => (
             <div key={member.userId} className="item-row">
@@ -587,7 +587,7 @@ function MembersTab(props: { workspaceId: string }) {
               <select
                 className="select input-sm"
                 style={{ width: "auto" }}
-                aria-label={`Papel de ${member.name}`}
+                aria-label={`Role for ${member.name}`}
                 value={member.role}
                 onChange={async (event) => {
                   try {
@@ -602,15 +602,15 @@ function MembersTab(props: { workspaceId: string }) {
               >
                 <option value="owner">Owner</option>
                 <option value="admin">Admin</option>
-                <option value="member">Membro</option>
-                <option value="restricted">Restrito</option>
+                <option value="member">Member</option>
+                <option value="restricted">Restricted</option>
                 <option value="guest">Guest</option>
               </select>
               <button
                 type="button"
                 className="btn btn-sm btn-danger"
                 onClick={async () => {
-                  if (!window.confirm(`Remover ${member.name}?`)) return;
+                  if (!window.confirm(`Remove ${member.name}?`)) return;
                   try {
                     await api.delete(`/api/workspaces/${props.workspaceId}/members/${member.userId}`);
                     await load();
@@ -619,17 +619,17 @@ function MembersTab(props: { workspaceId: string }) {
                   }
                 }}
               >
-                Remover
+                Remove
               </button>
             </div>
           ))}
         </div>
         {data.invitations.length > 0 ? (
           <>
-            <h3 style={{ fontSize: "var(--text-md)", margin: "14px 0 6px" }}>Convites pendentes</h3>
+            <h3 style={{ fontSize: "var(--text-md)", margin: "14px 0 6px" }}>Pending invitations</h3>
             {data.invitations.map((invitation) => (
               <div key={invitation.id} className="small">
-                {invitation.email} · {invitation.role} · expira {formatDate(invitation.expiresAt)}
+                {invitation.email} · {invitation.role} · expires {formatDate(invitation.expiresAt)}
               </div>
             ))}
           </>
@@ -665,26 +665,26 @@ function TeamspacesTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Novo teamspace</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>New teamspace</h2>
         <div className="row">
           <input
             className="input"
             style={{ flex: 1 }}
-            placeholder="Nome do teamspace"
-            aria-label="Nome do teamspace"
+            placeholder="Teamspace name"
+            aria-label="Teamspace name"
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
           <select
             className="select"
             style={{ width: "auto" }}
-            aria-label="Privacidade"
+            aria-label="Privacy"
             value={privacy}
             onChange={(event) => setPrivacy(event.target.value)}
           >
-            <option value="open">Aberto</option>
-            <option value="closed">Fechado</option>
-            <option value="private">Privado</option>
+            <option value="open">Open</option>
+            <option value="closed">Closed</option>
+            <option value="private">Private</option>
           </select>
           <button
             type="button"
@@ -703,22 +703,22 @@ function TeamspacesTab(props: { workspaceId: string }) {
               }
             }}
           >
-            Criar
+            Create
           </button>
         </div>
       </section>
       <section className="card">
         <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Teamspaces</h2>
         {teamspaces.length === 0 ? (
-          <EmptyState title="Nenhum teamspace" />
+          <EmptyState title="No teamspaces" />
         ) : (
           teamspaces.map((team) => (
             <div key={team.id} className="item-row">
               <div style={{ flex: 1 }}>
                 <strong>{team.name}</strong>
                 <div className="small">
-                  {team.privacy} · nível padrão {team.defaultLevel} {team.isDefault ? "· default" : ""}{" "}
-                  {team.archivedAt ? "· arquivado" : ""}
+                  {team.privacy} · default level {team.defaultLevel} {team.isDefault ? "· default" : ""}{" "}
+                  {team.archivedAt ? "· archived" : ""}
                 </div>
               </div>
               <button
@@ -735,7 +735,7 @@ function TeamspacesTab(props: { workspaceId: string }) {
                   }
                 }}
               >
-                {team.isDefault ? "Remover default" : "Tornar default"}
+                {team.isDefault ? "Remove default" : "Make default"}
               </button>
               <button
                 type="button"
@@ -745,14 +745,14 @@ function TeamspacesTab(props: { workspaceId: string }) {
                     await api.post(`/api/workspaces/${props.workspaceId}/teamspaces/${team.id}/members`, {
                       role: "member",
                     });
-                    notify("Você entrou no teamspace.");
+                    notify("You joined the teamspace.");
                     await load();
                   } catch (caught) {
                     notify(errorMessage(caught), "error");
                   }
                 }}
               >
-                Entrar
+                Join
               </button>
             </div>
           ))
@@ -789,15 +789,15 @@ function GroupsTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Novo grupo</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>New group</h2>
         <div className="field">
           <label className="label" htmlFor="grp-name">
-            Nome
+            Name
           </label>
           <input id="grp-name" className="input" value={name} onChange={(event) => setName(event.target.value)} />
         </div>
         <div className="field">
-          <span className="label">Membros</span>
+          <span className="label">Members</span>
           <div className="row">
             {members.map((member) => (
               <label key={member.userId} className="checkbox-row">
@@ -828,36 +828,36 @@ function GroupsTab(props: { workspaceId: string }) {
               setName("");
               setSelected([]);
               await load();
-              notify("Grupo criado.");
+              notify("Group created.");
             } catch (caught) {
               notify(errorMessage(caught), "error");
             }
           }}
         >
-          Criar grupo
+          Create group
         </button>
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Grupos</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Groups</h2>
         {groups.length === 0 ? (
-          <EmptyState title="Nenhum grupo" />
+          <EmptyState title="No groups" />
         ) : (
           groups.map((group) => (
             <div key={group.id} className="item-row">
               <div style={{ flex: 1 }}>
                 <strong>{group.name}</strong>
-                <div className="small">{group.members.map((member) => member.name).join(", ") || "Sem membros"}</div>
+                <div className="small">{group.members.map((member) => member.name).join(", ") || "No members"}</div>
               </div>
               <button
                 type="button"
                 className="btn btn-sm btn-danger"
                 onClick={async () => {
-                  if (!window.confirm(`Excluir grupo ${group.name}?`)) return;
+                  if (!window.confirm(`Delete group ${group.name}?`)) return;
                   await api.delete(`/api/workspaces/${props.workspaceId}/groups/${group.id}`);
                   await load();
                 }}
               >
-                Excluir
+                Delete
               </button>
             </div>
           ))
@@ -900,10 +900,10 @@ export function IntegrationsTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Catálogo de integrações</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Integrations catalog</h2>
         <p className="small" style={{ marginBottom: 10 }}>
-          Adaptadores funcionam em modo sandbox sem credenciais; em produção configure os tokens apenas via variáveis de
-          ambiente do servidor.
+          Adapters work in sandbox mode without credentials; in production, configure tokens only through server
+          environment variables.
         </p>
         <div className="grid-2">
           {catalog.map((provider) => (
@@ -911,7 +911,7 @@ export function IntegrationsTab(props: { workspaceId: string }) {
               <div className="row-between">
                 <strong>{provider.name}</strong>
                 <span className={`badge ${provider.configuredMode === "connected" ? "badge-success" : "badge-muted"}`}>
-                  {provider.configuredMode === "connected" ? "credenciais configuradas" : "sandbox"}
+                  {provider.configuredMode === "connected" ? "credentials configured" : "sandbox"}
                 </span>
               </div>
               <p className="small" style={{ margin: "6px 0" }}>
@@ -935,35 +935,35 @@ export function IntegrationsTab(props: { workspaceId: string }) {
                       config: {},
                     });
                     await load();
-                    notify(`${provider.name} conectado.`);
+                    notify(`${provider.name} connected.`);
                   } catch (caught) {
                     notify(errorMessage(caught), "error");
                   }
                 }}
               >
-                Conectar
+                Connect
               </button>
             </div>
           ))}
         </div>
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Conexões</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Connections</h2>
         {connections.length === 0 ? (
-          <p className="small">Nenhuma conexão.</p>
+          <p className="small">No connections.</p>
         ) : (
           connections.map((connection) => (
             <div key={connection.id} className="item-row">
               <div style={{ flex: 1 }}>
                 <strong>{connection.name}</strong>
                 <div className="small">
-                  {connection.provider} · {connection.status} · modo {connection.mode}
+                  {connection.provider} · {connection.status} · mode {connection.mode}
                 </div>
               </div>
               <select
                 className="select input-sm"
                 style={{ width: "auto" }}
-                aria-label="Ação de teste"
+                aria-label="Test action"
                 defaultValue=""
                 onChange={async (event) => {
                   if (!event.target.value) return;
@@ -973,11 +973,11 @@ export function IntegrationsTab(props: { workspaceId: string }) {
                       {
                         payload:
                           connection.provider === "slack"
-                            ? { channel: "#geral", text: "Olá do Lume!" }
-                            : { title: "Teste do Lume", repo: "lume/demo" },
+                            ? { channel: "#general", text: "Hello from Lume!" }
+                            : { title: "Lume test", repo: "lume/demo" },
                       },
                     );
-                    notify(`Ação executada em modo ${result.mode}.`);
+                    notify(`Action executed in ${result.mode} mode.`);
                     await load();
                   } catch (caught) {
                     notify(errorMessage(caught), "error");
@@ -985,10 +985,10 @@ export function IntegrationsTab(props: { workspaceId: string }) {
                   event.target.value = "";
                 }}
               >
-                <option value="">Testar ação…</option>
+                <option value="">Test action…</option>
                 <option value="post_message">Slack: post_message</option>
                 <option value="create_issue">GitHub: create_issue</option>
-                <option value="trigger_webhook">Automação: trigger_webhook</option>
+                <option value="trigger_webhook">Automation: trigger_webhook</option>
                 <option value="ping">ping</option>
               </select>
               <button
@@ -999,14 +999,14 @@ export function IntegrationsTab(props: { workspaceId: string }) {
                   await load();
                 }}
               >
-                Remover
+                Remove
               </button>
             </div>
           ))
         )}
         {events.length > 0 ? (
           <>
-            <h3 style={{ fontSize: "var(--text-md)", margin: "12px 0 6px" }}>Eventos recentes</h3>
+            <h3 style={{ fontSize: "var(--text-md)", margin: "12px 0 6px" }}>Recent events</h3>
             {events.slice(0, 8).map((event) => (
               <div key={event.id} className="small">
                 {formatDate(event.createdAt)} · {event.provider} · {event.direction} · {event.eventType}
@@ -1066,10 +1066,10 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
         blocksImported: number;
       }>(`/api/workspaces/${props.workspaceId}/import`, body);
       setStatus(
-        `Importado: ${result.pageIds.length} página(s), ${result.recordsImported} registro(s), ${result.blocksImported} blocos.`,
+        `Imported: ${result.pageIds.length} page(s), ${result.recordsImported} record(s), ${result.blocksImported} blocks.`,
       );
       props.onChanged();
-      notify("Importação concluída.");
+      notify("Import complete.");
     } catch (caught) {
       notify(errorMessage(caught), "error");
     } finally {
@@ -1079,12 +1079,12 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Importar conteúdo</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Import content</h2>
         <div className="grid-2">
           <div>
             <div className="field">
               <label className="label" htmlFor="imp-format">
-                Formato
+                Format
               </label>
               <select
                 id="imp-format"
@@ -1095,13 +1095,13 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
                 <option value="markdown">Markdown</option>
                 <option value="html">HTML</option>
                 <option value="csv">CSV</option>
-                <option value="json">JSON portável (Lume export)</option>
-                <option value="notion-export">ZIP (Markdown/HTML/CSV - export Notion-like)</option>
+                <option value="json">Portable JSON (Lume export)</option>
+                <option value="notion-export">ZIP (Markdown/HTML/CSV - Notion-like export)</option>
               </select>
             </div>
             <div className="field">
               <label className="label" htmlFor="imp-title">
-                Título (opcional)
+                Title (optional)
               </label>
               <input
                 id="imp-title"
@@ -1113,13 +1113,13 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
             {!["notion-export"].includes(format) ? (
               <div className="field">
                 <label className="label" htmlFor="imp-content">
-                  Conteúdo
+                  Content
                 </label>
                 <div className="import-editor">
                   <div className="import-editor-bar" aria-hidden="true">
                     <span className="import-editor-dot" />
                     <span className="import-editor-format">{format}</span>
-                    <span className="import-editor-count">{content.length.toLocaleString("pt-BR")} caracteres</span>
+                    <span className="import-editor-count">{content.length.toLocaleString("en-US")} characters</span>
                   </div>
                   <textarea
                     id="imp-content"
@@ -1127,7 +1127,7 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
                     rows={8}
                     value={content}
                     onChange={(event) => setContent(event.target.value)}
-                    placeholder="Cole aqui o Markdown, HTML, CSV ou JSON…"
+                    placeholder="Paste Markdown, HTML, CSV, or JSON here…"
                   />
                 </div>
               </div>
@@ -1151,10 +1151,10 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
                       title: title || undefined,
                     });
                     setStatus(
-                      `Importado: ${result.pageIds.length} página(s), ${result.recordsImported} registro(s), ${result.blocksImported} blocos.`,
+                      `Imported: ${result.pageIds.length} page(s), ${result.recordsImported} record(s), ${result.blocksImported} blocks.`,
                     );
                     props.onChanged();
-                    notify("Importação concluída.");
+                    notify("Import complete.");
                   } catch (caught) {
                     notify(errorMessage(caught), "error");
                   } finally {
@@ -1162,18 +1162,18 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
                   }
                 }}
               >
-                Importar conteúdo
+                Import content
               </button>
             ) : null}
           </div>
           <div className="panel">
-            <h3 style={{ fontSize: "var(--text-md)", marginBottom: 8 }}>Enviar arquivo</h3>
+            <h3 style={{ fontSize: "var(--text-md)", marginBottom: 8 }}>Upload file</h3>
             <p className="small" style={{ marginBottom: 8 }}>
-              Suporta .md, .html, .csv, .json e .zip (export Notion-like). Limite de 20 MiB.
+              Supports .md, .html, .csv, .json, and .zip (Notion-like export). Limit: 20 MiB.
             </p>
             <input
               type="file"
-              aria-label="Arquivo para importar"
+              aria-label="File to import"
               accept=".md,.markdown,.html,.htm,.csv,.json,.zip"
               onChange={(event) => {
                 const file = event.target.files?.[0];
@@ -1182,7 +1182,7 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
             />
             {busy ? (
               <p className="small" style={{ marginTop: 8 }}>
-                Processando…
+                Processing…
               </p>
             ) : null}
           </div>
@@ -1194,9 +1194,9 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
         ) : null}
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Exportar workspace</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Export workspace</h2>
         <p className="small" style={{ marginBottom: 10 }}>
-          Exportação completa exige papel owner. Inclui páginas em Markdown, databases em CSV e JSON portável.
+          Full export requires the owner role. Includes pages in Markdown, databases in CSV, and portable JSON.
         </p>
         <div className="row">
           {(["json", "notion-export", "html", "markdown", "pdf"] as const).map((item) => (
@@ -1207,7 +1207,7 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
               target="_blank"
               rel="noopener noreferrer"
             >
-              Exportar {item === "notion-export" ? "ZIP" : item.toUpperCase()}
+              Export {item === "notion-export" ? "ZIP" : item.toUpperCase()}
             </a>
           ))}
         </div>
@@ -1228,7 +1228,7 @@ function AboutTab(props: { workspaceId: string }) {
     <div className="stack">
       <section className="card">
         <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Lume Open Source</h2>
-        <div className="banner">Projeto open source sob licença MIT.</div>
+        <div className="banner">Open source project under the MIT License.</div>
         {info ? <pre className="code-block">{JSON.stringify(info, null, 2)}</pre> : <LoadingBlock />}
       </section>
     </div>
@@ -1266,21 +1266,20 @@ function AiSettingsTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Provedor de IA (opcional)</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>AI provider (optional)</h2>
         <p className="small" style={{ marginBottom: 12 }}>
-          A plataforma funciona normalmente sem IA. Para usar chat, escrita, agentes e automações de IA, configure uma
-          API de sua escolha (OpenAI, Anthropic ou Ollama). A chave é criptografada em repouso e nunca é exibida
-          novamente.
+          The platform works normally without AI. To use chat, writing, agents, and AI automations, configure an API of
+          your choice (OpenAI, Anthropic, or Ollama). The key is encrypted at rest and is never shown again.
         </p>
         <div className="banner" style={{ marginBottom: 12 }}>
           Status:{" "}
           {config.configured
-            ? `configurado via ${config.source === "workspace" ? "workspace" : "servidor"} (${config.provider})`
-            : "não configurado - recursos de IA desabilitados até você informar uma API"}
+            ? `configured via ${config.source === "workspace" ? "workspace" : "server"} (${config.provider})`
+            : "not configured - AI features are disabled until you provide an API"}
         </div>
         <div className="field">
           <label className="label" htmlFor="ai-provider">
-            Provedor
+            Provider
           </label>
           <select
             id="ai-provider"
@@ -1288,8 +1287,8 @@ function AiSettingsTab(props: { workspaceId: string }) {
             value={provider}
             onChange={(event) => setProvider(event.target.value)}
           >
-            <option value="none">Nenhum (desativado)</option>
-            <option value="openai">OpenAI / compatível com OpenAI</option>
+            <option value="none">None (disabled)</option>
+            <option value="openai">OpenAI / OpenAI-compatible</option>
             <option value="anthropic">Anthropic</option>
             <option value="ollama">Ollama (local)</option>
           </select>
@@ -1298,7 +1297,7 @@ function AiSettingsTab(props: { workspaceId: string }) {
           <>
             <div className="field">
               <label className="label" htmlFor="ai-base-url">
-                URL base da API {provider === "ollama" ? "(obrigatória)" : "(opcional)"}
+                API base URL {provider === "ollama" ? "(required)" : "(optional)"}
               </label>
               <input
                 id="ai-base-url"
@@ -1315,37 +1314,35 @@ function AiSettingsTab(props: { workspaceId: string }) {
               />
               {provider === "openai" ? (
                 <p className="small" style={{ marginTop: 4 }}>
-                  Aceita a URL base (ex.: https://api.openai.com/v1) ou o endpoint completo (.../chat/completions).
+                  Accepts the base URL (e.g., https://api.openai.com/v1) or the full endpoint (.../chat/completions).
                 </p>
               ) : null}
             </div>
             {provider !== "ollama" ? (
               <div className="field">
                 <label className="label" htmlFor="ai-api-key">
-                  Chave de API
+                  API key
                 </label>
                 <input
                   id="ai-api-key"
                   className="input"
                   type="password"
                   autoComplete="off"
-                  placeholder={
-                    config.hasApiKey ? "Chave salva - deixe em branco para manter" : "Informe sua chave de API"
-                  }
+                  placeholder={config.hasApiKey ? "Saved key - leave blank to keep" : "Enter your API key"}
                   value={apiKey}
                   onChange={(event) => setApiKey(event.target.value)}
                 />
                 {config.hasApiKey ? (
                   <label className="checkbox-row" style={{ marginTop: 6 }}>
-                    <input type="checkbox" onChange={(event) => setApiKey(event.target.checked ? " " : "")} /> Remover
-                    chave salva
+                    <input type="checkbox" onChange={(event) => setApiKey(event.target.checked ? " " : "")} /> Remove
+                    saved key
                   </label>
                 ) : null}
               </div>
             ) : null}
             <div className="field">
               <label className="label" htmlFor="ai-model">
-                Modelo (opcional)
+                Model (optional)
               </label>
               <input
                 id="ai-model"
@@ -1379,13 +1376,13 @@ function AiSettingsTab(props: { workspaceId: string }) {
                 const key = apiKey.trim();
                 if (key === " ") payload.apiKey = null;
                 else if (key) payload.apiKey = key;
-                if (!key && !config.hasApiKey) throw new Error("Informe a chave de API.");
+                if (!key && !config.hasApiKey) throw new Error("Enter the API key.");
               }
               if (provider === "none") payload.apiKey = null;
               await api.put(`/api/workspaces/${props.workspaceId}/ai/config`, payload);
               setApiKey("");
               await load();
-              notify("Configuração de IA salva.");
+              notify("AI configuration saved.");
             } catch (caught) {
               notify(errorMessage(caught), "error");
             } finally {
@@ -1393,7 +1390,7 @@ function AiSettingsTab(props: { workspaceId: string }) {
             }
           }}
         >
-          Salvar configuração de IA
+          Save AI configuration
         </button>
       </section>
     </div>

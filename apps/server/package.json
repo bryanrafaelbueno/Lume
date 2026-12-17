@@ -1,6 +1,7 @@
 {
   "name": "@lume/server",
   "version": "1.0.0",
+  "description": "Lume Workspace API server (Fastify + PostgreSQL)",
   "private": true,
   "type": "module",
   "scripts": {

@@ -6,7 +6,7 @@ const rlsUrl = process.env.RLS_DATABASE_URL ?? "postgres://lume_rls:lume_pass@12
 const rlsPassword = process.env.RLS_DATABASE_PASSWORD ?? "lume_pass";
 
 if (!adminUrl || !ownerUrl) {
-  console.error("Defina PG_ADMIN_URL (superuser) e DATABASE_URL (owner/app) apontando para o PostgreSQL de teste.");
+  console.error("Set PG_ADMIN_URL (superuser) and DATABASE_URL (owner/app) pointing to the test PostgreSQL.");
   process.exit(2);
 }
 
@@ -29,7 +29,7 @@ const templatePublic = `tpl_rls_pub_${suffix}`;
 const templatePrivate = `tpl_rls_priv_${suffix}`;
 
 try {
-  // Garante role não-superuser e privilégios de tabela.
+  // Ensures a non-superuser role and table privileges.
   await admin.query(
     `DO $$ BEGIN
        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lume_rls') THEN
@@ -43,7 +43,7 @@ try {
 
   const userRow = await owner.query<{ id: string }>("SELECT id FROM users ORDER BY created_at LIMIT 1");
   const userId = userRow.rows[0]?.id;
-  if (!userId) throw new Error("Banco sem usuário; rode o seed antes do check de RLS.");
+  if (!userId) throw new Error("Database has no user; run the seed before the RLS check.");
   await owner.query("INSERT INTO workspaces (id, name, slug, created_by) VALUES ($1,$2,$3,$4)", [
     wsA,
     "RLS A",
@@ -59,48 +59,48 @@ try {
   await owner.query("INSERT INTO pages (id, workspace_id, title, created_by) VALUES ($1,$2,$3,$4)", [
     pageA,
     wsA,
-    "Página RLS A",
+    "RLS Page A",
     userId,
   ]);
   await owner.query("INSERT INTO pages (id, workspace_id, title, created_by) VALUES ($1,$2,$3,$4)", [
     pageB,
     wsB,
-    "Página RLS B",
+    "RLS Page B",
     userId,
   ]);
   await owner.query(
     "INSERT INTO templates (id, workspace_id, title, description, payload, category, is_public, author_id) VALUES ($1,NULL,$2,$3,$4,$5,true,$6)",
-    [templatePublic, "Template público RLS", "público", "{}", "geral", userId],
+    [templatePublic, "RLS Public Template", "public", "{}", "general", userId],
   );
   await owner.query(
     "INSERT INTO templates (id, workspace_id, title, description, payload, category, is_public, author_id) VALUES ($1,$2,$3,$4,$5,$6,false,$7)",
-    [templatePrivate, wsA, "Template privado A", "privado", "{}", "geral", userId],
+    [templatePrivate, wsA, "Private Template A", "private", "{}", "general", userId],
   );
 
-  // Papel não-superuser e não-dono das tabelas: RLS é aplicada pelo SGBD.
+  // Non-superuser role that does not own the tables: RLS is enforced by the DBMS.
   const roleInfo = await rls.query<{ rolsuper: boolean; rolbypassrls: boolean }>(
     "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user",
   );
   check(
-    "papel de aplicação não é superuser nem bypassrls",
+    "application role is neither superuser nor bypassrls",
     roleInfo.rows[0]?.rolsuper === false && roleInfo.rows[0]?.rolbypassrls === false,
     JSON.stringify(roleInfo.rows[0]),
   );
 
-  // Sem contexto de workspace: nenhum tenant visível.
+  // Without workspace context: no tenant is visible.
   await rls.query("SELECT set_config('app.workspace_id', '', false)");
   const none = await rls.query<{ count: string }>(
     "SELECT count(*)::text AS count FROM pages WHERE id = ANY($1::text[])",
     [[pageA, pageB]],
   );
-  check("sem app.workspace_id nenhuma página é visível", none.rows[0]?.count === "0", `count=${none.rows[0]?.count}`);
+  check("without app.workspace_id no page is visible", none.rows[0]?.count === "0", `count=${none.rows[0]?.count}`);
 
   await rls.query("SELECT set_config('app.workspace_id', $1, false)", [wsA]);
   const onlyA = await rls.query<{ id: string }>("SELECT id FROM pages WHERE id = ANY($1::text[]) ORDER BY id", [
     [pageA, pageB],
   ]);
   check(
-    "contexto wsA retorna apenas dados de wsA",
+    "wsA context returns only wsA data",
     onlyA.rows.length === 1 && onlyA.rows[0]?.id === pageA,
     JSON.stringify(onlyA.rows),
   );
@@ -110,45 +110,45 @@ try {
     [pageA, pageB],
   ]);
   check(
-    "contexto wsB retorna apenas dados de wsB",
+    "wsB context returns only wsB data",
     onlyB.rows.length === 1 && onlyB.rows[0]?.id === pageB,
     JSON.stringify(onlyB.rows),
   );
 
-  // WITH CHECK bloqueia escrita cross-tenant.
+  // WITH CHECK blocks cross-tenant writes.
   let insertBlocked = false;
   try {
     await rls.query("INSERT INTO pages (id, workspace_id, title, created_by) VALUES ($1,$2,$3,$4)", [
       `pg_rls_bad_${suffix}`,
       wsA,
-      "Intrusa",
+      "Intruder",
       userId,
     ]);
   } catch (error) {
     insertBlocked = error instanceof Error && /row-level security|violates/i.test(error.message);
   }
-  check("INSERT cross-tenant é bloqueado pela policy WITH CHECK", insertBlocked);
+  check("cross-tenant INSERT is blocked by the WITH CHECK policy", insertBlocked);
 
   const updated = await rls.query("UPDATE pages SET title = 'hack' WHERE id = $1", [pageA]);
-  check("UPDATE em outro tenant afeta 0 linhas", (updated.rowCount ?? 0) === 0, `rowCount=${updated.rowCount}`);
+  check("UPDATE in another tenant affects 0 rows", (updated.rowCount ?? 0) === 0, `rowCount=${updated.rowCount}`);
 
-  // Templates públicos visíveis; template privado de outro tenant não.
+  // Public templates are visible; another tenant's private template is not.
   const templates = await rls.query<{ id: string }>("SELECT id FROM templates WHERE id = ANY($1::text[]) ORDER BY id", [
     [templatePublic, templatePrivate],
   ]);
   check(
-    "template público visível e template privado de outro tenant oculto",
+    "public template visible and another tenant's private template hidden",
     templates.rows.some((row) => row.id === templatePublic) &&
       !templates.rows.some((row) => row.id === templatePrivate),
     JSON.stringify(templates.rows),
   );
 
-  // Blocos e databases também são filtrados por RLS via workspace_id.
+  // Blocks and databases are also filtered by RLS via workspace_id.
   const blockTable = await rls.query<{ count: string }>(
     "SELECT count(*)::text AS count FROM blocks WHERE workspace_id = $1",
     [wsA],
   );
-  check("tabela blocks sob RLS responde apenas ao contexto atual", blockTable.rows[0]?.count === "0");
+  check("blocks table under RLS responds only to the current context", blockTable.rows[0]?.count === "0");
 } finally {
   await rls.query("SELECT set_config('app.workspace_id', '', false)").catch(() => undefined);
   await owner

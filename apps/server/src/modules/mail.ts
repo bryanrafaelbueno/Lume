@@ -91,7 +91,7 @@ export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void 
       "SELECT * FROM mail_accounts WHERE id = $1 AND workspace_id = $2 AND user_id = $3",
       [accountId, wid, userId],
     );
-    if (!row.rows[0]) throw errors.notFound("Conta de e-mail não encontrada");
+    if (!row.rows[0]) throw errors.notFound("Email account not found");
     return row.rows[0];
   };
 
@@ -180,7 +180,7 @@ export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void 
     const account = await accountForUser(wid, accountId, auth.userId);
     if (!account.sandbox) {
       throw errors.conflict(
-        "Conta em modo live sem provedor externo configurado; use modo sandbox ou configure credenciais IMAP/OAuth no servidor.",
+        "Account in live mode without a configured external provider; use sandbox mode or configure IMAP/OAuth credentials on the server.",
       );
     }
     const existing = await db.query<{ count: string }>(
@@ -191,25 +191,25 @@ export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (Number(existing.rows[0]?.count ?? 0) === 0) {
       const fixtures = [
         {
-          from: "Equipe Lume",
-          email: "equipe@lume.local",
-          subject: "Bem-vindo ao Lume Mail",
-          body: "Este é seu cliente de e-mail standalone do Lume. Conecte Gmail, Microsoft 365 ou IMAP em modo sandbox ou com suas credenciais para sincronizar, responder, arquivar e organizar mensagens.",
-          labels: ["boas-vindas"],
+          from: "Lume Team",
+          email: "team@lume.local",
+          subject: "Welcome to Lume Mail",
+          body: "This is your standalone Lume email client. Connect Gmail, Microsoft 365 or IMAP in sandbox mode or with your credentials to sync, reply, archive and organize messages.",
+          labels: ["welcome"],
         },
         {
-          from: "Produto",
-          email: "produto@lume.local",
-          subject: "Revisão do roadmap do trimestre",
-          body: "Olá! Podemos revisar o roadmap na sexta-feira às 14h? Traga os itens de colaboração em tempo real, Yjs e IA opcional configurada pelo usuário.",
-          labels: ["trabalho"],
+          from: "Product",
+          email: "product@lume.local",
+          subject: "Quarterly roadmap review",
+          body: "Hello! Can we review the roadmap on Friday at 2 PM? Bring the real-time collaboration items, Yjs and optional user-configured AI.",
+          labels: ["work"],
         },
         {
-          from: "Financeiro",
-          email: "financeiro@lume.local",
-          subject: "Resumo mensal da equipe",
-          body: "Segue o resumo mensal para revisão da equipe. Esta é uma mensagem de demonstração do modo sandbox do Lume Mail.",
-          labels: ["financeiro"],
+          from: "Finance",
+          email: "finance@lume.local",
+          subject: "Monthly team summary",
+          body: "Here is the monthly summary for the team review. This is a demo message from Lume Mail sandbox mode.",
+          labels: ["finance"],
         },
       ];
       for (const item of fixtures) {
@@ -362,7 +362,7 @@ export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void 
       "SELECT * FROM mail_messages WHERE id = $1 AND workspace_id = $2 AND user_id = $3 AND deleted_at IS NULL",
       [messageId, wid, auth.userId],
     );
-    if (!current.rows[0]) throw errors.notFound("Mensagem não encontrada");
+    if (!current.rows[0]) throw errors.notFound("Message not found");
     let labels = current.rows[0].labels ?? [];
     if (input.addLabels) labels = [...new Set([...labels, ...input.addLabels])];
     if (input.removeLabels) labels = labels.filter((label) => !input.removeLabels!.includes(label));
@@ -391,7 +391,7 @@ export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void 
       "SELECT * FROM mail_messages WHERE id = $1 AND workspace_id = $2 AND user_id = $3 AND deleted_at IS NULL",
       [messageId, wid, auth.userId],
     );
-    if (!current.rows[0]) throw errors.notFound("Mensagem não encontrada");
+    if (!current.rows[0]) throw errors.notFound("Message not found");
     if (current.rows[0].folder === "trash") {
       await db.query("UPDATE mail_messages SET deleted_at = now(), updated_at = now() WHERE id = $1", [messageId]);
       return { ok: true, permanent: true };
@@ -410,7 +410,7 @@ export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void 
        WHERE id = $1 AND workspace_id = $2 AND user_id = $3 RETURNING *`,
       [messageId, wid, auth.userId],
     );
-    if (!updated.rows[0]) throw errors.notFound("Mensagem não encontrada");
+    if (!updated.rows[0]) throw errors.notFound("Message not found");
     return { message: messageJson(updated.rows[0]) };
   });
 }

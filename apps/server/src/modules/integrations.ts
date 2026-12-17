@@ -24,7 +24,7 @@ export const INTEGRATION_CATALOG: IntegrationProvider[] = [
     id: "slack",
     name: "Slack",
     category: "communication",
-    description: "Notificações, previews de links e envio de conteúdo para canais do Slack.",
+    description: "Notifications, link previews and content delivery to Slack channels.",
     actions: ["post_message", "list_channels", "link_preview"],
     events: ["message.posted", "link.shared", "slash_command"],
     envVars: ["LUME_SLACK_BOT_TOKEN", "LUME_SLACK_SIGNING_SECRET"],
@@ -34,7 +34,7 @@ export const INTEGRATION_CATALOG: IntegrationProvider[] = [
     id: "google_workspace",
     name: "Google Workspace",
     category: "productivity",
-    description: "Drive, Docs e Calendar: importação, previews e sincronização de eventos.",
+    description: "Drive, Docs and Calendar: imports, previews and event synchronization.",
     actions: ["import_document", "upload_document", "list_drive_files", "create_calendar_event", "sync_calendar"],
     events: ["drive.file_changed", "calendar.event_changed"],
     envVars: ["LUME_GOOGLE_CLIENT_ID", "LUME_GOOGLE_CLIENT_SECRET", "LUME_GOOGLE_REFRESH_TOKEN"],
@@ -44,7 +44,7 @@ export const INTEGRATION_CATALOG: IntegrationProvider[] = [
     id: "github",
     name: "GitHub",
     category: "developer",
-    description: "Previews de issues/PRs, criação de issues e sincronização de repositórios.",
+    description: "Issue/PR previews, issue creation and repository synchronization.",
     actions: ["create_issue", "link_preview", "sync_repository", "list_issues"],
     events: ["issues.opened", "pull_request.opened", "push"],
     envVars: ["LUME_GITHUB_TOKEN", "LUME_GITHUB_WEBHOOK_SECRET"],
@@ -54,7 +54,7 @@ export const INTEGRATION_CATALOG: IntegrationProvider[] = [
     id: "microsoft_365",
     name: "Microsoft 365",
     category: "productivity",
-    description: "Teams, Outlook e OneDrive/SharePoint: notificações, calendário e importação.",
+    description: "Teams, Outlook and OneDrive/SharePoint: notifications, calendar and imports.",
     actions: ["send_teams_message", "import_onedrive_file", "sync_outlook_calendar"],
     events: ["teams.message", "outlook.event_changed", "onedrive.file_changed"],
     envVars: ["LUME_MS_CLIENT_ID", "LUME_MS_CLIENT_SECRET", "LUME_MS_TENANT_ID"],
@@ -64,7 +64,7 @@ export const INTEGRATION_CATALOG: IntegrationProvider[] = [
     id: "zapier",
     name: "Zapier",
     category: "automation",
-    description: "Conecte o Lume via API pública e webhooks em Zaps.",
+    description: "Connect Lume via the public API and webhooks in Zaps.",
     actions: ["trigger_webhook", "ping"],
     events: ["zap.triggered"],
     envVars: [],
@@ -74,7 +74,7 @@ export const INTEGRATION_CATALOG: IntegrationProvider[] = [
     id: "make",
     name: "Make",
     category: "automation",
-    description: "Automações visuais usando a API pública e webhooks do Lume.",
+    description: "Visual automations using the Lume public API and webhooks.",
     actions: ["trigger_webhook", "ping"],
     events: ["scenario.triggered"],
     envVars: [],
@@ -84,7 +84,7 @@ export const INTEGRATION_CATALOG: IntegrationProvider[] = [
     id: "n8n",
     name: "n8n",
     category: "automation",
-    description: "Integração self-hosted via API REST e webhooks.",
+    description: "Self-hosted integration via REST API and webhooks.",
     actions: ["trigger_webhook", "ping"],
     events: ["workflow.triggered"],
     envVars: [],
@@ -152,7 +152,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
     const auth = requireAuth(request);
     const { membership } = await requireWorkspaceMember(db, wid, auth.userId);
     if (!["owner", "admin"].includes(membership.role))
-      throw errors.forbidden("Somente owners/admins conectam integrações");
+      throw errors.forbidden("Only owners/admins can connect integrations");
     const input = z
       .object({
         provider: z.enum(INTEGRATION_CATALOG.map((item) => item.id) as [string, ...string[]]),
@@ -165,7 +165,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
       .parse(request.body);
     const provider = INTEGRATION_CATALOG.find((item) => item.id === input.provider)!;
     if (Object.keys(input.config).some((key) => /token|secret|password|api[_-]?key/i.test(key))) {
-      throw errors.validation("Credenciais não são armazenadas em config; use variáveis de ambiente do servidor");
+      throw errors.validation("Credentials are not stored in config; use server environment variables");
     }
     const status = adapterStatus(provider);
     const id = newId("itg");
@@ -218,12 +218,12 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
       })
       .parse(request.body);
     if (input.config && Object.keys(input.config).some((key) => /token|secret|password|api[_-]?key/i.test(key)))
-      throw errors.validation("Credenciais não podem ser persistidas em config");
+      throw errors.validation("Credentials cannot be persisted in config");
     const result = await db.query(
       "UPDATE integration_connections SET name = COALESCE($3, name), status = COALESCE($4, status), config = COALESCE($5::jsonb, config), updated_at = now() WHERE id = $1 AND workspace_id = $2 RETURNING id",
       [connectionId, wid, input.name ?? null, input.status ?? null, input.config ? JSON.stringify(input.config) : null],
     );
-    if (!result.rows[0]) throw errors.notFound("Conexão não encontrada");
+    if (!result.rows[0]) throw errors.notFound("Connection not found");
     return { ok: true };
   });
 
@@ -236,7 +236,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
       connectionId,
       wid,
     ]);
-    if (result.rowCount === 0) throw errors.notFound("Conexão não encontrada");
+    if (result.rowCount === 0) throw errors.notFound("Connection not found");
     return { ok: true };
   });
 
@@ -256,12 +256,12 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
       wid,
     ]);
     const connection = connectionResult.rows[0];
-    if (!connection) throw errors.notFound("Conexão não encontrada");
-    if (connection.status === "disconnected") throw errors.validation("Conexão desconectada");
+    if (!connection) throw errors.notFound("Connection not found");
+    if (connection.status === "disconnected") throw errors.validation("Connection disconnected");
     const provider = INTEGRATION_CATALOG.find((item) => item.id === connection.provider);
-    if (!provider) throw errors.notFound("Provedor desconhecido");
+    if (!provider) throw errors.notFound("Unknown provider");
     if (!provider.actions.includes(action))
-      throw errors.validation(`Ação "${action}" não suportada por ${provider.name}`);
+      throw errors.validation(`Action "${action}" is not supported by ${provider.name}`);
     const input = z.object({ payload: z.record(z.string(), z.unknown()).default({}) }).parse(request.body ?? {});
     const payload = input.payload;
     let result: Record<string, unknown>;
@@ -269,8 +269,8 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
 
     if (provider.id === "slack") {
       if (action === "post_message") {
-        const channel = String(payload.channel ?? connection.config.channel ?? "#geral");
-        const text = String(payload.text ?? "Mensagem do Lume");
+        const channel = String(payload.channel ?? connection.config.channel ?? "#general");
+        const text = String(payload.text ?? "Message from Lume");
         if (mode === "live" && process.env.LUME_SLACK_BOT_TOKEN) {
           const response = await fetch("https://slack.com/api/chat.postMessage", {
             method: "POST",
@@ -282,7 +282,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
             signal: AbortSignal.timeout(8000),
           });
           const data = (await response.json()) as Record<string, unknown>;
-          if (!data.ok) throw errors.validation(`Slack retornou erro: ${String(data.error ?? "unknown")}`);
+          if (!data.ok) throw errors.validation(`Slack returned an error: ${String(data.error ?? "unknown")}`);
           result = { ok: true, channel, ts: data.ts, message: text };
         } else {
           result = {
@@ -291,7 +291,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
             channel,
             ts: `${Math.floor(Date.now() / 1000)}.000100`,
             message: text,
-            note: "Configure LUME_SLACK_BOT_TOKEN para envio real",
+            note: "Configure LUME_SLACK_BOT_TOKEN for real delivery",
           };
         }
       } else if (action === "list_channels") {
@@ -299,28 +299,28 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
           ok: true,
           sandbox: mode === "sandbox",
           channels: [
-            { id: "C_GERAL", name: "geral" },
-            { id: "C_PRODUTO", name: "produto" },
-            { id: "C_ENGENHARIA", name: "engenharia" },
+            { id: "C_GERAL", name: "general" },
+            { id: "C_PRODUTO", name: "product" },
+            { id: "C_ENGENHARIA", name: "engineering" },
           ],
         };
       } else {
         const url = String(payload.url ?? "");
-        if (!/^https?:\/\//.test(url)) throw errors.validation("URL http(s) obrigatória para preview");
+        if (!/^https?:\/\//.test(url)) throw errors.validation("http(s) URL is required for preview");
         result = {
           ok: true,
           sandbox: mode === "sandbox",
           preview: {
             url,
-            title: payload.title ?? "Prévia de link",
-            description: "Prévia gerada pelo adaptador Slack do Lume",
+            title: payload.title ?? "Link preview",
+            description: "Preview generated by the Lume Slack adapter",
           },
         };
       }
     } else if (provider.id === "github") {
       const repo = String(payload.repo ?? connection.config.repo ?? "");
       if (action === "create_issue") {
-        const title = String(payload.title ?? "Issue criada pelo Lume");
+        const title = String(payload.title ?? "Issue created by Lume");
         const body = String(payload.body ?? "");
         if (mode === "live" && process.env.LUME_GITHUB_TOKEN && /^[\w.-]+\/[\w.-]+$/.test(repo)) {
           const response = await fetch(`https://api.github.com/repos/${repo}/issues`, {
@@ -334,7 +334,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
             body: JSON.stringify({ title, body }),
             signal: AbortSignal.timeout(8000),
           });
-          if (!response.ok) throw errors.validation(`GitHub retornou HTTP ${response.status}`);
+          if (!response.ok) throw errors.validation(`GitHub returned HTTP ${response.status}`);
           const data = (await response.json()) as { number: number; html_url: string };
           result = { ok: true, repo, number: data.number, url: data.html_url };
         } else {
@@ -350,13 +350,13 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
         }
       } else if (action === "link_preview") {
         const url = String(payload.url ?? "");
-        if (!/^https:\/\/github\.com\//.test(url)) throw errors.validation("URL do GitHub inválida");
+        if (!/^https:\/\/github\.com\//.test(url)) throw errors.validation("Invalid GitHub URL");
         result = {
           ok: true,
           sandbox: mode === "sandbox",
           preview: {
             url,
-            title: "Issue/PR do GitHub",
+            title: "GitHub issue/PR",
             state: "open",
             repository: repo || "owner/repo",
           },
@@ -367,8 +367,8 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
           sandbox: mode === "sandbox",
           repo: repo || "owner/repo",
           issues: [
-            { number: 128, title: "Editor de blocos", state: "open" },
-            { number: 142, title: "Busca global", state: "closed" },
+            { number: 128, title: "Block editor", state: "open" },
+            { number: 142, title: "Global search", state: "closed" },
           ],
         };
       } else {
@@ -377,7 +377,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
           sandbox: mode === "sandbox",
           repo: repo || "owner/repo",
           syncedAt: new Date().toISOString(),
-          commits: [{ sha: "abc1234", message: "feat: sincronização GitHub" }],
+          commits: [{ sha: "abc1234", message: "feat: GitHub sync" }],
         };
       }
     } else if (provider.id === "google_workspace") {
@@ -398,7 +398,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
               ? [
                   {
                     id: "gdoc_1",
-                    name: "Planejamento Anual 2026",
+                    name: "Annual Planning 2026",
                     mimeType: "application/vnd.google-apps.document",
                   },
                 ]
@@ -407,7 +407,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
             action === "create_calendar_event"
               ? {
                   id: `gev_${Date.now()}`,
-                  summary: payload.title ?? "Evento sincronizado",
+                  summary: payload.title ?? "Synchronized event",
                   start: payload.startAt ?? new Date().toISOString(),
                 }
               : undefined,
@@ -424,7 +424,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
         action,
         message:
           action === "send_teams_message"
-            ? { channel: payload.channel ?? "Geral", text: payload.text ?? "Mensagem do Lume" }
+            ? { channel: payload.channel ?? "General", text: payload.text ?? "Message from Lume" }
             : undefined,
         syncedAt: new Date().toISOString(),
       };
@@ -443,7 +443,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
           ok: true,
           queued: true,
           provider: provider.id,
-          note: "Evento entregue aos webhooks do workspace para consumo pela plataforma de automação",
+          note: "Event delivered to workspace webhooks for consumption by the automation platform",
         };
       }
     }
@@ -468,13 +468,13 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
   app.post("/api/integrations/inbound/:provider", async (request, reply) => {
     const { provider } = z.object({ provider: z.string() }).parse(request.params);
     const known = INTEGRATION_CATALOG.find((item) => item.id === provider);
-    if (!known) throw errors.notFound("Provedor desconhecido");
+    if (!known) throw errors.notFound("Unknown provider");
     const rawBody = Buffer.isBuffer(request.body) ? request.body : Buffer.from(JSON.stringify(request.body ?? {}));
     let body: Record<string, unknown>;
     try {
       body = JSON.parse(rawBody.toString("utf8")) as Record<string, unknown>;
     } catch {
-      throw errors.validation("Payload JSON inválido");
+      throw errors.validation("Invalid JSON payload");
     }
     let verified = false;
     const header = (name: string) => {
@@ -507,11 +507,11 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
         verified = true;
       }
     }
-    if (!verified) throw errors.unauthorized("Assinatura/segredo de integração inválido");
+    if (!verified) throw errors.unauthorized("Invalid integration signature/secret");
     const workspaceId = typeof body.workspaceId === "string" ? body.workspaceId : null;
-    if (!workspaceId) throw errors.validation("workspaceId obrigatório no evento inbound");
+    if (!workspaceId) throw errors.validation("workspaceId is required in inbound events");
     const workspace = await db.query("SELECT 1 FROM workspaces WHERE id = $1 AND deleted_at IS NULL", [workspaceId]);
-    if (!workspace.rows[0]) throw errors.notFound("Workspace não encontrado");
+    if (!workspace.rows[0]) throw errors.notFound("Workspace not found");
     const eventType =
       typeof body.type === "string"
         ? body.type

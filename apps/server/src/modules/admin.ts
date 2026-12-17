@@ -26,13 +26,13 @@ function scimError(status: number, detail: string) {
 
 async function authenticateScim(db: AppContext["db"], request: FastifyRequest): Promise<string> {
   const header = request.headers.authorization;
-  if (!header?.startsWith("Bearer ")) throw new AppError(401, "unauthorized", "Token SCIM ausente");
+  if (!header?.startsWith("Bearer ")) throw new AppError(401, "unauthorized", "Missing SCIM token");
   const tokenHash = sha256(header.slice(7).trim());
   const row = await db.query<{ workspace_id: string }>(
     "SELECT workspace_id FROM scim_config WHERE token_hash = $1 AND enabled = true",
     [tokenHash],
   );
-  if (!row.rows[0]) throw errors.unauthorized("Token SCIM inválido");
+  if (!row.rows[0]) throw errors.unauthorized("Invalid SCIM token");
   return row.rows[0].workspace_id;
 }
 
@@ -46,7 +46,8 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
   ) {
     const auth = requireAuth(request);
     const { workspace, membership } = await requireWorkspaceMember(db, workspaceId, auth.userId);
-    if (!roles.includes(membership.role as "owner" | "admin")) throw errors.forbidden("Ação administrativa restrita");
+    if (!roles.includes(membership.role as "owner" | "admin"))
+      throw errors.forbidden("Restricted administrative action");
     return { auth, workspace, membership };
   }
 
@@ -87,7 +88,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
     let offset = 0;
     if (query.cursor) {
       const decoded = Number(Buffer.from(query.cursor, "base64url").toString("utf8"));
-      if (!Number.isFinite(decoded) || decoded < 0) throw errors.validation("Cursor inválido");
+      if (!Number.isFinite(decoded) || decoded < 0) throw errors.validation("Invalid cursor");
       offset = decoded;
     }
     params.push(query.limit + 1, offset);
@@ -376,7 +377,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       "SELECT id, type, period_start, period_end, data, created_at FROM admin_reports WHERE id = $1 AND workspace_id = $2",
       [reportId, wid],
     );
-    if (!row.rows[0]) throw errors.notFound("Relatório não encontrado");
+    if (!row.rows[0]) throw errors.notFound("Report not found");
     reply.header("content-disposition", `attachment; filename="report-${reportId}.json"`);
     return {
       id: row.rows[0].id,
@@ -498,7 +499,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
     const { auth } = await requireAdmin(wid, request, ["owner"]);
     if (config.nodeEnv === "production" && config.aiProvider !== "stub") {
       // Test IdP exists only for dev/test; production must configure a real IdP certificate.
-      throw errors.forbidden("IdP de teste indisponível em produção");
+      throw errors.forbidden("Test IdP unavailable in production");
     }
     const key = getTestIdpKey();
     const ssoUrl = `${config.publicUrl}/api/auth/saml/${wid}/test-idp`;
@@ -541,7 +542,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       [wid],
     );
     if (!sso.rows[0]?.enabled || sso.rows[0].metadata.testMode !== true)
-      throw errors.forbidden("IdP de teste não configurado");
+      throw errors.forbidden("Test IdP not configured");
     const input = z.object({ email: z.string().email(), name: z.string().max(120).optional() }).parse(request.body);
     const assertion = createSignedTestAssertion({
       issuer: `lume-test-idp:${wid}`,
@@ -563,7 +564,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       "SELECT slug FROM workspaces WHERE id = $1 AND deleted_at IS NULL",
       [wid],
     );
-    if (!workspace.rows[0]) throw errors.notFound("Workspace não encontrado");
+    if (!workspace.rows[0]) throw errors.notFound("Workspace not found");
     reply.header("content-type", "application/samlmetadata+xml; charset=utf-8");
     return reply.send(
       spMetadataXml({
@@ -577,13 +578,12 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
   app.get("/api/auth/sso/:slug/start", async (request, reply) => {
     const { slug } = z.object({ slug: z.string() }).parse(request.params);
     const workspace = await getWorkspaceForSlug(db, slug);
-    if (!workspace) throw errors.notFound("Workspace não encontrado");
+    if (!workspace) throw errors.notFound("Workspace not found");
     const sso = await db.query<{ sso_url: string | null; enabled: boolean }>(
       "SELECT sso_url, enabled FROM sso_configs WHERE workspace_id = $1 ORDER BY updated_at DESC LIMIT 1",
       [workspace.id],
     );
-    if (!sso.rows[0]?.enabled || !sso.rows[0].sso_url)
-      throw errors.validation("SSO não está habilitado neste workspace");
+    if (!sso.rows[0]?.enabled || !sso.rows[0].sso_url) throw errors.validation("SSO is not enabled in this workspace");
     const url = buildAuthnRequest({
       spEntityId: spEntityId(workspace.id),
       acsUrl: acsUrl(workspace.id),
@@ -600,14 +600,14 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
     else if (typeof request.body === "string") params = new URLSearchParams(request.body);
     else if (typeof request.body === "object" && request.body !== null) {
       const body = request.body as Record<string, unknown>;
-      if (typeof body.SAMLResponse !== "string") throw errors.validation("SAMLResponse ausente");
+      if (typeof body.SAMLResponse !== "string") throw errors.validation("Missing SAMLResponse");
       params = new URLSearchParams({
         SAMLResponse: body.SAMLResponse,
         RelayState: String(body.RelayState ?? wid),
       });
-    } else throw errors.validation("SAMLResponse ausente");
+    } else throw errors.validation("Missing SAMLResponse");
     const samlResponse = params.get("SAMLResponse");
-    if (!samlResponse) throw errors.validation("SAMLResponse ausente");
+    if (!samlResponse) throw errors.validation("Missing SAMLResponse");
     const sso = await db.query<{
       issuer: string | null;
       certificate: string | null;
@@ -617,7 +617,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       [wid],
     );
     const configRow = sso.rows[0];
-    if (!configRow?.enabled || !configRow.certificate) throw errors.validation("SSO não habilitado");
+    if (!configRow?.enabled || !configRow.certificate) throw errors.validation("SSO not enabled");
     const verification = verifySamlAssertion(samlResponse, configRow.certificate, {
       audience: spEntityId(wid),
       ...(configRow.issuer ? { issuer: configRow.issuer } : {}),
@@ -633,14 +633,14 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
         resourceId: wid,
         metadata: { reason: verification.reason },
       });
-      throw new AppError(401, "unauthorized", "Asserção SAML inválida");
+      throw new AppError(401, "unauthorized", "Invalid SAML assertion");
     }
     const email = normalizeEmail(verification.data.email);
     const workspace = await db.query<{ id: string; name: string; plan: string }>(
       "SELECT id, name, plan FROM workspaces WHERE id = $1 AND deleted_at IS NULL",
       [wid],
     );
-    if (!workspace.rows[0]) throw errors.notFound("Workspace não encontrado");
+    if (!workspace.rows[0]) throw errors.notFound("Workspace not found");
     const user = await db.query<{
       id: string;
       email: string;
@@ -656,7 +656,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
     if (!userId) {
       userId = newId("usr");
       await db.query(
-        "INSERT INTO users (id, email, name, password_hash, email_verified) VALUES ($1, $2, $3, $4, true)",
+        "INSERT INTO users (id, email, name, password_hash, email_verified, locale) VALUES ($1, $2, $3, $4, true, 'en-US')",
         [userId, email, verification.data.name.slice(0, 120), hashPassword(`${newToken("sso", 24)}A1`)],
       );
     }
@@ -679,7 +679,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
           [team.id, userId],
         );
     } else if (membership.rows[0].status !== "active") {
-      throw errors.forbidden("Assento suspenso; contate o administrador");
+      throw errors.forbidden("Suspended seat; contact the administrator");
     }
     const session = await createSession(db, userId, {
       ip: request.ip,
@@ -742,7 +742,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       ok: true,
       token,
       baseUrl: `${config.publicUrl}/scim/v2`,
-      warning: "Guarde o token SCIM; ele não será exibido novamente.",
+      warning: "Save the SCIM token; it will not be shown again.",
     };
   });
 
@@ -901,7 +901,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
     const email = normalizeEmail(
       input.userName ?? input.emails?.find((item) => item.primary)?.value ?? input.emails?.[0]?.value ?? "",
     );
-    if (!email) throw errors.validation("userName/emails obrigatório");
+    if (!email) throw errors.validation("userName/emails is required");
     const composedName = [input.name?.givenName, input.name?.familyName].filter(Boolean).join(" ");
     const name = input.name?.formatted || composedName || input.displayName || email.split("@")[0]!;
     const user = await db.query<{ id: string }>("SELECT id FROM users WHERE email = $1", [email]);
@@ -909,7 +909,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
     if (!userId) {
       userId = newId("usr");
       await db.query(
-        "INSERT INTO users (id, email, name, password_hash, email_verified) VALUES ($1, $2, $3, $4, true)",
+        "INSERT INTO users (id, email, name, password_hash, email_verified, locale) VALUES ($1, $2, $3, $4, true, 'en-US')",
         [userId, email, name, hashPassword(`${newToken("scim", 18)}A1`)],
       );
     }
@@ -1096,7 +1096,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       .parse(request.body);
     const id = newId("grp");
     await db.query(
-      "INSERT INTO groups (id, workspace_id, name, description) VALUES ($1, $2, $3, 'Provisionado via SCIM')",
+      "INSERT INTO groups (id, workspace_id, name, description) VALUES ($1, $2, $3, 'Provisioned via SCIM')",
       [id, wid, input.displayName],
     );
     for (const member of input.members) {
@@ -1248,7 +1248,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       })
       .parse(request.body);
     const existing = await db.query("SELECT 1 FROM domain_claims WHERE domain = $1", [input.domain]);
-    if (existing.rows[0]) throw errors.conflict("Domínio já registrado");
+    if (existing.rows[0]) throw errors.conflict("Domain already registered");
     const id = newId("dom");
     const token = randomBytes(18).toString("base64url");
     await db.query(
@@ -1291,11 +1291,11 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       [domainId, wid],
     );
     const claim = row.rows[0];
-    if (!claim) throw errors.notFound("Domínio não encontrado");
+    if (!claim) throw errors.notFound("Domain not found");
     let verified = false;
     let method = "dns";
     if (input.sandbox) {
-      if (config.nodeEnv === "production") throw errors.forbidden("Verificação sandbox indisponível em produção");
+      if (config.nodeEnv === "production") throw errors.forbidden("Sandbox verification unavailable in production");
       verified = true;
       method = "sandbox";
     } else {
@@ -1306,7 +1306,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
         verified = false;
       }
     }
-    if (!verified) throw errors.validation("Registro TXT de verificação não encontrado");
+    if (!verified) throw errors.validation("Verification TXT record not found");
     await db.query(
       "UPDATE domain_claims SET verified_at = now(), auto_join = COALESCE($3, auto_join) WHERE id = $1 AND workspace_id = $2",
       [domainId, wid, input.autoJoin ?? null],
@@ -1326,7 +1326,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
     const { wid, domainId } = z.object({ wid: z.string(), domainId: z.string() }).parse(request.params);
     const { auth } = await requireAdmin(wid, request, ["owner"]);
     const result = await db.query("DELETE FROM domain_claims WHERE id = $1 AND workspace_id = $2", [domainId, wid]);
-    if (result.rowCount === 0) throw errors.notFound("Domínio não encontrado");
+    if (result.rowCount === 0) throw errors.notFound("Domain not found");
     await recordAudit(db, {
       workspaceId: wid,
       actorId: auth.userId,
@@ -1382,7 +1382,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       })
       .parse(request.body);
     if (input.resourceType !== "workspace" && !input.resourceId)
-      throw errors.validation("resourceId obrigatório para hold de página/usuário");
+      throw errors.validation("resourceId is required for page/user hold");
     const id = newId("hld");
     await db.query(
       "INSERT INTO legal_holds (id, workspace_id, name, description, resource_type, resource_id, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7)",
@@ -1407,7 +1407,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       "UPDATE legal_holds SET status = 'released', released_by = $3, released_at = now() WHERE id = $1 AND workspace_id = $2 AND status = 'active'",
       [holdId, wid, auth.userId],
     );
-    if (result.rowCount === 0) throw errors.notFound("Legal hold ativo não encontrado");
+    if (result.rowCount === 0) throw errors.notFound("Active legal hold not found");
     await recordAudit(db, {
       workspaceId: wid,
       actorId: auth.userId,
@@ -1430,7 +1430,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       holdId,
       wid,
     ]);
-    if (!hold.rows[0]) throw errors.notFound("Legal hold não encontrado");
+    if (!hold.rows[0]) throw errors.notFound("Legal hold not found");
     const conditions = ["p.workspace_id = $1"];
     const params: unknown[] = [wid];
     if (hold.rows[0].resource_type === "page" && hold.rows[0].resource_id) {
@@ -1582,7 +1582,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       `UPDATE sessions SET revoked_at = now() WHERE id = $1 AND user_id IN (SELECT user_id FROM workspace_members WHERE workspace_id = $2) AND revoked_at IS NULL RETURNING user_id`,
       [sessionId, wid],
     );
-    if (!result.rows[0]) throw errors.notFound("Sessão não encontrada");
+    if (!result.rows[0]) throw errors.notFound("Session not found");
     await recordAudit(db, {
       workspaceId: wid,
       actorId: auth.userId,
@@ -1615,8 +1615,8 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
     return {
       edition: "open-source",
       posture: {
-        dataEncryptionInTransit: "TLS recomendado no proxy reverso (HSTS habilitado em produção)",
-        dataEncryptionAtRest: "Responsabilidade da infraestrutura de hospedagem (volume/disco criptografado)",
+        dataEncryptionInTransit: "TLS recommended at the reverse proxy (HSTS enabled in production)",
+        dataEncryptionAtRest: "Responsibility of the hosting infrastructure (encrypted volume/disk)",
         auditLog: {
           enabled: true,
           tamperEvidentChain: true,
@@ -1628,7 +1628,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
           versionsDays: 30,
           auditDays: 90,
         },
-        multiTenantIsolation: "workspace_id em todas as consultas + RLS no PostgreSQL + testes de isolamento",
+        multiTenantIsolation: "workspace_id in all queries + PostgreSQL RLS + isolation tests",
         accessControls: {
           mfa: true,
           ssoSaml: true,
@@ -1638,18 +1638,18 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
         },
         aiControls: {
           policy:
-            "retrieval filtrado por ACL, redação de PII configurável, consentimento em gravações, prompt injection mitigado por delimitadores e instruções",
+            "ACL-filtered retrieval, configurable PII redaction, recording consent, prompt injection mitigated by delimiters and instructions",
         },
         publicLinksDisabled: workspace.rows[0]?.settings.disablePublicLinks === true,
       },
       certifications: {
-        soc2: "não certificado",
-        iso27001: "não certificado",
-        lgpd: "controles técnicos implementados; adequação jurídica/DPO é responsabilidade do operador",
-        gdpr: "controles técnicos implementados; base legal/DPA é responsabilidade do operador",
+        soc2: "not certified",
+        iso27001: "not certified",
+        lgpd: "technical controls implemented; legal compliance/DPO is the operator's responsibility",
+        gdpr: "technical controls implemented; legal basis/DPA is the operator's responsibility",
       },
       disclaimer:
-        "Esta edição open source não possui certificações formais (SOC 2, ISO 27001) nem substitui avaliação jurídica/DPO. Nenhuma alegação de certificação é feita.",
+        "This open source edition does not hold formal certifications (SOC 2, ISO 27001) and does not replace legal/DPO assessment. No certification claim is made.",
       generatedAt: new Date().toISOString(),
     };
   });

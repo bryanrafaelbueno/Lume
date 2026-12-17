@@ -52,15 +52,15 @@ const DEFAULT_API_VERSION = "2026-12-01";
 
 function requireApiToken(request: FastifyRequest, versions: readonly string[] = SUPPORTED_API_VERSIONS): TokenAuth {
   const auth = requireAuth(request);
-  if (auth.kind !== "token") throw errors.unauthorized("API pública exige Bearer token (PAT/OAuth/service)");
-  if (!auth.workspaceId) throw errors.validation("Token deve estar vinculado a um workspace para usar a API pública");
+  if (auth.kind !== "token") throw errors.unauthorized("Public API requires a Bearer token (PAT/OAuth/service)");
+  if (!auth.workspaceId) throw errors.validation("Token must be linked to a workspace to use the public API");
   const header = request.headers["notion-version"] ?? request.headers["x-lume-version"];
   const version = (Array.isArray(header) ? header[0] : header) ?? DEFAULT_API_VERSION;
   if (typeof version !== "string" || !versions.includes(version)) {
     throw new AppError(
       400,
       "invalid_request",
-      `Versão de API não suportada: ${version}. Versões suportadas: ${versions.join(", ")}`,
+      `Unsupported API version: ${version}. Supported versions: ${versions.join(", ")}`,
     );
   }
   return auth;
@@ -74,7 +74,7 @@ function hasCap(auth: TokenAuth, capability: import("@lume/core").Capability): b
 }
 
 function requireCap(auth: TokenAuth, capability: import("@lume/core").Capability): void {
-  if (!hasCap(auth, capability)) throw errors.forbidden(`Token sem capability necessária: ${capability}`);
+  if (!hasCap(auth, capability)) throw errors.forbidden(`Token lacks required capability: ${capability}`);
 }
 
 function parseRequestBody(request: FastifyRequest): Record<string, unknown> {
@@ -86,7 +86,7 @@ function parseRequestBody(request: FastifyRequest): Record<string, unknown> {
     try {
       return JSON.parse(text) as Record<string, unknown>;
     } catch {
-      throw errors.validation("Corpo da requisição inválido");
+      throw errors.validation("Invalid request body");
     }
   }
   if (typeof request.body === "string") {
@@ -112,7 +112,7 @@ function decodeCursor(cursor: string | null | undefined): number {
     if (!match) throw new Error("invalid");
     return Number(match[1]);
   } catch {
-    throw errors.validation("Cursor inválido");
+    throw errors.validation("Invalid cursor");
   }
 }
 
@@ -477,7 +477,7 @@ function parseChildrenInput(
 ): Array<{ type: string; content: Record<string, unknown>; richText: RichTextSpan[] }> {
   if (!Array.isArray(children)) return [];
   return children.map((child) => {
-    if (typeof child !== "object" || child === null) throw errors.validation("Bloco filho inválido");
+    if (typeof child !== "object" || child === null) throw errors.validation("Invalid child block");
     const record = child as Record<string, unknown>;
     const type = String(record.object === "block" ? (record.type ?? "paragraph") : (record.type ?? "paragraph"));
     if (type === "custom_block") {
@@ -629,7 +629,7 @@ function checkIfMatch(request: FastifyRequest, currentUpdatedAt: string | Date):
     normalized === currentIso ||
     normalized === String(currentUpdatedAt) ||
     (!Number.isNaN(Date.parse(normalized)) && new Date(normalized).getTime() === new Date(currentUpdatedAt).getTime());
-  if (!same) throw errors.preconditionFailed("ETag divergente: recurso modificado");
+  if (!same) throw errors.preconditionFailed("Divergent ETag: resource modified");
 }
 
 function setEtag(reply: FastifyReply, updatedAt: string | Date): void {
@@ -643,7 +643,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
   function requireApi(request: FastifyRequest): TokenAuth {
     const auth = requireApiToken(request);
     const limit = apiLimiter.consume(auth.tokenId);
-    if (!limit.allowed) throw errors.rateLimited("Rate limit da API excedido");
+    if (!limit.allowed) throw errors.rateLimited("API rate limit exceeded");
     return auth;
   }
 
@@ -656,7 +656,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       "SELECT id, plan FROM workspaces WHERE id = $1 AND deleted_at IS NULL",
       [workspaceId],
     );
-    if (!workspace.rows[0]) throw errors.notFound("Workspace não encontrado");
+    if (!workspace.rows[0]) throw errors.notFound("Workspace not found");
     return { auth, workspaceId, workspace: workspace.rows[0] };
   }
 
@@ -692,7 +692,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
   app.get("/v1/users", async (request) => {
     const { auth, workspaceId } = await requireApiWorkspace(request);
     if (!hasCap(auth, "read_user_info_with_email") && !hasCap(auth, "read_user_info_without_email")) {
-      throw errors.forbidden("Token sem capability de leitura de usuários");
+      throw errors.forbidden("Token lacks user read capability");
     }
     const query = z
       .object({
@@ -839,7 +839,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
           pageId: parent.id,
           action: "edit_content",
         });
-        if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Página pai bloqueada");
+        if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Parent page is locked");
         const properties = input.properties ?? {};
         const title =
           input.title ?? extractTextFromRichText(properties.title ?? properties.Name ?? properties.name) ?? "";
@@ -873,7 +873,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       let dataSourceId: string;
       if (input.parent.type === "data_source_id") {
         const ds = await loadDataSource(db, input.parent.data_source_id, workspaceId);
-        if (!ds.database.page_id) throw errors.notFound("Database sem página");
+        if (!ds.database.page_id) throw errors.notFound("Database has no page");
         await requirePageAccess(db, {
           workspaceId,
           auth,
@@ -883,7 +883,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         dataSourceId = ds.dataSource.id;
       } else if (input.parent.type === "database_id") {
         const bundle = await loadDatabaseBundle(db, input.parent.database_id, workspaceId);
-        if (!bundle.database.page_id) throw errors.notFound("Database sem página");
+        if (!bundle.database.page_id) throw errors.notFound("Database has no page");
         await requirePageAccess(db, {
           workspaceId,
           auth,
@@ -893,7 +893,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         const ds =
           bundle.dataSources.find((item) => item.properties.some((property) => property.type === "title")) ??
           bundle.dataSources[0];
-        if (!ds) throw errors.validation("Database sem data source");
+        if (!ds) throw errors.validation("Database has no data source");
         dataSourceId = ds.id;
       } else {
         const member = await getMembership(db, workspaceId, auth.userId);
@@ -922,8 +922,8 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       const parsed = parsePropertyInput(properties, input.properties ?? { title: input.title ?? "" });
       const validated = await validateRecordInput(db, workspaceId, properties, parsed);
       const titleProp = properties.find((property) => property.type === "title");
-      if (titleProp && !validated[titleProp.name]) validated[titleProp.name] = "Sem título";
-      const title = titleProp ? String(validated[titleProp.name] ?? "Sem título") : "Sem título";
+      if (titleProp && !validated[titleProp.name]) validated[titleProp.name] = "Untitled";
+      const title = titleProp ? String(validated[titleProp.name] ?? "Untitled") : "Untitled";
       const created = await db.transaction(async (tx) => {
         const page = await createPage(tx, {
           workspaceId,
@@ -1000,7 +1000,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         pageId,
         action: "edit_content",
       });
-      if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Página bloqueada");
+      if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Page is locked");
       const input = z
         .object({
           properties: z.record(z.string(), z.unknown()).optional(),
@@ -1163,7 +1163,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         pageId,
         action: "edit_content",
       });
-      if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Página bloqueada");
+      if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Page is locked");
       const parsed = markdownToBlocks(input.markdown);
       for (const block of parsed)
         validateBlockPayload({
@@ -1232,7 +1232,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       blockId,
       workspaceId,
     ]);
-    if (!row.rows[0]) throw errors.notFound("Bloco não encontrado");
+    if (!row.rows[0]) throw errors.notFound("Block not found");
     await requirePageView(db, { workspaceId, auth, pageId: row.rows[0].page_id });
     setEtag(reply, row.rows[0].updated_at);
     const children = db.query<BlockRow>(
@@ -1304,7 +1304,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         blockId,
         workspaceId,
       ]);
-      if (!row.rows[0]) throw errors.notFound("Bloco não encontrado");
+      if (!row.rows[0]) throw errors.notFound("Block not found");
       const block = row.rows[0];
       const access = await requirePageAccess(db, {
         workspaceId,
@@ -1312,7 +1312,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         pageId: block.page_id,
         action: "edit_content",
       });
-      if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Página bloqueada");
+      if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Page is locked");
       checkIfMatch(request, block.updated_at);
       const input = z
         .object({
@@ -1366,7 +1366,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       blockId,
       workspaceId,
     ]);
-    if (!row.rows[0]) throw errors.notFound("Bloco não encontrado");
+    if (!row.rows[0]) throw errors.notFound("Block not found");
     await requirePageAccess(db, {
       workspaceId,
       auth,
@@ -1407,7 +1407,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         pageId,
         action: "edit_content",
       });
-      if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Página bloqueada");
+      if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Page is locked");
       const input = z.object({ children: z.array(z.unknown()).min(1).max(100) }).parse(raw);
       const blocks = parseChildrenInput(input.children);
       for (const block of blocks) validateBlockPayload(block);
@@ -1455,7 +1455,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
   ): Array<{ name: string; type: string; config: Record<string, unknown> }> {
     const result = [];
     for (const [name, raw] of Object.entries(properties)) {
-      if (typeof raw !== "object" || raw === null) throw errors.validation(`Propriedade "${name}" inválida`);
+      if (typeof raw !== "object" || raw === null) throw errors.validation(`Invalid property "${name}"`);
       const record = raw as Record<string, unknown>;
       const type = String(Object.keys(record)[0] ?? "rich_text");
       const config: Record<string, unknown> = {};
@@ -1596,7 +1596,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     requireCapability(auth, "read_content");
     const { databaseId } = z.object({ databaseId: z.string() }).parse(request.params);
     const bundle = await loadDatabaseBundle(db, databaseId, workspaceId);
-    if (!bundle.database.page_id) throw errors.notFound("Database não encontrado");
+    if (!bundle.database.page_id) throw errors.notFound("Database not found");
     await requirePageView(db, { workspaceId, auth, pageId: bundle.database.page_id });
     return databaseObject(databaseId, workspaceId);
   });
@@ -1608,7 +1608,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     return runIdempotent(db, request, reply, workspaceId, async () => {
       requireCapability(auth, "update_content");
       const bundle = await loadDatabaseBundle(db, databaseId, workspaceId);
-      if (!bundle.database.page_id) throw errors.notFound("Database não encontrado");
+      if (!bundle.database.page_id) throw errors.notFound("Database not found");
       await requirePageAccess(db, {
         workspaceId,
         auth,
@@ -1654,7 +1654,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         properties: z.record(z.string(), z.unknown()).default({ Name: { title: {} } }),
       })
       .safeParse(parseRequestBody(request));
-    if (!validation.success) throw errors.validation("Payload inválido", validation.error.issues);
+    if (!validation.success) throw errors.validation("Invalid payload", validation.error.issues);
     const input = validation.data;
     requireCapability(auth, "insert_content");
     const databaseResult = await db.query<{ id: string; page_id: string | null }>(
@@ -1662,7 +1662,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       [input.parent.database_id, workspaceId],
     );
     const databaseRow = databaseResult.rows[0];
-    if (!databaseRow?.page_id) throw errors.notFound("Database não encontrado");
+    if (!databaseRow?.page_id) throw errors.notFound("Database not found");
     await requirePageAccess(db, {
       workspaceId,
       auth,
@@ -1738,7 +1738,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     requireCapability(auth, "read_content");
     const { dataSourceId } = z.object({ dataSourceId: z.string() }).parse(request.params);
     const { dataSource, database, properties } = await loadDataSource(db, dataSourceId, workspaceId);
-    if (!database.page_id) throw errors.notFound("Data source não encontrado");
+    if (!database.page_id) throw errors.notFound("Data source not found");
     await requirePageView(db, { workspaceId, auth, pageId: database.page_id });
     return {
       object: "data_source",
@@ -1761,7 +1761,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     return runIdempotent(db, request, reply, workspaceId, async () => {
       requireCapability(auth, "update_content");
       const { database, properties } = await loadDataSource(db, dataSourceId, workspaceId);
-      if (!database.page_id) throw errors.notFound("Data source não encontrado");
+      if (!database.page_id) throw errors.notFound("Data source not found");
       await requirePageAccess(db, {
         workspaceId,
         auth,
@@ -1788,8 +1788,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
               unknown
             >;
             const type = String(Object.keys(record)[0] ?? existing.type);
-            if (type !== existing.type)
-              throw errors.validation(`Não é possível alterar o tipo da propriedade "${name}"`);
+            if (type !== existing.type) throw errors.validation(`Cannot change the type of property "${name}"`);
             const typeConfig = record[type] as Record<string, unknown> | undefined;
             const config = { ...existing.config };
             if (typeConfig && Array.isArray(typeConfig.options))
@@ -1863,7 +1862,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       })
       .parse(raw ?? {});
     const { database, properties } = await loadDataSource(db, dataSourceId, workspaceId);
-    if (!database.page_id) throw errors.notFound("Data source não encontrado");
+    if (!database.page_id) throw errors.notFound("Data source not found");
     await requirePageView(db, { workspaceId, auth, pageId: database.page_id });
     const filter = translateNotionFilter(input.filter);
     const sorts = translateNotionSorts(input.sorts);
@@ -1928,7 +1927,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         })
         .parse(raw);
       const bundle = await loadDatabaseBundle(db, input.database_id, workspaceId);
-      if (!bundle.database.page_id) throw errors.notFound("Database não encontrado");
+      if (!bundle.database.page_id) throw errors.notFound("Database not found");
       await requirePageAccess(db, {
         workspaceId,
         auth,
@@ -1938,7 +1937,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       const ds = input.data_source_id
         ? bundle.dataSources.find((item) => item.id === input.data_source_id)
         : bundle.dataSources[0];
-      if (!ds) throw errors.validation("Data source inválido");
+      if (!ds) throw errors.validation("Invalid data source");
       const { defaultViewConfig, generateFractionalIndex } = await import("@lume/core");
       const base = defaultViewConfig(input.type, ds.properties as never);
       const config = validateViewOrThrow(
@@ -1982,11 +1981,11 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       viewId,
       workspaceId,
     ]);
-    if (!row.rows[0]) throw errors.notFound("View não encontrada");
+    if (!row.rows[0]) throw errors.notFound("View not found");
     const database = await db.query<{ page_id: string | null }>("SELECT page_id FROM databases WHERE id = $1", [
       row.rows[0].database_id,
     ]);
-    if (!database.rows[0]?.page_id) throw errors.notFound("View não encontrada");
+    if (!database.rows[0]?.page_id) throw errors.notFound("View not found");
     await requirePageView(db, { workspaceId, auth, pageId: database.rows[0].page_id });
     return viewJsonOut(row.rows[0]);
   });
@@ -2001,12 +2000,12 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         viewId,
         workspaceId,
       ]);
-      if (!row.rows[0]) throw errors.notFound("View não encontrada");
+      if (!row.rows[0]) throw errors.notFound("View not found");
       const view = row.rows[0];
       const database = await db.query<{ page_id: string | null }>("SELECT page_id FROM databases WHERE id = $1", [
         view.database_id,
       ]);
-      if (!database.rows[0]?.page_id) throw errors.notFound("View não encontrada");
+      if (!database.rows[0]?.page_id) throw errors.notFound("View not found");
       const access = await requirePageAccess(db, {
         workspaceId,
         auth,
@@ -2021,11 +2020,11 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         .parse(raw);
       const bundle = await loadDatabaseBundle(db, view.database_id, workspaceId);
       const ds = bundle.dataSources.find((item) => item.id === view.data_source_id) ?? bundle.dataSources[0];
-      if (!ds) throw errors.validation("Data source inválido");
+      if (!ds) throw errors.validation("Invalid data source");
       let nextConfig = view.config;
       if (input.configuration) {
         if (!canPerform(access.level, "edit_structure"))
-          throw errors.forbidden("Alteração estrutural da view exige acesso total");
+          throw errors.forbidden("Structural view changes require full access");
         nextConfig = validateViewOrThrow(
           { ...view.config, ...input.configuration, type: view.type } as never,
           ds.properties,
@@ -2058,11 +2057,11 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       viewId,
       workspaceId,
     ]);
-    if (!viewRow.rows[0]) throw errors.notFound("View não encontrada");
+    if (!viewRow.rows[0]) throw errors.notFound("View not found");
     const database = await db.query<{ page_id: string | null }>("SELECT page_id FROM databases WHERE id = $1", [
       viewRow.rows[0].database_id,
     ]);
-    if (!database.rows[0]?.page_id) throw errors.notFound("View não encontrada");
+    if (!database.rows[0]?.page_id) throw errors.notFound("View not found");
     await requirePageView(db, { workspaceId, auth, pageId: database.rows[0].page_id });
     const filter = translateNotionFilter(input.filter);
     const sorts = translateNotionSorts(input.sorts);
@@ -2112,14 +2111,14 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         start_cursor: z.string().optional(),
       })
       .parse(request.query);
-    if (!query.block_id && !query.page_id) throw errors.validation("Informe block_id ou page_id");
+    if (!query.block_id && !query.page_id) throw errors.validation("Provide block_id or page_id");
     let pageId = query.page_id ?? null;
     if (query.block_id) {
       const block = await db.query<{ page_id: string }>(
         "SELECT page_id FROM blocks WHERE id = $1 AND workspace_id = $2",
         [query.block_id, workspaceId],
       );
-      if (!block.rows[0]) throw errors.notFound("Bloco não encontrado");
+      if (!block.rows[0]) throw errors.notFound("Block not found");
       pageId = block.rows[0].page_id;
     }
     await requirePageView(db, { workspaceId, auth, pageId: pageId! });
@@ -2185,13 +2184,13 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
           "SELECT page_id FROM comments WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL",
           [input.parent.discussion_id, workspaceId],
         );
-        if (!parent.rows[0]) throw errors.notFound("Discussão não encontrada");
+        if (!parent.rows[0]) throw errors.notFound("Discussion not found");
         pageId = parent.rows[0].page_id;
         parentId = input.parent.discussion_id;
       }
       await requirePageAccess(db, { workspaceId, auth, pageId, action: "comment" });
       const textValue = input.text ?? extractTextFromRichText(input.rich_text);
-      if (!textValue.trim()) throw errors.validation("Comentário vazio");
+      if (!textValue.trim()) throw errors.validation("Empty comment");
       const id = newId("cmt");
       await db.query(
         "INSERT INTO comments (id, workspace_id, page_id, parent_id, author_id, content) VALUES ($1, $2, $3, $4, $5, $6)",
@@ -2240,7 +2239,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     const fileId = newId("fil");
     const plannedSize = input.size_bytes ?? 0;
     if (plannedSize > 20 * 1024 * 1024)
-      throw errors.validation("Uploads acima de 20 MiB devem usar o fluxo multipart em /api/workspaces/:wid/uploads");
+      throw errors.validation("Uploads over 20 MiB must use the multipart flow at /api/workspaces/:wid/uploads");
     await db.query(
       "INSERT INTO files (id, workspace_id, uploader_id, name, mime_type, size_bytes, sha256, storage_key, status) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending')",
       [
@@ -2288,7 +2287,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       [fileId, workspaceId],
     );
     const file = row.rows[0];
-    if (!file) throw errors.notFound("Arquivo não encontrado");
+    if (!file) throw errors.notFound("File not found");
     const expiresAt = Date.now() + UPLOAD_LIMITS.signedUrlTtlMs;
     const host = typeof request.headers.host === "string" ? request.headers.host : `localhost:${config.port}`;
     return {
@@ -2341,7 +2340,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
 
   app.post("/api/oauth/clients", async (request, reply) => {
     const auth = requireAuth(request);
-    if (auth.kind !== "session") throw errors.forbidden("Portal do desenvolvedor exige sessão de usuário");
+    if (auth.kind !== "session") throw errors.forbidden("Developer portal requires a user session");
     const input = z
       .object({
         name: z.string().trim().min(1).max(100),
@@ -2374,7 +2373,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         redirectUris: input.redirectUris,
         scopes: input.scopes,
       },
-      warning: "Guarde o clientSecret; ele não será exibido novamente.",
+      warning: "Save the clientSecret; it will not be shown again.",
     };
   });
 
@@ -2385,7 +2384,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       "UPDATE oauth_clients SET revoked_at = now() WHERE id = $1 AND created_by = $2 AND revoked_at IS NULL RETURNING client_id",
       [clientId, auth.userId],
     );
-    if (!result.rows[0]) throw errors.notFound("Cliente OAuth não encontrado");
+    if (!result.rows[0]) throw errors.notFound("OAuth client not found");
     await db.query("UPDATE oauth_tokens SET revoked_at = now() WHERE client_id = $1 AND revoked_at IS NULL", [
       result.rows[0].client_id,
     ]);
@@ -2415,13 +2414,13 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       query.client_id,
     ]);
     const row = client.rows[0];
-    if (!row || row.revoked_at) throw errors.validation("client_id inválido");
+    if (!row || row.revoked_at) throw errors.validation("Invalid client_id");
     if (!row.redirect_uris.includes(query.redirect_uri))
-      throw errors.validation("redirect_uri não registrada para o cliente");
+      throw errors.validation("redirect_uri not registered for the client");
     const scopes = query.scope.split(/\s+/).filter(Boolean);
     for (const scope of scopes) {
       if (!(VALID_CAP as readonly string[]).includes(scope) || !row.scopes.includes(scope))
-        throw errors.validation(`Escopo não permitido: ${scope}`);
+        throw errors.validation(`Scope not allowed: ${scope}`);
     }
     let workspaceId = query.workspace_id;
     if (!workspaceId) {
@@ -2431,9 +2430,9 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       );
       workspaceId = memberships.rows[0]?.workspace_id;
     }
-    if (!workspaceId) throw errors.validation("workspace_id obrigatório");
+    if (!workspaceId) throw errors.validation("workspace_id is required");
     const membership = await getMembership(db, workspaceId, auth.userId);
-    if (!membership) throw errors.forbidden("Usuário não pertence ao workspace solicitado");
+    if (!membership) throw errors.forbidden("User does not belong to the requested workspace");
     const code = newToken("lume_code", 32);
     await db.query(
       "INSERT INTO oauth_codes (code, client_id, user_id, workspace_id, redirect_uri, scopes, code_challenge, expires_at) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, now() + interval '5 minutes')",
@@ -2485,7 +2484,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       client.rows[0].client_secret_hash !== sha256(input.client_secret)
     ) {
       reply.header("www-authenticate", 'Basic realm="lume"');
-      throw new AppError(401, "unauthorized", "Credenciais do cliente inválidas");
+      throw new AppError(401, "unauthorized", "Invalid client credentials");
     }
     const workspaceId = async (userId: string): Promise<string | null> =>
       (
@@ -2495,7 +2494,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         )
       ).rows[0]?.workspace_id ?? null;
     if (input.grant_type === "authorization_code") {
-      if (!input.code || !input.code_verifier) throw errors.validation("code e code_verifier obrigatórios");
+      if (!input.code || !input.code_verifier) throw errors.validation("code and code_verifier are required");
       const codeHash = sha256(input.code);
       const codeRow = await db.query<{
         code: string;
@@ -2515,12 +2514,12 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         code.used_at ||
         new Date(code.expires_at).getTime() < Date.now()
       )
-        throw errors.validation("Código de autorização inválido ou expirado");
+        throw errors.validation("Invalid or expired authorization code");
       if (input.redirect_uri && input.redirect_uri !== code.redirect_uri)
-        throw errors.validation("redirect_uri divergente");
+        throw errors.validation("Divergent redirect_uri");
       const verifierHash = createHash("sha256").update(input.code_verifier).digest("base64url");
       if (!code.code_challenge || verifierHash !== code.code_challenge)
-        throw errors.validation("PKCE code_verifier inválido");
+        throw errors.validation("Invalid PKCE code_verifier");
       await db.query("UPDATE oauth_codes SET used_at = now() WHERE code = $1", [codeHash]);
       const accessToken = newToken("lume_oauth", 32);
       const refreshToken = newToken("lume_refresh", 32);
@@ -2545,7 +2544,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         scope: code.scopes.join(" "),
       };
     }
-    if (!input.refresh_token) throw errors.validation("refresh_token obrigatório");
+    if (!input.refresh_token) throw errors.validation("refresh_token is required");
     const tokenRow = await db.query<{
       id: string;
       client_id: string;
@@ -2559,7 +2558,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     );
     const existing = tokenRow.rows[0];
     if (!existing || existing.client_id !== input.client_id || existing.revoked_at)
-      throw errors.validation("refresh_token inválido");
+      throw errors.validation("Invalid refresh_token");
     const accessToken = newToken("lume_oauth", 32);
     const refreshToken = newToken("lume_refresh", 32);
     await db.transaction(async (tx) => {
@@ -2595,7 +2594,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       [input.client_id],
     );
     if (!client.rows[0] || client.rows[0].client_secret_hash !== sha256(input.client_secret))
-      throw errors.unauthorized("Credenciais do cliente inválidas");
+      throw errors.unauthorized("Invalid client credentials");
     const row = await db.query<{
       user_id: string;
       workspace_id: string | null;
@@ -2625,7 +2624,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       [input.client_id],
     );
     if (!client.rows[0] || client.rows[0].client_secret_hash !== sha256(input.client_secret))
-      throw errors.unauthorized("Credenciais do cliente inválidas");
+      throw errors.unauthorized("Invalid client credentials");
     await db.query(
       "UPDATE oauth_tokens SET revoked_at = now() WHERE client_id = $1 AND (access_token_hash = $2 OR refresh_token_hash = $2) AND revoked_at IS NULL",
       [input.client_id, sha256(input.token)],
@@ -2638,11 +2637,11 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
   // -------------------------------------------------------------------------
   async function requireAdminToken(request: FastifyRequest, workspaceId: string, write: boolean): Promise<TokenAuth> {
     const auth = requireApi(request);
-    if (auth.workspaceId !== workspaceId) throw errors.notFound("Workspace não encontrado");
+    if (auth.workspaceId !== workspaceId) throw errors.notFound("Workspace not found");
     requireCapability(auth, write ? "update_content" : "read_content");
     const member = await getMembership(db, workspaceId, auth.userId);
     if (!member || !["owner", "admin"].includes(member.role))
-      throw errors.forbidden("Admin API exige papel owner ou admin");
+      throw errors.forbidden("Admin API requires an owner or admin role");
     return auth;
   }
 
@@ -2742,7 +2741,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         resourceId: z.string().nullable().optional(),
       })
       .parse(parseRequestBody(request));
-    if (input.resourceType !== "workspace" && !input.resourceId) throw errors.validation("resourceId obrigatório");
+    if (input.resourceType !== "workspace" && !input.resourceId) throw errors.validation("resourceId is required");
     const id = newId("hld");
     await db.query(
       "INSERT INTO legal_holds (id, workspace_id, name, description, resource_type, resource_id, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7)",
@@ -2835,7 +2834,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       "UPDATE sessions SET revoked_at = now() WHERE id = $1 AND user_id IN (SELECT user_id FROM workspace_members WHERE workspace_id = $2) AND revoked_at IS NULL RETURNING id",
       [sessionId, wid],
     );
-    if (!result.rows[0]) throw errors.notFound("Sessão não encontrada");
+    if (!result.rows[0]) throw errors.notFound("Session not found");
     return { ok: true };
   });
 

@@ -51,20 +51,20 @@ export const MAX_AUTOMATION_CHAIN_DEPTH = 2;
 
 export function validateAutomation(definition: AutomationDefinition): AutomationValidation {
   const errors: string[] = [];
-  if (!definition.name || definition.name.trim().length === 0) errors.push("Automação exige nome");
-  if (definition.name && definition.name.length > 120) errors.push("Nome da automação excede 120 caracteres");
+  if (!definition.name || definition.name.trim().length === 0) errors.push("Automation requires a name");
+  if (definition.name && definition.name.length > 120) errors.push("Automation name exceeds 120 characters");
   if (!definition.trigger || !TRIGGER_TYPES.includes(definition.trigger.type)) {
-    errors.push(`Gatilho inválido: ${String(definition.trigger?.type)}`);
+    errors.push(`Invalid trigger: ${String(definition.trigger?.type)}`);
   }
   if (!Array.isArray(definition.actions) || definition.actions.length === 0) {
-    errors.push("Automação exige ao menos uma ação");
+    errors.push("Automation requires at least one action");
   } else {
     if (definition.actions.length > MAX_ACTIONS_PER_AUTOMATION) {
-      errors.push(`Automação excede ${MAX_ACTIONS_PER_AUTOMATION} ações`);
+      errors.push(`Automation exceeds ${MAX_ACTIONS_PER_AUTOMATION} actions`);
     }
     definition.actions.forEach((action, index) => {
-      if (!ACTION_TYPES.includes(action.type)) errors.push(`Ação ${index + 1} inválida: ${String(action.type)}`);
-      validateActionConfig(action, errors, `Ação ${index + 1}`);
+      if (!ACTION_TYPES.includes(action.type)) errors.push(`Invalid action ${index + 1}: ${String(action.type)}`);
+      validateActionConfig(action, errors, `Action ${index + 1}`);
     });
   }
   if (definition.trigger?.type === "schedule.daily" && definition.trigger.config?.time !== undefined) {
@@ -72,14 +72,14 @@ export function validateAutomation(definition: AutomationDefinition): Automation
       typeof definition.trigger.config.time !== "string" ||
       !/^([01]\d|2[0-3]):[0-5]\d$/.test(definition.trigger.config.time)
     ) {
-      errors.push("Horário agendado deve usar HH:MM");
+      errors.push("Scheduled time must use HH:MM");
     }
   }
   if (
     definition.maxRunsPerDay !== undefined &&
     (!Number.isInteger(definition.maxRunsPerDay) || definition.maxRunsPerDay < 1)
   ) {
-    errors.push("maxRunsPerDay deve ser inteiro positivo");
+    errors.push("maxRunsPerDay must be a positive integer");
   }
   return { ok: errors.length === 0, errors };
 }
@@ -88,41 +88,40 @@ function validateActionConfig(action: AutomationAction, errors: string[], label:
   const config = action.config ?? {};
   switch (action.type) {
     case "edit_property":
-      if (typeof config.property !== "string" || config.property === "") errors.push(`${label}: property obrigatória`);
+      if (typeof config.property !== "string" || config.property === "") errors.push(`${label}: property is required`);
       if (
         typeof config.value !== "string" &&
         typeof config.value !== "number" &&
         typeof config.value !== "boolean" &&
         config.value !== null
       ) {
-        if (typeof config.valueExpression !== "string") errors.push(`${label}: value ou valueExpression obrigatório`);
+        if (typeof config.valueExpression !== "string") errors.push(`${label}: value or valueExpression is required`);
       }
       break;
     case "create_record":
     case "create_page":
       if (typeof config.targetDataSourceId !== "string" && typeof config.parentPageId !== "string") {
-        errors.push(`${label}: destino obrigatório`);
+        errors.push(`${label}: target is required`);
       }
       break;
     case "send_notification":
-      if (typeof config.message !== "string" || config.message === "") errors.push(`${label}: message obrigatória`);
+      if (typeof config.message !== "string" || config.message === "") errors.push(`${label}: message is required`);
       break;
     case "send_webhook":
       if (typeof config.url !== "string" || !/^https?:\/\//.test(config.url))
-        errors.push(`${label}: URL http(s) obrigatória`);
+        errors.push(`${label}: http(s) URL is required`);
       break;
     case "open_url":
-      if (typeof config.url !== "string" || !/^(https?:\/\/|\/)/.test(config.url))
-        errors.push(`${label}: URL inválida`);
+      if (typeof config.url !== "string" || !/^(https?:\/\/|\/)/.test(config.url)) errors.push(`${label}: invalid URL`);
       break;
     case "add_comment":
-      if (typeof config.text !== "string" || config.text === "") errors.push(`${label}: text obrigatório`);
+      if (typeof config.text !== "string" || config.text === "") errors.push(`${label}: text is required`);
       break;
     case "run_ai":
-      if (typeof config.prompt !== "string" || config.prompt === "") errors.push(`${label}: prompt obrigatório`);
+      if (typeof config.prompt !== "string" || config.prompt === "") errors.push(`${label}: prompt is required`);
       break;
     case "schedule_reminder":
-      if (typeof config.dateProperty !== "string") errors.push(`${label}: dateProperty obrigatória`);
+      if (typeof config.dateProperty !== "string") errors.push(`${label}: dateProperty is required`);
       break;
     default:
       break;
@@ -248,21 +247,21 @@ export interface ButtonAction {
 
 export function validateButtonActions(actions: readonly ButtonAction[]): string[] {
   const errors: string[] = [];
-  if (actions.length === 0) errors.push("Botão exige ao menos uma ação");
-  if (actions.length > 10) errors.push("Botão excede 10 ações");
+  if (actions.length === 0) errors.push("Button requires at least one action");
+  if (actions.length > 10) errors.push("Button exceeds 10 actions");
   actions.forEach((action, index) => {
-    const label = `Ação ${index + 1}`;
+    const label = `Action ${index + 1}`;
     if (
       action.type === "open_url" &&
       (typeof action.config.url !== "string" || !/^(https?:\/\/|\/)/.test(action.config.url))
     ) {
-      errors.push(`${label}: URL inválida`);
+      errors.push(`${label}: invalid URL`);
     }
     if (action.type === "run_automation" && typeof action.config.automationId !== "string") {
-      errors.push(`${label}: automationId obrigatório`);
+      errors.push(`${label}: automationId is required`);
     }
     if (action.type === "show_confirmation" && typeof action.config.message !== "string") {
-      errors.push(`${label}: message obrigatória`);
+      errors.push(`${label}: message is required`);
     }
   });
   return errors;
@@ -277,17 +276,17 @@ export interface ReminderInput {
 
 export function validateReminder(input: ReminderInput): string[] {
   const errors: string[] = [];
-  if (!input.title || input.title.trim() === "") errors.push("Lembrete exige título");
-  if (Number.isNaN(Date.parse(input.remindAt))) errors.push("remindAt deve ser ISO 8601");
+  if (!input.title || input.title.trim() === "") errors.push("Reminder requires a title");
+  if (Number.isNaN(Date.parse(input.remindAt))) errors.push("remindAt must be ISO 8601");
   if (input.channel && !["in_app", "email", "push", "desktop"].includes(input.channel))
-    errors.push("Canal de lembrete inválido");
+    errors.push("Invalid reminder channel");
   return errors;
 }
 
 /** Expands a simple recurring reminder (daily/weekly/monthly) up to `limit` occurrences. */
 export function expandRecurringReminder(first: string, rule: "daily" | "weekly" | "monthly", limit = 10): string[] {
   const base = new Date(first);
-  if (Number.isNaN(base.getTime())) throw new Error("Data inicial inválida");
+  if (Number.isNaN(base.getTime())) throw new Error("Invalid start date");
   const occurrences: string[] = [];
   for (let index = 0; index < limit; index += 1) {
     const next = new Date(base);

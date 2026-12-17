@@ -20,7 +20,7 @@ export function Shell(props: {
   onCycleTheme: () => void;
   children: ReactNode;
 }) {
-  const { t, locale, changeLocale } = useLocale();
+  const { t } = useLocale();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [workspaceMenu, setWorkspaceMenu] = useState(false);
@@ -106,7 +106,7 @@ export function Shell(props: {
       props.onRefreshPages();
       navigate(`/app/page/${result.page.id}`);
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "Erro ao criar página");
+      window.alert(error instanceof Error ? error.message : "Failed to create page");
     }
   }
 
@@ -138,7 +138,7 @@ export function Shell(props: {
       props.onRefreshPages();
       navigate(`/app/db/${result.database.database.id}`);
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "Erro ao criar database");
+      window.alert(error instanceof Error ? error.message : "Failed to create database");
     } finally {
       setCreatingDatabase(false);
     }
@@ -170,7 +170,7 @@ export function Shell(props: {
       setVisibility(next);
       props.onRefreshPages();
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "Erro ao alterar visibilidade");
+      window.alert(error instanceof Error ? error.message : "Failed to change visibility");
     } finally {
       setSavingVisibility(false);
     }
@@ -201,12 +201,12 @@ export function Shell(props: {
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">
-        Pular para o conteúdo
+        Skip to content
       </a>
       {sidebarOpen ? (
         <div className="sidebar-overlay" onClick={() => setSidebarOpen(false)} aria-hidden="true" />
       ) : null}
-      <aside className={`sidebar${sidebarOpen ? " open" : ""}`} aria-label="Navegação principal">
+      <aside className={`sidebar${sidebarOpen ? " open" : ""}`} aria-label="Main navigation">
         <div className="sidebar-header" ref={menuRef} style={{ position: "relative" }}>
           <div className="row-between">
             <Link to="/app" className="brand">
@@ -218,8 +218,14 @@ export function Shell(props: {
             <button
               type="button"
               className="icon-btn"
-              aria-label="Alternar tema"
-              title={`${t("theme.label")}: ${props.theme}`}
+              aria-label="Toggle theme"
+              title={`${t("theme.label")}: ${
+                props.theme === "light"
+                  ? t("theme.light")
+                  : props.theme === "dark"
+                    ? t("theme.dark")
+                    : t("contrast.label")
+              }`}
               onClick={props.onCycleTheme}
             >
               <Icon name={props.theme === "dark" ? "sun" : props.theme === "high" ? "contrast" : "moon"} size={16} />
@@ -263,7 +269,7 @@ export function Shell(props: {
                   <PageIcon icon={workspace.icon} size={14} />
                   <span style={{ flex: 1 }}>{workspace.name}</span>
                   {workspace.id === props.workspace.id ? (
-                    <span aria-label="Atual">
+                    <span aria-label="Current">
                       <Icon name="check" size={14} />
                     </span>
                   ) : null}
@@ -273,8 +279,8 @@ export function Shell(props: {
               <div style={{ padding: 6, display: "flex", gap: 4 }}>
                 <input
                   className="input input-sm"
-                  placeholder="Novo workspace"
-                  aria-label="Nome do novo workspace"
+                  placeholder="New workspace"
+                  aria-label="New workspace name"
                   value={newWorkspaceName}
                   onChange={(event) => setNewWorkspaceName(event.target.value)}
                   onKeyDown={(event) => {
@@ -294,9 +300,9 @@ export function Shell(props: {
           ) : null}
         </div>
 
-        <nav className="sidebar-nav" aria-label="Seções do workspace">
+        <nav className="sidebar-nav" aria-label="Workspace sections">
           <Link to="/app/search" className={`sidebar-link sidebar-search${isActive("/app/search") ? " active" : ""}`}>
-            <span>Busque ou peça</span>
+            <span>Search or ask</span>
             <kbd>Ctrl+K</kbd>
           </Link>
           <Link to="/app/inbox" className={`sidebar-link${isActive("/app/inbox") ? " active" : ""}`}>
@@ -330,15 +336,15 @@ export function Shell(props: {
           </Link>
 
           <div className="sidebar-section" ref={createMenuRef} style={{ position: "relative" }}>
-            <span>Particular</span>
+            <span>Private</span>
             <button
               type="button"
               className="icon-btn"
               style={{ width: 24, height: 24 }}
-              aria-label="Criar página ou database"
+              aria-label="Create page or database"
               aria-haspopup="menu"
               aria-expanded={createMenu}
-              title="Criar página ou database"
+              title="Create page or database"
               onClick={() => setCreateMenu((open) => !open)}
             >
               <Icon name="plus" size={14} />
@@ -358,7 +364,7 @@ export function Shell(props: {
                     void createPage();
                   }}
                 >
-                  <Icon name="file-text" size={14} /> Nova página
+                  <Icon name="file-text" size={14} /> New page
                 </button>
                 <button
                   type="button"
@@ -369,7 +375,7 @@ export function Shell(props: {
                     setDatabaseModal(true);
                   }}
                 >
-                  <Icon name="database" size={14} /> Novo database
+                  <Icon name="database" size={14} /> New database
                 </button>
               </div>
             ) : null}
@@ -377,7 +383,7 @@ export function Shell(props: {
           <div className="page-tree">
             {tree.length === 0 ? (
               <p className="small" style={{ padding: "4px 10px" }}>
-                Nenhuma página ainda.
+                No pages yet.
               </p>
             ) : null}
             {tree.map(({ page, depth }) => {
@@ -388,10 +394,10 @@ export function Shell(props: {
                   key={page.id}
                   to={target}
                   className={`page-tree-item depth-${Math.min(depth, 4)}${location.pathname === target ? " active" : ""}`}
-                  title={page.title || "Sem título"}
+                  title={page.title || "Untitled"}
                 >
                   <PageIcon icon={page.icon} size={15} />
-                  <span className="tree-title">{page.title || "Sem título"}</span>
+                  <span className="tree-title">{page.title || "Untitled"}</span>
                   {page.isFavorite ? (
                     <span aria-hidden="true" style={{ marginLeft: "auto" }}>
                       <Icon name="star-filled" size={13} />
@@ -403,7 +409,7 @@ export function Shell(props: {
           </div>
 
           <div className="sidebar-section" style={{ marginTop: "var(--space-4)" }}>
-            <span>Produtividade</span>
+            <span>Productivity</span>
           </div>
           <Link to="/app/templates" className={`sidebar-link${isActive("/app/templates") ? " active" : ""}`}>
             <span className="sidebar-icon">
@@ -425,7 +431,7 @@ export function Shell(props: {
           </Link>
 
           <div className="sidebar-section" style={{ marginTop: "var(--space-4)" }}>
-            <span>Administração</span>
+            <span>Administration</span>
           </div>
           <Link to="/app/settings" className={`sidebar-link${isActive("/app/settings") ? " active" : ""}`}>
             <span className="sidebar-icon">
@@ -458,7 +464,7 @@ export function Shell(props: {
             <span className="sidebar-icon">
               <Icon name="panel-left" size={14} />
             </span>{" "}
-            Personalizar barra lateral
+            Customize sidebar
           </Link>
           <div style={{ position: "relative" }} ref={userMenuRef}>
             <button
@@ -476,31 +482,6 @@ export function Shell(props: {
               <div className="menu" style={{ bottom: 42, left: 0, right: 0 }} role="menu">
                 <div className="small" style={{ padding: "4px 10px" }}>
                   {props.user.email}
-                </div>
-                <div className="menu-label">{t("locale.label")}</div>
-                <div style={{ display: "flex", gap: 4, padding: "2px 8px 6px" }}>
-                  {(["pt-BR", "en-US", "es-ES"] as const).map((code) => (
-                    <button
-                      key={code}
-                      type="button"
-                      className={`btn btn-sm${locale === code ? " btn-primary" : ""}`}
-                      onClick={() => {
-                        changeLocale(code);
-                        setUserMenu(false);
-                        void api
-                          .patch("/api/users/me", { locale: code })
-                          .then((result) =>
-                            props.onUserUpdate({
-                              ...props.user,
-                              ...(result as { user: CurrentUser }).user,
-                            }),
-                          )
-                          .catch(() => undefined);
-                      }}
-                    >
-                      {code}
-                    </button>
-                  ))}
                 </div>
                 <Link to="/app/settings" className="menu-item" role="menuitem" onClick={() => setUserMenu(false)}>
                   <Icon name="settings" size={14} /> {t("nav.settings")}
@@ -525,7 +506,7 @@ export function Shell(props: {
             <button
               type="button"
               className="icon-btn mobile-only"
-              aria-label="Abrir menu"
+              aria-label="Open menu"
               onClick={() => setSidebarOpen(true)}
             >
               <Icon name="menu" size={18} />
@@ -534,7 +515,7 @@ export function Shell(props: {
               {currentPage ? (
                 <>
                   <PageIcon icon={currentPage.icon} size={15} />
-                  <span className="topbar-page-title">{currentPage.title || "Sem título"}</span>
+                  <span className="topbar-page-title">{currentPage.title || "Untitled"}</span>
                 </>
               ) : (
                 <>
@@ -606,18 +587,18 @@ export function Shell(props: {
         <main id="main-content" className="content-scroll" tabIndex={-1}>
           {props.children}
         </main>
-        <Link to="/app/styleguide" className="help-fab" aria-label="Ajuda e atalhos">
+        <Link to="/app/styleguide" className="help-fab" aria-label="Help and shortcuts">
           <Icon name="help" size={17} />
         </Link>
       </div>
       {databaseModal ? (
         <Modal
-          title="Novo database"
+          title="New database"
           onClose={() => setDatabaseModal(false)}
           footer={
             <>
               <button type="button" className="btn" onClick={() => setDatabaseModal(false)}>
-                Cancelar
+                Cancel
               </button>
               <button
                 type="button"
@@ -625,20 +606,20 @@ export function Shell(props: {
                 disabled={creatingDatabase || !databaseName.trim()}
                 onClick={() => void createDatabase()}
               >
-                Criar database
+                Create database
               </button>
             </>
           }
         >
           <div className="field">
             <label className="label" htmlFor="new-db-name">
-              Nome do database
+              Database name
             </label>
             <input
               id="new-db-name"
               className="input"
               autoFocus
-              placeholder="Ex.: Projetos, CRM, Tarefas"
+              placeholder="e.g. Projects, CRM, Tasks"
               value={databaseName}
               onChange={(event) => setDatabaseName(event.target.value)}
               onKeyDown={(event) => {

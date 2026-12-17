@@ -1,49 +1,50 @@
-# Notas de implementação, decisões e lacunas
+# Implementation notes, decisions and gaps
 
-## Decisões de produto
+## Product decisions
 
-- **Open source (ADR-0001):** edição única `community` sob licença MIT. `FUN-009` atendido pela informação de entitlements em `GET /api/workspaces/:wid/entitlements`. `FUN-109` mantém contadores informativos de uso de IA.
-- **FUN-095** (cliente standalone de e-mail): resolvido com **Lume Mail** (`/app/mail`), contas Gmail/Microsoft/IMAP sandbox, pastas, busca, envio/rascunho, arquivo/lixeira/restauração, migração `0003_standalone_mail.sql` com RLS, auditoria e testes (ADR-0008). Conector Gmail de IA permanece em `ai_connectors`.
+- **Open source (ADR-0001):** single `community` edition under the MIT license. `FUN-009` is satisfied by the entitlements information in `GET /api/workspaces/:wid/entitlements`. `FUN-109` keeps informational AI usage counters.
+- **FUN-095** (standalone email client): resolved with **Lume Mail** (`/app/mail`), Gmail/Microsoft/IMAP sandbox accounts, folders, search, send/draft, archive/trash/restore, migration `0003_standalone_mail.sql` with RLS, audit and tests (ADR-0008). The Gmail AI connector remains in `ai_connectors`.
+- **Product scope (web only):** Lume is a browser/PWA web workspace. Desktop (Electron), mobile (Capacitor) and Clipper apps are out of product scope; any legacy folders or historical evidence are not product targets.
 
-## Arquitetura/implementação
+## Architecture/implementation
 
-- **Banco:** `pg` para `DATABASE_URL=postgres://...`; PGlite (PostgreSQL 17.5 WASM) embutido como padrão local/teste (ADR-0002). RLS criada para todas as tabelas com `workspace_id` (61 políticas), exceto `templates` que tem política própria para templates públicos. Em PGlite (superuser) a RLS não é imposta pelo SGBD; isolamento garantido por `workspace_id` em todas as consultas e testes cross-tenant; em PostgreSQL real com papel não-superuser as políticas valem.
-- **Formula Engine (ADR-0004):** o texto do blueprint cita “88 funções”, mas as tabelas §7.1-7.5 listam 90 nomes; todos os 90 + 12 extensões propostas foram implementados. `fromTimestamp` descarta segundos/ms conforme §4. `replaceAll("Notion 123","\\d","")` produz `"Notion "` (espaço residual inerente à regex do exemplo oficial); teste ajustado para o resultado logicamente correto.
-- **Colaboração (ADR-0003):** batch idempotente + LWW por bloco + broadcast WS; não é CRDT caractere a caractere. Presença/cursores e revogação (close 4003) implementados.
-- **Jobs (ADR-0005):** processamento in-process via `runJobTick` (outbox, webhooks com retry/backoff/DLQ, lembretes, reindexação, retenção, expiração de uploads). Redis/OpenSearch/Redpanda presentes no Compose como perfis opcionais; adaptador de busca padrão é o índice interno PostgreSQL.
-- **Armazenamento:** local disk ou S3-compatible com SigV4 (`lib/storage.ts`); URLs de download/upload assinadas com HMAC e expiração.
-- **IA (opcional):** padrão `none` (desligada; app funciona normalmente). Usuário configura provedor/chave/base URL/modelo por workspace em Configurações → IA (opcional) (chave AES-256-GCM, nunca retornada) ou via env `LUME_AI_PROVIDER=openai|anthropic|ollama`. Sem API configurada: 503 `ai_not_configured`; falha do provedor: 502 `ai_provider_error`; sem fallback stub silencioso. `stub` apenas como duplo explícito de teste. PII redigida antes de enviar.
-- **SAML:** verificação de asserção assinada com `xml-crypto` (RSA-SHA256, c14n exclusivo) e IdP de teste efêmero (chave em memória) disponível apenas fora de produção; certificado real do IdP é configurado pelo admin.
-- **SCIM 2.0:** `/scim/v2/Users`, `/Groups`, `/ServiceProviderConfig`, `/Schemas`, `/ResourceTypes` com Bearer token hash e desprovisionamento revogando sessões.
-- **Webhooks:** segredo criptografado em repouso (AES-256-GCM com chave derivada de `LUME_SIGNING_SECRET`); HMAC `sha256=hex(HMAC_SHA256(secret, timestamp.rawBody))`; tolerância 300 s; bloqueio SSRF (localhost/faixas privadas/metadata) com opt-in explícito `LUME_ALLOW_PRIVATE_WEBHOOKS=1` para testes.
-- **Auditoria:** encadeamento `prev_hash`/`event_hash` com JSON canônico; endpoint de verificação recalcula a cadeia.
-- **Token de workspace:** preHandler rejeita tokens vinculados a workspace quando a rota solicita outro workspace; `requirePageAccess` valida `token.workspaceId === page.workspace_id`.
+- **Database:** `pg` for `DATABASE_URL=postgres://...`; embedded PGlite (PostgreSQL 17.5 WASM) as the local/test default (ADR-0002). RLS is created for every table with `workspace_id` (61 policies), except `templates` which has its own policy for public templates. In PGlite (superuser) RLS is not enforced by the DBMS; isolation is guaranteed by `workspace_id` in all queries and cross-tenant tests; in real PostgreSQL with a non-superuser role the policies apply.
+- **Formula Engine (ADR-0004):** the blueprint text mentions "88 functions", but tables §7.1-7.5 list 90 names; all 90 + 12 proposed extensions were implemented. `fromTimestamp` discards seconds/ms as per §4. `replaceAll("Notion 123","\\d","")` produces `"Notion "` (residual space inherent to the official example regex); test adjusted to the logically correct result.
+- **Collaboration (ADR-0003):** idempotent batch + per-block LWW + WS broadcast; not character-by-character CRDT. Presence/cursors and revocation (close 4003) implemented.
+- **Jobs (ADR-0005):** in-process processing via `runJobTick` (outbox, webhooks with retry/backoff/DLQ, reminders, reindexing, retention, upload expiration). Redis/OpenSearch/Redpanda are present in Compose as optional profiles; the default search adapter is the internal PostgreSQL index.
+- **Storage:** local disk or S3-compatible with SigV4 (`lib/storage.ts`); download/upload URLs signed with HMAC and expiration.
+- **AI (optional):** default `none` (off; the app works normally). The user configures provider/key/base URL/model per workspace in Settings -> AI (optional) (AES-256-GCM key, never returned) or via env `LUME_AI_PROVIDER=openai|anthropic|ollama`. Without a configured API: 503 `ai_not_configured`; provider failure: 502 `ai_provider_error`; no silent stub fallback. `stub` is only an explicit test double. PII is redacted before sending. OpenAI-compatible base URLs accept full `/chat/completions` URLs or are normalized by appending the path; for OpenCode endpoints on `opencode.ai`, `/inference/openai` is rewritten to the Go subscriber gateway `/inference/go/openai` as a fallback when the configured gateway fails.
+- **SAML:** signed assertion verification with `xml-crypto` (RSA-SHA256, exclusive c14n) and an ephemeral test IdP (in-memory key) available only outside production; the real IdP certificate is configured by the admin.
+- **SCIM 2.0:** `/scim/v2/Users`, `/Groups`, `/ServiceProviderConfig`, `/Schemas`, `/ResourceTypes` with hashed Bearer token and deprovisioning that revokes sessions.
+- **Webhooks:** secret encrypted at rest (AES-256-GCM with key derived from `LUME_SIGNING_SECRET`); HMAC `sha256=hex(HMAC_SHA256(secret, timestamp.rawBody))`; 300 s tolerance; SSRF blocking (localhost/private ranges/metadata) with explicit opt-in `LUME_ALLOW_PRIVATE_WEBHOOKS=1` for tests.
+- **Audit:** `prev_hash`/`event_hash` chaining with canonical JSON; verification endpoint recomputes the chain.
+- **Workspace token:** preHandler rejects tokens bound to a workspace when the route requests another workspace; `requirePageAccess` validates `token.workspaceId === page.workspace_id`.
 
-## Lacunas/UNVERIFIED do blueprint
+## Blueprint gaps/UNVERIFIED
 
-- Semântica fina de mensagens de erro/exibição de fórmulas, conflitos offline e UI de automações/agentes são `PROPOSED`/`UNVERIFIED` no blueprint; adotadas decisões próprias documentadas nos ADRs/testes.
-- Certificações (SOC 2/ISO 27001) não são alegadas; postura de compliance é factual.
-- Limites de planos/IA são técnicos e informativos; o core expõe `COMMUNITY_LIMITS`.
-- `features` de planos no core foram colapsadas em `COMMUNITY_LIMITS`; `guestLimitForPlan` retorna infinito (sem cota comercial).
+- Fine semantics of formula error/display messages, offline conflicts and automation/agent UI are `PROPOSED`/`UNVERIFIED` in the blueprint; our own decisions are documented in ADRs/tests.
+- Certifications (SOC 2/ISO 27001) are not claimed; compliance posture is factual.
+- Plan/AI limits are technical and informational; the core exposes `COMMUNITY_LIMITS`.
+- Plan `features` in the core were collapsed into `COMMUNITY_LIMITS`; `guestLimitForPlan` returns infinity (no commercial quota).
 
-## Testes e evidências
+## Tests and evidence
 
-- `pnpm test`: 116/116 em 15 arquivos (core 71 + API 11 + plataforma 11 + segurança 6 + collab 3 + realtime 1 + schema 2 + search-files 2 + yjs 1 + ai-config 2 + platform-hardening 1).
-- `pnpm test:e2e`: 29/29 em 10 arquivos Playwright (`tests/e2e/`) com Chromium headless, axe-core WCAG 2.2 AA, baseline visual Lume, 10 views de database, settings/admin/developers e responsividade 390/480/768/1024/1280/1536; evidência em `evidence/onda-5/e2e/playwright-results.json` (artefatos HTML em `evidence/onda-5/e2e/html/`).
-- Prints limpos da aplicação em `docs/screenshots/` (galeria `index.html`; script `scripts/capture-screenshots.mjs`).
-- Evidências Vitest/PostgreSQL/RLS/k6/DR em `evidence/onda-5/v1.0.0-candidate/` (`vitest-results.json`, `postgres-rls.json`, `postgres-e2e.log`, `k6-local*`, `dr-drill.log`).
-- Cobertura explícita de VFY-TC: 156/156 (70/70 P0); 57 parciais; 3 não verificados. Ver `docs/traceability.md` e `docs/CONFORMANCE_REPORT.md` para o mapa honesto.
-- Defeitos encontrados/corrigidos com E2E/axe registrados em `docs/DEFECTS.md` (DEF-IMPL-009..016).
+- `pnpm test`: 116/116 in 15 files (core 71 + API 11 + platform 11 + security 6 + collab 3 + realtime 1 + schema 2 + search-files 2 + yjs 1 + ai-config 2 + platform-hardening 1).
+- `pnpm test:e2e`: 29/29 in 10 Playwright files (`tests/e2e/`) with headless Chromium, axe-core WCAG 2.2 AA, Lume visual baseline, 10 database views, settings/admin/developers and responsive 390/480/768/1024/1280/1536; evidence in `evidence/onda-5/e2e/playwright-results.json` (HTML artifacts in `evidence/onda-5/e2e/html/`).
+- Clean app screenshots in `docs/screenshots/` (gallery `index.html`; script `scripts/capture-screenshots.mjs`).
+- Vitest/PostgreSQL/RLS/k6/DR evidence in `evidence/onda-5/v1.0.0-candidate/` (`vitest-results.json`, `postgres-rls.json`, `postgres-e2e.log`, `k6-local*`, `dr-drill.log`).
+- Explicit VFY-TC coverage: 156/156 (70/70 P0); 57 partial; 3 not verified. See `docs/traceability.md` and `docs/CONFORMANCE_REPORT.md` for the honest map.
+- Defects found/fixed with E2E/axe recorded in `docs/DEFECTS.md` (DEF-IMPL-009..016).
 
-## Interface - alinhamento visual com referência (2026-12-16)
+## Interface - visual alignment with reference (2026-12-16)
 
-- A pedido do usuário, a UI web foi aproximada da referência enviada (workspace escuro): tema escuro neutro (#191919/#202020), sidebar com busca "Busque ou peça Ctrl+K", seções compactas ("Particular", "Produtividade", "Administração"), topbar com breadcrumb da página + selo "Particular", editor em coluna central estreita (760px) com ícone grande, título 40px, ações discretas (Favoritar/Comentários/Compartilhar/⋯), trilha de sumário à direita, botão flutuante de ajuda e rodapé de conta.
-- Identidade própria Lume preservada (nome, marca, tokens próprios, licença MIT); nenhum ativo proprietário, logo ou texto do Notion foi copiado, apenas padrões de layout/interação.
-- Tema escuro agora é o padrão quando não há preferência salva; temas claro e alto contraste continuam disponíveis e testados.
-- Suíte Playwright/axe/baseline visual re-executada e atualizada (29/29), incluindo correção de alvo de toque da trilha de sumário (axe target-size).
+- At the user's request, the web UI was brought closer to the provided reference (dark workspace): neutral dark theme (#191919/#202020), sidebar with the search prompt "Search or press Ctrl+K", compact sections ("Private", "Productivity", "Administration"), topbar with page breadcrumb + "Private" badge, editor in a narrow central column (760px) with a large icon, 40px title, discreet actions (Favorite/Comments/Share/⋯), table-of-contents rail on the right, floating help button and account footer. The app reopens the last visited page for the workspace and offers a visibility selector (Private/Workspace/Public).
+- Lume's own identity is preserved (name, brand, own tokens, MIT license); no proprietary asset, logo or text from Notion was copied, only layout/interaction patterns.
+- Dark theme is now the default when there is no saved preference; light and high contrast themes remain available and tested.
+- Playwright/axe/visual baseline suite re-run and updated (29/29), including a fix to the table-of-contents rail touch target (axe target-size).
 
-## Design - ícones SVG, tema escuro premium e plano Yjs (2026-12-17)
+## Design - SVG icons, premium dark theme and Yjs plan (2026-12-17)
 
-- **Regra de projeto:** nenhum ícone de UI em caractere/emoji/seta unicode; catálogo SVG próprio em `apps/web/src/components/Icon.tsx` (`Icon`, `PageIcon`, `ReactionIcon`) e enforcement via `pnpm check:icons` no CI. Documentado em `docs/DESIGN_RULES.md`.
-- **Tema escuro premium:** canvas `#0d0e10`, sidebar `#121316`, caixas de digitação `#090a0b`, cartões `#141619`, acento azul suave `#7aa2ff`, bordas mais arredondadas (inputs 8-10px, cards 14px, modais 18px) e foco com anel suave.
-- **Plano do projeto:** `PLAN.md` criado com regras de design e backlog; Yjs (https://yjs.dev/ · https://github.com/yjs/yjs) registrado como próximo bloco planejado para colaboração CRDT (provider WebSocket, persistência no PostgreSQL, awareness, offline/reconexão e testes 25+ clientes).
+- **Project rule:** no UI icon as a character/emoji/Unicode arrow; our own SVG catalog in `apps/web/src/components/Icon.tsx` (`Icon`, `PageIcon`, `ReactionIcon`) and enforcement via `pnpm check:icons` in CI. Documented in `docs/DESIGN_RULES.md`.
+- **Premium dark theme:** canvas `#0d0e10`, sidebar `#121316`, typing boxes `#090a0b`, cards `#141619`, soft blue accent `#7aa2ff`, rounder borders (inputs 8-10px, cards 14px, modals 18px) and focus with a soft ring.
+- **Project plan:** `PLAN.md` created with design rules and backlog; Yjs (https://yjs.dev/ · https://github.com/yjs/yjs) recorded as the next planned block for CRDT collaboration (WebSocket provider, PostgreSQL persistence, awareness, offline/reconnection and 25+ client tests).

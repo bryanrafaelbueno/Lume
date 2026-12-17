@@ -9,7 +9,7 @@ interface Session {
 
 let built: BuiltApp;
 
-async function register(email: string, name: string, password = "SenhaForte123"): Promise<Session> {
+async function register(email: string, name: string, password = "StrongPassword123"): Promise<Session> {
   const response = await built.app.inject({
     method: "POST",
     url: "/api/auth/register",
@@ -26,7 +26,7 @@ function authHeaders(session: Session, extra: Record<string, string> = {}): Reco
   return { cookie: session.cookie, "x-csrf-token": session.csrf, ...extra };
 }
 
-async function createWorkspace(session: Session, name = "Workspace Teste") {
+async function createWorkspace(session: Session, name = "Test Workspace") {
   const response = await built.app.inject({
     method: "POST",
     url: "/api/workspaces",
@@ -44,8 +44,8 @@ afterAll(async () => {
   await built.close();
 });
 
-describe("API - autenticação, workspace, convites e isolamento (VFY-TC-024, 043, 100, 103)", () => {
-  it("registra, cria workspace, lista e aplica política de senha e CSRF", async () => {
+describe("API - authentication, workspace, invitations and isolation (VFY-TC-024, 043, 100, 103)", () => {
+  it("registers, creates workspace, lists and enforces password policy and CSRF", async () => {
     const weak = await built.app.inject({
       method: "POST",
       url: "/api/auth/register",
@@ -54,7 +54,7 @@ describe("API - autenticação, workspace, convites e isolamento (VFY-TC-024, 04
     expect(weak.statusCode).toBe(400);
     const owner = await register("owner@example.com", "Owner");
     const workspace = await createWorkspace(owner);
-    expect(workspace.slug).toBe("workspace-teste");
+    expect(workspace.slug).toBe("test-workspace");
     const list = await built.app.inject({
       method: "GET",
       url: "/api/workspaces",
@@ -67,7 +67,7 @@ describe("API - autenticação, workspace, convites e isolamento (VFY-TC-024, 04
       method: "POST",
       url: "/api/workspaces",
       headers: { cookie: owner.cookie },
-      payload: { name: "Sem CSRF" },
+      payload: { name: "No CSRF" },
     });
     expect(noCsrf.statusCode).toBe(403);
     expect((noCsrf.json() as { code: string }).code).toBe("csrf_invalid");
@@ -75,22 +75,22 @@ describe("API - autenticação, workspace, convites e isolamento (VFY-TC-024, 04
     const badLogin = await built.app.inject({
       method: "POST",
       url: "/api/auth/login",
-      payload: { email: "owner@example.com", password: "Errada12345" },
+      payload: { email: "owner@example.com", password: "Wrong12345" },
     });
     expect(badLogin.statusCode).toBe(401);
-    expect((badLogin.json() as { detail: string }).detail).toBe("Credenciais inválidas");
+    expect((badLogin.json() as { detail: string }).detail).toBe("Invalid credentials");
   });
 
-  it("convida membro e guest, aceita convite e restringe guest a página", async () => {
+  it("invites member and guest, accepts invitation and restricts guest to the page", async () => {
     const owner = await register("owner2@example.com", "Owner 2");
-    const workspace = await createWorkspace(owner, "Workspace Convites");
+    const workspace = await createWorkspace(owner, "Invitations Workspace");
     const member = await register("member@example.com", "Member");
     const guest = await register("guest@example.com", "Guest");
     const page = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/pages`,
       headers: authHeaders(owner),
-      payload: { title: "Página secreta" },
+      payload: { title: "Secret page" },
     });
     expect(page.statusCode, page.body).toBe(201);
     const pageId = (page.json() as { page: { id: string } }).page.id;
@@ -152,12 +152,12 @@ describe("API - autenticação, workspace, convites e isolamento (VFY-TC-024, 04
       method: "POST",
       url: `/api/workspaces/${workspace.id}/pages`,
       headers: authHeaders(guest),
-      payload: { title: "Nova" },
+      payload: { title: "New" },
     });
     expect(guestPageCreation.statusCode).toBe(403);
   });
 
-  it("isola workspaces entre tenants", async () => {
+  it("isolates workspaces between tenants", async () => {
     const ownerA = await register("ownerA@example.com", "Owner A");
     const ownerB = await register("ownerB@example.com", "Owner B");
     const wsA = await createWorkspace(ownerA, "Tenant A");
@@ -166,7 +166,7 @@ describe("API - autenticação, workspace, convites e isolamento (VFY-TC-024, 04
       method: "POST",
       url: `/api/workspaces/${wsA.id}/pages`,
       headers: authHeaders(ownerA),
-      payload: { title: "Privada A" },
+      payload: { title: "Private A" },
     });
     const pageAId = (pageA.json() as { page: { id: string } }).page.id;
     const leak = await built.app.inject({
@@ -205,25 +205,25 @@ describe("API - autenticação, workspace, convites e isolamento (VFY-TC-024, 04
   });
 });
 
-describe("API - páginas, blocos, versões, lixeira e compartilhamento (VFY-TC-026/027/033/044/046/051)", () => {
+describe("API - pages, blocks, versions, trash and sharing (VFY-TC-026/027/033/044/046/051)", () => {
   let session: Session;
   let workspaceId: string;
   let pageId: string;
 
   beforeAll(async () => {
     session = await register("pages@example.com", "Pages User");
-    workspaceId = (await createWorkspace(session, "Workspace Páginas")).id;
+    workspaceId = (await createWorkspace(session, "Pages Workspace")).id;
     const page = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspaceId}/pages`,
       headers: authHeaders(session),
-      payload: { title: "Minha página", icon: "📄", text: "Olá mundo" },
+      payload: { title: "My page", icon: "📄", text: "Hello world" },
     });
     expect(page.statusCode, page.body).toBe(201);
     pageId = (page.json() as { page: { id: string } }).page.id;
   });
 
-  it("lê página, cria/edita/move/reordena blocos e valida conteúdo", async () => {
+  it("reads page, creates/edits/moves/reorders blocks and validates content", async () => {
     const read = await built.app.inject({
       method: "GET",
       url: `/api/pages/${pageId}`,
@@ -241,7 +241,7 @@ describe("API - páginas, blocos, versões, lixeira e compartilhamento (VFY-TC-0
       method: "POST",
       url: `/api/pages/${pageId}/blocks`,
       headers: authHeaders(session),
-      payload: { type: "heading_2", richText: [{ text: "Seção" }] },
+      payload: { type: "heading_2", richText: [{ text: "Section" }] },
     });
     expect(heading.statusCode, heading.body).toBe(201);
     const headingId = (heading.json() as { block: { id: string } }).block.id;
@@ -249,7 +249,7 @@ describe("API - páginas, blocos, versões, lixeira e compartilhamento (VFY-TC-0
       method: "POST",
       url: `/api/pages/${pageId}/blocks`,
       headers: authHeaders(session),
-      payload: { type: "to_do", text: "Fazer", afterBlockId: body.blocks[0]!.id },
+      payload: { type: "to_do", text: "Do", afterBlockId: body.blocks[0]!.id },
     });
     expect(todo.statusCode, todo.body).toBe(201);
     const todoId = (todo.json() as { block: { id: string } }).block.id;
@@ -296,7 +296,7 @@ describe("API - páginas, blocos, versões, lixeira e compartilhamento (VFY-TC-0
     expect(deleteBlock.statusCode).toBe(200);
   });
 
-  it("executa batch idempotente de colaboração/offline e retorna estado canônico", async () => {
+  it("runs idempotent collaboration/offline batch and returns canonical state", async () => {
     const opId = `op-${Date.now()}`;
     const batch = await built.app.inject({
       method: "POST",
@@ -324,7 +324,7 @@ describe("API - páginas, blocos, versões, lixeira e compartilhamento (VFY-TC-0
     expect((replay.json() as { results: Array<{ status: string }> }).results[0]?.status).toBe("duplicate");
   });
 
-  it("versiona, compara diff e restaura versão", async () => {
+  it("versions, compares diff and restores a version", async () => {
     const versions = await built.app.inject({
       method: "GET",
       url: `/api/pages/${pageId}/versions`,
@@ -337,7 +337,7 @@ describe("API - páginas, blocos, versões, lixeira e compartilhamento (VFY-TC-0
       method: "POST",
       url: `/api/pages/${pageId}/versions`,
       headers: authHeaders(session),
-      payload: { label: "marco" },
+      payload: { label: "milestone" },
     });
     expect(created.statusCode).toBe(201);
     const versionId = (created.json() as { version: number }).version;
@@ -353,7 +353,7 @@ describe("API - páginas, blocos, versões, lixeira e compartilhamento (VFY-TC-0
       method: "PATCH",
       url: `/api/pages/${pageId}`,
       headers: authHeaders(session),
-      payload: { title: "Título alterado" },
+      payload: { title: "Changed title" },
     });
     const diff = await built.app.inject({
       method: "GET",
@@ -367,10 +367,10 @@ describe("API - páginas, blocos, versões, lixeira e compartilhamento (VFY-TC-0
       headers: authHeaders(session),
     });
     expect(restore.statusCode, restore.body).toBe(200);
-    expect((restore.json() as { page: { title: string } }).page.title).toBe("Minha página");
+    expect((restore.json() as { page: { title: string } }).page.title).toBe("My page");
   });
 
-  it("duplica, bloqueia edição, move para lixeira, restaura e exclui permanentemente", async () => {
+  it("duplicates, locks editing, moves to trash, restores and permanently deletes", async () => {
     const duplicate = await built.app.inject({
       method: "POST",
       url: `/api/pages/${pageId}/duplicate`,
@@ -439,12 +439,12 @@ describe("API - páginas, blocos, versões, lixeira e compartilhamento (VFY-TC-0
     expect(permanent.statusCode, permanent.body).toBe(200);
   });
 
-  it("compartilha via grupo e link público com expiração, e bloqueia token sem capability", async () => {
+  it("shares via group and public link with expiration, and blocks token without capability", async () => {
     const group = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspaceId}/groups`,
       headers: authHeaders(session),
-      payload: { name: "Editores", memberIds: [session.userId] },
+      payload: { name: "Editors", memberIds: [session.userId] },
     });
     expect(group.statusCode, group.body).toBe(201);
     const groupId = (group.json() as { group: { id: string } }).group.id;
@@ -465,7 +465,7 @@ describe("API - páginas, blocos, versões, lixeira e compartilhamento (VFY-TC-0
       url: `/api/public/pages/${publicSlug}`,
     });
     expect(publicRead.statusCode, publicRead.body).toBe(200);
-    expect((publicRead.json() as { page: { title: string } }).page.title).toBe("Minha página");
+    expect((publicRead.json() as { page: { title: string } }).page.title).toBe("My page");
     const publicWrite = await built.app.inject({
       method: "PATCH",
       url: `/api/pages/${pageId}`,
@@ -489,13 +489,13 @@ describe("API - páginas, blocos, versões, lixeira e compartilhamento (VFY-TC-0
       method: "PATCH",
       url: `/api/pages/${pageId}`,
       headers: { authorization: `Bearer ${token}` },
-      payload: { title: "não pode" },
+      payload: { title: "cannot write" },
     });
     expect(tokenWrite.statusCode).toBe(403);
   });
 });
 
-describe("API - databases, relações, rollup, fórmulas, views e forms (VFY-TC-031/036/048/049/050/057)", () => {
+describe("API - databases, relations, rollup, formulas, views and forms (VFY-TC-031/036/048/049/050/057)", () => {
   let session: Session;
   let workspaceId: string;
   let projectsDb: {
@@ -516,7 +516,7 @@ describe("API - databases, relações, rollup, fórmulas, views e forms (VFY-TC-
       url: `/api/workspaces/${workspaceId}/databases`,
       headers: authHeaders(session),
       payload: {
-        name: "Projetos",
+        name: "Projects",
         properties: [
           { name: "Name", type: "title" },
           { name: "Budget", type: "number" },
@@ -529,13 +529,13 @@ describe("API - databases, relações, rollup, fórmulas, views e forms (VFY-TC-
     projectDsId = projectsDb.dataSources[0]!.id;
   });
 
-  it("cria data source, propriedades, relação dual, rollup, fórmula e views", async () => {
+  it("creates data source, properties, dual relation, rollup, formula and views", async () => {
     const tasksDb = await built.app.inject({
       method: "POST",
       url: `/api/databases/${projectsDb.database.id}/data-sources`,
       headers: authHeaders(session),
       payload: {
-        name: "Tarefas",
+        name: "Tasks",
         properties: [
           { name: "Name", type: "title" },
           { name: "Estimate", type: "number" },
@@ -620,12 +620,12 @@ describe("API - databases, relações, rollup, fórmulas, views e forms (VFY-TC-
     }
   });
 
-  it("cria registros, sincroniza relação dual, calcula rollup/fórmula e consulta views", async () => {
+  it("creates records, syncs dual relation, computes rollup/formula and queries views", async () => {
     const project = await built.app.inject({
       method: "POST",
       url: `/api/data-sources/${projectDsId}/records`,
       headers: authHeaders(session),
-      payload: { properties: { Name: "Apollo", Budget: 1000, Status: "Ativo" } },
+      payload: { properties: { Name: "Apollo", Budget: 1000, Status: "Active" } },
     });
     expect(project.statusCode, project.body).toBe(201);
     const projectId = (project.json() as { record: { id: string } }).record.id;
@@ -699,7 +699,7 @@ describe("API - databases, relações, rollup, fórmulas, views e forms (VFY-TC-
       payload: {
         config: {
           sorts: [{ property: "Budget", direction: "descending" }],
-          filters: { property: "Status", equals: "Ativo" },
+          filters: { property: "Status", equals: "Active" },
           calculations: { Budget: "sum" },
         },
       },
@@ -726,7 +726,7 @@ describe("API - databases, relações, rollup, fórmulas, views e forms (VFY-TC-
       method: "POST",
       url: `/api/data-sources/${projectDsId}/templates`,
       headers: authHeaders(session),
-      payload: { name: "Projeto padrão", properties: { Budget: 500, Status: "Planejado" } },
+      payload: { name: "Standard project", properties: { Budget: 500, Status: "Planned" } },
     });
     expect(template.statusCode, template.body).toBe(201);
     const templateId = (template.json() as { template: { id: string } }).template.id;
@@ -744,7 +744,7 @@ describe("API - databases, relações, rollup, fórmulas, views e forms (VFY-TC-
       method: "POST",
       url: `/api/data-sources/${projectDsId}/records`,
       headers: authHeaders(session),
-      payload: { properties: { Name: "Subprojeto" }, parentRecordId: projectId },
+      payload: { properties: { Name: "Subproject" }, parentRecordId: projectId },
     });
     expect(subitem.statusCode).toBe(201);
     const dependency = await built.app.inject({
@@ -772,21 +772,21 @@ describe("API - databases, relações, rollup, fórmulas, views e forms (VFY-TC-
     expect(cycle.statusCode).toBe(400);
   });
 
-  it("cria form view público e registra submissão anônima", async () => {
+  it("creates public form view and records anonymous submission", async () => {
     const form = await built.app.inject({
       method: "POST",
       url: `/api/databases/${projectsDb.database.id}/views`,
       headers: authHeaders(session),
       payload: {
         type: "form",
-        name: "Form Projetos",
+        name: "Projects Form",
         dataSourceId: projectDsId,
         config: {
           form: {
             fields: ["Name", "Budget"],
             public: true,
-            submitLabel: "Criar",
-            successMessage: "Obrigado!",
+            submitLabel: "Create",
+            successMessage: "Thank you!",
           },
         },
       },
@@ -804,10 +804,10 @@ describe("API - databases, relações, rollup, fórmulas, views e forms (VFY-TC-
     const submit = await built.app.inject({
       method: "POST",
       url: `/api/public/forms/${formId}/submit`,
-      payload: { data: { Name: "Via Form", Budget: 250, Status: "Ignorado" } },
+      payload: { data: { Name: "From Form", Budget: 250, Status: "Ignored" } },
     });
     expect(submit.statusCode, submit.body).toBe(201);
-    expect((submit.json() as { message: string }).message).toBe("Obrigado!");
+    expect((submit.json() as { message: string }).message).toBe("Thank you!");
     const query = await built.app.inject({
       method: "GET",
       url: `/api/views/${formId}/query`,
@@ -815,7 +815,7 @@ describe("API - databases, relações, rollup, fórmulas, views e forms (VFY-TC-
     });
     expect(
       (query.json() as { records: Array<{ rawProperties: Record<string, unknown> }> }).records.some(
-        (r) => r.rawProperties.Name === "Via Form" && r.rawProperties.Status === undefined,
+        (r) => r.rawProperties.Name === "From Form" && r.rawProperties.Status === undefined,
       ),
     ).toBe(true);
   });

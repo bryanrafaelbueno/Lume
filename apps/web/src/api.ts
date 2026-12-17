@@ -33,7 +33,7 @@ interface RequestOptions {
 
 async function parseError(response: Response): Promise<ApiError> {
   let code = "request_failed";
-  let message = `Erro HTTP ${response.status}`;
+  let message = `HTTP error ${response.status}`;
   let details: unknown;
   try {
     const data = (await response.json()) as Record<string, unknown>;
