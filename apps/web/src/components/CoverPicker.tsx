@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { Icon } from "./Icon";
-import { errorMessage, Modal, Spinner } from "./ui";
+import { errorMessage, Modal } from "./ui";
 
 interface CoverPhoto {
   id: string;
@@ -88,6 +88,43 @@ function cssBackground(url: string): string {
   return `url(${JSON.stringify(url)})`;
 }
 
+function preloadCoverImages(photos: CoverPhoto[], signal: AbortSignal): Promise<void> {
+  const urls = Array.from(new Set(photos.map((photo) => photo.thumbUrl).filter(Boolean)));
+  if (urls.length === 0) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    let remaining = urls.length;
+    let settled = false;
+    let timeout = 0;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timeout);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    timeout = window.setTimeout(finish, 6000);
+    signal.addEventListener("abort", finish, { once: true });
+    for (const url of urls) {
+      let doneForImage = false;
+      const done = () => {
+        if (doneForImage) return;
+        doneForImage = true;
+        remaining -= 1;
+        if (remaining <= 0) finish();
+      };
+      const image = new Image();
+      image.onload = done;
+      image.onerror = done;
+      image.src = url;
+      if (image.complete && image.naturalWidth > 0) done();
+    }
+  });
+}
+
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 const ALLOWED_UPLOAD_TYPES = new Set([
   "image/png",
@@ -135,8 +172,8 @@ export function CoverPicker(props: {
     const controller = new AbortController();
     setRemotePhotos(null);
     setLiveSearch(false);
+    setSearching(true);
     const timer = window.setTimeout(() => {
-      setSearching(true);
       fetch(`/api/covers/search?query=${encodeURIComponent(term)}`, {
         headers: { accept: "application/json" },
         credentials: "include",
@@ -146,8 +183,10 @@ export function CoverPicker(props: {
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           return (await response.json()) as { results?: CoverPhoto[]; live?: boolean };
         })
-        .then((data) => {
+        .then(async (data) => {
           const results = Array.isArray(data.results) ? data.results : [];
+          if (results.length > 0) await preloadCoverImages(results, controller.signal);
+          if (controller.signal.aborted) return;
           setRemotePhotos(results);
           setLiveSearch(Boolean(data.live));
         })
@@ -311,18 +350,28 @@ export function CoverPicker(props: {
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
               />
-              {searching ? (
-                <span className="cover-picker-search-status" aria-label="Searching Unsplash">
-                  <Spinner />
-                </span>
-              ) : null}
             </div>
-            <p className="cover-picker-hint">
-              {liveSearch
-                ? "Live results from Unsplash."
-                : "Photos from Unsplash. Pick one, upload your own image, or paste a link."}
-            </p>
-            {visiblePhotos.length > 0 ? (
+            {searching ? (
+              <div className="cover-picker-searching" role="status" aria-live="polite">
+                <span className="cover-picker-searching-label">
+                  Searching
+                  <span className="cover-picker-dots" aria-hidden="true">
+                    <span>.</span>
+                    <span>.</span>
+                    <span>.</span>
+                  </span>
+                </span>
+                <span className="small">Finding photos on Unsplash</span>
+              </div>
+            ) : null}
+            {!searching ? (
+              <p className="cover-picker-hint">
+                {liveSearch
+                  ? "Live results from Unsplash."
+                  : "Photos from Unsplash. Pick one, upload your own image, or paste a link."}
+              </p>
+            ) : null}
+            {searching ? null : visiblePhotos.length > 0 ? (
               <div className="cover-picker-grid" aria-label="Cover photos">
                 {visiblePhotos.map((photo) => {
                   const selected = selectedPhotoUrl === photo.url;
