@@ -109,6 +109,7 @@ export function CoverPicker(props: {
   const [query, setQuery] = useState("");
   const [selectedPhotoUrl, setSelectedPhotoUrl] = useState<string | null>(props.initialCover);
   const [remotePhotos, setRemotePhotos] = useState<CoverPhoto[] | null>(null);
+  const [liveSearch, setLiveSearch] = useState(false);
   const [searching, setSearching] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [filePreview, setFilePreview] = useState<string | null>(null);
@@ -127,11 +128,13 @@ export function CoverPicker(props: {
     const term = query.trim();
     if (tab !== "unsplash" || term.length < 2) {
       setRemotePhotos(null);
+      setLiveSearch(false);
       setSearching(false);
       return;
     }
     const controller = new AbortController();
     setRemotePhotos(null);
+    setLiveSearch(false);
     const timer = window.setTimeout(() => {
       setSearching(true);
       fetch(`/api/covers/search?query=${encodeURIComponent(term)}`, {
@@ -141,13 +144,18 @@ export function CoverPicker(props: {
       })
         .then(async (response) => {
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          return (await response.json()) as { results?: CoverPhoto[] };
+          return (await response.json()) as { results?: CoverPhoto[]; live?: boolean };
         })
         .then((data) => {
-          setRemotePhotos(Array.isArray(data.results) ? data.results : []);
+          const results = Array.isArray(data.results) ? data.results : [];
+          setRemotePhotos(results);
+          setLiveSearch(Boolean(data.live));
         })
         .catch((caught) => {
-          if ((caught as { name?: string }).name !== "AbortError") setRemotePhotos([]);
+          if ((caught as { name?: string }).name !== "AbortError") {
+            setRemotePhotos(null);
+            setLiveSearch(false);
+          }
         })
         .finally(() => {
           if (!controller.signal.aborted) setSearching(false);
@@ -165,7 +173,7 @@ export function CoverPicker(props: {
     return COVER_PHOTOS.filter((photo) => normalize(`${photo.title} ${(photo.tags ?? []).join(" ")}`).includes(term));
   }, [query]);
 
-  const visiblePhotos = remotePhotos && remotePhotos.length > 0 ? remotePhotos : localPhotos;
+  const visiblePhotos = liveSearch ? (remotePhotos ?? []) : localPhotos;
   const normalizedLink = validHttpsUrl(linkValue);
   const previewUrl =
     tab === "unsplash" ? selectedPhotoUrl : tab === "upload" ? (filePreview ? filePreview : null) : normalizedLink;
@@ -309,7 +317,11 @@ export function CoverPicker(props: {
                 </span>
               ) : null}
             </div>
-            <p className="cover-picker-hint">Photos from Unsplash. Pick one, upload your own image, or paste a link.</p>
+            <p className="cover-picker-hint">
+              {liveSearch
+                ? "Live results from Unsplash."
+                : "Photos from Unsplash. Pick one, upload your own image, or paste a link."}
+            </p>
             {visiblePhotos.length > 0 ? (
               <div className="cover-picker-grid" aria-label="Cover photos">
                 {visiblePhotos.map((photo) => {
