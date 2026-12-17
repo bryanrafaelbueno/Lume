@@ -652,18 +652,144 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
        ORDER BY a.created_at DESC LIMIT $2`,
       query.pageId ? [wid, query.limit, query.pageId] : [wid, query.limit],
     );
-    return {
-      activity: rows.rows.map((row) => ({
+    const pageIds = [...new Set(rows.rows.filter((row) => row.resource_type === "page").map((row) => row.resource_id))];
+    const databaseIds = [
+      ...new Set(rows.rows.filter((row) => row.resource_type === "database").map((row) => row.resource_id)),
+    ];
+    const pageDetails = new Map<string, { title: string; icon: string | null }>();
+    if (pageIds.length > 0) {
+      const placeholders = pageIds.map((_, index) => `$${index + 2}`).join(", ");
+      const pages = await db.query<{ id: string; title: string; icon: string | null }>(
+        `SELECT id, title, icon FROM pages WHERE workspace_id = $1 AND id IN (${placeholders})`,
+        [wid, ...pageIds],
+      );
+      for (const page of pages.rows) pageDetails.set(page.id, { title: page.title, icon: page.icon });
+    }
+    const databaseNames = new Map<string, string>();
+    if (databaseIds.length > 0) {
+      const placeholders = databaseIds.map((_, index) => `$${index + 2}`).join(", ");
+      const databases = await db.query<{ id: string; name: string }>(
+        `SELECT id, name FROM databases WHERE workspace_id = $1 AND id IN (${placeholders})`,
+        [wid, ...databaseIds],
+      );
+      for (const database of databases.rows) databaseNames.set(database.id, database.name);
+    }
+    const workspaceInfo = (
+      await db.query<{ name: string; icon: string | null }>("SELECT name, icon FROM workspaces WHERE id = $1", [wid])
+    ).rows[0];
+    const iconByType: Record<string, string> = {
+      page: "file-text",
+      database: "database",
+      workspace: workspaceInfo?.icon ?? "settings",
+      file: "paperclip",
+      comment: "message-circle",
+      webhook: "plug",
+      integration: "plug",
+      group: "users",
+      teamspace: "users",
+      mail: "mail",
+      template: "puzzle",
+      automation: "zap",
+      domain: "globe",
+      data_source: "table",
+      property: "settings",
+      record: "file-text",
+      view: "table",
+      token: "lock",
+      admin: "shield",
+      scim: "shield",
+      sso: "shield",
+      retention: "archive",
+      legal_hold: "lock",
+      export: "download",
+      import: "upload",
+      oauth: "plug",
+      mcp: "plug",
+    };
+    const labelByType: Record<string, string> = {
+      page: "Página",
+      database: "Database",
+      workspace: workspaceInfo?.name ?? "Workspace",
+      file: "Arquivo",
+      comment: "Comentário",
+      webhook: "Webhook",
+      integration: "Integração",
+      group: "Grupo",
+      teamspace: "Teamspace",
+      mail: "Conta de e-mail",
+      template: "Template",
+      automation: "Automação",
+      domain: "Domínio",
+      data_source: "Fonte de dados",
+      property: "Propriedade",
+      record: "Registro",
+      view: "Visão",
+      token: "Token",
+      admin: "Administração",
+      scim: "SCIM",
+      sso: "SSO",
+      retention: "Retenção",
+      legal_hold: "Legal hold",
+      export: "Exportação",
+      import: "Importação",
+      oauth: "Aplicativo OAuth",
+      mcp: "Servidor MCP",
+    };
+    const enriched = rows.rows.map((row) => {
+      const metadata = (row.metadata ?? {}) as Record<string, unknown>;
+      const snapshot = (metadata.snapshot ?? {}) as { title?: unknown };
+      let resourceTitle: string;
+      let resourceIcon: string | null = iconByType[row.resource_type] ?? "file-text";
+      if (row.resource_type === "page") {
+        const detail = pageDetails.get(row.resource_id);
+        resourceTitle =
+          detail?.title?.trim() || (typeof snapshot.title === "string" ? snapshot.title.trim() : "") || "Sem título";
+        resourceIcon = detail?.icon ?? resourceIcon;
+      } else if (row.resource_type === "database") {
+        resourceTitle =
+          databaseNames.get(row.resource_id) ?? (typeof metadata.name === "string" ? metadata.name : "Database");
+      } else if (row.resource_type === "workspace") {
+        resourceTitle = workspaceInfo?.name ?? "Workspace";
+      } else {
+        resourceTitle =
+          (typeof metadata.title === "string" && metadata.title) ||
+          (typeof metadata.name === "string" && metadata.name) ||
+          labelByType[row.resource_type] ||
+          "Workspace";
+      }
+      return {
         id: row.id,
         action: row.action,
         resourceType: row.resource_type,
         resourceId: row.resource_id,
+        resourceTitle,
+        resourceIcon,
         actorId: row.actor_id,
         actorName: row.actor_name,
-        metadata: row.metadata,
+        metadata,
         createdAt: row.created_at,
-      })),
-    };
+        count: 1,
+      };
+    });
+    const grouped: typeof enriched = [];
+    for (const item of enriched) {
+      const previous = grouped[grouped.length - 1];
+      const sameTarget =
+        previous &&
+        previous.action === item.action &&
+        previous.resourceType === item.resourceType &&
+        previous.resourceId === item.resourceId &&
+        (previous.actorId ?? null) === (item.actorId ?? null);
+      const closeInTime =
+        previous &&
+        Math.abs(new Date(previous.createdAt).getTime() - new Date(item.createdAt).getTime()) <= 15 * 60 * 1000;
+      if (sameTarget && closeInTime) {
+        previous.count += 1;
+        continue;
+      }
+      grouped.push(item);
+    }
+    return { activity: grouped };
   });
 
   // -------------------------------------------------------------------------

@@ -101,6 +101,7 @@ export function Modal(props: {
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -125,7 +126,9 @@ export function Modal(props: {
     };
     document.addEventListener("keydown", onKey);
     const previous = document.activeElement as HTMLElement | null;
-    ref.current?.querySelector<HTMLElement>("input, textarea, select, button")?.focus();
+    const preferred = ref.current?.querySelector<HTMLElement>("[data-autofocus]");
+    const first = ref.current?.querySelector<HTMLElement>("input, textarea, select, button");
+    (preferred ?? first)?.focus();
     return () => {
       document.removeEventListener("keydown", onKey);
       previous?.focus?.();
@@ -139,7 +142,7 @@ export function Modal(props: {
       }}
     >
       <div
-        className={`modal${props.wide ? " modal-wide" : ""}`}
+        className={`modal${props.wide ? " modal-wide" : ""}${props.className ? ` ${props.className}` : ""}`}
         role="dialog"
         aria-modal="true"
         aria-label={props.title}

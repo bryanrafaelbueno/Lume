@@ -1,0 +1,1087 @@
+{
+  "categories": [
+    {
+      "id": "smileys",
+      "label": "Rostos",
+      "items": [
+        {
+          "char": "😀",
+          "name": "feliz",
+          "keywords": "sorriso smile happy"
+        },
+        {
+          "char": "😃",
+          "name": "sorriso aberto",
+          "keywords": "alegre smile"
+        },
+        {
+          "char": "😄",
+          "name": "alegre",
+          "keywords": "sorriso"
+        },
+        {
+          "char": "😁",
+          "name": "sorrindo",
+          "keywords": "dentes"
+        },
+        {
+          "char": "😆",
+          "name": "rindo",
+          "keywords": "gargalhada"
+        },
+        {
+          "char": "😂",
+          "name": "risada",
+          "keywords": "lágrimas lol"
+        },
+        {
+          "char": "🙂",
+          "name": "leve sorriso",
+          "keywords": "contente"
+        },
+        {
+          "char": "😉",
+          "name": "piscadinha",
+          "keywords": "wink"
+        },
+        {
+          "char": "😊",
+          "name": "contente",
+          "keywords": "timido"
+        },
+        {
+          "char": "😍",
+          "name": "apaixonado",
+          "keywords": "coração olhos"
+        },
+        {
+          "char": "😘",
+          "name": "beijo",
+          "keywords": "coração"
+        },
+        {
+          "char": "😎",
+          "name": "descolado",
+          "keywords": "óculos sol cool"
+        },
+        {
+          "char": "🤓",
+          "name": "nerd",
+          "keywords": "estudioso óculos"
+        },
+        {
+          "char": "🧐",
+          "name": "investigando",
+          "keywords": "monóculo"
+        },
+        {
+          "char": "🤔",
+          "name": "pensativo",
+          "keywords": "pensando dúvida"
+        },
+        {
+          "char": "🤨",
+          "name": "desconfiado",
+          "keywords": "sobrancelha"
+        },
+        {
+          "char": "😐",
+          "name": "neutro",
+          "keywords": "sem expressão"
+        },
+        {
+          "char": "😴",
+          "name": "dormindo",
+          "keywords": "sono"
+        },
+        {
+          "char": "😢",
+          "name": "triste",
+          "keywords": "chorando"
+        },
+        {
+          "char": "😭",
+          "name": "chorando muito",
+          "keywords": "triste"
+        },
+        {
+          "char": "😡",
+          "name": "bravo",
+          "keywords": "raiva"
+        },
+        {
+          "char": "🤯",
+          "name": "mente explodindo",
+          "keywords": "chocado"
+        },
+        {
+          "char": "🤩",
+          "name": "maravilhado",
+          "keywords": "estrelas olhos"
+        },
+        {
+          "char": "🥳",
+          "name": "festa",
+          "keywords": "comemoração"
+        },
+        {
+          "char": "😇",
+          "name": "anjo",
+          "keywords": "inocente"
+        },
+        {
+          "char": "🤠",
+          "name": "cowboy",
+          "keywords": "chapéu"
+        }
+      ]
+    },
+    {
+      "id": "gestures",
+      "label": "Gestos",
+      "items": [
+        {
+          "char": "👋",
+          "name": "aceno",
+          "keywords": "oi tchau wave"
+        },
+        {
+          "char": "🤚",
+          "name": "mão levantada",
+          "keywords": "pare"
+        },
+        {
+          "char": "✋",
+          "name": "mão parada",
+          "keywords": "pare"
+        },
+        {
+          "char": "👌",
+          "name": "ok",
+          "keywords": "perfeito"
+        },
+        {
+          "char": "👍",
+          "name": "joinha",
+          "keywords": "curtir like"
+        },
+        {
+          "char": "👎",
+          "name": "negativo",
+          "keywords": "não gostei"
+        },
+        {
+          "char": "👏",
+          "name": "palmas",
+          "keywords": "aplausos"
+        },
+        {
+          "char": "🙌",
+          "name": "mãos para cima",
+          "keywords": "viva"
+        },
+        {
+          "char": "🙏",
+          "name": "obrigado",
+          "keywords": "oração por favor"
+        },
+        {
+          "char": "💪",
+          "name": "força",
+          "keywords": "músculo"
+        },
+        {
+          "char": "🤝",
+          "name": "aperto de mão",
+          "keywords": "parceria acordo"
+        },
+        {
+          "char": "🫡",
+          "name": "continência",
+          "keywords": "respeito"
+        },
+        {
+          "char": "👀",
+          "name": "olhos",
+          "keywords": "olhando"
+        },
+        {
+          "char": "👤",
+          "name": "perfil",
+          "keywords": "pessoa usuário"
+        },
+        {
+          "char": "👥",
+          "name": "pessoas",
+          "keywords": "equipe time"
+        },
+        {
+          "char": "🧑‍💻",
+          "name": "desenvolvedor",
+          "keywords": "programador código"
+        },
+        {
+          "char": "🧑‍🏫",
+          "name": "professor",
+          "keywords": "aula ensino"
+        },
+        {
+          "char": "🧑‍🎨",
+          "name": "artista",
+          "keywords": "design arte"
+        },
+        {
+          "char": "🕵️",
+          "name": "investigador",
+          "keywords": "detetive"
+        },
+        {
+          "char": "🦸",
+          "name": "herói",
+          "keywords": "super"
+        },
+        {
+          "char": "🧙",
+          "name": "mago",
+          "keywords": "feiticeiro"
+        }
+      ]
+    },
+    {
+      "id": "nature",
+      "label": "Natureza",
+      "items": [
+        {
+          "char": "🐶",
+          "name": "cachorro",
+          "keywords": "cão pet"
+        },
+        {
+          "char": "🐱",
+          "name": "gato",
+          "keywords": "pet"
+        },
+        {
+          "char": "🐭",
+          "name": "rato",
+          "keywords": "camundongo"
+        },
+        {
+          "char": "🦊",
+          "name": "raposa",
+          "keywords": "esperto"
+        },
+        {
+          "char": "🐻",
+          "name": "urso",
+          "keywords": ""
+        },
+        {
+          "char": "🐼",
+          "name": "panda",
+          "keywords": ""
+        },
+        {
+          "char": "🐨",
+          "name": "coala",
+          "keywords": ""
+        },
+        {
+          "char": "🦁",
+          "name": "leão",
+          "keywords": ""
+        },
+        {
+          "char": "🐸",
+          "name": "sapo",
+          "keywords": ""
+        },
+        {
+          "char": "🐢",
+          "name": "tartaruga",
+          "keywords": "lento"
+        },
+        {
+          "char": "🐝",
+          "name": "abelha",
+          "keywords": "mel"
+        },
+        {
+          "char": "🦋",
+          "name": "borboleta",
+          "keywords": ""
+        },
+        {
+          "char": "🌱",
+          "name": "broto",
+          "keywords": "planta crescer"
+        },
+        {
+          "char": "🌲",
+          "name": "árvore",
+          "keywords": "pinheiro"
+        },
+        {
+          "char": "🌵",
+          "name": "cacto",
+          "keywords": "deserto"
+        },
+        {
+          "char": "🌸",
+          "name": "flor",
+          "keywords": "cerejeira"
+        },
+        {
+          "char": "🌻",
+          "name": "girassol",
+          "keywords": "flor"
+        },
+        {
+          "char": "🌈",
+          "name": "arco-íris",
+          "keywords": "cores"
+        },
+        {
+          "char": "☀️",
+          "name": "sol",
+          "keywords": "dia"
+        },
+        {
+          "char": "🌙",
+          "name": "lua",
+          "keywords": "noite"
+        },
+        {
+          "char": "⭐",
+          "name": "estrela",
+          "keywords": "brilho"
+        },
+        {
+          "char": "🔥",
+          "name": "fogo",
+          "keywords": "quente chama"
+        },
+        {
+          "char": "🌊",
+          "name": "onda",
+          "keywords": "mar"
+        },
+        {
+          "char": "🌍",
+          "name": "mundo",
+          "keywords": "terra planeta"
+        },
+        {
+          "char": "🌎",
+          "name": "planeta",
+          "keywords": "globo"
+        }
+      ]
+    },
+    {
+      "id": "food",
+      "label": "Comidas",
+      "items": [
+        {
+          "char": "🍎",
+          "name": "maçã",
+          "keywords": "fruta"
+        },
+        {
+          "char": "🍊",
+          "name": "laranja",
+          "keywords": "fruta"
+        },
+        {
+          "char": "🍋",
+          "name": "limão",
+          "keywords": "fruta"
+        },
+        {
+          "char": "🍌",
+          "name": "banana",
+          "keywords": "fruta"
+        },
+        {
+          "char": "🍇",
+          "name": "uvas",
+          "keywords": "fruta"
+        },
+        {
+          "char": "🍓",
+          "name": "morango",
+          "keywords": "fruta"
+        },
+        {
+          "char": "🍉",
+          "name": "melancia",
+          "keywords": "fruta"
+        },
+        {
+          "char": "🥑",
+          "name": "abacate",
+          "keywords": "fruta"
+        },
+        {
+          "char": "🍕",
+          "name": "pizza",
+          "keywords": "comida"
+        },
+        {
+          "char": "🍔",
+          "name": "hambúrguer",
+          "keywords": "comida"
+        },
+        {
+          "char": "🍟",
+          "name": "batata frita",
+          "keywords": "comida"
+        },
+        {
+          "char": "🌮",
+          "name": "taco",
+          "keywords": "comida"
+        },
+        {
+          "char": "🍣",
+          "name": "sushi",
+          "keywords": "comida"
+        },
+        {
+          "char": "🍜",
+          "name": "macarrão",
+          "keywords": "lámen"
+        },
+        {
+          "char": "🍝",
+          "name": "espaguete",
+          "keywords": "massa"
+        },
+        {
+          "char": "🥗",
+          "name": "salada",
+          "keywords": "saudável"
+        },
+        {
+          "char": "🍰",
+          "name": "bolo",
+          "keywords": "doce"
+        },
+        {
+          "char": "🍫",
+          "name": "chocolate",
+          "keywords": "doce"
+        },
+        {
+          "char": "🍪",
+          "name": "biscoito",
+          "keywords": "cookie"
+        },
+        {
+          "char": "☕",
+          "name": "café",
+          "keywords": "bebida quente"
+        },
+        {
+          "char": "🍵",
+          "name": "chá",
+          "keywords": "bebida"
+        },
+        {
+          "char": "🧃",
+          "name": "suco",
+          "keywords": "bebida"
+        },
+        {
+          "char": "🍺",
+          "name": "cerveja",
+          "keywords": "bebida"
+        },
+        {
+          "char": "🍷",
+          "name": "vinho",
+          "keywords": "bebida"
+        },
+        {
+          "char": "🍽️",
+          "name": "restaurante",
+          "keywords": "talheres comida"
+        }
+      ]
+    },
+    {
+      "id": "activities",
+      "label": "Atividades",
+      "items": [
+        {
+          "char": "⚽",
+          "name": "futebol",
+          "keywords": "esporte bola"
+        },
+        {
+          "char": "🏀",
+          "name": "basquete",
+          "keywords": "esporte bola"
+        },
+        {
+          "char": "🏈",
+          "name": "futebol americano",
+          "keywords": "esporte"
+        },
+        {
+          "char": "🎾",
+          "name": "tênis",
+          "keywords": "esporte"
+        },
+        {
+          "char": "🏐",
+          "name": "vôlei",
+          "keywords": "esporte"
+        },
+        {
+          "char": "🏊",
+          "name": "natação",
+          "keywords": "nadar"
+        },
+        {
+          "char": "🚴",
+          "name": "ciclismo",
+          "keywords": "bicicleta esporte"
+        },
+        {
+          "char": "🏃",
+          "name": "corrida",
+          "keywords": "correr"
+        },
+        {
+          "char": "🧘",
+          "name": "yoga",
+          "keywords": "meditação"
+        },
+        {
+          "char": "🎮",
+          "name": "videogame",
+          "keywords": "jogo controle"
+        },
+        {
+          "char": "🎲",
+          "name": "dados",
+          "keywords": "jogo sorte"
+        },
+        {
+          "char": "🎯",
+          "name": "alvo",
+          "keywords": "meta objetivo"
+        },
+        {
+          "char": "🏆",
+          "name": "troféu",
+          "keywords": "prêmio"
+        },
+        {
+          "char": "🎉",
+          "name": "comemoração",
+          "keywords": "festa"
+        },
+        {
+          "char": "🎬",
+          "name": "cinema",
+          "keywords": "filme claquete"
+        },
+        {
+          "char": "🎵",
+          "name": "música",
+          "keywords": "nota"
+        },
+        {
+          "char": "🎸",
+          "name": "violão",
+          "keywords": "guitarra música"
+        },
+        {
+          "char": "🎨",
+          "name": "arte",
+          "keywords": "pintura paleta"
+        },
+        {
+          "char": "✏️",
+          "name": "lápis",
+          "keywords": "escrever"
+        },
+        {
+          "char": "📝",
+          "name": "notas",
+          "keywords": "anotação escrever"
+        },
+        {
+          "char": "📚",
+          "name": "livros",
+          "keywords": "estudo leitura"
+        },
+        {
+          "char": "🎓",
+          "name": "formatura",
+          "keywords": "educação"
+        }
+      ]
+    },
+    {
+      "id": "travel",
+      "label": "Lugares",
+      "items": [
+        {
+          "char": "🚗",
+          "name": "carro",
+          "keywords": "automóvel"
+        },
+        {
+          "char": "🚕",
+          "name": "táxi",
+          "keywords": "carro"
+        },
+        {
+          "char": "🚌",
+          "name": "ônibus",
+          "keywords": "transporte"
+        },
+        {
+          "char": "🚲",
+          "name": "bicicleta",
+          "keywords": "bike"
+        },
+        {
+          "char": "🚀",
+          "name": "foguete",
+          "keywords": "lançamento startup"
+        },
+        {
+          "char": "🚁",
+          "name": "helicóptero",
+          "keywords": ""
+        },
+        {
+          "char": "🚂",
+          "name": "trem",
+          "keywords": "locomotiva"
+        },
+        {
+          "char": "✈️",
+          "name": "avião",
+          "keywords": "viagem voo"
+        },
+        {
+          "char": "⛵",
+          "name": "barco",
+          "keywords": "vela"
+        },
+        {
+          "char": "🏠",
+          "name": "casa",
+          "keywords": "lar"
+        },
+        {
+          "char": "🏢",
+          "name": "prédio",
+          "keywords": "escritório empresa"
+        },
+        {
+          "char": "🏥",
+          "name": "hospital",
+          "keywords": "saúde"
+        },
+        {
+          "char": "🏫",
+          "name": "escola",
+          "keywords": "educação"
+        },
+        {
+          "char": "🏖️",
+          "name": "praia",
+          "keywords": "férias"
+        },
+        {
+          "char": "🏔️",
+          "name": "montanha",
+          "keywords": ""
+        },
+        {
+          "char": "🗺️",
+          "name": "mapa",
+          "keywords": "localização"
+        },
+        {
+          "char": "🧭",
+          "name": "bússola",
+          "keywords": "direção"
+        },
+        {
+          "char": "🏕️",
+          "name": "acampamento",
+          "keywords": "barraca"
+        },
+        {
+          "char": "🌆",
+          "name": "cidade",
+          "keywords": "noite"
+        }
+      ]
+    },
+    {
+      "id": "objects",
+      "label": "Objetos",
+      "items": [
+        {
+          "char": "💡",
+          "name": "ideia",
+          "keywords": "lâmpada"
+        },
+        {
+          "char": "🔑",
+          "name": "chave",
+          "keywords": "acesso"
+        },
+        {
+          "char": "🔒",
+          "name": "cadeado",
+          "keywords": "trancado"
+        },
+        {
+          "char": "🔓",
+          "name": "aberto",
+          "keywords": "destrancado"
+        },
+        {
+          "char": "🔔",
+          "name": "sino",
+          "keywords": "notificação"
+        },
+        {
+          "char": "📌",
+          "name": "alfinete",
+          "keywords": "fixar"
+        },
+        {
+          "char": "📎",
+          "name": "clipe",
+          "keywords": "anexo"
+        },
+        {
+          "char": "📁",
+          "name": "pasta",
+          "keywords": "arquivo"
+        },
+        {
+          "char": "📂",
+          "name": "pasta aberta",
+          "keywords": "arquivo"
+        },
+        {
+          "char": "📄",
+          "name": "documento",
+          "keywords": "arquivo"
+        },
+        {
+          "char": "📊",
+          "name": "gráfico",
+          "keywords": "relatório"
+        },
+        {
+          "char": "📈",
+          "name": "crescimento",
+          "keywords": "gráfico subir"
+        },
+        {
+          "char": "📉",
+          "name": "queda",
+          "keywords": "gráfico descer"
+        },
+        {
+          "char": "📅",
+          "name": "calendário",
+          "keywords": "data"
+        },
+        {
+          "char": "⏰",
+          "name": "despertador",
+          "keywords": "alarme"
+        },
+        {
+          "char": "📱",
+          "name": "celular",
+          "keywords": "smartphone"
+        },
+        {
+          "char": "💻",
+          "name": "laptop",
+          "keywords": "computador"
+        },
+        {
+          "char": "🖥️",
+          "name": "monitor",
+          "keywords": "computador desktop"
+        },
+        {
+          "char": "⌨️",
+          "name": "teclado",
+          "keywords": "digitar"
+        },
+        {
+          "char": "🖱️",
+          "name": "mouse",
+          "keywords": "computador"
+        },
+        {
+          "char": "🖨️",
+          "name": "impressora",
+          "keywords": "imprimir"
+        },
+        {
+          "char": "📷",
+          "name": "câmera",
+          "keywords": "foto"
+        },
+        {
+          "char": "🎥",
+          "name": "filmadora",
+          "keywords": "vídeo"
+        },
+        {
+          "char": "💾",
+          "name": "salvar",
+          "keywords": "disquete"
+        },
+        {
+          "char": "🧩",
+          "name": "quebra-cabeça",
+          "keywords": "peça"
+        },
+        {
+          "char": "🛠️",
+          "name": "ferramentas",
+          "keywords": "manutenção"
+        },
+        {
+          "char": "🔧",
+          "name": "chave inglesa",
+          "keywords": "ajuste"
+        },
+        {
+          "char": "🔨",
+          "name": "martelo",
+          "keywords": "construção"
+        },
+        {
+          "char": "⚙️",
+          "name": "configurações",
+          "keywords": "engrenagem"
+        },
+        {
+          "char": "🧪",
+          "name": "laboratório",
+          "keywords": "teste"
+        },
+        {
+          "char": "🔬",
+          "name": "microscópio",
+          "keywords": "ciência"
+        },
+        {
+          "char": "🔭",
+          "name": "telescópio",
+          "keywords": "astronomia"
+        },
+        {
+          "char": "💰",
+          "name": "dinheiro",
+          "keywords": "finanças"
+        },
+        {
+          "char": "💳",
+          "name": "cartão",
+          "keywords": "pagamento"
+        },
+        {
+          "char": "📦",
+          "name": "pacote",
+          "keywords": "caixa entrega"
+        },
+        {
+          "char": "📬",
+          "name": "correio",
+          "keywords": "mensagem"
+        },
+        {
+          "char": "🏷️",
+          "name": "etiqueta",
+          "keywords": "tag"
+        },
+        {
+          "char": "✉️",
+          "name": "envelope",
+          "keywords": "email"
+        },
+        {
+          "char": "🗑️",
+          "name": "lixeira",
+          "keywords": "excluir"
+        },
+        {
+          "char": "🧹",
+          "name": "vassoura",
+          "keywords": "limpeza"
+        },
+        {
+          "char": "🪪",
+          "name": "crachá",
+          "keywords": "identidade"
+        }
+      ]
+    },
+    {
+      "id": "symbols",
+      "label": "Símbolos",
+      "items": [
+        {
+          "char": "✅",
+          "name": "check",
+          "keywords": "feito concluído"
+        },
+        {
+          "char": "❌",
+          "name": "xis",
+          "keywords": "erro cancelar"
+        },
+        {
+          "char": "⚠️",
+          "name": "alerta",
+          "keywords": "aviso cuidado"
+        },
+        {
+          "char": "❓",
+          "name": "pergunta",
+          "keywords": "dúvida"
+        },
+        {
+          "char": "❗",
+          "name": "exclamação",
+          "keywords": "importante"
+        },
+        {
+          "char": "💯",
+          "name": "cem",
+          "keywords": "perfeito"
+        },
+        {
+          "char": "♻️",
+          "name": "reciclar",
+          "keywords": "sustentável"
+        },
+        {
+          "char": "⚡",
+          "name": "raio",
+          "keywords": "energia rápido"
+        },
+        {
+          "char": "✨",
+          "name": "brilhos",
+          "keywords": "sparkle"
+        },
+        {
+          "char": "❤️",
+          "name": "coração",
+          "keywords": "amor"
+        },
+        {
+          "char": "💙",
+          "name": "coração azul",
+          "keywords": ""
+        },
+        {
+          "char": "💚",
+          "name": "coração verde",
+          "keywords": ""
+        },
+        {
+          "char": "💛",
+          "name": "coração amarelo",
+          "keywords": ""
+        },
+        {
+          "char": "💜",
+          "name": "coração roxo",
+          "keywords": ""
+        },
+        {
+          "char": "🧠",
+          "name": "cérebro",
+          "keywords": "ideia inteligência"
+        },
+        {
+          "char": "👑",
+          "name": "coroa",
+          "keywords": "rei"
+        },
+        {
+          "char": "🏁",
+          "name": "bandeira",
+          "keywords": "chegada"
+        },
+        {
+          "char": "🚩",
+          "name": "bandeira vermelha",
+          "keywords": ""
+        },
+        {
+          "char": "🎁",
+          "name": "presente",
+          "keywords": ""
+        },
+        {
+          "char": "🌟",
+          "name": "brilho",
+          "keywords": "estrela"
+        },
+        {
+          "char": "☑️",
+          "name": "marcado",
+          "keywords": "caixa"
+        },
+        {
+          "char": "🔴",
+          "name": "vermelho",
+          "keywords": "círculo vermelho"
+        },
+        {
+          "char": "🟢",
+          "name": "verde",
+          "keywords": "círculo verde"
+        },
+        {
+          "char": "🔵",
+          "name": "azul",
+          "keywords": "círculo azul"
+        },
+        {
+          "char": "🟡",
+          "name": "amarelo",
+          "keywords": "círculo amarelo"
+        },
+        {
+          "char": "🟣",
+          "name": "roxo",
+          "keywords": "círculo roxo"
+        },
+        {
+          "char": "⚫",
+          "name": "preto",
+          "keywords": "círculo preto"
+        },
+        {
+          "char": "⚪",
+          "name": "branco",
+          "keywords": "círculo branco"
+        }
+      ]
+    }
+  ]
+}

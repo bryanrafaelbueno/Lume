@@ -6,7 +6,8 @@ import { api } from "../api";
 import { formatDate, useLocale } from "../i18n";
 import { Link, navigate } from "../navigation";
 import type { Block, PageSummary, RichTextSpan } from "../types";
-import { Icon, PageIcon, pageIconName, REACTION_EMOJIS, ReactionIcon } from "./Icon";
+import { Icon, PageIcon, REACTION_EMOJIS, ReactionIcon } from "./Icon";
+import { IconPicker } from "./IconPicker";
 import {
   Avatar,
   ConfirmDialog,
@@ -103,6 +104,7 @@ export function EditorPage(props: {
   const [blockMenu, setBlockMenu] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [panel, setPanel] = useState<"comments" | "history" | "share" | "ai" | "backlinks" | null>(null);
+  const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [presence, setPresence] = useState<
     Array<{ userId: string; name: string; color: string; cursor?: { blockId?: string } }>
   >([]);
@@ -832,13 +834,7 @@ export function EditorPage(props: {
         className="page-icon-btn"
         aria-label="Alterar ícone da página"
         disabled={!canEdit}
-        onClick={() => {
-          const next = window.prompt(
-            "Nome do ícone (ex.: file-text, rocket, hand, lightbulb, star)",
-            pageIconName(detail.page.icon),
-          );
-          if (next?.trim()) void patchPage({ icon: next.trim().slice(0, 32) });
-        }}
+        onClick={() => setIconPickerOpen(true)}
       >
         <PageIcon icon={detail.page.icon} size={44} />
       </button>
@@ -1261,6 +1257,13 @@ export function EditorPage(props: {
             setPanel(null);
           }}
           onClose={() => setPanel(null)}
+        />
+      ) : null}
+      {iconPickerOpen && detail ? (
+        <IconPicker
+          value={detail.page.icon}
+          onSelect={(value) => patchPage({ icon: value })}
+          onClose={() => setIconPickerOpen(false)}
         />
       ) : null}
     </div>

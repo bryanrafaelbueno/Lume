@@ -1,4 +1,4 @@
-import { type ReactNode, useId } from "react";
+import { type CSSProperties, type ReactNode, useId } from "react";
 
 /**
  * Regra do projeto: nenhum ícone de UI pode ser renderizado como caractere/emoji.
@@ -396,15 +396,24 @@ const ICONS = {
 
 export type IconName = keyof typeof ICONS;
 
+export const ICON_NAMES = Object.keys(ICONS) as IconName[];
+
 export function isIconName(value: string | null | undefined): value is IconName {
   return Boolean(value && value in ICONS);
 }
 
-export function Icon(props: { name: IconName; size?: number; strokeWidth?: number; className?: string }) {
+export function Icon(props: {
+  name: IconName;
+  size?: number;
+  strokeWidth?: number;
+  className?: string;
+  style?: CSSProperties;
+}) {
   const size = props.size ?? 16;
   return (
     <svg
       className={`lume-icon${props.className ? ` ${props.className}` : ""}`}
+      style={props.style}
       width={size}
       height={size}
       viewBox="0 0 24 24"
@@ -503,12 +512,50 @@ export function pageIconName(value: string | null | undefined): IconName {
   return PAGE_ICON_ALIASES[value] ?? "file-text";
 }
 
-export function PageIcon(props: { icon?: string | null; size?: number; className?: string }) {
+export interface ParsedPageIcon {
+  kind: "icon" | "emoji";
+  name: IconName | null;
+  emoji: string | null;
+  tint: string | null;
+}
+
+export function parsePageIcon(value: string | null | undefined): ParsedPageIcon {
+  const raw = (value ?? "").trim();
+  const tintMatch = /^#([0-9a-fA-F]{6})\|(.+)$/.exec(raw);
+  const tint = tintMatch ? `#${tintMatch[1]!.toLowerCase()}` : null;
+  const body = tintMatch ? tintMatch[2]!.trim() : raw;
+  if (body.startsWith("emoji:")) {
+    const emoji = body.slice(6).trim();
+    if (emoji) return { kind: "emoji", name: null, emoji, tint };
+    return { kind: "icon", name: "sparkles", emoji: null, tint };
+  }
+  if (isIconName(body)) return { kind: "icon", name: body, emoji: null, tint };
+  if (body && PAGE_ICON_ALIASES[body]) return { kind: "icon", name: PAGE_ICON_ALIASES[body]!, emoji: null, tint };
+  return { kind: "icon", name: "file-text", emoji: null, tint };
+}
+
+export function PageIcon(props: { icon?: string | null; size?: number; className?: string; emojiLabel?: string }) {
+  const parsed = parsePageIcon(props.icon);
+  const className = `page-icon${props.className ? ` ${props.className}` : ""}`;
+  if (parsed.kind === "emoji") {
+    return (
+      <span
+        className={`${className} page-emoji`}
+        style={{ fontSize: props.size ?? 16, lineHeight: 1 }}
+        role={props.emojiLabel ? "img" : undefined}
+        aria-label={props.emojiLabel}
+        aria-hidden={props.emojiLabel ? undefined : true}
+      >
+        {parsed.emoji}
+      </span>
+    );
+  }
   return (
     <Icon
-      name={pageIconName(props.icon)}
+      name={parsed.name ?? "file-text"}
       size={props.size}
-      className={`page-icon${props.className ? ` ${props.className}` : ""}`}
+      className={className}
+      style={parsed.tint ? { color: parsed.tint } : undefined}
     />
   );
 }

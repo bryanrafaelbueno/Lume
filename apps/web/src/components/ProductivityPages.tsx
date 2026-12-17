@@ -226,6 +226,168 @@ export function SearchPage(props: { workspaceId: string }) {
   );
 }
 
+interface ActivityEntry {
+  id: string;
+  action: string;
+  resourceType: string;
+  resourceId: string;
+  resourceTitle: string;
+  resourceIcon: string | null;
+  actorName: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+  count: number;
+}
+
+const ACTIVITY_VERBS: Record<string, string> = {
+  "page.created": "criou a página",
+  "page.updated": "atualizou a página",
+  "page.trashed": "moveu para a lixeira",
+  "page.deleted_permanently": "excluiu permanentemente",
+  "page.restored": "restaurou",
+  "page.duplicated": "duplicou",
+  "page.moved": "moveu",
+  "page.locked": "bloqueou",
+  "page.unlocked": "desbloqueou",
+  "page.version_restored": "restaurou uma versão de",
+  "page.access_updated": "alterou o compartilhamento de",
+  "page.access_revoked": "removeu um acesso de",
+  "workspace.created": "criou o workspace",
+  "workspace.settings_updated": "atualizou as configurações do workspace",
+  "workspace.deleted": "excluiu o workspace",
+  "workspace.invitation_created": "enviou um convite para o workspace",
+  "workspace.invitation_accepted": "aceitou o convite do workspace",
+  "workspace.member_role_updated": "alterou o papel de um membro",
+  "workspace.member_removed": "removeu um membro do workspace",
+  "database.created": "criou o database",
+  "database.updated": "atualizou o database",
+  "database.deleted": "excluiu o database",
+  "data_source.created": "criou uma fonte de dados em",
+  "data_source.updated": "atualizou uma fonte de dados de",
+  "data_source.deleted": "removeu uma fonte de dados de",
+  "property.created": "criou uma propriedade em",
+  "property.updated": "atualizou uma propriedade de",
+  "property.deleted": "removeu uma propriedade de",
+  "view.created": "criou uma visão em",
+  "record.created": "criou um registro em",
+  "comment.created": "comentou em",
+  comment: "comentou em",
+  "comment.replied": "respondeu um comentário em",
+  "file.uploaded": "enviou um arquivo para",
+  "template.created": "publicou um template",
+  "template.installed": "instalou um template",
+  "automation.created": "criou uma automação",
+  "button.executed": "executou um botão",
+  "teamspace.created": "criou o teamspace",
+  "teamspace.updated": "atualizou o teamspace",
+  "teamspace.member_added": "adicionou uma pessoa ao teamspace",
+  "group.created": "criou um grupo",
+  "integration.connected": "conectou uma integração",
+  "integration.action_executed": "executou uma ação de integração",
+  "integration.inbound_received": "recebeu dados de uma integração",
+  "mail.account_connected": "conectou uma conta de e-mail",
+  "mail.account_disconnected": "desconectou uma conta de e-mail",
+  "webhook.created": "criou um webhook",
+  "webhook.updated": "atualizou um webhook",
+  "webhook.deleted": "removeu um webhook",
+  "webhook.delivery_replayed": "reenviou uma entrega de webhook",
+  "webhook.secret_rotated": "rotacionou o segredo de um webhook",
+  "token.created": "criou um token de acesso",
+  "token.revoked": "revogou um token de acesso",
+  "oauth.authorization_granted": "autorizou um aplicativo OAuth",
+  "ai.config_updated": "atualizou a configuração de IA",
+  "ai.policy_updated": "atualizou a política de IA",
+  "ai.writing_used": "usou a IA para escrita",
+  "ai.meeting_notes_created": "gerou notas de reunião com IA",
+  "ai.agent_created": "criou um agente de IA",
+  "ai.agent_grant_added": "adicionou uma permissão a um agente de IA",
+  "ai.autofill_applied": "aplicou preenchimento automático com IA",
+  "export.completed": "exportou conteúdo do workspace",
+  "import.completed": "importou conteúdo para o workspace",
+  "search.reindexed": "reindexou a busca do workspace",
+  "sso.configured": "configurou o SSO",
+  "sso.test_idp_configured": "configurou um IdP de teste",
+  "sso.login_succeeded": "entrou com SSO",
+  "sso.login_failed": "teve uma tentativa de login SSO recusada",
+  "scim.enabled": "ativou o SCIM",
+  "scim.disabled": "desativou o SCIM",
+  "scim.user_provisioned": "provisionou um usuário via SCIM",
+  "scim.user_deprovisioned": "desprovisionou um usuário via SCIM",
+  "scim.group_created": "criou um grupo via SCIM",
+  "domain.claim_created": "adicionou um domínio",
+  "domain.verified": "verificou um domínio",
+  "domain.removed": "removeu um domínio",
+  "retention.updated": "atualizou a política de retenção",
+  "retention.executed": "executou a política de retenção",
+  "legal_hold.created": "aplicou um legal hold",
+  "legal_hold.released": "liberou um legal hold",
+  "legal_hold.exported": "exportou dados sob legal hold",
+  "admin.report_created": "gerou um relatório administrativo",
+  "admin.session_revoked": "revogou uma sessão",
+  "user.logged_in": "entrou no workspace",
+  "user.registered": "criou a conta",
+  "suggestion.accepted": "aceitou uma sugestão",
+  connected_search: "usou a busca conectada",
+  meeting_notes: "gerou notas de reunião",
+  autofill: "usou o preenchimento automático",
+  writing: "usou a IA para escrita",
+  skill: "usou uma skill de IA",
+  share: "compartilhou um item",
+  view: "visualizou um item",
+  edit_content: "editou o conteúdo",
+  edit_structure: "editou a estrutura",
+};
+
+const ACTIVITY_NO_TITLE = new Set([
+  "workspace.created",
+  "workspace.settings_updated",
+  "workspace.deleted",
+  "workspace.invitation_created",
+  "workspace.invitation_accepted",
+  "workspace.member_role_updated",
+  "workspace.member_removed",
+  "user.logged_in",
+  "user.registered",
+  "export.completed",
+  "import.completed",
+  "search.reindexed",
+  "sso.configured",
+  "sso.test_idp_configured",
+  "sso.login_succeeded",
+  "sso.login_failed",
+  "scim.enabled",
+  "scim.disabled",
+  "retention.updated",
+  "retention.executed",
+  "admin.report_created",
+  "admin.session_revoked",
+  "ai.config_updated",
+  "ai.policy_updated",
+]);
+
+function activityVerb(item: ActivityEntry): string {
+  if (item.action === "page.updated") {
+    if (item.count > 1) return "fez atualizações na página";
+    const fields = Array.isArray(item.metadata?.fields)
+      ? (item.metadata.fields as unknown[]).filter((field): field is string => typeof field === "string")
+      : [];
+    if (fields.length === 1) {
+      if (fields[0] === "title") return "atualizou o título da página";
+      if (fields[0] === "icon") return "alterou o ícone da página";
+      if (fields[0] === "cover") return "alterou a capa da página";
+      if (fields[0] === "layout") return "alterou o layout da página";
+    }
+    return "atualizou a página";
+  }
+  return ACTIVITY_VERBS[item.action] ?? "fez uma atualização no workspace";
+}
+
+function activityShowsTitle(item: ActivityEntry): boolean {
+  if (ACTIVITY_NO_TITLE.has(item.action)) return false;
+  if (item.resourceType === "workspace") return false;
+  return Boolean(item.resourceTitle);
+}
+
 export function InboxPage(props: { workspaceId: string }) {
   const { notify } = useToast();
   const notifications = useLoad<{
@@ -240,16 +402,7 @@ export function InboxPage(props: { workspaceId: string }) {
     }>;
     unread: number;
   }>(`/api/workspaces/${props.workspaceId}/notifications`);
-  const activity = useLoad<{
-    activity: Array<{
-      id: string;
-      action: string;
-      resourceType: string;
-      resourceId: string;
-      actorName: string | null;
-      createdAt: string;
-    }>;
-  }>(`/api/workspaces/${props.workspaceId}/activity`);
+  const activity = useLoad<{ activity: ActivityEntry[] }>(`/api/workspaces/${props.workspaceId}/activity`);
   const reminders = useLoad<{
     reminders: Array<{
       id: string;
@@ -429,12 +582,23 @@ export function InboxPage(props: { workspaceId: string }) {
               </div>
             ) : (
               activity.data.activity.map((item) => (
-                <div key={item.id} className="item-row">
-                  <div style={{ flex: 1 }}>
-                    <strong>{item.action}</strong>
+                <div key={item.id} className="item-row activity-row">
+                  <span className="activity-icon" aria-hidden="true">
+                    <PageIcon icon={item.resourceIcon} size={16} />
+                  </span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="activity-line">
+                      <strong>{item.actorName ?? "Sistema"}</strong> {activityVerb(item)}
+                      {activityShowsTitle(item) ? (
+                        <>
+                          {" "}
+                          <strong>{item.resourceTitle}</strong>
+                        </>
+                      ) : null}
+                    </div>
                     <div className="small">
-                      {item.actorName ?? "Sistema"} · {item.resourceType} {item.resourceId.slice(-6)} ·{" "}
                       {formatDate(item.createdAt)}
+                      {item.count > 1 ? ` · ${item.count} atualizações agrupadas` : ""}
                     </div>
                   </div>
                 </div>

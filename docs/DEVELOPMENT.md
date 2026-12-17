@@ -30,8 +30,8 @@ pnpm lint            # Biome
 pnpm check:icons     # proíbe ícones em caractere/emoji; tudo em SVG próprio
 pnpm check:text      # proíbe travessões em-dash/en-dash em textos do projeto
 pnpm typecheck       # TypeScript estrito em todo o monorepo
-pnpm test            # 115 testes Vitest (core + integração/API/segurança/Yjs/mail)
-pnpm test:e2e        # 27 testes Playwright + axe + visual
+pnpm test            # 116 testes Vitest (core + integração/API/segurança/Yjs/mail)
+pnpm test:e2e        # 29 testes Playwright + axe + visual
 pnpm build           # web + server + SDK + CLI + mobile PWA + clipper
 pnpm exec tsx scripts/validate-openapi.ts
 pnpm exec tsx scripts/check-contrast.ts

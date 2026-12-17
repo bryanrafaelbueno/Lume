@@ -196,13 +196,58 @@ export async function resolveAiConfig(db: DbClient, config: AppConfig, workspace
   };
 }
 
+export function resolveOpenAiEndpoint(baseUrl: string | null | undefined): string {
+  const raw = (baseUrl?.trim() || "https://api.openai.com/v1").replace(/\/+$/, "");
+  if (/\/chat\/completions$/i.test(raw)) return raw;
+  return `${raw}/chat/completions`;
+}
+
+export function openCodeGoEndpoint(endpoint: string): string | null {
+  try {
+    const url = new URL(endpoint);
+    if (url.hostname !== "opencode.ai") return null;
+    if (!url.pathname.startsWith("/inference/openai/")) return null;
+    url.pathname = url.pathname.replace("/inference/openai/", "/inference/go/openai/");
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+function providerErrorMessage(responseText: string, apiKey: string | null): string {
+  let message = responseText.trim();
+  try {
+    const parsed = JSON.parse(responseText) as {
+      error?: { message?: unknown; type?: unknown } | string;
+      message?: unknown;
+    };
+    if (typeof parsed.error === "string") message = parsed.error;
+    else if (parsed.error && typeof parsed.error.message === "string") message = parsed.error.message;
+    else if (typeof parsed.message === "string") message = parsed.message;
+  } catch {
+    // Mantém o corpo bruto quando o provedor não retorna JSON.
+  }
+  message = message.replace(/\s+/g, " ").slice(0, 400);
+  if (apiKey) message = message.split(apiKey).join("[chave]");
+  return message;
+}
+
+function friendlyProviderFailure(provider: string, status: number, detail: string): string {
+  const suffix = detail ? `: ${detail}` : "";
+  if (status === 401 || status === 403) return `${provider} recusou a autenticação (HTTP ${status})${suffix}`;
+  if (status === 402) return `${provider} sem saldo ou créditos (HTTP 402)${suffix}`;
+  if (status === 404) return `${provider} não encontrou o endpoint (HTTP 404); verifique a URL base${suffix}`;
+  if (status === 429) return `${provider} atingiu o limite de uso (HTTP 429)${suffix}`;
+  return `${provider} retornou erro HTTP ${status}${suffix}`;
+}
+
 async function callExternalProvider(
   runtime: AiRuntimeConfig,
   input: AiCompletionInput,
   systemPrompt: string,
   userPrompt: string,
 ): Promise<string> {
-  const timeout = AbortSignal.timeout(20_000);
+  const timeout = AbortSignal.timeout(45_000);
   const modelDefault =
     runtime.provider === "openai"
       ? "gpt-4o-mini"
@@ -212,24 +257,61 @@ async function callExternalProvider(
   const model = runtime.model && runtime.model !== "lume-stub-1" ? runtime.model : modelDefault;
   try {
     if (runtime.provider === "openai") {
-      const base = (runtime.baseUrl ?? "https://api.openai.com/v1").replace(/\/$/, "");
-      const response = await fetch(`${base}/chat/completions`, {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${runtime.apiKey ?? ""}` },
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userPrompt },
-          ],
-          max_tokens: input.maxTokens ?? 600,
-          temperature: 0.2,
-        }),
-        signal: timeout,
+      const endpoint = resolveOpenAiEndpoint(runtime.baseUrl);
+      const payload = JSON.stringify({
+        model,
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+        max_tokens: input.maxTokens ?? 600,
+        temperature: 0.2,
       });
-      if (!response.ok) throw new Error(`OpenAI HTTP ${response.status}`);
-      const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
-      return data.choices?.[0]?.message?.content ?? "";
+      const headers: Record<string, string> = {
+        "content-type": "application/json",
+        authorization: `Bearer ${runtime.apiKey ?? ""}`,
+      };
+      try {
+        const host = new URL(endpoint).hostname;
+        if (host === "opencode.ai" || host.endsWith(".opencode.ai")) {
+          headers["x-opencode-session"] = `lume-${input.workspaceId}`;
+        }
+      } catch {
+        // URL inválida será reportada pelo fetch abaixo.
+      }
+      const request = (url: string) => fetch(url, { method: "POST", headers, body: payload, signal: timeout });
+      let response = await request(endpoint);
+      let responseText = "";
+      if (!response.ok) {
+        responseText = await response.text();
+        // No OpenCode, /inference/openai é o gateway pay-as-you-go (saldo); assinantes Go usam /inference/go.
+        const goEndpoint = openCodeGoEndpoint(endpoint);
+        if (goEndpoint) {
+          const goResponse = await request(goEndpoint);
+          if (goResponse.ok) {
+            response = goResponse;
+            responseText = "";
+          } else {
+            const goText = await goResponse.text();
+            // Prefere o erro do gateway configurado quando ele já explica o problema (ex.: saldo vazio).
+            if (response.status !== 402 && response.status !== 403) {
+              response = goResponse;
+              responseText = goText;
+            }
+          }
+        }
+      }
+      if (!response.ok) {
+        const detail = providerErrorMessage(responseText || (await response.text().catch(() => "")), runtime.apiKey);
+        throw new Error(friendlyProviderFailure("OpenAI", response.status, detail));
+      }
+      const data = (await response.json()) as {
+        choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
+      };
+      const content = data.choices?.[0]?.message?.content;
+      if (typeof content === "string") return content;
+      if (Array.isArray(content)) return content.map((part) => part.text ?? "").join("");
+      return "";
     }
     if (runtime.provider === "anthropic") {
       const base = (runtime.baseUrl ?? "https://api.anthropic.com").replace(/\/$/, "");
@@ -248,7 +330,10 @@ async function callExternalProvider(
         }),
         signal: timeout,
       });
-      if (!response.ok) throw new Error(`Anthropic HTTP ${response.status}`);
+      if (!response.ok) {
+        const detail = providerErrorMessage(await response.text(), runtime.apiKey);
+        throw new Error(friendlyProviderFailure("Anthropic", response.status, detail));
+      }
       const data = (await response.json()) as { content?: Array<{ text?: string }> };
       return data.content?.map((part) => part.text ?? "").join("") ?? "";
     }
@@ -260,7 +345,10 @@ async function callExternalProvider(
         body: JSON.stringify({ model, system: systemPrompt, prompt: userPrompt, stream: false }),
         signal: timeout,
       });
-      if (!response.ok) throw new Error(`Ollama HTTP ${response.status}`);
+      if (!response.ok) {
+        const detail = providerErrorMessage(await response.text(), null);
+        throw new Error(friendlyProviderFailure("Ollama", response.status, detail));
+      }
       const data = (await response.json()) as { response?: string };
       return data.response ?? "";
     }

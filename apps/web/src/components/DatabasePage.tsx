@@ -3,6 +3,7 @@ import { api } from "../api";
 import { Link } from "../navigation";
 import type { DatabaseBundle, PropertyDef, RecordRow, ViewDef } from "../types";
 import { Icon, type IconName, PageIcon } from "./Icon";
+import { IconPicker } from "./IconPicker";
 import { ConfirmDialog, EmptyState, ErrorBanner, errorMessage, LoadingBlock, Modal, Spinner, useToast } from "./ui";
 
 interface QueryResult {
@@ -166,6 +167,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
   const [filterProperty, setFilterProperty] = useState("");
   const [filterValue, setFilterValue] = useState("");
   const [peekRecordId, setPeekRecordId] = useState<string | null>(null);
+  const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [newRecordOpen, setNewRecordOpen] = useState(false);
   const [propertyModal, setPropertyModal] = useState(false);
   const [viewModal, setViewModal] = useState(false);
@@ -338,9 +340,15 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
       <header className="db-header">
         <div style={{ flex: 1, minWidth: 240 }}>
           <div className="row" style={{ marginBottom: 4 }}>
-            <span style={{ fontSize: "1.8rem" }} aria-hidden="true">
-              <PageIcon icon={pageInfo?.icon ?? "database"} size={18} />
-            </span>
+            <button
+              type="button"
+              className="db-icon-btn"
+              aria-label="Alterar ícone do database"
+              disabled={!capabilities.canEditContent || !pageInfo?.id}
+              onClick={() => setIconPickerOpen(true)}
+            >
+              <PageIcon icon={pageInfo?.icon ?? "database"} size={19} emojiLabel="Ícone do database" />
+            </button>
             <input
               className="db-title-input"
               aria-label="Nome do database"
@@ -700,6 +708,19 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           onSaved={() => void loadView()}
           preview={formPreview}
           setPreview={setFormPreview}
+        />
+      ) : null}
+
+      {iconPickerOpen && pageInfo ? (
+        <IconPicker
+          title="Escolher ícone do database"
+          value={pageInfo.icon}
+          onSelect={async (icon) => {
+            await api.patch(`/api/pages/${pageInfo.id}`, { icon });
+            setPageInfo((current) => (current ? { ...current, icon } : current));
+            props.onPagesChanged?.();
+          }}
+          onClose={() => setIconPickerOpen(false)}
         />
       ) : null}
 

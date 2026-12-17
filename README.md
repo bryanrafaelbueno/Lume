@@ -80,6 +80,7 @@ O comando `pnpm db:seed` mostra no terminal o usuário e a senha gerados para vo
 - Criar formulários para receber respostas de outras pessoas.
 - Pesquisar rapidamente em todo o workspace com `Ctrl + K`.
 - Usar no modo escuro, claro ou alto contraste.
+- Escolher o ícone de páginas, databases e workspace com busca, categorias, cores e emojis.
 
 ### Com outras pessoas
 

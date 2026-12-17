@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openDemoApp } from "./helpers";
+import { apiPatch, openDemoApp } from "./helpers";
 
 test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navegação, workspace e database UI", () => {
   test("TOC, toolbar contextual, bloqueio de menu e duplicação de bloco", async ({ page }) => {
@@ -90,5 +90,85 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navegação, workspace e
     await page.getByRole("button", { name: "Visibilidade da página" }).click();
     await page.getByRole("menuitemradio", { name: /Particular/ }).click();
     await expect(page.getByRole("button", { name: "Visibilidade da página" })).toContainText("Particular");
+  });
+
+  test("seletor de ícones: busca, cor, emojis e persistência", async ({ page }) => {
+    const session = await openDemoApp(page);
+    await page.locator(".sidebar .page-tree-item", { hasText: "Bem-vindo ao Lume" }).click();
+    await expect(page.getByLabel("Título da página")).toHaveValue("Bem-vindo ao Lume");
+    const pageId = new URL(page.url()).pathname.split("/").pop()!;
+    try {
+      await page.getByRole("button", { name: "Alterar ícone da página" }).click();
+      let dialog = page.getByRole("dialog", { name: "Escolher um ícone" });
+      await expect(dialog).toBeVisible();
+      await dialog.getByLabel("Buscar ícones").fill("foguete");
+      await dialog.getByRole("button", { name: "Selecionar foguete" }).click();
+      await dialog.getByRole("button", { name: "Azul" }).click();
+      await dialog.getByRole("button", { name: "Usar ícone" }).click();
+      await expect(dialog).toBeHidden();
+      await expect(page.locator(".page-icon-btn svg")).toHaveCSS("color", "rgb(122, 162, 255)");
+      await page.reload();
+      await expect(page.getByLabel("Título da página")).toHaveValue("Bem-vindo ao Lume");
+      await expect(page.locator(".page-icon-btn svg")).toHaveCSS("color", "rgb(122, 162, 255)");
+
+      await page.getByRole("button", { name: "Alterar ícone da página" }).click();
+      dialog = page.getByRole("dialog", { name: "Escolher um ícone" });
+      await dialog.getByRole("button", { name: /Emojis/ }).click();
+      await dialog.getByLabel("Buscar ícones").fill("festa");
+      await dialog.getByRole("button", { name: "Selecionar emoji festa" }).click();
+      await dialog.getByRole("button", { name: "Usar ícone" }).click();
+      await expect(dialog).toBeHidden();
+      await expect(page.locator(".page-icon-btn .page-emoji")).toHaveText("\u{1F973}");
+      await page.reload();
+      await expect(page.locator(".page-icon-btn .page-emoji")).toHaveText("\u{1F973}");
+    } finally {
+      await apiPatch(page.request, `/api/pages/${pageId}`, { icon: "\u{1F44B}" }, session.csrfToken);
+    }
+  });
+
+  test("Inbox: atividade legível, agrupada e sem identificadores técnicos", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const createdResponse = page.waitForResponse(
+      (response) =>
+        response.url().includes("/api/workspaces/") &&
+        response.url().endsWith("/pages") &&
+        response.request().method() === "POST",
+    );
+    await page
+      .locator(".topbar")
+      .getByRole("button", { name: /Nova página/ })
+      .click();
+    const createdBody = (await (await createdResponse).json()) as { page: { id: string } };
+    const pageId = createdBody.page.id;
+    await expect(page).toHaveURL(new RegExp(`/app/page/${pageId}$`));
+    try {
+      const title = page.getByLabel("Título da página");
+      const titlePatch = page.waitForResponse(
+        (response) => response.url().endsWith(`/api/pages/${pageId}`) && response.request().method() === "PATCH",
+      );
+      await title.fill("Projeto Atividade");
+      await title.blur();
+      await titlePatch;
+      await page.getByRole("button", { name: "Alterar ícone da página" }).click();
+      const dialog = page.getByRole("dialog", { name: "Escolher um ícone" });
+      await dialog.getByLabel("Buscar ícones").fill("foguete");
+      await dialog.getByRole("button", { name: "Selecionar foguete" }).click();
+      await dialog.getByRole("button", { name: "Usar ícone" }).click();
+      await expect(dialog).toBeHidden();
+
+      await page.locator(".sidebar-link", { hasText: "Inbox" }).click();
+      await expect(page.getByRole("heading", { name: "Inbox e atividade" })).toBeVisible();
+      const activitySection = page.locator("section").filter({ has: page.getByRole("heading", { name: "Atividade" }) });
+      await expect(activitySection.getByText(/criou a página/).first()).toBeVisible();
+      await expect(activitySection.getByText(/Projeto Atividade/).first()).toBeVisible();
+      await expect(activitySection.getByText(/fez atualizações na página/).first()).toBeVisible();
+      await expect(activitySection.getByText(/atualizações agrupadas/).first()).toBeVisible();
+      await expect(activitySection).not.toContainText("page.");
+      await expect(activitySection).not.toContainText("workspace.");
+    } finally {
+      await page.request.delete(`/api/pages/${pageId}/permanent`, {
+        headers: { "x-csrf-token": session.csrfToken },
+      });
+    }
   });
 });

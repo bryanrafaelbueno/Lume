@@ -3,6 +3,8 @@ import { api } from "../api";
 import { formatDate, useLocale } from "../i18n";
 import type { PageSummary, UserSummary, Workspace } from "../types";
 import type { CurrentUser } from "./Auth";
+import { Icon, PageIcon } from "./Icon";
+import { IconPicker } from "./IconPicker";
 import { EmptyState, errorMessage, LoadingBlock, useToast } from "./ui";
 
 const TABS = [
@@ -310,6 +312,7 @@ function WorkspaceTab(props: {
   const { notify } = useToast();
   const [name, setName] = useState(props.workspace.name);
   const [icon, setIcon] = useState(props.workspace.icon);
+  const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [settings, setSettings] = useState<Record<string, unknown>>(props.workspace.settings ?? {});
   const [importStatus, setImportStatus] = useState<string | null>(null);
   useEffect(() => {
@@ -350,16 +353,27 @@ function WorkspaceTab(props: {
           <input id="ws-name" className="input" value={name} onChange={(event) => setName(event.target.value)} />
         </div>
         <div className="field">
-          <label className="label" htmlFor="ws-icon">
-            Ícone
-          </label>
-          <input
-            id="ws-icon"
-            className="input"
-            style={{ maxWidth: 100 }}
-            value={icon}
-            onChange={(event) => setIcon(event.target.value)}
-          />
+          <span className="label">Ícone</span>
+          <button
+            type="button"
+            className="icon-field-btn"
+            aria-label="Alterar ícone do workspace"
+            onClick={() => setIconPickerOpen(true)}
+          >
+            <span className="icon-field-glyph">
+              <PageIcon icon={icon} size={20} emojiLabel="Ícone do workspace" />
+            </span>
+            <span className="icon-field-value">Escolher ícone</span>
+            <Icon name="chevron-down" size={14} />
+          </button>
+          {iconPickerOpen ? (
+            <IconPicker
+              title="Escolher ícone do workspace"
+              value={icon}
+              onSelect={(value) => setIcon(value)}
+              onClose={() => setIconPickerOpen(false)}
+            />
+          ) : null}
         </div>
         <div className="field">
           <label className="label">URL do workspace</label>
@@ -1299,6 +1313,11 @@ function AiSettingsTab(props: { workspaceId: string }) {
                 value={baseUrl}
                 onChange={(event) => setBaseUrl(event.target.value)}
               />
+              {provider === "openai" ? (
+                <p className="small" style={{ marginTop: 4 }}>
+                  Aceita a URL base (ex.: https://api.openai.com/v1) ou o endpoint completo (.../chat/completions).
+                </p>
+              ) : null}
             </div>
             {provider !== "ollama" ? (
               <div className="field">

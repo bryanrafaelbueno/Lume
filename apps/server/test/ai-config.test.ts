@@ -1,11 +1,12 @@
 import http from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type BuiltApp, buildApp } from "../src/app";
+import { openCodeGoEndpoint, resolveOpenAiEndpoint } from "../src/services/aiService";
 
 let built: BuiltApp;
 let fakeProvider: http.Server;
 let fakeBaseUrl = "";
-const received: Array<{ auth?: string; body: string }> = [];
+const received: Array<{ auth?: string; body: string; url?: string }> = [];
 
 beforeAll(async () => {
   built = await buildApp({
@@ -16,7 +17,12 @@ beforeAll(async () => {
     let body = "";
     req.on("data", (chunk) => (body += chunk));
     req.on("end", () => {
-      received.push({ auth: req.headers.authorization, body });
+      received.push({ auth: req.headers.authorization, body, url: req.url });
+      if (req.url?.includes("/fail")) {
+        res.writeHead(402, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "Saldo insuficiente no provedor de teste." } }));
+        return;
+      }
       res.writeHead(200, { "content-type": "application/json" });
       res.end(
         JSON.stringify({ choices: [{ message: { content: "Resposta do provedor configurado pelo usuário." } }] }),
@@ -34,6 +40,17 @@ afterAll(async () => {
 });
 
 describe("IA opcional configurável pelo usuário - sem API configurada retorna 503 (VFY-TC-059/099/109)", () => {
+  it("normaliza URLs completas de chat/completions e o gateway Go da OpenCode", () => {
+    expect(resolveOpenAiEndpoint("https://api.openai.com/v1/")).toBe("https://api.openai.com/v1/chat/completions");
+    expect(resolveOpenAiEndpoint("https://opencode.ai/inference/openai/v1/chat/completions")).toBe(
+      "https://opencode.ai/inference/openai/v1/chat/completions",
+    );
+    expect(openCodeGoEndpoint("https://opencode.ai/inference/openai/v1/chat/completions")).toBe(
+      "https://opencode.ai/inference/go/openai/v1/chat/completions",
+    );
+    expect(openCodeGoEndpoint("https://api.openai.com/v1/chat/completions")).toBeNull();
+  });
+
   it("funciona sem IA por padrão, exige provedor configurado e usa a API informada pelo workspace", async () => {
     const stamp = Date.now();
     const reg = await built.app.inject({
@@ -123,8 +140,54 @@ describe("IA opcional configurável pelo usuário - sem API configurada retorna 
     expect(writeBody.provider).toBe("openai");
     expect(writeBody.model).toBe("gpt-test");
     expect(received.at(-1)?.auth).toBe("Bearer sk-test-user-key");
+    expect(received.at(-1)?.url).toBe("/v1/chat/completions");
     // PII foi redigida antes de sair para o provedor externo.
     expect(received.at(-1)?.body).not.toContain("pessoa@example.com");
+
+    // Usuário pode salvar a URL completa do endpoint sem duplicar /chat/completions.
+    const fullEndpoint = await built.app.inject({
+      method: "PUT",
+      url: `/api/workspaces/${workspace.id}/ai/config`,
+      headers,
+      payload: {
+        provider: "openai",
+        apiKey: "sk-test-user-key",
+        baseUrl: `${fakeBaseUrl}/chat/completions`,
+        model: "gpt-test",
+      },
+    });
+    expect(fullEndpoint.statusCode, fullEndpoint.body).toBe(200);
+    const writeFull = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/ai/write`,
+      headers,
+      payload: { action: "improve", text: "Texto com endpoint completo" },
+    });
+    expect(writeFull.statusCode, writeFull.body).toBe(200);
+    expect(received.at(-1)?.url).toBe("/v1/chat/completions");
+
+    // Erros do provedor são exibidos com detalhe útil (ex.: saldo/créditos).
+    const failEndpoint = await built.app.inject({
+      method: "PUT",
+      url: `/api/workspaces/${workspace.id}/ai/config`,
+      headers,
+      payload: {
+        provider: "openai",
+        apiKey: "sk-test-user-key",
+        baseUrl: `http://127.0.0.1:${new URL(fakeBaseUrl).port}/fail/chat/completions`,
+        model: "gpt-test",
+      },
+    });
+    expect(failEndpoint.statusCode, failEndpoint.body).toBe(200);
+    const failed = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/ai/write`,
+      headers,
+      payload: { action: "improve", text: "Teste de erro" },
+    });
+    expect(failed.statusCode, failed.body).toBe(502);
+    expect(failed.body).toContain("sem saldo ou créditos");
+    expect(failed.body).toContain("Saldo insuficiente no provedor de teste");
 
     // Desativar volta ao estado opcional (IA desligada).
     const cleared = await built.app.inject({
