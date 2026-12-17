@@ -26,7 +26,7 @@ Date: 2026-12-16 · License: MIT · Edition: Open Source · Product scope: web o
 ## Known limitations / pending verification (not completed for Gate 7)
 
 - 156 planned `VFY-TC`: 96 with explicit automated evidence (70 P0), 57 partially conformant, 3 not verified (performance/reliability/DR/part of the visual and functional matrix etc.). Gates 1-7 **approved within the v1.0.0 scope (ADR-0007)**.
-- Playwright + Chromium + axe-core E2E suite: **39/39 passed** (also on real PostgreSQL 19)
+- Playwright + Chromium + axe-core E2E suite: **41/41 passed** (also on real PostgreSQL 19)
 - **Yjs CRDT backend** (migration 0002 + WS/HTTP + PostgreSQL/RLS persistence) with concurrent convergence tests; React editor migration to `Y.Text` tracked in `PLAN.md` (onboarding/editor/sharing/trash, database/views/form, collaboration/presence/comments/offline, search/AI/templates/calendar/admin/styleguide, responsive layout/i18n/deep link, automated WCAG 2.2 AA and Lume visual baseline). Evidence in `evidence/onda-5/e2e/playwright-results.json`; screenshots in `docs/screenshots/`.
 - Defect fixes found in the browser documented in `docs/DEFECTS.md` (slash command, axe accessibility, responsive menu, modal, block persistence, boolean query, public heading, database route).
 - 112 `SEC-TEST`: automated subset executed (auth/MFA/CSRF, IDOR/isolation, capabilities, uploads, SSRF, XSS, PKCE, prompt injection/ACL); external pentest/DAST and full suite pending.

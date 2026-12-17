@@ -175,6 +175,18 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
       };
       createdRecordId = query.records.find((item) => item.properties.Name === "From template E2E")?.id ?? null;
       expect(createdRecordId).toBeTruthy();
+      await createdPeek.getByRole("button", { name: "Close panel" }).click();
+      await page.getByRole("button", { name: "Templates", exact: true }).click();
+      const templatesDialog = page.getByRole("dialog", { name: "Record templates" });
+      await expect(templatesDialog).toContainText("Template E2E");
+      page.once("dialog", (dialog) => void dialog.accept());
+      await templatesDialog
+        .locator(".item-row", { hasText: "Template E2E" })
+        .getByRole("button", { name: "Delete" })
+        .click();
+      await expect(page.getByText("Template deleted.")).toBeVisible();
+      await expect(templatesDialog).not.toContainText("Template E2E");
+      templateId = null;
     } finally {
       if (createdRecordId) {
         await page.request.delete(`/api/records/${createdRecordId}`, {
@@ -186,6 +198,52 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
           headers: { "x-csrf-token": session.csrfToken },
         });
       }
+    }
+  });
+
+  test("database properties can be reordered by drag and drop", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
+    const workspaceId = ws.workspaces[0]!.id;
+    const databases = (await (await page.request.get(`/api/workspaces/${workspaceId}/databases`)).json()) as {
+      databases: Array<{ id: string; name: string }>;
+    };
+    const projects = databases.databases.find((item) => item.name === "Projects")!;
+    const bundle = (await (await page.request.get(`/api/databases/${projects.id}`)).json()) as {
+      database: { dataSources: Array<{ id: string; properties: Array<{ id: string; name: string }> }> };
+    };
+    const dataSource = bundle.database.dataSources[0]!;
+    const originalOrder = dataSource.properties.map((property) => property.id);
+    const originalNames = dataSource.properties.map((property) => property.name);
+    const expectedOrder = originalNames.filter((name) => name !== "Owner");
+    expectedOrder.splice(expectedOrder.indexOf("Status"), 0, "Owner");
+    try {
+      await page.locator(".sidebar .page-tree-item", { hasText: "Projects" }).click();
+      await expect(page).toHaveURL(/\/app\/db\//);
+      await page.getByRole("button", { name: "Properties", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: /Properties - / });
+      await expect(dialog).toBeVisible();
+      const ownerHandle = dialog.getByLabel("Drag Owner");
+      await ownerHandle.dragTo(dialog.getByLabel("Drag Status"));
+      await expect(page.getByText("Properties reordered.")).toBeVisible();
+      await expect
+        .poll(async () => {
+          const current = (await (await page.request.get(`/api/databases/${projects.id}`)).json()) as {
+            database: { dataSources: Array<{ properties: Array<{ name: string }> }> };
+          };
+          return current.database.dataSources[0]!.properties.map((property) => property.name);
+        })
+        .toEqual(expectedOrder);
+      await dialog.getByRole("button", { name: "Close", exact: true }).click();
+      const headers = await page.locator("table.data-table thead th").allInnerTexts();
+      expect(headers.findIndex((text) => text.includes("Owner"))).toBeLessThan(
+        headers.findIndex((text) => text.includes("Status")),
+      );
+    } finally {
+      await page.request.post(`/api/data-sources/${dataSource.id}/properties/reorder`, {
+        headers: { "x-csrf-token": session.csrfToken },
+        data: { order: originalOrder },
+      });
     }
   });
 });

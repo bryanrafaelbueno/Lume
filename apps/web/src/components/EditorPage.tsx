@@ -177,6 +177,10 @@ function editablePlainText(element: HTMLElement): string {
   return element.innerText.replace(/\u200B/g, "");
 }
 
+function isTabGroupBlock(block: Block): boolean {
+  return block.type === "tab" && (block.children ?? []).some((child) => child.type === "tab");
+}
+
 function placeCaretAtEnd(element: HTMLElement): void {
   const selection = window.getSelection();
   if (!selection) return;
@@ -623,7 +627,7 @@ export function EditorPage(props: {
     };
     const walk = (blocks: Block[]) => {
       for (const block of blocks) {
-        if (block.type === "column_list") hideDescendants(block.children);
+        if (block.type === "column_list" || isTabGroupBlock(block)) hideDescendants(block.children);
         if (block.children) walk(block.children);
       }
     };
@@ -1014,6 +1018,37 @@ export function EditorPage(props: {
         });
         await refreshBlocks();
         props.onPagesChanged();
+        return;
+      }
+      if (command.blockType === "tab") {
+        if (element) element.innerText = "";
+        const turned = await api.post<{ block: Block }>(`/api/blocks/${current.id}/turn-into`, {
+          type: "tab",
+        });
+        blockVersionsRef.current.set(current.id, turned.block.version);
+        await updateBlock(turned.block, { content: { tabs: ["Tab 1", "Tab 2"] } });
+        const firstTab = await api.post<{ block: Block }>(`/api/pages/${props.pageId}/blocks`, {
+          type: "tab",
+          parentId: current.id,
+          richText: [],
+        });
+        const secondTab = await api.post<{ block: Block }>(`/api/pages/${props.pageId}/blocks`, {
+          type: "tab",
+          parentId: current.id,
+          richText: [],
+        });
+        const firstParagraph = await api.post<{ block: Block }>(`/api/pages/${props.pageId}/blocks`, {
+          type: "paragraph",
+          parentId: firstTab.block.id,
+          richText: [],
+        });
+        await api.post<{ block: Block }>(`/api/pages/${props.pageId}/blocks`, {
+          type: "paragraph",
+          parentId: secondTab.block.id,
+          richText: [],
+        });
+        await refreshBlocks();
+        focusBlockSoon(firstParagraph.block.id);
         return;
       }
       if (command.blockType === "column_list") {
@@ -1420,6 +1455,19 @@ export function EditorPage(props: {
   const smallText = Boolean(detail.page.layout?.smallText);
   const fullWidth = Boolean(detail.page.layout?.fullWidth);
   const locked = isLocked && detail.page.accessLevel !== "full";
+  function isInsideTabContainer(blockId: string): boolean {
+    let current = flat.find((item) => item.block.id === blockId)?.block;
+    const visited = new Set<string>();
+    while (current?.parentId && !visited.has(current.parentId)) {
+      visited.add(current.parentId);
+      const parent = flat.find((item) => item.block.id === current!.parentId)?.block;
+      if (!parent) break;
+      if (parent.type === "tab") return true;
+      current = parent;
+    }
+    return false;
+  }
+
   function renderBlockItem(block: Block, depth: number): ReactNode {
     return (
       <EditorBlock
@@ -1428,7 +1476,9 @@ export function EditorPage(props: {
         depth={depth}
         editable={canEdit && !locked && !block.syncedFromBlockId}
         selected={activeBlockId === block.id}
-        toolbar={activeBlockId === block.id && canEdit && !locked ? formattingToolbar : null}
+        toolbar={
+          activeBlockId === block.id && canEdit && !locked && !isInsideTabContainer(block.id) ? formattingToolbar : null
+        }
         collapsed={Boolean(collapsed[block.id])}
         onToggleCollapse={() => setCollapsed((current) => ({ ...current, [block.id]: !current[block.id] }))}
         editableRef={(element) => {
@@ -2356,6 +2406,15 @@ function EditorBlock(props: {
                 editableNode
               )}
             </div>
+          ) : isTabGroupBlock(block) ? (
+            <TabGroupBlock
+              block={block}
+              editable={props.editable}
+              depth={props.depth}
+              onUpdate={props.onUpdate}
+              onRefresh={props.onRefresh}
+              renderChildBlocks={props.renderChildBlocks}
+            />
           ) : block.type === "column_list" ? (
             <div className="block-columns">
               {(block.children ?? []).map((column) => (
@@ -2959,6 +3018,60 @@ function SimpleTable(props: {
           ) : null}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function TabGroupBlock(props: {
+  block: Block;
+  editable: boolean;
+  depth: number;
+  onUpdate: (patch: { richText?: RichTextSpan[]; content?: Record<string, unknown>; type?: string }) => void;
+  onRefresh?: () => Promise<void>;
+  renderChildBlocks?: (blocks: Block[], depth: number) => ReactNode;
+}) {
+  const tabs = props.block.children ?? [];
+  const configuredLabels = Array.isArray(props.block.content.tabs)
+    ? (props.block.content.tabs as unknown[]).map(String)
+    : [];
+  const [active, setActive] = useState(0);
+  const labels = tabs.map((_, index) => configuredLabels[index] ?? `Tab ${index + 1}`);
+  const activeIndex = Math.min(active, Math.max(0, tabs.length - 1));
+  const activeTab = tabs[activeIndex];
+  return (
+    <div className="block-tabs">
+      <div className="block-tabs-header" role="tablist" aria-label="Tabs">
+        {tabs.map((tab, index) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={index === activeIndex}
+            className={`block-tab-button${index === activeIndex ? " active" : ""}`}
+            onClick={() => setActive(index)}
+          >
+            {labels[index]}
+          </button>
+        ))}
+        {props.editable && tabs.length > 0 ? (
+          <input
+            className="input input-sm block-tab-rename"
+            aria-label="Active tab label"
+            value={labels[activeIndex] ?? ""}
+            onChange={(event) => {
+              const next = tabs.map((_, index) => (index === activeIndex ? event.target.value : (labels[index] ?? "")));
+              props.onUpdate({ content: { tabs: next } });
+            }}
+          />
+        ) : null}
+      </div>
+      <div className="block-tab-panel" role="tabpanel" aria-label={labels[activeIndex] ?? "Tab panel"}>
+        {activeTab && activeTab.children && activeTab.children.length > 0 ? (
+          props.renderChildBlocks?.(activeTab.children, props.depth + 1)
+        ) : (
+          <span className="small muted">Empty tab</span>
+        )}
+      </div>
     </div>
   );
 }

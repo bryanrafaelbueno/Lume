@@ -740,4 +740,46 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       });
     }
   });
+
+  test("tabs block switches panels and keeps content per tab", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
+    const workspaceId = ws.workspaces[0]!.id;
+    const created = await apiPost<{ page: { id: string } }>(
+      page.request,
+      `/api/workspaces/${workspaceId}/pages`,
+      { title: "Tabs E2E" },
+      session.csrfToken,
+    );
+    const pageId = created.page.id;
+    try {
+      await page.goto(`/app/page/${pageId}`);
+      await expect(page.getByLabel("Page title")).toHaveValue("Tabs E2E");
+      await page.locator(".block-editable").first().click();
+      await page.keyboard.type("/");
+      const filter = page.getByLabel("Filter commands");
+      await expect(filter).toBeVisible();
+      await filter.fill("Tabs");
+      await filter.press("Enter");
+      const tablist = page.getByRole("tablist", { name: "Tabs" });
+      await expect(tablist).toBeVisible();
+      await expect(tablist.getByRole("tab")).toHaveCount(2);
+      const firstPanelEditable = page.locator(".block-tab-panel .block-editable").first();
+      await expect(firstPanelEditable).toBeFocused();
+      await page.keyboard.type("Content one");
+      await tablist.getByRole("tab", { name: "Tab 2" }).click();
+      const secondPanelEditable = page.locator(".block-tab-panel .block-editable").first();
+      await secondPanelEditable.click();
+      await page.keyboard.type("Content two");
+      await expect(page.locator(".block-tab-panel")).toContainText("Content two");
+      await tablist.getByRole("tab", { name: "Tab 1" }).click();
+      await expect(page.locator(".block-tab-panel")).toContainText("Content one");
+      await page.getByLabel("Active tab label").fill("Overview");
+      await expect(tablist.getByRole("tab", { name: "Overview" })).toBeVisible();
+    } finally {
+      await page.request.delete(`/api/pages/${pageId}/permanent`, {
+        headers: { "x-csrf-token": session.csrfToken },
+      });
+    }
+  });
 });

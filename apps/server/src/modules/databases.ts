@@ -854,6 +854,55 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     };
   });
 
+  app.post("/api/data-sources/:dataSourceId/properties/reorder", async (request) => {
+    const { dataSourceId } = z.object({ dataSourceId: z.string() }).parse(request.params);
+    const { database, access } = await requireDataSourcePageAccess(ctx, request, dataSourceId, "edit_structure");
+    const input = z.object({ order: z.array(z.string().min(1)).min(1) }).parse(request.body);
+    const rows = await db.query<{ id: string; name: string }>(
+      "SELECT id, name FROM database_properties WHERE data_source_id = $1 ORDER BY position ASC, created_at ASC",
+      [dataSourceId],
+    );
+    const existing = new Set(rows.rows.map((row) => row.id));
+    const unique = new Set(input.order);
+    if (unique.size !== input.order.length || rows.rows.length !== input.order.length) {
+      throw errors.validation("Order must include every property exactly once");
+    }
+    for (const id of input.order) {
+      if (!existing.has(id)) throw errors.validation("Order references an unknown property");
+    }
+    const nameById = new Map(rows.rows.map((row) => [row.id, row.name]));
+    const orderedNames = input.order.map((id) => nameById.get(id)!);
+    await db.transaction(async (tx) => {
+      for (let index = 0; index < input.order.length; index += 1) {
+        await tx.query(
+          "UPDATE database_properties SET position = $2, updated_at = now() WHERE id = $1 AND data_source_id = $3",
+          [input.order[index], index, dataSourceId],
+        );
+      }
+      const views = await tx.query<{ id: string; config: Record<string, unknown> }>(
+        "SELECT id, config FROM views WHERE data_source_id = $1",
+        [dataSourceId],
+      );
+      for (const view of views.rows) {
+        const viewConfig = { ...(view.config ?? {}) };
+        if (Array.isArray(viewConfig.visibleProperties)) {
+          const visible = new Set((viewConfig.visibleProperties as unknown[]).map(String));
+          viewConfig.visibleProperties = orderedNames.filter((name) => visible.has(name));
+          await tx.query("UPDATE views SET config = $2::jsonb WHERE id = $1", [view.id, JSON.stringify(viewConfig)]);
+        }
+      }
+    });
+    await recordAudit(db, {
+      workspaceId: database.workspace_id,
+      actorId: access.userId,
+      action: "property.reordered",
+      resourceType: "data_source",
+      resourceId: dataSourceId,
+      metadata: { order: orderedNames },
+    });
+    return { ok: true, order: orderedNames };
+  });
+
   app.patch("/api/database-properties/:propertyId", async (request) => {
     const { propertyId } = z.object({ propertyId: z.string() }).parse(request.params);
     const prop = await db.query<PropertyRow>("SELECT * FROM database_properties WHERE id = $1", [propertyId]);

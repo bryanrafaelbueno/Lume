@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { Link } from "../navigation";
 import type { DatabaseBundle, PropertyDef, RecordRow, ViewDef } from "../types";
@@ -172,6 +172,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
   const [propertyModal, setPropertyModal] = useState(false);
   const [viewModal, setViewModal] = useState(false);
   const [viewSettingsOpen, setViewSettingsOpen] = useState(false);
+  const [templatesModalOpen, setTemplatesModalOpen] = useState(false);
   const [dangerRecord, setDangerRecord] = useState<string | null>(null);
   const [templates, setTemplates] = useState<Array<{ id: string; name: string }>>([]);
   const [selectedTemplate, setSelectedTemplate] = useState("");
@@ -429,6 +430,9 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
               </button>
               <button type="button" className="btn btn-sm" onClick={() => setPropertyModal(true)}>
                 <Icon name="settings" size={14} /> Properties
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => setTemplatesModalOpen(true)}>
+                <Icon name="layout-template" size={14} /> Templates
               </button>
               <button
                 type="button"
@@ -821,6 +825,14 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
             await load();
             setActiveViewId(viewId);
           }}
+        />
+      ) : null}
+      {templatesModalOpen ? (
+        <TemplatesManagerModal
+          templates={templates}
+          canEdit={capabilities.canEditContent}
+          onClose={() => setTemplatesModalOpen(false)}
+          onChanged={reloadTemplates}
         />
       ) : null}
       {viewSettingsOpen && activeView ? (
@@ -2091,6 +2103,9 @@ function PropertyManager(props: {
   const [rollupFunction, setRollupFunction] = useState("count");
   const [editingFormulaId, setEditingFormulaId] = useState<string | null>(null);
   const [formulaDraft, setFormulaDraft] = useState("");
+  const [draggingPropertyId, setDraggingPropertyId] = useState<string | null>(null);
+  const draggingPropertyRef = useRef<string | null>(null);
+  const [reordering, setReordering] = useState(false);
   async function addProperty() {
     const config: Record<string, unknown> = {};
     if (type === "select" || type === "status")
@@ -2124,13 +2139,100 @@ function PropertyManager(props: {
       notify(errorMessage(caught), "error");
     }
   }
+  async function reorderProperties(order: string[]) {
+    if (!props.canEdit || reordering) return;
+    setReordering(true);
+    try {
+      await api.post(`/api/data-sources/${props.activeDs.id}/properties/reorder`, { order });
+      notify("Properties reordered.");
+      props.onChanged();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setReordering(false);
+      setDraggingPropertyId(null);
+      draggingPropertyRef.current = null;
+    }
+  }
+  function moveProperty(propertyId: string, delta: -1 | 1) {
+    const ids = props.activeDs.properties.map((property) => property.id);
+    const index = ids.indexOf(propertyId);
+    const target = index + delta;
+    if (index < 0 || target < 0 || target >= ids.length) return;
+    const next = [...ids];
+    [next[index], next[target]] = [next[target]!, next[index]!];
+    void reorderProperties(next);
+  }
   const relationProps = props.activeDs.properties.filter((property) => property.type === "relation");
   const targetProps = props.dataSources.find((ds) => ds.id === targetDs)?.properties ?? [];
   return (
     <Modal title={`Properties - ${props.activeDs.name}`} onClose={props.onClose} wide>
       <div className="stack" style={{ marginBottom: 16 }}>
-        {props.activeDs.properties.map((property) => (
-          <div key={property.id} className="item-row">
+        {props.activeDs.properties.map((property, propertyIndex) => (
+          <div
+            key={property.id}
+            className="item-row property-row"
+            onDragOver={(event) => {
+              if (!props.canEdit || !draggingPropertyRef.current) return;
+              event.preventDefault();
+            }}
+            onDrop={(event) => {
+              const draggedId = draggingPropertyRef.current ?? event.dataTransfer.getData("text/plain");
+              if (!draggedId || draggedId === property.id) return;
+              event.preventDefault();
+              const ids = props.activeDs.properties.map((item) => item.id);
+              const from = ids.indexOf(draggedId);
+              const to = ids.indexOf(property.id);
+              if (from < 0 || to < 0) return;
+              const next = [...ids];
+              const [moved] = next.splice(from, 1);
+              if (moved) next.splice(to, 0, moved);
+              void reorderProperties(next);
+            }}
+          >
+            <span
+              className="icon-btn property-drag-handle"
+              role="button"
+              tabIndex={props.canEdit ? 0 : -1}
+              aria-label={`Drag ${property.name}`}
+              title="Drag to reorder"
+              draggable={props.canEdit}
+              onDragStart={(event) => {
+                if (!props.canEdit) return;
+                event.dataTransfer.effectAllowed = "move";
+                event.dataTransfer.setData("text/plain", property.id);
+                draggingPropertyRef.current = property.id;
+                setDraggingPropertyId(property.id);
+              }}
+              onDragEnd={() => {
+                draggingPropertyRef.current = null;
+                setDraggingPropertyId(null);
+              }}
+            >
+              <Icon name="grip" size={14} />
+            </span>
+            <div className="row" style={{ gap: 2 }}>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label={`Move ${property.name} up`}
+                title="Move up"
+                disabled={!props.canEdit || propertyIndex === 0 || reordering}
+                onClick={() => moveProperty(property.id, -1)}
+              >
+                <Icon name="arrow-up" size={12} />
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label={`Move ${property.name} down`}
+                title="Move down"
+                disabled={!props.canEdit || propertyIndex === props.activeDs.properties.length - 1 || reordering}
+                onClick={() => moveProperty(property.id, 1)}
+              >
+                <Icon name="arrow-down" size={12} />
+              </button>
+            </div>
             <div style={{ flex: 1 }}>
               <input
                 className="input input-sm"
@@ -2526,6 +2628,53 @@ function calculationOptions(type: string): Array<[string, string]> {
     ["percent_not_empty", "Percent not empty"],
     ["unique", "Unique"],
   ];
+}
+
+function TemplatesManagerModal(props: {
+  templates: Array<{ id: string; name: string }>;
+  canEdit: boolean;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const { notify } = useToast();
+  const [templates, setTemplates] = useState(props.templates);
+  useEffect(() => {
+    setTemplates(props.templates);
+  }, [props.templates]);
+  return (
+    <Modal title="Record templates" onClose={props.onClose}>
+      {templates.length === 0 ? (
+        <EmptyState title="No templates" hint="Open a record and use Save as template to create a reusable template." />
+      ) : (
+        <div className="stack">
+          {templates.map((template) => (
+            <div key={template.id} className="item-row">
+              <strong style={{ flex: 1 }}>{template.name}</strong>
+              {props.canEdit ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  onClick={async () => {
+                    if (!window.confirm(`Delete template "${template.name}"?`)) return;
+                    try {
+                      await api.delete(`/api/records/${template.id}/template`);
+                      setTemplates((current) => current.filter((item) => item.id !== template.id));
+                      notify("Template deleted.");
+                      props.onChanged();
+                    } catch (caught) {
+                      notify(errorMessage(caught), "error");
+                    }
+                  }}
+                >
+                  Delete
+                </button>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      )}
+    </Modal>
+  );
 }
 
 function ViewSettingsModal(props: {
