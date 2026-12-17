@@ -821,6 +821,12 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
             socket.send(JSON.stringify({ type: "yjs.error", error: "sync_failed" }));
           }
         })();
+      } else if (message.type === "yjs.awareness" && typeof message.update === "string") {
+        realtime.broadcastPage(client.pageId, {
+          type: "yjs.awareness",
+          update: message.update,
+          actorId: client.userId,
+        });
       } else if (message.type === "yjs.update" && typeof message.update === "string") {
         const updateText = message.update;
         void (async () => {

@@ -1,5 +1,7 @@
 import { SLASH_COMMANDS, type SlashCommand, searchSlashCommands } from "@lume/core";
 import { type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
+import * as Y from "yjs";
 import { api } from "../api";
 import { formatDate, useLocale } from "../i18n";
 import { Link, navigate } from "../navigation";
@@ -116,6 +118,8 @@ export function EditorPage(props: {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const editableRefs = useRef(new Map<string, HTMLDivElement>());
   const socketRef = useRef<WebSocket | null>(null);
+  const ydocRef = useRef<Y.Doc | null>(null);
+  const awarenessRef = useRef<Awareness | null>(null);
   const saveTimer = useRef<number | null>(null);
 
   const updateQueue = useCallback(
@@ -148,6 +152,84 @@ export function EditorPage(props: {
     if (databaseId) navigate(`/app/db/${databaseId}`, true);
   }, [detail?.page.layout]);
 
+  const toBase64 = (bytes: Uint8Array) => {
+    let binary = "";
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return window.btoa(binary);
+  };
+  const fromBase64 = (value: string) => {
+    const binary = window.atob(value);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    return bytes;
+  };
+
+  function syncLocalBlockText(blockId: string, nextText: string) {
+    const doc = ydocRef.current;
+    if (!doc) return;
+    const ytext = doc.getText(`block:${blockId}`);
+    const previous = ytext.toString();
+    if (previous === nextText) return;
+    let start = 0;
+    while (start < previous.length && start < nextText.length && previous[start] === nextText[start]) start += 1;
+    let oldEnd = previous.length;
+    let newEnd = nextText.length;
+    while (oldEnd > start && newEnd > start && previous[oldEnd - 1] === nextText[newEnd - 1]) {
+      oldEnd -= 1;
+      newEnd -= 1;
+    }
+    doc.transact(() => {
+      if (oldEnd > start) ytext.delete(start, oldEnd - start);
+      if (newEnd > start) ytext.insert(start, nextText.slice(start, newEnd));
+    });
+  }
+
+  useEffect(() => {
+    const doc = new Y.Doc();
+    const awareness = new Awareness(doc);
+    ydocRef.current = doc;
+    awarenessRef.current = awareness;
+    awareness.setLocalStateField("user", {
+      id: props.userId,
+      name: props.userName,
+      color: "#7aa2ff",
+    });
+    const onDocUpdate = (update: Uint8Array, origin: unknown) => {
+      if (origin === "remote") return;
+      const encoded = toBase64(update);
+      const socket = socketRef.current;
+      if (socket && socket.readyState === 1) {
+        socket.send(JSON.stringify({ type: "yjs.update", update: encoded }));
+      } else {
+        void api.post(`/api/pages/${props.pageId}/yjs/update`, { update: encoded }).catch(() => undefined);
+      }
+    };
+    const onAwarenessUpdate = (changes: { added: number[]; updated: number[]; removed: number[] }, origin: unknown) => {
+      if (origin === "remote") return;
+      const socket = socketRef.current;
+      if (!socket || socket.readyState !== 1) return;
+      const changed = [...changes.added, ...changes.updated, ...changes.removed];
+      if (changed.length === 0) return;
+      socket.send(
+        JSON.stringify({
+          type: "yjs.awareness",
+          update: toBase64(encodeAwarenessUpdate(awareness, changed)),
+        }),
+      );
+    };
+    doc.on("update", onDocUpdate);
+    awareness.on("update", onAwarenessUpdate);
+    return () => {
+      awareness.off("update", onAwarenessUpdate);
+      doc.off("update", onDocUpdate);
+      awareness.destroy();
+      doc.destroy();
+      ydocRef.current = null;
+      awarenessRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.pageId, props.userId, props.userName]);
+
   useEffect(() => {
     const onOnline = () => setOnline(true);
     const onOffline = () => {
@@ -173,6 +255,11 @@ export function EditorPage(props: {
         `${protocol}://${window.location.host}/ws?pageId=${encodeURIComponent(props.pageId)}`,
       );
       socketRef.current = socket;
+      socket.onopen = () => {
+        const doc = ydocRef.current;
+        if (!doc) return;
+        socket.send(JSON.stringify({ type: "yjs.sync", stateVector: toBase64(Y.encodeStateVector(doc)) }));
+      };
       socket.onmessage = (event) => {
         try {
           const message = JSON.parse(String(event.data)) as {
@@ -184,7 +271,46 @@ export function EditorPage(props: {
             title?: string;
             icon?: string | null;
             isLocked?: boolean;
+            update?: string;
           };
+          const doc = ydocRef.current;
+          if ((message.type === "yjs.sync" || message.type === "yjs.update") && message.update && doc) {
+            Y.applyUpdate(doc, fromBase64(message.update), "remote");
+            if (message.type === "yjs.sync") {
+              // Envia estado local (inclusive edições offline) para o servidor reconciliar.
+              socket.send(JSON.stringify({ type: "yjs.update", update: toBase64(Y.encodeStateAsUpdate(doc)) }));
+            }
+            const currentFlat = flatRef.current;
+            const changedBlocks = new Map<string, string>();
+            for (const { block } of currentFlat) {
+              const element = editableRefs.current.get(block.id);
+              if (element && document.activeElement === element) continue;
+              const ytext = doc.getText(`block:${block.id}`);
+              const shared = ytext.toString();
+              if (shared !== "" && shared !== blockText(block)) changedBlocks.set(block.id, shared);
+            }
+            if (changedBlocks.size > 0) {
+              setDetail((detailState) => {
+                if (!detailState) return detailState;
+                let blocks = detailState.blocks;
+                for (const [blockId, shared] of changedBlocks) {
+                  blocks = replaceBlockInTree(blocks, blockId, (existing) => ({
+                    ...existing,
+                    richText: [{ text: shared }],
+                  }));
+                  const element = editableRefs.current.get(blockId);
+                  if (element && document.activeElement !== element) element.innerText = shared;
+                }
+                return { ...detailState, blocks };
+              });
+            }
+            return;
+          }
+          if (message.type === "yjs.awareness" && message.update) {
+            const awareness = awarenessRef.current;
+            if (awareness) applyAwarenessUpdate(awareness, fromBase64(message.update), "remote");
+            return;
+          }
           if (message.type === "hello" || message.type === "presence.update") setPresence(message.presence ?? []);
           if (message.type === "page.blocks" && Array.isArray(message.blocks)) {
             setDetail((current) => (current ? { ...current, blocks: message.blocks! } : current));
@@ -259,6 +385,8 @@ export function EditorPage(props: {
   }, [props.pageId]);
 
   const flat = useMemo(() => flatten(detail?.blocks ?? []), [detail?.blocks]);
+  const flatRef = useRef(flat);
+  flatRef.current = flat;
   const tocHeadings = useMemo(
     () =>
       flat
@@ -546,8 +674,9 @@ export function EditorPage(props: {
       }
     }
     setSlash(null);
-    // O conteúdo é confirmado no blur (updateBlock), evitando sobrescrever o DOM
-    // a cada tecla e garantindo persistência no servidor ou na fila offline.
+    // Sincroniza o texto do bloco no Y.Text (CRDT) em tempo real; a persistência
+    // relacional continua sendo confirmada no blur/fila offline.
+    syncLocalBlockText(block.id, text);
   }
 
   function onEditableBlur(block: Block) {
@@ -557,6 +686,7 @@ export function EditorPage(props: {
     if (blockText(block) === text) return;
     if (text.startsWith("/") && slash) return;
     if (block.id.startsWith("tmp-")) return;
+    syncLocalBlockText(block.id, text);
     void updateBlock(block, { richText: text ? [{ text }] : [] });
   }
 
@@ -582,6 +712,7 @@ export function EditorPage(props: {
 
   function sendCursor(blockId: string) {
     setActiveBlockId(blockId);
+    awarenessRef.current?.setLocalStateField("cursor", { blockId });
     const socket = socketRef.current;
     if (socket && socket.readyState === 1) socket.send(JSON.stringify({ type: "presence.cursor", blockId }));
   }

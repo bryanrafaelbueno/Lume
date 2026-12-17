@@ -291,7 +291,7 @@ p {
 }
 
 .skip-link {
-  position: absolute;
+  position: fixed;
   left: -999px;
   top: 8px;
   z-index: 1000;

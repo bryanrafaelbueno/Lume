@@ -13,10 +13,11 @@ Atualizado: 2026-12-17
 - [x] Adicionar **Yjs** como engine de colaboração em tempo real (CRDT): https://yjs.dev/ · https://github.com/yjs/yjs
 - [x] Integrar provider WebSocket próprio no Fastify (`/ws` mensagens `yjs.sync`/`yjs.update`) + endpoints HTTP fallback, preservando autenticação/ACL e isolamento por workspace/página.
 - [x] Persistir `Y.Doc` por página no PostgreSQL (`yjs_documents`, migração 0002, RLS) mantendo compatibilidade com batch/outbox.
-- [ ] Migrar o editor React/blocos para `Y.Map`/`Y.Array`/`Y.Text` (ou `Y.XmlFragment`) com versionamento e histórico; etapa seguinte.
+- [x] Integrar o editor React ao Yjs: `Y.Text` por bloco com diff incremental, sync WS/HTTP, reconciliação e proteção do bloco em foco.
+- [ ] Evoluir estrutura de blocos/containers para `Y.Map`/`Y.Array`/`Y.XmlFragment` com versionamento/histórico completo (etapa futura; modelo relacional/oplog permanece compatível).
 - [x] Protocolo de sync CRDT via WS/HTTP com persistência e convergência concorrente (teste realtime/yjs).
-- [ ] Awareness nativa do Yjs no cliente e editor caractere a caractere substituindo LWW no cliente (etapa seguinte).
-- [ ] Testes: convergência com 25+ clientes simultâneos, edição offline/out-of-order, reconexão, revogação de permissão (kick 4003), persistência/restore, carga e segurança (CSWSH/flood).
+- [x] Awareness nativa via `y-protocols/awareness` no cliente, relay WS `yjs.awareness` e cursor por bloco.
+- [x] Testes: convergência concorrente/offline, 25 clientes WS, CSWSH, revogação 4003, persistência/RLS/PostgreSQL real, E2E de 2 clientes no editor.
 - [ ] Atualizar ADR de colaboração, arquitetura, rastreabilidade (VFY-TC-052/115/116/137/138/140/144) e evidências.
 
 ## Roadmap de verificação / release (atual)

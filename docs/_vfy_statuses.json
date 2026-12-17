@@ -413,7 +413,7 @@
     "type": "e2e",
     "fun": "FUN-065, FUN-066, FUN-067, FUN-068…",
     "status": "CONFORMANT (escopo automatizado)",
-    "evidence": "Vitest 108/108; realtime.test.ts (25 clientes) + yjs.test.ts (CRDT sync/persistência) + collab.test.ts + Playwright 19/19"
+    "evidence": "Vitest 111/111; Yjs client/server + E2E collab 2 usuários; realtime/yjs/collab tests"
   },
   "VFY-TC-053": {
     "title": "Busca global, escopos, filtros, recentes e Command Search",
@@ -549,7 +549,7 @@
     "type": "visual-regression",
     "fun": "—",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json; modal/menu/Escape no styleguide (foco preso completo pendente)"
+    "evidence": "Playwright 22/22; modal focus trap/Escape/retorno de foco, menus/styleguide (baseline de overlays restante)"
   },
   "VFY-TC-070": {
     "title": "Views de database: baseline desktop de table/board/gallery/list/calendar/timeline",
@@ -589,7 +589,7 @@
     "type": "visual-regression",
     "fun": "FUN-136, FUN-135",
     "status": "CONFORMANT (escopo automatizado)",
-    "evidence": "Playwright E2E 14/14 + axe/visual — evidence/onda-5/e2e/playwright-results.json"
+    "evidence": "Playwright 22/22 + axe WCAG 2.2 AA; foco/teclado/alvos/reduced-motion + modal + público + reflow 320px/RTL"
   },
   "VFY-TC-075": {
     "title": "Interações do editor: slash menu, toolbar, seleção, drag handles e redimensionamento",
@@ -1093,7 +1093,7 @@
     "type": "collaboration",
     "fun": "FUN-065, FUN-071",
     "status": "CONFORMANT (escopo automatizado)",
-    "evidence": "Vitest 108/108; yjs.test.ts convergência concorrente + realtime.test.ts conflito 200/412 + batch idempotente"
+    "evidence": "Vitest 111/111; Yjs CRDT convergência concorrente + E2E editor 2 clientes + conflito 200/412"
   },
   "VFY-TC-138": {
     "title": "Múltiplos editores, presença e cursores com 25 clientes simultâneos",
@@ -1101,7 +1101,7 @@
     "type": "collaboration",
     "fun": "FUN-065, FUN-066, FUN-072",
     "status": "CONFORMANT (escopo automatizado)",
-    "evidence": "Vitest 108/108; realtime.test.ts 25 WebSockets simultâneos + yjs.test.ts broadcast/presença"
+    "evidence": "Vitest 111/111; realtime 25 WebSockets + Yjs awareness/presença/cursores"
   },
   "VFY-TC-139": {
     "title": "Edições concorrentes em database: células, propriedades e estrutura",
@@ -1117,7 +1117,7 @@
     "type": "collaboration",
     "fun": "FUN-070, FUN-071",
     "status": "CONFORMANT (escopo automatizado)",
-    "evidence": "Vitest 108/108; yjs.test.ts edições concorrentes/offline convergem + collab E2E fila offline/sync + batch idempotente"
+    "evidence": "Vitest 111/111; Yjs client/server convergência + E2E fila offline/sync + batch idempotente"
   },
   "VFY-TC-141": {
     "title": "Revogação de permissão em sessão ativa: kick, denies e leitura pós-revogação",

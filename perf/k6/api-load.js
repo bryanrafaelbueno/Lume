@@ -7,13 +7,13 @@ export const options = {
   scenarios: {
     browse_reads: {
       executor: "constant-vus",
-      vus: 25,
+      vus: Number(__ENV.LUME_K6_READ_VUS || 25),
       duration: __ENV.LUME_K6_DURATION || "15s",
       exec: "browse",
     },
     page_writes: {
       executor: "constant-vus",
-      vus: 5,
+      vus: Number(__ENV.LUME_K6_WRITE_VUS || 5),
       duration: __ENV.LUME_K6_DURATION || "15s",
       exec: "write",
     },
