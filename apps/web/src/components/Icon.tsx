@@ -165,6 +165,13 @@ const ICONS = {
       <path d="M8 8h8M8 12h8M8 16h5" />
     </>
   ),
+  "layout-template": (
+    <>
+      <rect x="3.5" y="4" width="17" height="6" rx="1.5" />
+      <rect x="3.5" y="13" width="7" height="7" rx="1.5" />
+      <rect x="13.5" y="13" width="7" height="7" rx="1.5" />
+    </>
+  ),
   clipboard: (
     <>
       <rect x="5.5" y="5" width="13" height="15.5" rx="2" />

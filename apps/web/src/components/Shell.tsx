@@ -469,7 +469,7 @@ export function Shell(props: {
           </div>
           <Link to="/app/templates" className={`sidebar-link${isActive("/app/templates") ? " active" : ""}`}>
             <span className="sidebar-icon">
-              <Icon name="puzzle" size={15} />
+              <Icon name="layout-template" size={15} />
             </span>{" "}
             {t("nav.templates")}
           </Link>

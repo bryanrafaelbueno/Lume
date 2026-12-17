@@ -736,7 +736,9 @@ export function TemplatesPage(props: { workspaceId: string; onChanged: () => voi
     <div className="page-container">
       <div className="page-header">
         <div>
-          <h1>Templates and Marketplace</h1>
+          <h1 style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <Icon name="layout-template" size={22} /> Templates and Marketplace
+          </h1>
         </div>
         <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
           <Icon name="plus" size={15} /> Publish template
