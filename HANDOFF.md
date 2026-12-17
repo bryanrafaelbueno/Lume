@@ -1,6 +1,6 @@
 # HANDOFF
 
-- **Build/commit atual:** repositório `notion-alt/`, build candidata `v1.0.0-rc.7` (branch `main`), suíte 111/111 Vitest + 22/22 Playwright E2E/axe/visual verdes (PGlite e PostgreSQL 19 real).
+- **Build/commit atual:** repositório `notion-alt/`, build candidata `v1.0.0-rc.8` (branch `main`), suíte 111/111 Vitest + 22/22 Playwright E2E/axe/visual verdes (PGlite e PostgreSQL 19 real).
 - **Onda/fatia atual:** Onda 5 / Encerramento — implementação funcional ampla concluída; verificação formal completa (Gates 1–7) **não concluída**.
 - **Última verificação verde (2026-12-16):** `pnpm lint`, `pnpm typecheck`, `pnpm test` (111/111), `pnpm build`, `pnpm check:icons`, `pnpm test:e2e` (22/22 em PGlite), `pnpm exec tsx scripts/validate-openapi.ts` (33 paths/44 ops), `check-contrast.ts` (allPass), migração+seed+server smoke com PGlite. Evidências em `evidence/onda-5/v1.0.0-candidate/` (inclui `postgres-rls.json`, `k6-local*`, `dr-drill.log`) e `evidence/onda-5/e2e/`; prints em `docs/screenshots/`; plano em `PLAN.md`.
 - **Próximo passo exato (bloqueado por toolchain/ambiente, executar quando disponível):**

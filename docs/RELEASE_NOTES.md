@@ -1,4 +1,4 @@
-# Release Notes — v1.0.0-rc.7 (release candidate)
+# Release Notes — v1.0.0-rc.8 (release candidate)
 
 Data: 2026-12-16 · Licença: MIT · Edição: Open Source (sem billing)
 
@@ -32,5 +32,5 @@ Data: 2026-12-16 · Licença: MIT · Edição: Open Source (sem billing)
 - 112 `SEC-TEST`: subconjunto automatizado executado (autenticação/MFA/CSRF, IDOR/isolamento, capabilities, uploads, SSRF, XSS, PKCE, prompt injection/ACL); pentest/DAST externos e suíte completa pendentes.
 - Benchmarks formais `PER-BM-*`/`PER-AC-*` em ambiente de referência e k6 não executados; apenas benchmark local informativo (`evidence/.../local-benchmark.json`).
 - Auditoria WCAG manual/leitor de tela/zoom/RTL pendente; axe WCAG 2.2 AA e regressão visual com Chromium executados em páginas e componentes principais (14/14 E2E). Matriz completa de 36 componentes/16 estados e breakpoints 480–1536 ainda parciais.
-- Builds nativos Electron/Android/iOS e integrações "live" sem credenciais (BLOCKED).
+- Electron Linux unpacked + smoke headless OK; Android/iOS sem toolchain nativa (BLOCKED). Integrações "live" sem credenciais (BLOCKED).
 - DR drill formal, soak 24h, caos e escala horizontal não executados.

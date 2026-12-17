@@ -221,12 +221,12 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         icon: z.string().max(32).nullable().optional(),
         cover: z.string().nullable().optional(),
         teamspaceId: z.string().nullable().optional(),
-        layout: z.record(z.unknown()).optional(),
+        layout: z.record(z.string(), z.unknown()).optional(),
         content: z
           .array(
             z.object({
               type: z.string(),
-              content: z.record(z.unknown()).optional(),
+              content: z.record(z.string(), z.unknown()).optional(),
               richText: z.array(z.unknown()).optional(),
             }),
           )
@@ -375,7 +375,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         title: z.string().max(300).optional(),
         icon: z.string().max(32).nullable().optional(),
         cover: z.string().nullable().optional(),
-        layout: z.record(z.unknown()).optional(),
+        layout: z.record(z.string(), z.unknown()).optional(),
         isArchived: z.boolean().optional(),
       })
       .parse(request.body);
@@ -1317,7 +1317,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     const input = z
       .object({
         type: z.string(),
-        content: z.record(z.unknown()).optional(),
+        content: z.record(z.string(), z.unknown()).optional(),
         richText: z.array(z.unknown()).optional(),
         text: z.string().optional(),
         parentId: z.string().nullable().optional(),
@@ -1416,7 +1416,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (block.page_id !== access.page.id) throw errors.notFound("Bloco não encontrado");
     const input = z
       .object({
-        content: z.record(z.unknown()).optional(),
+        content: z.record(z.string(), z.unknown()).optional(),
         richText: z.array(z.unknown()).optional(),
         text: z.string().optional(),
         version: z.number().int().optional(),
@@ -1649,7 +1649,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
               kind: z.enum(["insert", "update", "delete", "reorder"]),
               blockId: z.string().optional(),
               type: z.string().optional(),
-              content: z.record(z.unknown()).optional(),
+              content: z.record(z.string(), z.unknown()).optional(),
               richText: z.array(z.unknown()).optional(),
               archived: z.boolean().optional(),
               parentId: z.string().nullable().optional(),

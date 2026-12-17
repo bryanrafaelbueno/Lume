@@ -647,7 +647,7 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
       .object({
         name: z.string().trim().min(1).max(100).optional(),
         code: z.string().min(1).max(40_000).optional(),
-        manifest: z.record(z.unknown()).optional(),
+        manifest: z.record(z.string(), z.unknown()).optional(),
       })
       .parse(request.body);
     if (input.code) validateCustomBlockCode(input.code);
@@ -723,7 +723,7 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
         jsonrpc: z.literal("2.0"),
         id: z.union([z.string(), z.number(), z.null()]).optional(),
         method: z.string(),
-        params: z.record(z.unknown()).optional(),
+        params: z.record(z.string(), z.unknown()).optional(),
       })
       .parse(request.body);
     const respond = (result: unknown) => ({ jsonrpc: "2.0", id: rpc.id ?? null, result });

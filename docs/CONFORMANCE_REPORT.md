@@ -1,6 +1,6 @@
-# Relatório de Conformidade — build candidata v1.0.0-rc.7
+# Relatório de Conformidade — build candidata v1.0.0-rc.8
 
-Data: 2026-12-17 · Build: `v1.0.0-rc.7` · Ambiente: Linux, Node 26, PGlite (PostgreSQL 17 WASM), Vitest 3, Playwright + Chromium + axe-core · Licença MIT · Sem billing (ADR-0001)
+Data: 2026-12-17 · Build: `v1.0.0-rc.8` · Ambiente: Linux, Node 26, PGlite (PostgreSQL 17 WASM), Vitest 3, Playwright + Chromium + axe-core · Licença MIT · Sem billing (ADR-0001)
 
 ## 1. Resumo executivo
 
@@ -15,7 +15,10 @@ Data: 2026-12-17 · Build: `v1.0.0-rc.7` · Ambiente: Linux, Node 26, PGlite (Po
 - **k6 local**: cenário HTTP 25+5 VUs/10s (p95 79ms) e stress local 80+20 VUs/20s (0% falhas, p95 267ms) (`k6-local*`, `k6-stress-local*`) — local, não ambiente de referência; soak 24h/referência pendentes.
 - **DR drill local**: backup/restore PGlite + uploads (`dr-drill.log`) e **PostgreSQL 19 real cold backup/restore** com migrações 0001/0002, seed e verificação (`dr-postgres.log`).
 - **Yjs CRDT (backend + editor)**: editor React usa `Y.Text` por bloco + `y-protocols/awareness` via WS; backend persiste `Y.Doc`; `yjs_documents` (migração `0002_yjs.sql`, aplicada também em PostgreSQL 19 real), sync `yjs.sync`/`yjs.update` via WS + endpoints HTTP, persistência e autorização; `yjs.test.ts` valida convergência concorrente, broadcast, persistência e negação a viewer. Editor migrado para `Y.Text` por bloco + awareness (`y-protocols`); estrutura Y.Map/Y.XmlFragment futura registrada em `docs/adr/0006-yjs-crdt.md`.
-- **Supply chain**: inventário de dependências (`sbom-dependencies.json`), `pnpm audit` completo e de produção (`pnpm-audit.json`, `pnpm-audit-prod.json`): produção com 1 advisory alto residual (`zod@3.25.76`, correção sugerida `>=4.6.6` exige migração major) e devDependencies com advisories de Electron/tar/Vitest a tratar. Nenhum waiver P0; risco documentado.
+- **Supply chain**: inventário de dependências (`sbom-dependencies.json`), `pnpm audit` completo e de produção (`pnpm-audit.json`, `pnpm-audit-prod.json`): **0 advisories** em produção e no grafo completo. Migração para Zod 4.6.6, Vitest 4.1.12, Electron 42.11.18/electron-builder 26.18 e overrides de tar/minimatch/glob/semver; lockfile policies verdes.
+- **SAST**: Semgrep OWASP Top Ten em `apps/`, `packages/` e `scripts/` (`semgrep-sast.json`): **0 erros**; 20 warnings revisados (responses binárias/export, dangerouslySetInnerHTML sanitizado, nginx `$host`). Corrigidos: AES-GCM com `authTagLength:16`, Dockerfile non-root (`USER lume`), CSP no Fastify e nginx.
+- **DAST**: OWASP ZAP 2.17.1 quick scan em `http://127.0.0.1:8799/` (`zap-quick-scan.json`): **0 altas/críticas**; 5 médias de CSP (diretivas ausentes/wildcard/`unsafe-inline` para estilos inline do React e script de tema inline) documentadas como hardening residual; CSP presente em API e nginx.
+- **Desktop Electron**: build Linux unpacked (`electron-linux-build.log`) e smoke headless real carregando `/app` (`electron-smoke.log`, `LUME_DESKTOP_SMOKE_OK`); Android/iOS seguem sem toolchain nativa (sem Android SDK/Xcode).
 - **Conclusão honesta: o checklist da seção 12 NÃO está integralmente comprovado.** 81 dos 156 `VFY-TC` têm evidência automatizada explícita (42 de 70 P0); os demais estão `PARTIALLY CONFORMANT` (60) ou `NOT VERIFIED` (19). Consequentemente os gates de produto **não podem ser declarados aprovados**.
 
 ## 2. Catálogo VFY-TC — contagem real

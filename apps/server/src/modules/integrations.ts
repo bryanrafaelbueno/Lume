@@ -158,7 +158,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
         provider: z.enum(INTEGRATION_CATALOG.map((item) => item.id) as [string, ...string[]]),
         name: z.string().trim().max(100).optional(),
         config: z
-          .record(z.union([z.string().max(300), z.number(), z.boolean(), z.array(z.string().max(200))]))
+          .record(z.string(), z.union([z.string().max(300), z.number(), z.boolean(), z.array(z.string().max(200))]))
           .default({}),
         scopes: z.array(z.string().max(100)).default([]),
       })
@@ -214,7 +214,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
       .object({
         name: z.string().trim().max(100).optional(),
         status: z.enum(["connected", "disconnected", "sandbox", "error"]).optional(),
-        config: z.record(z.unknown()).optional(),
+        config: z.record(z.string(), z.unknown()).optional(),
       })
       .parse(request.body);
     if (input.config && Object.keys(input.config).some((key) => /token|secret|password|api[_-]?key/i.test(key)))
@@ -262,7 +262,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
     if (!provider) throw errors.notFound("Provedor desconhecido");
     if (!provider.actions.includes(action))
       throw errors.validation(`Ação "${action}" não suportada por ${provider.name}`);
-    const input = z.object({ payload: z.record(z.unknown()).default({}) }).parse(request.body ?? {});
+    const input = z.object({ payload: z.record(z.string(), z.unknown()).default({}) }).parse(request.body ?? {});
     const payload = input.payload;
     let result: Record<string, unknown>;
     const mode: "live" | "sandbox" = adapterStatus(provider) === "connected" ? "live" : "sandbox";

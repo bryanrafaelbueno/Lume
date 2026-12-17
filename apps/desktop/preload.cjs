@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require("node:electron");
+const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("lumeDesktop", {
   platform: process.platform,

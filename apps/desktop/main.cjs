@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, globalShortcut, shell, ipcMain } = require("node:electron");
+const { app, BrowserWindow, Menu, globalShortcut, shell, ipcMain } = require("electron");
 const path = require("node:path");
 
 const APP_URL = process.env.LUME_APP_URL || "https://lume.local/app";
@@ -84,6 +84,13 @@ function buildMenu() {
 app.whenReady().then(() => {
   app.setAsDefaultProtocolClient("lume");
   createWindow();
+  if (process.env.LUME_SMOKE_EXIT_MS) {
+    const smokeUrl = APP_URL;
+    setTimeout(() => {
+      console.log("LUME_DESKTOP_SMOKE_OK", smokeUrl, mainWindow?.webContents.getURL() ?? "sem-janela");
+      app.quit();
+    }, Number(process.env.LUME_SMOKE_EXIT_MS));
+  }
   buildMenu();
   globalShortcut.register("CommandOrControl+Shift+Space", () => mainWindow?.show());
   app.on("activate", () => {

@@ -199,9 +199,9 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
         icon: z.string().max(32).default("file-text"),
         payload: z
           .object({
-            blocks: z.array(z.record(z.unknown())).optional(),
-            subpages: z.array(z.record(z.unknown())).optional(),
-            database: z.record(z.unknown()).optional(),
+            blocks: z.array(z.record(z.string(), z.unknown())).optional(),
+            subpages: z.array(z.record(z.string(), z.unknown())).optional(),
+            database: z.record(z.string(), z.unknown()).optional(),
           })
           .default({ blocks: [] }),
         isPublic: z.boolean().default(false),

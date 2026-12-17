@@ -1197,7 +1197,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       .object({
         provider: z.enum(AI_PROVIDERS),
         name: z.string().trim().min(1).max(100),
-        config: z.record(z.string().max(200).or(z.number()).or(z.boolean())).default({}),
+        config: z.record(z.string(), z.string().max(200).or(z.number()).or(z.boolean())).default({}),
         connect: z.boolean().default(true),
       })
       .parse(request.body);

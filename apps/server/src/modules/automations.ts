@@ -25,7 +25,7 @@ const triggerSchema = z.object({
     "schedule.daily",
     "form.submitted",
   ]),
-  config: z.record(z.unknown()).optional(),
+  config: z.record(z.string(), z.unknown()).optional(),
 });
 
 const actionSchema = z.object({
@@ -41,7 +41,7 @@ const actionSchema = z.object({
     "show_confirmation",
     "schedule_reminder",
   ]),
-  config: z.record(z.unknown()),
+  config: z.record(z.string(), z.unknown()),
 });
 
 export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext): void {
@@ -251,7 +251,7 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext):
     if (membership.role === "guest") throw errors.forbidden();
     const input = z
       .object({
-        record: z.record(z.unknown()).optional(),
+        record: z.record(z.string(), z.unknown()).optional(),
         recordId: z.string().optional(),
         pageId: z.string().optional(),
       })

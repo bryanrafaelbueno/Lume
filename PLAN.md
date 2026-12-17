@@ -24,6 +24,7 @@ Atualizado: 2026-12-17
 
 - [ ] Fechar cobertura dos 156 `VFY-TC` e 112 `SEC-TEST`; manter status honesto em `docs/traceability.md` e `docs/CONFORMANCE_REPORT.md`.
 - [ ] Rodar suíte E2E/axe/visual contínua e ampliar matriz de componentes/estados/views/breakpoints.
-- [ ] Benchmarks de referência com k6 (Medium/Large/Extreme, soak 24h) e relatório `PER-*`.
-- [ ] DR drill com PostgreSQL real/PITR, pentest/DAST/SAST/SCA/SBOM e builds nativos Electron/Android/iOS.
+- [ ] Benchmarks de referência com k6 (Medium/Large/Extreme, soak 24h) e relatório `PER-*`; locais executados (25+5 e stress 80+20 VUs 0% falhas) e DR PostgreSQL/PGlite.
+- [x] DR drill PostgreSQL 19 real (cold backup/restore) e PGlite; SAST (Semgrep), DAST local (ZAP), SBOM/audit (0 vulnerabilidades); Electron Linux build+smoke.
+- [ ] PITR contínuo/point-in-time, pentest externo formal, builds Android/iOS (toolchain ausente).
 - [ ] Aprovar Gates 1–7 em ordem e só então tag `v1.0.0`.

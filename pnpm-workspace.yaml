@@ -4,6 +4,18 @@ packages:
 
 allowBuilds:
   esbuild: true
+  "@embedded-postgres/linux-x64": true
+  electron-winstaller: true
+  electron: true
 
 onlyBuiltDependencies:
   - esbuild
+  - "@embedded-postgres/linux-x64"
+  - electron-winstaller
+  - electron
+
+overrides:
+  tar: ^8.1.9
+  minimatch: ^11.0.13
+  glob: ^15.0.5
+  semver: ^7.8.6

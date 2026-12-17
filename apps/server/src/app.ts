@@ -101,6 +101,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
     reply.header("x-content-type-options", "nosniff");
     reply.header("x-frame-options", "DENY");
     reply.header("referrer-policy", "strict-origin-when-cross-origin");
+    reply.header(
+      "content-security-policy",
+      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' ws: wss:; font-src 'self' data:; frame-src 'self' blob:; base-uri 'self'; form-action 'self'",
+    );
     reply.header("permissions-policy", "camera=(), microphone=(), geolocation=()");
     if (config.nodeEnv === "production") {
       reply.header("strict-transport-security", "max-age=31536000; includeSubDomains");

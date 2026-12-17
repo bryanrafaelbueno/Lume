@@ -218,7 +218,7 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
       .object({
         name: z.string().trim().min(1).max(120).optional(),
         icon: z.string().max(32).optional(),
-        settings: z.record(z.unknown()).optional(),
+        settings: z.record(z.string(), z.unknown()).optional(),
       })
       .parse(request.body);
     const nextSettings: Record<string, unknown> = { ...workspace.settings };

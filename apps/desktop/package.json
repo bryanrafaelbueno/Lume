@@ -12,7 +12,7 @@
   },
   "devDependencies": {
     "electron": "^42.11.18",
-    "electron-builder": "^25.0.0"
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "org.lume.workspace",

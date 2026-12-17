@@ -397,7 +397,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
             z.object({
               name: z.string().trim().min(1).max(80),
               type: z.string(),
-              config: z.record(z.unknown()).optional(),
+              config: z.record(z.string(), z.unknown()).optional(),
             }),
           )
           .optional(),
@@ -417,7 +417,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
                 "dashboard",
                 "form",
               ]),
-              config: z.record(z.unknown()).optional(),
+              config: z.record(z.string(), z.unknown()).optional(),
             }),
           )
           .optional(),
@@ -586,7 +586,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
             z.object({
               name: z.string().trim().min(1).max(80),
               type: z.string(),
-              config: z.record(z.unknown()).optional(),
+              config: z.record(z.string(), z.unknown()).optional(),
             }),
           )
           .default([{ name: "Name", type: "title" }]),
@@ -701,7 +701,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       .object({
         name: z.string().trim().min(1).max(80),
         type: z.string(),
-        config: z.record(z.unknown()).default({}),
+        config: z.record(z.string(), z.unknown()).default({}),
       })
       .parse(request.body);
     if (!isValidPropertyType(input.type)) throw errors.validation(`Tipo de propriedade inválido: ${input.type}`);
@@ -847,7 +847,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     const input = z
       .object({
         name: z.string().trim().min(1).max(80).optional(),
-        config: z.record(z.unknown()).optional(),
+        config: z.record(z.string(), z.unknown()).optional(),
       })
       .parse(request.body);
     const current = prop.rows[0];
@@ -1012,7 +1012,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Database bloqueado");
     const input = z
       .object({
-        properties: z.record(z.unknown()).default({}),
+        properties: z.record(z.string(), z.unknown()).default({}),
         templateId: z.string().nullable().optional(),
         parentRecordId: z.string().nullable().optional(),
       })
@@ -1075,7 +1075,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     }
     const input = z
       .object({
-        properties: z.record(z.unknown()).default({}),
+        properties: z.record(z.string(), z.unknown()).default({}),
         parentRecordId: z.string().nullable().optional(),
       })
       .parse(request.body);
@@ -1323,12 +1323,12 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     const input = z
       .object({
         name: z.string().trim().min(1).max(100),
-        properties: z.record(z.unknown()).default({}),
+        properties: z.record(z.string(), z.unknown()).default({}),
         blocks: z
           .array(
             z.object({
               type: z.string(),
-              content: z.record(z.unknown()).optional(),
+              content: z.record(z.string(), z.unknown()).optional(),
               richText: z.array(z.unknown()).optional(),
             }),
           )
@@ -1469,7 +1469,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
           "form",
         ]),
         dataSourceId: z.string().optional(),
-        config: z.record(z.unknown()).optional(),
+        config: z.record(z.string(), z.unknown()).optional(),
       })
       .parse(request.body);
     const bundle = await loadDatabaseBundle(db, databaseId, database.workspace_id);
@@ -1525,7 +1525,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     const input = z
       .object({
         name: z.string().trim().min(1).max(120).optional(),
-        config: z.record(z.unknown()).optional(),
+        config: z.record(z.string(), z.unknown()).optional(),
       })
       .parse(request.body);
     const bundle = await loadDatabaseBundle(db, view.database_id, database.workspace_id);
@@ -1744,7 +1744,9 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       [database.workspace_id],
     );
     if (workspace.rows[0]?.settings.disablePublicLinks === true) throw errors.notFound("Formulário não encontrado");
-    const input = z.object({ data: z.record(z.unknown()), email: z.string().email().optional() }).parse(request.body);
+    const input = z
+      .object({ data: z.record(z.string(), z.unknown()), email: z.string().email().optional() })
+      .parse(request.body);
     const dataSourceId = view.data_source_id ?? (await loadDatabaseBundle(db, database.id)).dataSources[0]?.id;
     if (!dataSourceId) throw errors.notFound("Formulário sem data source");
     const { properties } = await loadDataSource(db, dataSourceId);

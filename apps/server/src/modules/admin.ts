@@ -441,7 +441,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
         certificate: z.string().max(20_000).nullable().optional(),
         enabled: z.boolean().default(false),
         enforceSso: z.boolean().default(false),
-        metadata: z.record(z.unknown()).optional(),
+        metadata: z.record(z.string(), z.unknown()).optional(),
       })
       .parse(request.body);
     const existing = await db.query<{ id: string }>(

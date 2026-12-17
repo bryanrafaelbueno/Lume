@@ -820,7 +820,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
             z.object({ type: z.literal("database_id"), database_id: z.string() }),
             z.object({ type: z.literal("data_source_id"), data_source_id: z.string() }),
           ]),
-          properties: z.record(z.unknown()).optional(),
+          properties: z.record(z.string(), z.unknown()).optional(),
           title: z.string().optional(),
           icon: z.union([z.string(), z.object({ type: z.string(), emoji: z.string().optional() })]).optional(),
           cover: z.object({ external: z.object({ url: z.string() }) }).optional(),
@@ -1003,7 +1003,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Página bloqueada");
       const input = z
         .object({
-          properties: z.record(z.unknown()).optional(),
+          properties: z.record(z.string(), z.unknown()).optional(),
           title: z.string().max(300).optional(),
           icon: z.union([z.string(), z.object({ emoji: z.string() }), z.null()]).optional(),
           cover: z
@@ -1318,7 +1318,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         .object({
           type: z.string().optional(),
           archived: z.boolean().optional(),
-          content: z.record(z.unknown()).optional(),
+          content: z.record(z.string(), z.unknown()).optional(),
           richText: z.array(z.unknown()).optional(),
           text: z.string().optional(),
         })
@@ -1554,7 +1554,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
           title: z.array(z.unknown()).optional(),
           name: z.string().optional(),
           description: z.array(z.unknown()).optional(),
-          properties: z.record(z.unknown()).default({ Name: { title: {} } }),
+          properties: z.record(z.string(), z.unknown()).default({ Name: { title: {} } }),
         })
         .parse(raw);
       const name = extractTextFromRichText(input.title) || input.name || "Database";
@@ -1651,7 +1651,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       .object({
         parent: z.object({ type: z.literal("database_id"), database_id: z.string() }),
         title: z.array(z.unknown()).optional(),
-        properties: z.record(z.unknown()).default({ Name: { title: {} } }),
+        properties: z.record(z.string(), z.unknown()).default({ Name: { title: {} } }),
       })
       .safeParse(parseRequestBody(request));
     if (!validation.success) throw errors.validation("Payload inválido", validation.error.issues);
@@ -1771,7 +1771,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       const input = z
         .object({
           title: z.array(z.unknown()).optional(),
-          properties: z.record(z.unknown()).optional(),
+          properties: z.record(z.string(), z.unknown()).optional(),
         })
         .parse(raw);
       if (input.title)
@@ -1924,7 +1924,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
             "dashboard",
             "form",
           ]),
-          configuration: z.record(z.unknown()).optional(),
+          configuration: z.record(z.string(), z.unknown()).optional(),
         })
         .parse(raw);
       const bundle = await loadDatabaseBundle(db, input.database_id, workspaceId);
@@ -2016,7 +2016,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       const input = z
         .object({
           name: z.string().trim().min(1).max(120).optional(),
-          configuration: z.record(z.unknown()).optional(),
+          configuration: z.record(z.string(), z.unknown()).optional(),
         })
         .parse(raw);
       const bundle = await loadDatabaseBundle(db, view.database_id, workspaceId);

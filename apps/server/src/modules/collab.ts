@@ -456,7 +456,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
         blockId: z.string().nullable().optional(),
         proposed: z.object({
           type: z.string().optional(),
-          content: z.record(z.unknown()).optional(),
+          content: z.record(z.string(), z.unknown()).optional(),
           richText: z.array(z.unknown()).optional(),
         }),
       })
