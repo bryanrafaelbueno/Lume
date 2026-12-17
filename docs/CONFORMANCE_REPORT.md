@@ -4,7 +4,7 @@ Data: 2026-12-17 · Build: `v1.0.0-rc.11` · Ambiente: Linux, Node 26, PGlite (P
 
 ## 1. Resumo executivo
 
-- Suíte unitária/integração: **111 testes / 111 aprovados / 0 falhas** em 14 arquivos (`evidence/onda-5/v1.0.0-candidate/vitest-results.json`).
+- Suíte unitária/integração: **112 testes / 112 aprovados / 0 falhas** em 14 arquivos (`evidence/onda-5/v1.0.0-candidate/vitest-results.json`).
 - Suíte E2E no browser (Playwright + Chromium + axe-core): **22 testes / 22 aprovados / 0 falhas** em 10 arquivos (`tests/e2e/`), cobrindo onboarding/editor/compartilhamento/lixeira, database/views/form, colaboração 2 usuários/presença/comentários/offline, busca/IA/templates/calendário/admin/styleguide, responsividade mobile/i18n/deep link, acessibilidade WCAG 2.2 AA (axe, foco, teclado, alvos, redução de movimento) e baseline visual Lume claro/escuro/alto contraste. Evidência: `evidence/onda-5/e2e/playwright-results.json`.
 - Lint (Biome), typecheck (todo o monorepo), build (web Vite + server + SDK/CLI + mobile PWA + clipper) verdes (`lint.log`, `typecheck.log`, `build.log`).
 - OpenAPI 3.1 validado: 33 paths, 44 operações (`openapi-validation.json`).
@@ -41,7 +41,7 @@ Detalhe por caso em `docs/traceability.md`. Casos sem evidência de execução *
 | Gate                   | Critério                             | Estado           | Evidência/observação                                                                                                                                                                                          |
 | ---------------------- | ------------------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | VFY-GATE-1 Design      | P0 design/visual/a11y 100%           | **NÃO APROVADO** | Tokens Lume, build web, contraste, baseline visual (9 snapshots), axe WCAG 2.2 AA e teclado/alvos/reduced-motion automatizados OK; auditoria manual/leitor de tela/zoom/RTL e componentes restantes pendentes |
-| VFY-GATE-2 Functional  | P0 funcional 100%                    | **NÃO APROVADO** | 46/70 P0 com evidência automatizada explícita (111 Vitest + 22 Playwright E2E); casos P0 restantes ainda parciais/não verificados                                                                             |
+| VFY-GATE-2 Functional  | P0 funcional 100%                    | **NÃO APROVADO** | 46/70 P0 com evidência automatizada explícita (112 Vitest + 22 Playwright E2E); casos P0 restantes ainda parciais/não verificados                                                                             |
 | VFY-GATE-3 Data        | Integridade/dados P0                 | **NÃO APROVADO** | Schema/RLS/migração/relações/fórmulas testados parcialmente (VFY-TC-025..035, 127..136 incompletos)                                                                                                           |
 | VFY-GATE-4 Security    | 112 SEC-TEST, zero crítico/alto      | **NÃO APROVADO** | Subconjunto automatizado aprovado (SEC-TEST-097/098/100..109/111); suíte completa, DAST/pentest e revisão DPO pendentes                                                                                       |
 | VFY-GATE-5 Performance | PER-BM/PER-AC ambiente de referência | **NÃO APROVADO** | Apenas benchmark local informativo; k6/ambiente qualificado/soak/escala pendentes                                                                                                                             |
@@ -51,7 +51,7 @@ Detalhe por caso em `docs/traceability.md`. Casos sem evidência de execução *
 ## 4. Segurança e confiabilidade
 
 - Evidências automatizadas (Vitest + Playwright/axe): política de senha/força, MFA TOTP, reset revogando sessões, rate limit de login com Retry-After, mensagens genéricas anti-enumeração, CSRF, IDOR/BOLA entre workspaces (pages/blocks/databases/records/data sources), guests restritos, link público expirado, capabilities de tokens, workspace pinning, upload com quarentena/path traversal/URL assinada/limite, SSRF de webhook, XSS em import/HTML/blocos, sandbox de worker/fórmula, PKCE/redirect URI/client secret, redação de PII e ACL em IA/agentes.
-- Cobertura: `apps/server/test/security.test.ts`, `platform.test.ts`, `api.test.ts` (execução 111/111) + `tests/e2e/` (22/22).
+- Cobertura: `apps/server/test/security.test.ts`, `platform.test.ts`, `api.test.ts` (execução 112/112) + `tests/e2e/` (22/22).
 - Pendências: 112 `SEC-TEST-*` completos, pentest externo, DAST/SAST/SCA formal, SBOM, teste de 25 clientes WS simultâneos, DR/restore formal e revisão jurídica/DPO (SEC-GAP-09).
 - Backup/restore: procedimento documentado em `docs/RUNBOOK.md`; drill real não executado.
 
