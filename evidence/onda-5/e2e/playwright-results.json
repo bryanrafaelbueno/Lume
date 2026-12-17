@@ -146,12 +146,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1247,
+                      "duration": 1188,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T00:16:03.881Z",
+                      "startTime": "2026-12-17T00:54:25.206Z",
                       "annotations": [
                         {
                           "type": "axe",
@@ -214,12 +214,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 6023,
+                      "duration": 5448,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T00:16:05.200Z",
+                      "startTime": "2026-12-17T00:54:26.479Z",
                       "annotations": [
                         {
                           "type": "axe",
@@ -277,12 +277,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 719,
+                      "duration": 628,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T00:16:11.227Z",
+                      "startTime": "2026-12-17T00:54:31.930Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -328,12 +328,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 2095,
+                      "duration": 2180,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T00:16:11.956Z",
+                      "startTime": "2026-12-17T00:54:32.567Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -344,6 +344,57 @@
               "id": "dd5be036173d9a599155-c619fedddc4309fd1772",
               "file": "collab.spec.ts",
               "line": 5,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "database-views.spec.ts",
+      "file": "database-views.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "VFY-TC-049/070 — Todas as 10 views de database renderizam e alternam",
+          "file": "database-views.spec.ts",
+          "line": 17,
+          "column": 6,
+          "specs": [
+            {
+              "title": "cria e abre table, board, gallery, list, calendar, timeline, chart, map, dashboard e form",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 3387,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-17T00:54:34.756Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "f494dfe0e17a6a3fe0e0-98bfa60c332578413347",
+              "file": "database-views.spec.ts",
+              "line": 18,
               "column": 3
             }
           ]
@@ -379,12 +430,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 2991,
+                      "duration": 2863,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T00:16:14.066Z",
+                      "startTime": "2026-12-17T00:54:38.150Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -430,12 +481,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 3317,
+                      "duration": 3523,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T00:16:17.067Z",
+                      "startTime": "2026-12-17T00:54:41.021Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -446,6 +497,125 @@
               "id": "1a04003b12757bdb522b-a4511c5dc50043f2cd70",
               "file": "onboarding-editor.spec.ts",
               "line": 5,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "platform-ui.spec.ts",
+      "file": "platform-ui.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "VFY-TC-062/063/064/065/066 — Settings, Admin e Developer Platform no browser",
+          "file": "platform-ui.spec.ts",
+          "line": 4,
+          "column": 6,
+          "specs": [
+            {
+              "title": "settings: abas, teamspace, grupo, integração sandbox e import/export",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1502,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-17T00:54:44.551Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "70402cbddaae7f36b74b-237dd9f25574fd35e993",
+              "file": "platform-ui.spec.ts",
+              "line": 5,
+              "column": 3
+            },
+            {
+              "title": "admin: todas as seções enterprise e IdP de teste",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1474,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-17T00:54:46.056Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "70402cbddaae7f36b74b-efbe179283606d7917e5",
+              "file": "platform-ui.spec.ts",
+              "line": 50,
+              "column": 3
+            },
+            {
+              "title": "developer platform: tokens, webhooks, OAuth, workers, custom blocks, jobs e docs",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1063,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-17T00:54:47.533Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "70402cbddaae7f36b74b-ae0efa3f04887d864f88",
+              "file": "platform-ui.spec.ts",
+              "line": 73,
               "column": 3
             }
           ]
@@ -481,12 +651,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 547,
+                      "duration": 529,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T00:16:20.393Z",
+                      "startTime": "2026-12-17T00:54:48.604Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -515,12 +685,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 909,
+                      "duration": 845,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T00:16:20.944Z",
+                      "startTime": "2026-12-17T00:54:49.136Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -549,12 +719,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1830,
+                      "duration": 1700,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T00:16:21.856Z",
+                      "startTime": "2026-12-17T00:54:49.984Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -600,12 +770,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1364,
+                      "duration": 1532,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T00:16:23.696Z",
+                      "startTime": "2026-12-17T00:54:51.696Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -634,12 +804,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1021,
+                      "duration": 1277,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T00:16:25.064Z",
+                      "startTime": "2026-12-17T00:54:53.233Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -650,6 +820,48 @@
               "id": "e0223b006feb3d306446-fec00698943ea1837e6b",
               "file": "responsive.spec.ts",
               "line": 43,
+              "column": 3
+            }
+          ]
+        },
+        {
+          "title": "VFY-TC-073 — Breakpoints 480/768/1024/1280/1536 sem overflow horizontal",
+          "file": "responsive.spec.ts",
+          "line": 61,
+          "column": 6,
+          "specs": [
+            {
+              "title": "home, editor e database se adaptam aos breakpoints",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 2871,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-17T00:54:54.513Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e0223b006feb3d306446-ae78cabfc5c63a595deb",
+              "file": "responsive.spec.ts",
+              "line": 62,
               "column": 3
             }
           ]
@@ -685,12 +897,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 933,
+                      "duration": 1042,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T00:16:26.093Z",
+                      "startTime": "2026-12-17T00:54:57.391Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -719,12 +931,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1182,
+                      "duration": 1432,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T00:16:27.029Z",
+                      "startTime": "2026-12-17T00:54:58.436Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -753,12 +965,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 2133,
+                      "duration": 1740,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-17T00:16:28.214Z",
+                      "startTime": "2026-12-17T00:54:59.871Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -778,9 +990,9 @@
   ],
   "errors": [],
   "stats": {
-    "startTime": "2026-12-17T00:15:58.356Z",
-    "duration": 32071.551,
-    "expected": 14,
+    "startTime": "2026-12-17T00:54:19.638Z",
+    "duration": 42049.212999999996,
+    "expected": 19,
     "skipped": 0,
     "unexpected": 0,
     "flaky": 0

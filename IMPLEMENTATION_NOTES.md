@@ -28,11 +28,11 @@
 
 ## Testes e evidências
 
-- `pnpm test`: 99/99 em 7 arquivos (core 71 + API 11 + plataforma 11 + segurança 6).
-- `pnpm test:e2e`: 14/14 em 7 arquivos Playwright (`tests/e2e/`) com Chromium headless, axe-core WCAG 2.2 AA, baseline visual Lume e responsividade mobile; evidência em `evidence/onda-5/e2e/playwright-results.json` (artefatos HTML em `evidence/onda-5/e2e/html/`).
+- `pnpm test`: 107/107 em 11 arquivos (core 71 + API 11 + plataforma 11 + segurança 6 + collab 3 + realtime 1 + schema 2 + search-files 2).
+- `pnpm test:e2e`: 19/19 em 9 arquivos Playwright (`tests/e2e/`) com Chromium headless, axe-core WCAG 2.2 AA, baseline visual Lume, 10 views de database, settings/admin/developers e responsividade 390/480/768/1024/1280/1536; evidência em `evidence/onda-5/e2e/playwright-results.json` (artefatos HTML em `evidence/onda-5/e2e/html/`).
 - Prints limpos da aplicação em `docs/screenshots/` (galeria `index.html`; script `scripts/capture-screenshots.mjs`).
-- Evidências Vitest em `evidence/onda-5/v1.0.0-candidate/`.
-- Cobertura explícita de VFY-TC: 53/156 (28/70 P0); 76 parciais; 27 não verificados. Ver `docs/traceability.md` e `docs/CONFORMANCE_REPORT.md` para o mapa honesto.
+- Evidências Vitest/PostgreSQL/RLS/k6/DR em `evidence/onda-5/v1.0.0-candidate/` (`vitest-results.json`, `postgres-rls.json`, `postgres-e2e.log`, `k6-local*`, `dr-drill.log`).
+- Cobertura explícita de VFY-TC: 77/156 (38/70 P0); 60 parciais; 19 não verificados. Ver `docs/traceability.md` e `docs/CONFORMANCE_REPORT.md` para o mapa honesto.
 - Defeitos encontrados/corrigidos com E2E/axe registrados em `docs/DEFECTS.md` (DEF-IMPL-009..016).
 
 ## Interface — alinhamento visual com referência (2026-12-16)
@@ -40,9 +40,10 @@
 - A pedido do usuário, a UI web foi aproximada da referência enviada (workspace escuro): tema escuro neutro (#191919/#202020), sidebar com busca "Busque ou peça Ctrl+K", seções compactas ("Particular", "Produtividade", "Administração"), topbar com breadcrumb da página + selo "Particular", editor em coluna central estreita (760px) com ícone grande, título 40px, ações discretas (Favoritar/Comentários/Compartilhar/⋯), trilha de sumário à direita, botão flutuante de ajuda e rodapé de conta.
 - Identidade própria Lume preservada (nome, marca, tokens próprios, licença MIT); nenhum ativo proprietário, logo ou texto do Notion foi copiado, apenas padrões de layout/interação.
 - Tema escuro agora é o padrão quando não há preferência salva; temas claro e alto contraste continuam disponíveis e testados.
-- Suíte Playwright/axe/baseline visual re-executada e atualizada (14/14), incluindo correção de alvo de toque da trilha de sumário (axe target-size).
+- Suíte Playwright/axe/baseline visual re-executada e atualizada (19/19), incluindo correção de alvo de toque da trilha de sumário (axe target-size).
 
 ## Design — ícones SVG, tema escuro premium e plano Yjs (2026-12-17)
+
 - **Regra de projeto:** nenhum ícone de UI em caractere/emoji/seta unicode; catálogo SVG próprio em `apps/web/src/components/Icon.tsx` (`Icon`, `PageIcon`, `ReactionIcon`) e enforcement via `pnpm check:icons` no CI. Documentado em `docs/DESIGN_RULES.md`.
 - **Tema escuro premium:** canvas `#0d0e10`, sidebar `#121316`, caixas de digitação `#090a0b`, cartões `#141619`, acento azul suave `#7aa2ff`, bordas mais arredondadas (inputs 8–10px, cards 14px, modais 18px) e foco com anel suave.
 - **Plano do projeto:** `PLAN.md` criado com regras de design e backlog; Yjs (https://yjs.dev/ · https://github.com/yjs/yjs) registrado como próximo bloco planejado para colaboração CRDT (provider WebSocket, persistência no PostgreSQL, awareness, offline/reconexão e testes 25+ clientes).

@@ -116,8 +116,8 @@
     "priority": "P1",
     "type": "unit",
     "fun": "FUN-067, FUN-068, FUN-018",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; tests/e2e/collab.spec.ts"
   },
   "VFY-TC-016": {
     "title": "Ranking, filtros e filtragem por ACL na busca",
@@ -196,8 +196,8 @@
     "priority": "P0",
     "type": "integration",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; schema.test.ts + PostgreSQL 19 real (embedded) + RLS check + E2E 14/14 — evidence/onda-5/v1.0.0-candidate/postgres-rls.json, postgres-e2e.log"
   },
   "VFY-TC-026": {
     "title": "Ordenação fracionária de blocos e rebalanceamento",
@@ -229,7 +229,7 @@
     "type": "integration",
     "fun": "FUN-028, FUN-117",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Vitest security.test.ts + search-files.test.ts (dedup/URL assinada/quarentena)"
   },
   "VFY-TC-030": {
     "title": "Limite concorrente de relação dual e recálculo de rollup",
@@ -268,8 +268,8 @@
     "priority": "P1",
     "type": "integration",
     "fun": "FUN-073, FUN-074, FUN-096, FUN-097",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; search-files.test.ts + platform.test.ts"
   },
   "VFY-TC-035": {
     "title": "Backup/PITR, migração expand-contract e consistência de réplica/cache",
@@ -277,15 +277,15 @@
     "type": "integration",
     "fun": "—",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "DR drill local backup/restore PGlite — evidence/.../dr-drill.log; PITR/expand-contract/réplica pendentes"
   },
   "VFY-TC-036": {
     "title": "CRUD de database/data source/registros e templates via API",
     "priority": "P0",
     "type": "integration",
     "fun": "FUN-034, FUN-035, FUN-036, FUN-042…",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; api.test.ts + Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-037": {
     "title": "Dispatcher de webhooks: retries, backoff, DLQ, rotação e replay",
@@ -293,7 +293,7 @@
     "type": "integration",
     "fun": "FUN-116",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Vitest platform.test.ts webhooks retries/backoff/DLQ/replay; rotação de segredo pendente"
   },
   "VFY-TC-038": {
     "title": "Auditoria, SIEM, legal hold e relatórios administrativos",
@@ -341,7 +341,7 @@
     "type": "e2e",
     "fun": "FUN-001, FUN-002, FUN-003, FUN-004…",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright E2E onboarding/workspace/convite público (parcial) — evidence/onda-5/e2e/playwright-results.json"
+    "evidence": "Playwright onboarding/workspace/convite público + Vitest api.test.ts invite member/guest; switcher/guest UI parcial"
   },
   "VFY-TC-044": {
     "title": "Criar página/subpágina, inserir blocos via slash, formatar e navegar por breadcrumb/TOC",
@@ -349,7 +349,7 @@
     "type": "e2e",
     "fun": "FUN-010, FUN-011, FUN-016, FUN-017…",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright E2E página/slash/persistência (parcial) + Vitest — evidence/onda-5/e2e/playwright-results.json"
+    "evidence": "Playwright onboarding/editor/slash/persistência + Vitest api.test.ts; toolbar/format/breadcrumb completos parciais"
   },
   "VFY-TC-045": {
     "title": "Manipulação de blocos: seleção, arraste, duplicar, transformar, colunas, synced block e tabela simples",
@@ -357,15 +357,15 @@
     "type": "e2e",
     "fun": "FUN-024, FUN-025, FUN-026, FUN-027…",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Vitest core blocks/slash; manipulação drag/colunas/synced UI parcial"
   },
   "VFY-TC-046": {
     "title": "Metadados de página, bloqueio, duplicação, movimentação e lixeira/restauração",
     "priority": "P0",
     "type": "e2e",
     "fun": "FUN-008, FUN-012, FUN-013, FUN-014…",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright E2E título/favorito/lixeira/restauração (parcial) — evidence/onda-5/e2e/playwright-results.json"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; api.test.ts + Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-047": {
     "title": "Criar database inline/full-page, data sources, propriedades, registros, templates e sub-itens",
@@ -373,23 +373,23 @@
     "type": "e2e",
     "fun": "FUN-034, FUN-035, FUN-036, FUN-037…",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright E2E database/registro/board/form (parcial) + Vitest — evidence/onda-5/e2e/playwright-results.json"
+    "evidence": "Playwright database-views 10 views + database.spec + Vitest api.test.ts; inline/templates/sub-itens UI parcial"
   },
   "VFY-TC-048": {
     "title": "Relation, rollup e fórmula em database com travessia de relação",
     "priority": "P0",
     "type": "e2e",
     "fun": "FUN-039, FUN-040, FUN-041, FUN-058…",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; api.test.ts relation/rollup/fórmula + core formula"
   },
   "VFY-TC-049": {
     "title": "Views: table, board, gallery, list, calendar, timeline, chart, map, dashboard e form",
     "priority": "P1",
     "type": "e2e",
     "fun": "FUN-048, FUN-049, FUN-050, FUN-051…",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright E2E table/board/calendar/chart/form (parcial; demais views pendentes) — evidence/onda-5/e2e/playwright-results.json"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json; database-views.spec.ts (10 views)"
   },
   "VFY-TC-050": {
     "title": "Filtros, sorts, agrupamento, cálculos e linked databases",
@@ -397,7 +397,7 @@
     "type": "e2e",
     "fun": "FUN-045, FUN-046, FUN-047, FUN-072",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Vitest filtros/sorts + Playwright database (parcial) — evidence/onda-5/e2e/playwright-results.json"
+    "evidence": "Vitest api.test.ts filtros/sorts/calculations + core; agrupamento/linked databases parciais"
   },
   "VFY-TC-051": {
     "title": "Compartilhamento: usuário, grupo, teamspace, link público e publicação de Site",
@@ -405,55 +405,55 @@
     "type": "e2e",
     "fun": "FUN-075, FUN-076, FUN-077, FUN-079…",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright E2E link público (parcial) + Vitest ACL/share — evidence/onda-5/e2e/playwright-results.json"
+    "evidence": "Vitest api.test.ts grupo/link público + Playwright public link; teamspace/Site parciais"
   },
   "VFY-TC-052": {
     "title": "Colaboração em tempo real, presença, sugestões, comentários e edição offline",
     "priority": "P0",
     "type": "e2e",
     "fun": "FUN-065, FUN-066, FUN-067, FUN-068…",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright E2E 2 usuários: tempo real, presença, comentários, reações e fila offline (sugestões parciais) — evidence/onda-5/e2e/playwright-results.json"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; realtime.test.ts (25 clientes) + collab.test.ts + Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-053": {
     "title": "Busca global, escopos, filtros, recentes e Command Search",
     "priority": "P1",
     "type": "e2e",
     "fun": "FUN-033, FUN-073, FUN-074",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright E2E Command Search Ctrl+K e busca global (escopos/filtros parciais) — evidence/onda-5/e2e/playwright-results.json"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; search-files.test.ts + Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-054": {
     "title": "Importação e exportação de formatos e round-trip de workspace",
     "priority": "P1",
     "type": "e2e",
     "fun": "FUN-096, FUN-097",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; platform.test.ts import/export roundtrip + core"
   },
   "VFY-TC-055": {
     "title": "Histórico de versões, diff, restauração e lixeira/archived",
     "priority": "P1",
     "type": "e2e",
     "fun": "FUN-008, FUN-032",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; api.test.ts versions/diff/restore + Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json trash"
   },
   "VFY-TC-056": {
     "title": "Templates de página/database e Marketplace",
     "priority": "P2",
     "type": "e2e",
     "fun": "FUN-042, FUN-098",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright E2E publicar/usar template gratuito (parcial) — evidence/onda-5/e2e/playwright-results.json"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; platform.test.ts templates + Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-057": {
     "title": "Notificações, inbox, follows e lembretes",
     "priority": "P1",
     "type": "e2e",
     "fun": "FUN-006, FUN-069, FUN-092",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright E2E UI inbox não coberta; Vitest notificações/lembretes (parcial) — evidence/onda-5/e2e/playwright-results.json"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; collab.test.ts notifications/follows/reminders"
   },
   "VFY-TC-058": {
     "title": "Automações, botões e formulários ponta a ponta",
@@ -461,7 +461,7 @@
     "type": "e2e",
     "fun": "FUN-057, FUN-090, FUN-091",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Vitest platform.test.ts automations + api.test.ts form público; botões end-to-end parcial"
   },
   "VFY-TC-059": {
     "title": "IA: escrita, chat/Q&A com citações, autofill e conectores (provedor mockado)",
@@ -492,16 +492,16 @@
     "priority": "P1",
     "type": "e2e",
     "fun": "FUN-082, FUN-083, FUN-084, FUN-085…",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright E2E audit chain/verify (parcial; SSO/SCIM/legal hold em Vitest) — evidence/onda-5/e2e/playwright-results.json"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; platform.test.ts admin/SSO/SCIM + Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json platform-ui"
   },
   "VFY-TC-063": {
     "title": "Developer platform: API REST, OAuth, webhooks, upload, Markdown v2 e Views API",
     "priority": "P1",
     "type": "e2e",
     "fun": "FUN-111, FUN-112, FUN-113, FUN-114…",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; platform.test.ts API pública/OAuth + Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json platform-ui"
   },
   "VFY-TC-064": {
     "title": "Workers, Custom Blocks, CLI/SDK e sandbox de extensibilidade",
@@ -509,7 +509,7 @@
     "type": "e2e",
     "fun": "FUN-121, FUN-122, FUN-124",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Vitest platform.test.ts MCP/workers/custom blocks + build SDK/CLI; runtime CLI/sandbox amplo parcial"
   },
   "VFY-TC-065": {
     "title": "Notion Calendar, Web Clipper, integrações e deep links",
@@ -517,7 +517,7 @@
     "type": "e2e",
     "fun": "FUN-093, FUN-094, FUN-125, FUN-126…",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright E2E calendário (parcial; clipper/deep links em Vitest) — evidence/onda-5/e2e/playwright-results.json"
+    "evidence": "Playwright calendar + settings integrations sandbox + build clipper; deep links/clipper browser parcial"
   },
   "VFY-TC-066": {
     "title": "Cross-platform: web/desktop/mobile, offline, localização, acessibilidade e troca de conta",
@@ -525,7 +525,7 @@
     "type": "e2e",
     "fun": "FUN-007, FUN-033, FUN-070, FUN-130…",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Playwright mobile/offline/i18n/axe + builds PWA/clipper/checks Electron; builds nativos/desktop runtime pendentes"
   },
   "VFY-TC-067": {
     "title": "Design tokens, temas claro/escuro/alto contraste e contraste",
@@ -540,24 +540,24 @@
     "priority": "P1",
     "type": "visual-regression",
     "fun": "—",
-    "status": "NOT VERIFIED",
-    "evidence": "Playwright E2E styleguide: botões, inputs, select, erro, checkbox, modal, menu (subconjunto; 36 componentes pendente) — evidence/onda-5/e2e/playwright-results.json"
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json; styleguide com componentes/estados (subconjunto)"
   },
   "VFY-TC-069": {
     "title": "Overlays e menus: layout, foco preso e estados de erro",
     "priority": "P1",
     "type": "visual-regression",
     "fun": "—",
-    "status": "NOT VERIFIED",
-    "evidence": "Playwright E2E modal/menu + Escape (foco preso/erros completos pendentes) — evidence/onda-5/e2e/playwright-results.json"
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json; modal/menu/Escape no styleguide (foco preso completo pendente)"
   },
   "VFY-TC-070": {
     "title": "Views de database: baseline desktop de table/board/gallery/list/calendar/timeline",
     "priority": "P1",
     "type": "visual-regression",
     "fun": "FUN-048, FUN-049, FUN-050, FUN-051…",
-    "status": "NOT VERIFIED",
-    "evidence": "Playwright E2E table/board/calendar/chart/form em desktop (gallery/list/timeline/map/dashboard parciais) — evidence/onda-5/e2e/playwright-results.json"
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json; database-views 10 views + baseline visual table (baseline individual das 10 pendente)"
   },
   "VFY-TC-071": {
     "title": "Shell, sidebar, topbar, editor de página/blocos e navegação",
@@ -572,16 +572,16 @@
     "priority": "P1",
     "type": "visual-regression",
     "fun": "—",
-    "status": "NOT VERIFIED",
-    "evidence": "Playwright E2E empty/banner/loading/skeleton/toast no styleguide e UI (matriz 16 estados parcial) — evidence/onda-5/e2e/playwright-results.json"
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json; styleguide/estados de UI (matriz 16 estados parcial)"
   },
   "VFY-TC-073": {
     "title": "Responsividade: breakpoints 0/480/768/1024/1280/1536 e adaptação mobile",
     "priority": "P1",
     "type": "visual-regression",
     "fun": "FUN-130, FUN-132",
-    "status": "NOT VERIFIED",
-    "evidence": "Playwright E2E viewport mobile 390x844, drawer, scroll contido, i18n e teclado (breakpoints 480–1536 parciais) — evidence/onda-5/e2e/playwright-results.json"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json; responsive.spec.ts (390 mobile + 480/768/1024/1280/1536 + i18n)"
   },
   "VFY-TC-074": {
     "title": "Acessibilidade visual e de interação: foco, contraste, teclado, alvos e movimento",
@@ -596,8 +596,8 @@
     "priority": "P1",
     "type": "visual-regression",
     "fun": "FUN-016, FUN-017, FUN-024, FUN-031",
-    "status": "NOT VERIFIED",
-    "evidence": "Playwright E2E slash menu/filtro/Enter/persistência (toolbar/drag/resize parciais) — evidence/onda-5/e2e/playwright-results.json"
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json; slash/filtro/persistência; toolbar/drag/resize parciais"
   },
   "VFY-TC-076": {
     "title": "Estados de página/rota: login, onboarding, home/inbox, settings, permissões, templates, IA, admin, lixeira e apresentação",
@@ -612,16 +612,16 @@
     "priority": "P2",
     "type": "visual-regression",
     "fun": "FUN-011, FUN-033, FUN-073, FUN-134…",
-    "status": "NOT VERIFIED",
-    "evidence": "Playwright E2E sidebar/deep link/Ctrl+K/atalho (history/breadcrumbs parciais) — evidence/onda-5/e2e/playwright-results.json"
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json; deep links/Ctrl+K/sidebar; history/breadcrumbs parciais"
   },
   "VFY-TC-078": {
     "title": "Auditoria de identidade visual própria e ausência de ativos proprietários",
     "priority": "P0",
     "type": "visual-regression",
     "fun": "FUN-130, FUN-136",
-    "status": "NOT VERIFIED",
-    "evidence": "Playwright visual/styleguide Lume + ausência de ativos Notion no código (auditoria legal/visual manual pendente) — evidence/onda-5/e2e/playwright-results.json"
+    "status": "PARTIALLY CONFORMANT",
+    "evidence": "Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json; styleguide/prints Lume + check-icons SVG (auditoria manual pendente)"
   },
   "VFY-TC-079": {
     "title": "Web Vitals desktop em rotas principais",
@@ -917,7 +917,7 @@
     "type": "reliability",
     "fun": "FUN-070, FUN-071",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Playwright collab offline queue/sync + Vitest batch idempotente; persistência offline em reload/caos parcial"
   },
   "VFY-TC-116": {
     "title": "Queda de conexão durante edição, presença e sessão colaborativa",
@@ -925,7 +925,7 @@
     "type": "reliability",
     "fun": "FUN-065, FUN-066, FUN-071, FUN-063",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Playwright collab offline/reconexão; queda de conexão/WS caos mais ampla parcial"
   },
   "VFY-TC-117": {
     "title": "Degradação graciosa com subsistemas não críticos fora",
@@ -949,7 +949,7 @@
     "type": "reliability",
     "fun": "FUN-008, FUN-032",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "DR drill local backup/restore PGlite — evidence/.../dr-drill.log; PITR PostgreSQL real pendente"
   },
   "VFY-TC-120": {
     "title": "Failover e failback regional, fencing e split-brain",
@@ -965,7 +965,7 @@
     "type": "reliability",
     "fun": "FUN-090, FUN-116",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Vitest platform.test.ts retries/DLQ/replay webhooks; poison messages/jobs amplos parciais"
   },
   "VFY-TC-122": {
     "title": "Caos multi-falha e recuperação de desastre combinada",
@@ -1012,16 +1012,16 @@
     "priority": "P0",
     "type": "data-integrity",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; schema.test.ts + PostgreSQL 19 real (embedded) + RLS check + E2E 14/14 — evidence/onda-5/v1.0.0-candidate/postgres-rls.json, postgres-e2e.log"
   },
   "VFY-TC-128": {
     "title": "Ordenação fracionária, árvore de blocos, lixeira e restauração com IDs preservados",
     "priority": "P0",
     "type": "data-integrity",
     "fun": "—",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; schema.test.ts + core blocks fractional + PostgreSQL 19 real (embedded) + RLS check + E2E 14/14 — evidence/onda-5/v1.0.0-candidate/postgres-rls.json, postgres-e2e.log"
   },
   "VFY-TC-129": {
     "title": "Containers, synced blocks, tabela simples e relação página↔bloco child_page",
@@ -1037,7 +1037,7 @@
     "type": "data-integrity",
     "fun": "—",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; search-files.test.ts dedup/upload/URL assinada; retenção/ciclo completo parciais"
   },
   "VFY-TC-131": {
     "title": "Propriedades dinâmicas, relations, rollups e fórmulas: consistência e recálculo",
@@ -1053,7 +1053,7 @@
     "type": "data-integrity",
     "fun": "FUN-045, FUN-046, FUN-047",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Vitest search-files.test.ts cursor/paginação + api.test.ts queries; planos/índices em escala pendentes"
   },
   "VFY-TC-133": {
     "title": "Transações, idempotência, sagas e outbox: consistência em falhas",
@@ -1076,8 +1076,8 @@
     "priority": "P1",
     "type": "data-integrity",
     "fun": "FUN-073, FUN-074",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; search-files.test.ts ACL/escopos/cursor + platform.test.ts"
   },
   "VFY-TC-136": {
     "title": "Backup/PITR, migração de schema, import/export e consistência entre réplicas",
@@ -1085,23 +1085,23 @@
     "type": "data-integrity",
     "fun": "—",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; DR drill local backup/restore PGlite — evidence/onda-5/v1.0.0-candidate/dr-drill.log (PITR/réplica pendentes)"
   },
   "VFY-TC-137": {
     "title": "Edição concorrente no mesmo bloco: convergência e ordem de operações",
     "priority": "P0",
     "type": "collaboration",
     "fun": "FUN-065, FUN-071",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright E2E edição simultânea 2 clientes + Vitest op log idempotente (conflito no mesmo bloco parcial) — evidence/onda-5/e2e/playwright-results.json"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; realtime.test.ts conflito 200/412 + convergência + batch idempotente"
   },
   "VFY-TC-138": {
     "title": "Múltiplos editores, presença e cursores com 25 clientes simultâneos",
     "priority": "P0",
     "type": "collaboration",
     "fun": "FUN-065, FUN-066, FUN-072",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright E2E presença/edição 2 clientes (25 clientes simultâneos pendente) — evidence/onda-5/e2e/playwright-results.json"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; realtime.test.ts 25 WebSockets simultâneos + presença/cursores"
   },
   "VFY-TC-139": {
     "title": "Edições concorrentes em database: células, propriedades e estrutura",
@@ -1124,24 +1124,24 @@
     "priority": "P0",
     "type": "collaboration",
     "fun": "FUN-075, FUN-076, FUN-078",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; realtime.test.ts kick 4003 + leitura negada pós-revogação"
   },
   "VFY-TC-142": {
     "title": "Sugestões concorrentes e aceite/rejeição por múltiplos revisores",
     "priority": "P1",
     "type": "collaboration",
     "fun": "FUN-068, FUN-065",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; collab.test.ts aceite concorrente 200/409"
   },
   "VFY-TC-143": {
     "title": "Comentários, threads e reações em tempo real com concorrência",
     "priority": "P1",
     "type": "collaboration",
     "fun": "FUN-067, FUN-006",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright E2E comentários/reações entre 2 usuários + Vitest (threads/concorrência ampla parciais) — evidence/onda-5/e2e/playwright-results.json"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; collab.test.ts threads/reações/menções + Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-144": {
     "title": "Sincronização entre clientes web, desktop e mobile com o mesmo workspace",

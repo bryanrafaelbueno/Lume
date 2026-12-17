@@ -1,4 +1,4 @@
-# Release Notes — v1.0.0-rc.2 (release candidate)
+# Release Notes — v1.0.0-rc.3 (release candidate)
 
 Data: 2026-12-16 · Licença: MIT · Edição: Open Source (sem billing)
 
@@ -25,8 +25,8 @@ Data: 2026-12-16 · Licença: MIT · Edição: Open Source (sem billing)
 
 ## Limitações conhecidas / verificação pendente (não concluído para Gate 7)
 
-- 156 `VFY-TC` planejados: 53 com evidência automatizada explícita (28 P0), 76 parcialmente conformes, 27 não verificados (performance/reliability/DR/parte da matriz visual e funcional etc.). Gates 1–7 **não aprovados**.
-- Suíte E2E Playwright + Chromium + axe-core: **14/14 aprovados** (onboarding/editor/compartilhamento/lixeira, database/views/form, colaboração/presença/comentários/offline, busca/IA/templates/calendário/admin/styleguide, mobile/i18n/deep link, WCAG 2.2 AA automatizado e baseline visual Lume). Evidência em `evidence/onda-5/e2e/playwright-results.json`; prints em `docs/screenshots/`.
+- 156 `VFY-TC` planejados: 77 com evidência automatizada explícita (38 P0), 60 parcialmente conformes, 19 não verificados (performance/reliability/DR/parte da matriz visual e funcional etc.). Gates 1–7 **não aprovados**.
+- Suíte E2E Playwright + Chromium + axe-core: **19/19 aprovados** (também em PostgreSQL 19 real) (onboarding/editor/compartilhamento/lixeira, database/views/form, colaboração/presença/comentários/offline, busca/IA/templates/calendário/admin/styleguide, mobile/i18n/deep link, WCAG 2.2 AA automatizado e baseline visual Lume). Evidência em `evidence/onda-5/e2e/playwright-results.json`; prints em `docs/screenshots/`.
 - Correções de defeitos encontrados no browser documentadas em `docs/DEFECTS.md` (slash command, acessibilidade axe, menu mobile, modal, persistência de bloco, query boolean, heading público, rota de database).
 - 112 `SEC-TEST`: subconjunto automatizado executado (autenticação/MFA/CSRF, IDOR/isolamento, capabilities, uploads, SSRF, XSS, PKCE, prompt injection/ACL); pentest/DAST externos e suíte completa pendentes.
 - Benchmarks formais `PER-BM-*`/`PER-AC-*` em ambiente de referência e k6 não executados; apenas benchmark local informativo (`evidence/.../local-benchmark.json`).

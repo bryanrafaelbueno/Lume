@@ -1,0 +1,2 @@
+$ tsx scripts/check-icons.ts
+{"rule":"svg-icons-only","checked":["apps/web/src","apps/clipper"],"violations":0,"passed":true}
