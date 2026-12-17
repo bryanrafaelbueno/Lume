@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import type { WebSocket } from "ws";
+import * as Y from "yjs";
 import { z } from "zod";
 import type { AppContext } from "../context";
 import { requirePageAccess, requirePageView } from "../lib/access";
@@ -12,6 +13,35 @@ import { getPageRow, listBlocksFlat, rebuildPageDerivedData, updateBlockRow } fr
 
 export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, realtime } = ctx;
+  const yjsDocs = new Map<string, Y.Doc>();
+  const encodeYjs = (update: Uint8Array): string => Buffer.from(update).toString("base64");
+  const decodeYjs = (value: string): Uint8Array => new Uint8Array(Buffer.from(value, "base64"));
+
+  async function getYDoc(pageId: string, workspaceId: string): Promise<Y.Doc> {
+    const cached = yjsDocs.get(pageId);
+    if (cached) return cached;
+    const doc = new Y.Doc();
+    const existing = await db.query<{ state: string }>("SELECT state FROM yjs_documents WHERE page_id = $1", [pageId]);
+    if (existing.rows[0]?.state) {
+      try {
+        Y.applyUpdate(doc, decodeYjs(existing.rows[0].state));
+      } catch {
+        // estado corrompido é ignorado e será regravado no próximo update
+      }
+    }
+    yjsDocs.set(pageId, doc);
+    return doc;
+  }
+
+  async function persistYDoc(pageId: string, workspaceId: string, doc: Y.Doc): Promise<string> {
+    const state = encodeYjs(Y.encodeStateAsUpdate(doc));
+    await db.query(
+      `INSERT INTO yjs_documents (page_id, workspace_id, state, updated_at) VALUES ($1, $2, $3, now())
+       ON CONFLICT (page_id) DO UPDATE SET state = EXCLUDED.state, updated_at = now()`,
+      [pageId, workspaceId, state],
+    );
+    return state;
+  }
 
   // -------------------------------------------------------------------------
   // Comments & reactions (FUN-067, FUN-015 comments)
@@ -637,6 +667,39 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
   });
 
   // -------------------------------------------------------------------------
+  // Yjs CRDT collaboration (Y.Doc por página, persistido no PostgreSQL)
+  // -------------------------------------------------------------------------
+  app.get("/api/pages/:pageId/yjs", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const page = await getPageRow(db, pageId);
+    await requirePageView(db, { workspaceId: page.workspace_id, auth, pageId });
+    const doc = await getYDoc(pageId, page.workspace_id);
+    return { pageId, state: encodeYjs(Y.encodeStateAsUpdate(doc)) };
+  });
+
+  app.post("/api/pages/:pageId/yjs/update", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const page = await getPageRow(db, pageId);
+    await requirePageAccess(db, { workspaceId: page.workspace_id, auth, pageId, action: "edit_content" });
+    const input = z.object({ update: z.string().min(1).max(5_000_000) }).parse(request.body);
+    const update = decodeYjs(input.update);
+    const doc = await getYDoc(pageId, page.workspace_id);
+    Y.applyUpdate(doc, update);
+    const state = await persistYDoc(pageId, page.workspace_id, doc);
+    realtime.broadcastPage(pageId, { type: "yjs.update", update: input.update, actorId: auth.userId });
+    await publishEvent(db, {
+      workspaceId: page.workspace_id,
+      type: "page.content_updated",
+      aggregateType: "page",
+      aggregateId: pageId,
+      payload: { pageId, bytes: update.byteLength },
+    }).catch(() => undefined);
+    return { ok: true, state };
+  });
+
+  // -------------------------------------------------------------------------
   // Realtime WebSocket (FUN-065, FUN-066, FUN-071, FUN-072, FUN-154)
   // -------------------------------------------------------------------------
   app.get("/ws", { websocket: true }, async (socket: WebSocket, request) => {
@@ -725,6 +788,40 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
           type: "presence.update",
           presence: realtime.presence(client.pageId),
         });
+      } else if (message.type === "yjs.sync") {
+        void (async () => {
+          try {
+            const doc = await getYDoc(client.pageId, client.workspaceId);
+            const stateVector = typeof message.stateVector === "string" ? decodeYjs(message.stateVector) : undefined;
+            const diff = Y.encodeStateAsUpdate(doc, stateVector);
+            socket.send(JSON.stringify({ type: "yjs.sync", update: encodeYjs(diff) }));
+          } catch {
+            socket.send(JSON.stringify({ type: "yjs.error", error: "sync_failed" }));
+          }
+        })();
+      } else if (message.type === "yjs.update" && typeof message.update === "string") {
+        const updateText = message.update;
+        void (async () => {
+          try {
+            await requirePageAccess(db, {
+              workspaceId: client.workspaceId,
+              auth,
+              pageId: client.pageId,
+              action: "edit_content",
+            });
+            const update = decodeYjs(updateText);
+            const doc = await getYDoc(client.pageId, client.workspaceId);
+            Y.applyUpdate(doc, update);
+            await persistYDoc(client.pageId, client.workspaceId, doc);
+            realtime.broadcastPage(client.pageId, {
+              type: "yjs.update",
+              update: updateText,
+              actorId: client.userId,
+            });
+          } catch {
+            socket.send(JSON.stringify({ type: "yjs.error", error: "update_rejected" }));
+          }
+        })();
       }
     });
     socket.on("close", () => realtime.leave(client));

@@ -10,10 +10,12 @@ Atualizado: 2026-12-17
 
 ## Próximo bloco planejado — Colaboração CRDT com Yjs
 
-- [ ] Adicionar **Yjs** como engine de colaboração em tempo real (CRDT): https://yjs.dev/ · https://github.com/yjs/yjs
-- [ ] Avaliar e integrar provider WebSocket (`y-websocket` ou servidor próprio com sincronização de updates Yjs) no backend Fastify existente, preservando autenticação/CSRF/ACL e isolamento por workspace/página.
-- [ ] Persistir `Y.Doc`/updates no PostgreSQL (snapshot + log de updates) e manter compatibilidade com o batch idempotente/outbox atual; migrar edições de blocos para `Y.Map`/`Y.Array`/`Y.Text` (ou `Y.XmlFragment`) com versionamento e histórico.
-- [ ] Awareness do Yjs para presença/cursores/seleção; reconexão, sincronização offline e reconciliação de conflitos; substituir LWW por bloco (ADR-0003) por convergência CRDT caractere a caractere.
+- [x] Adicionar **Yjs** como engine de colaboração em tempo real (CRDT): https://yjs.dev/ · https://github.com/yjs/yjs
+- [x] Integrar provider WebSocket próprio no Fastify (`/ws` mensagens `yjs.sync`/`yjs.update`) + endpoints HTTP fallback, preservando autenticação/ACL e isolamento por workspace/página.
+- [x] Persistir `Y.Doc` por página no PostgreSQL (`yjs_documents`, migração 0002, RLS) mantendo compatibilidade com batch/outbox.
+- [ ] Migrar o editor React/blocos para `Y.Map`/`Y.Array`/`Y.Text` (ou `Y.XmlFragment`) com versionamento e histórico; etapa seguinte.
+- [x] Protocolo de sync CRDT via WS/HTTP com persistência e convergência concorrente (teste realtime/yjs).
+- [ ] Awareness nativa do Yjs no cliente e editor caractere a caractere substituindo LWW no cliente (etapa seguinte).
 - [ ] Testes: convergência com 25+ clientes simultâneos, edição offline/out-of-order, reconexão, revogação de permissão (kick 4003), persistência/restore, carga e segurança (CSWSH/flood).
 - [ ] Atualizar ADR de colaboração, arquitetura, rastreabilidade (VFY-TC-052/115/116/137/138/140/144) e evidências.
 

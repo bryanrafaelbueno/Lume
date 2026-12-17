@@ -1,0 +1,1082 @@
+{
+  "advisories": {
+    "1112659": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1112659,
+      "title": "node-tar Vulnerable to Arbitrary File Creation/Overwrite via Hardlink Path Traversal",
+      "module_name": "tar",
+      "vulnerable_versions": "<7.5.7",
+      "patched_versions": ">=7.5.8",
+      "severity": "high",
+      "cwe": "CWE-22, CWE-59",
+      "github_advisory_id": "GHSA-34x7-hfp2-rc4v",
+      "url": "https://github.com/advisories/GHSA-34x7-hfp2-rc4v"
+    },
+    "1113300": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1113300,
+      "title": "node-tar is Vulnerable to Arbitrary File Overwrite and Symlink Poisoning via Insufficient Path Sanitization",
+      "module_name": "tar",
+      "vulnerable_versions": "<=7.5.2",
+      "patched_versions": ">=7.5.8",
+      "severity": "high",
+      "cwe": "CWE-22",
+      "github_advisory_id": "GHSA-8qq5-rm4j-mr97",
+      "url": "https://github.com/advisories/GHSA-8qq5-rm4j-mr97"
+    },
+    "1113375": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1113375,
+      "title": "Arbitrary File Read/Write via Hardlink Target Escape Through Symlink Chain in node-tar Extraction",
+      "module_name": "tar",
+      "vulnerable_versions": "<7.5.8",
+      "patched_versions": ">=7.5.8",
+      "severity": "high",
+      "cwe": "CWE-22",
+      "github_advisory_id": "GHSA-83g3-92jg-28cx",
+      "url": "https://github.com/advisories/GHSA-83g3-92jg-28cx"
+    },
+    "1114200": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1114200,
+      "title": "tar has Hardlink Path Traversal via Drive-Relative Linkpath",
+      "module_name": "tar",
+      "vulnerable_versions": "<=7.5.9",
+      "patched_versions": ">=7.5.10",
+      "severity": "high",
+      "cwe": "CWE-22, CWE-59",
+      "github_advisory_id": "GHSA-qffp-2rhf-9h96",
+      "url": "https://github.com/advisories/GHSA-qffp-2rhf-9h96"
+    },
+    "1114302": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1114302,
+      "title": "node-tar Symlink Path Traversal via Drive-Relative Linkpath",
+      "module_name": "tar",
+      "vulnerable_versions": "<=7.5.10",
+      "patched_versions": ">=7.5.11",
+      "severity": "high",
+      "cwe": "CWE-22",
+      "github_advisory_id": "GHSA-9ppj-qmqm-q256",
+      "url": "https://github.com/advisories/GHSA-9ppj-qmqm-q256"
+    },
+    "1114680": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1114680,
+      "title": "Race Condition in node-tar Path Reservations via Unicode Ligature Collisions on macOS APFS",
+      "module_name": "tar",
+      "vulnerable_versions": "<=7.5.3",
+      "patched_versions": ">=7.5.8",
+      "severity": "high",
+      "cwe": "CWE-176, CWE-367",
+      "github_advisory_id": "GHSA-r6q2-hw4h-h46w",
+      "url": "https://github.com/advisories/GHSA-r6q2-hw4h-h46w"
+    },
+    "1120782": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1120782,
+      "title": "node-tar applies PAX size override to intermediary GNU long-name/long-link headers, causing tar parser interpretation differential (file smuggling)",
+      "module_name": "tar",
+      "vulnerable_versions": "<=7.5.15",
+      "patched_versions": ">=7.5.16",
+      "severity": "moderate",
+      "cwe": "CWE-436",
+      "github_advisory_id": "GHSA-vmf3-w455-68vh",
+      "url": "https://github.com/advisories/GHSA-vmf3-w455-68vh"
+    },
+    "1123939": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1123939,
+      "title": "node-tar: Process crash via PAX numeric path type confusion",
+      "module_name": "tar",
+      "vulnerable_versions": "<=7.5.17",
+      "patched_versions": ">=7.5.18",
+      "severity": "moderate",
+      "cwe": "CWE-704",
+      "github_advisory_id": "GHSA-w8wr-v893-vjvp",
+      "url": "https://github.com/advisories/GHSA-w8wr-v893-vjvp"
+    },
+    "1123940": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1123940,
+      "title": "node-tar: Decompression/parse DoS via unlimited input",
+      "module_name": "tar",
+      "vulnerable_versions": "<=7.5.18",
+      "patched_versions": ">=7.5.19",
+      "severity": "critical",
+      "cwe": "CWE-770",
+      "github_advisory_id": "GHSA-23hp-3jrh-7fpw",
+      "url": "https://github.com/advisories/GHSA-23hp-3jrh-7fpw"
+    },
+    "1123941": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1123941,
+      "title": "node-tar: Negative tar entry size causes infinite loop in archive replace",
+      "module_name": "tar",
+      "vulnerable_versions": "<=7.5.17",
+      "patched_versions": ">=7.5.18",
+      "severity": "high",
+      "cwe": "CWE-835",
+      "github_advisory_id": "GHSA-8x88-c5mf-7j5w",
+      "url": "https://github.com/advisories/GHSA-8x88-c5mf-7j5w"
+    },
+    "1123942": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1123942,
+      "title": "node-tar: Uncaught Exception DoS via NUL byte in PAX path/linkpath records",
+      "module_name": "tar",
+      "vulnerable_versions": "<=7.5.16",
+      "patched_versions": ">=7.5.17",
+      "severity": "moderate",
+      "cwe": "CWE-248",
+      "github_advisory_id": "GHSA-gvwx-54wh-qm9j",
+      "url": "https://github.com/advisories/GHSA-gvwx-54wh-qm9j"
+    },
+    "1124278": {
+      "findings": [
+        {
+          "version": "9.2.10",
+          "paths": [
+            "apps__desktop>electron-builder>builder-util>builder-util-runtime",
+            "apps__desktop>electron-builder>app-builder-lib>electron-publish>builder-util>builder-util-runtime",
+            "apps__desktop>electron-builder>app-builder-lib>electron-publish>builder-util-runtime",
+            "apps__desktop>electron-builder>app-builder-lib>dmg-builder>builder-util>builder-util-runtime",
+            "apps__desktop>electron-builder>app-builder-lib>dmg-builder>builder-util-runtime",
+            "apps__desktop>electron-builder>app-builder-lib>electron-builder-squirrel-windows>builder-util>builder-util-runtime",
+            "apps__desktop>electron-builder>app-builder-lib>builder-util-runtime",
+            "apps__desktop>electron-builder>app-builder-lib>builder-util>builder-util-runtime",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>electron-publish>builder-util>builder-util-runtime",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>electron-publish>builder-util-runtime",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>electron-builder-squirrel-windows>builder-util>builder-util-runtime",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>builder-util-runtime",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>builder-util>builder-util-runtime",
+            "apps__desktop>electron-builder>dmg-builder>builder-util>builder-util-runtime",
+            "apps__desktop>electron-builder>dmg-builder>builder-util-runtime",
+            "apps__desktop>electron-builder>builder-util-runtime"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1124278,
+      "title": "electron-updater: Cross-origin redirect leaks `PRIVATE-TOKEN` and mixed-case `Authorization` credentials in `builder-util-runtime`",
+      "module_name": "builder-util-runtime",
+      "vulnerable_versions": "<9.7.0",
+      "patched_versions": ">=9.7.0",
+      "severity": "high",
+      "cwe": "CWE-200",
+      "github_advisory_id": "GHSA-p2f4-r6v6-j797",
+      "url": "https://github.com/advisories/GHSA-p2f4-r6v6-j797"
+    },
+    "1124279": {
+      "findings": [
+        {
+          "version": "25.1.8",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1124279,
+      "title": "electron-updater: Uncontrolled search path elements within `AppImage` built by `app-builder-lib`",
+      "module_name": "app-builder-lib",
+      "vulnerable_versions": "<26.15.0",
+      "patched_versions": ">=26.15.0",
+      "severity": "high",
+      "cwe": "CWE-427",
+      "github_advisory_id": "GHSA-7g7r-gx96-252g",
+      "url": "https://github.com/advisories/GHSA-7g7r-gx96-252g"
+    },
+    "1145647": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1145647,
+      "title": "node-tar: Uncontrolled recursion in mapHas/filesFilter allows uncatchable stack-overflow DoS via crafted long-path tar with member selection",
+      "module_name": "tar",
+      "vulnerable_versions": "<=7.5.20",
+      "patched_versions": ">=7.5.21",
+      "severity": "high",
+      "cwe": "CWE-400, CWE-674",
+      "github_advisory_id": "GHSA-r292-9mhp-454m",
+      "url": "https://github.com/advisories/GHSA-r292-9mhp-454m"
+    },
+    "1193683": {
+      "findings": [
+        {
+          "version": "3.2.7",
+          "paths": [
+            ".>vitest"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1193683,
+      "title": "Vitest: Path Traversal / Arbitrary File Read via @vitest/mocker Redirect Mock",
+      "module_name": "vitest",
+      "vulnerable_versions": ">=2.1.0 <4.1.11",
+      "patched_versions": ">=4.1.11",
+      "severity": "moderate",
+      "cwe": "CWE-22",
+      "github_advisory_id": "GHSA-82fw-gwwq-j7x9",
+      "url": "https://github.com/advisories/GHSA-82fw-gwwq-j7x9"
+    },
+    "1193684": {
+      "findings": [
+        {
+          "version": "3.2.7",
+          "paths": [
+            ".>vitest>@vitest/mocker"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1193684,
+      "title": "Vitest: Path Traversal / Arbitrary File Read via @vitest/mocker Redirect Mock",
+      "module_name": "@vitest/mocker",
+      "vulnerable_versions": ">=2.1.0 <4.1.11",
+      "patched_versions": ">=4.1.11",
+      "severity": "moderate",
+      "cwe": "CWE-22",
+      "github_advisory_id": "GHSA-82fw-gwwq-j7x9",
+      "url": "https://github.com/advisories/GHSA-82fw-gwwq-j7x9"
+    },
+    "1241260": {
+      "findings": [
+        {
+          "version": "1.1.1",
+          "paths": [
+            ".>vitest>tinypool"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1241260,
+      "title": "Tinypool: Prototype Pollution gadget in worker options leads to Remote Code Execution",
+      "module_name": "tinypool",
+      "vulnerable_versions": "<=2.1.0",
+      "patched_versions": ">=2.1.1",
+      "severity": "critical",
+      "cwe": "CWE-1321",
+      "github_advisory_id": "GHSA-5gmw-xhrv-c9v3",
+      "url": "https://github.com/advisories/GHSA-5gmw-xhrv-c9v3"
+    },
+    "1241261": {
+      "findings": [
+        {
+          "version": "1.1.1",
+          "paths": [
+            ".>vitest>tinypool"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1241261,
+      "title": "Tinypool: Prototype Pollution Gadget to RCE in run() options",
+      "module_name": "tinypool",
+      "vulnerable_versions": "<2.1.2",
+      "patched_versions": ">=2.1.2",
+      "severity": "critical",
+      "cwe": "CWE-94, CWE-1321",
+      "github_advisory_id": "GHSA-85c8-ppgw-ccpr",
+      "url": "https://github.com/advisories/GHSA-85c8-ppgw-ccpr"
+    },
+    "1242767": {
+      "findings": [
+        {
+          "version": "3.2.7",
+          "paths": [
+            ".>vitest>@vitest/mocker"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1242767,
+      "title": "Vitest: Code injection via unauthenticated manual mock registration",
+      "module_name": "@vitest/mocker",
+      "vulnerable_versions": ">=2.1.0-beta.7 <4.1.12",
+      "patched_versions": ">=4.1.12",
+      "severity": "moderate",
+      "cwe": "CWE-94, CWE-116, CWE-306",
+      "github_advisory_id": "GHSA-qxg6-89mg-rqv8",
+      "url": "https://github.com/advisories/GHSA-qxg6-89mg-rqv8"
+    },
+    "1243066": {
+      "findings": [
+        {
+          "version": "3.25.76",
+          "paths": [
+            "apps__server>zod"
+          ],
+          "dev": false,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1243066,
+      "title": "Zod can exhaust memory while validating oversized constrained collections",
+      "module_name": "zod",
+      "vulnerable_versions": "<4.6.6",
+      "patched_versions": ">=4.6.6",
+      "severity": "high",
+      "cwe": "CWE-770",
+      "github_advisory_id": "GHSA-mrhx-c7xc-m3w5",
+      "url": "https://github.com/advisories/GHSA-mrhx-c7xc-m3w5"
+    },
+    "1244623": {
+      "findings": [
+        {
+          "version": "10.2.6",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>minimatch",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>minimatch"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        },
+        {
+          "version": "9.0.9",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>config-file-ts>glob>minimatch",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/universal>minimatch",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>config-file-ts>glob>minimatch",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/universal>minimatch"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1244623,
+      "title": "minimatch has potential denial of service via globparts amplification",
+      "module_name": "minimatch",
+      "vulnerable_versions": ">=7.0.0 <11.0.1",
+      "patched_versions": ">=11.0.1",
+      "severity": "moderate",
+      "cwe": "CWE-405",
+      "github_advisory_id": "GHSA-g3hv-75wg-m249",
+      "url": "https://github.com/advisories/GHSA-g3hv-75wg-m249"
+    },
+    "1250742": {
+      "findings": [
+        {
+          "version": "10.5.0",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>config-file-ts>glob",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>config-file-ts>glob"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1250742,
+      "title": "Glob: AbortSignal cancellation bypass allows post-timeout filesystem traversal",
+      "module_name": "glob",
+      "vulnerable_versions": ">=9.0.0 <13.0.7",
+      "patched_versions": ">=14.0.0",
+      "severity": "moderate",
+      "cwe": "CWE-400",
+      "github_advisory_id": "GHSA-3g3m-2fjr-6pw4",
+      "url": "https://github.com/advisories/GHSA-3g3m-2fjr-6pw4"
+    },
+    "1251034": {
+      "findings": [
+        {
+          "version": "10.2.6",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>minimatch",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>minimatch"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        },
+        {
+          "version": "9.0.9",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>config-file-ts>glob>minimatch",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/universal>minimatch",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>config-file-ts>glob>minimatch",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/universal>minimatch"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1251034,
+      "title": "minimatch: minimatch.escape() output matches more or less than the literal input",
+      "module_name": "minimatch",
+      "vulnerable_versions": ">=7.4.0 <=11.0.7",
+      "patched_versions": ">=11.0.8",
+      "severity": "moderate",
+      "cwe": "CWE-116",
+      "github_advisory_id": "GHSA-c859-jr93-m5j4",
+      "url": "https://github.com/advisories/GHSA-c859-jr93-m5j4"
+    },
+    "1251100": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1251100,
+      "title": "node-tar: Symlink containment bypass via nested symlink + '..' (lexical linkpath check)",
+      "module_name": "tar",
+      "vulnerable_versions": "<8.0.0",
+      "patched_versions": ">=8.0.0",
+      "severity": "high",
+      "cwe": "CWE-22, CWE-59",
+      "github_advisory_id": "GHSA-mhqm-9wj8-w7r4",
+      "url": "https://github.com/advisories/GHSA-mhqm-9wj8-w7r4"
+    },
+    "1251102": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1251102,
+      "title": "node-tar: SymbolicLink extraction escapes the extraction directory on non-Windows hosts via a backslash separator differential",
+      "module_name": "tar",
+      "vulnerable_versions": "<8.0.0",
+      "patched_versions": ">=8.0.0",
+      "severity": "high",
+      "cwe": "CWE-22, CWE-59",
+      "github_advisory_id": "GHSA-hqgx-p3r3-2cfg",
+      "url": "https://github.com/advisories/GHSA-hqgx-p3r3-2cfg"
+    },
+    "1251103": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1251103,
+      "title": "node-tar: Symlink linkpath escape check is lexical: '..' after an in-archive symlink creates symlinks outside the extraction directory",
+      "module_name": "tar",
+      "vulnerable_versions": "<8.0.0",
+      "patched_versions": ">=8.0.0",
+      "severity": "high",
+      "cwe": "CWE-22, CWE-59",
+      "github_advisory_id": "GHSA-gvrf-jx37-rjv5",
+      "url": "https://github.com/advisories/GHSA-gvrf-jx37-rjv5"
+    },
+    "1251110": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1251110,
+      "title": "node-tar: Incomplete NUL-byte truncation in ustar, GNU, and PAX names causes name differentials and async crashes",
+      "module_name": "tar",
+      "vulnerable_versions": "<8.0.0",
+      "patched_versions": ">=8.0.0",
+      "severity": "high",
+      "cwe": "CWE-158",
+      "github_advisory_id": "GHSA-wpwg-r92p-fjjh",
+      "url": "https://github.com/advisories/GHSA-wpwg-r92p-fjjh"
+    },
+    "1251112": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1251112,
+      "title": "node-tar: Archive framing differential from PAX size still being applied to GNU/PAX meta entries via ReadEntry and related size/precedence inconsistencies",
+      "module_name": "tar",
+      "vulnerable_versions": "<8.0.0",
+      "patched_versions": ">=8.0.0",
+      "severity": "high",
+      "cwe": "CWE-436",
+      "github_advisory_id": "GHSA-qv2w-fc3h-pm27",
+      "url": "https://github.com/advisories/GHSA-qv2w-fc3h-pm27"
+    },
+    "1251114": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1251114,
+      "title": "node-tar: Newline injection in PAX extended-header records enables entry-attribute forgery (path overwrite → npm postinstall RCE on Windows)",
+      "module_name": "tar",
+      "vulnerable_versions": "<8.0.0",
+      "patched_versions": ">=8.0.0",
+      "severity": "high",
+      "cwe": "CWE-22, CWE-93",
+      "github_advisory_id": "GHSA-mpg7-vg3p-wc3m",
+      "url": "https://github.com/advisories/GHSA-mpg7-vg3p-wc3m"
+    },
+    "1251115": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1251115,
+      "title": "node-tar: Global PAX extended header injects attacker-controlled linkpath into tar.Parser entries, bypassing strict-mode validation",
+      "module_name": "tar",
+      "vulnerable_versions": "<8.0.0",
+      "patched_versions": ">=8.0.0",
+      "severity": "high",
+      "cwe": "CWE-20, CWE-345",
+      "github_advisory_id": "GHSA-ffhw-4r4q-5cwv",
+      "url": "https://github.com/advisories/GHSA-ffhw-4r4q-5cwv"
+    },
+    "1251116": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1251116,
+      "title": "node-tar: A small archive exhausts memory or CPU through path-reservation bookkeeping",
+      "module_name": "tar",
+      "vulnerable_versions": "<8.0.2",
+      "patched_versions": ">=8.0.2",
+      "severity": "high",
+      "cwe": "CWE-401, CWE-407, CWE-770",
+      "github_advisory_id": "GHSA-7c32-79xj-j3jp",
+      "url": "https://github.com/advisories/GHSA-7c32-79xj-j3jp"
+    },
+    "1251319": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1251319,
+      "title": "node-tar PathReservations.getDirs() quadratic memory amplification via unbounded symlink linkpath depth — uncatchable OOM process kill",
+      "module_name": "tar",
+      "vulnerable_versions": "<8.0.0",
+      "patched_versions": ">=8.0.0",
+      "severity": "high",
+      "cwe": "CWE-400",
+      "github_advisory_id": "GHSA-xm6h-2993-3ch9",
+      "url": "https://github.com/advisories/GHSA-xm6h-2993-3ch9"
+    },
+    "1251320": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1251320,
+      "title": "node-tar: Decompression within the ratio limit is buffered in memory without backpressure, and zero-size entries queue without bound",
+      "module_name": "tar",
+      "vulnerable_versions": "<8.0.0",
+      "patched_versions": ">=8.0.0",
+      "severity": "high",
+      "cwe": "CWE-409, CWE-770",
+      "github_advisory_id": "GHSA-9hmx-4f52-v64x",
+      "url": "https://github.com/advisories/GHSA-9hmx-4f52-v64x"
+    },
+    "1251594": {
+      "findings": [
+        {
+          "version": "10.5.0",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>config-file-ts>glob",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>config-file-ts>glob"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        },
+        {
+          "version": "7.2.3",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>electron-builder-squirrel-windows>archiver>zip-stream>archiver-utils>glob",
+            "apps__desktop>electron-builder>app-builder-lib>electron-builder-squirrel-windows>archiver>archiver-utils>glob",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/universal>@electron/asar>glob",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>glob",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>rimraf>glob",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>rimraf>glob",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>@npmcli/move-file>rimraf>glob",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>electron-builder-squirrel-windows>archiver>zip-stream>archiver-utils>glob",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>electron-builder-squirrel-windows>archiver>archiver-utils>glob",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/universal>@electron/asar>glob",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>glob",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>rimraf>glob",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>rimraf>glob",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>@npmcli/move-file>rimraf>glob"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        },
+        {
+          "version": "8.1.0",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>glob",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>glob"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1251594,
+      "title": "Glob: Absolute `ignore` pattern silently bypassed when `root`/`cwd` path contains braces",
+      "module_name": "glob",
+      "vulnerable_versions": "<=14.0.5",
+      "patched_versions": ">=14.0.6",
+      "severity": "moderate",
+      "cwe": "CWE-20, CWE-693",
+      "github_advisory_id": "GHSA-c6wh-w8c3-cv3g",
+      "url": "https://github.com/advisories/GHSA-c6wh-w8c3-cv3g"
+    },
+    "1251643": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1251643,
+      "title": "node-tar: Denial of service via unbounded memory allocation bypassing maxDecompressionRatio",
+      "module_name": "tar",
+      "vulnerable_versions": "<8.0.0",
+      "patched_versions": ">=8.0.0",
+      "severity": "high",
+      "cwe": "CWE-770",
+      "github_advisory_id": "GHSA-9239-v992-p74f",
+      "url": "https://github.com/advisories/GHSA-9239-v992-p74f"
+    },
+    "1251785": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1251785,
+      "title": "node-tar async extract: deep symlink linkpath reaches quadratic getDirs, causing uncatchable heap-exhaustion DoS",
+      "module_name": "tar",
+      "vulnerable_versions": "<8.0.0",
+      "patched_versions": ">=8.0.0",
+      "severity": "high",
+      "cwe": "CWE-400, CWE-407",
+      "github_advisory_id": "GHSA-5qxq-cgm8-6j7r",
+      "url": "https://github.com/advisories/GHSA-5qxq-cgm8-6j7r"
+    },
+    "1251786": {
+      "findings": [
+        {
+          "version": "6.2.1",
+          "paths": [
+            "apps__desktop>electron-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>app-builder-lib>@electron/rebuild>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>node-gyp>make-fetch-happen>cacache>tar",
+            "apps__desktop>electron-builder>dmg-builder>app-builder-lib>@electron/rebuild>tar"
+          ],
+          "dev": true,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1251786,
+      "title": "node-tar: Uncapped linkpath drives quadratic getDirs in async path reservation causing uncatchable OOM DoS",
+      "module_name": "tar",
+      "vulnerable_versions": "<8.0.0",
+      "patched_versions": ">=8.0.0",
+      "severity": "high",
+      "cwe": "CWE-400, CWE-407",
+      "github_advisory_id": "GHSA-343g-5v7x-x325",
+      "url": "https://github.com/advisories/GHSA-343g-5v7x-x325"
+    }
+  },
+  "metadata": {
+    "vulnerabilities": {
+      "info": 0,
+      "low": 0,
+      "moderate": 10,
+      "high": 24,
+      "critical": 3
+    },
+    "dependencies": 113,
+    "devDependencies": 521,
+    "optionalDependencies": 131,
+    "totalDependencies": 651
+  }
+}

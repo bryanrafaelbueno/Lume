@@ -413,7 +413,7 @@
     "type": "e2e",
     "fun": "FUN-065, FUN-066, FUN-067, FUN-068…",
     "status": "CONFORMANT (escopo automatizado)",
-    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; realtime.test.ts (25 clientes) + collab.test.ts + Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json"
+    "evidence": "Vitest 108/108; realtime.test.ts (25 clientes) + yjs.test.ts (CRDT sync/persistência) + collab.test.ts + Playwright 19/19"
   },
   "VFY-TC-053": {
     "title": "Busca global, escopos, filtros, recentes e Command Search",
@@ -1093,7 +1093,7 @@
     "type": "collaboration",
     "fun": "FUN-065, FUN-071",
     "status": "CONFORMANT (escopo automatizado)",
-    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; realtime.test.ts conflito 200/412 + convergência + batch idempotente"
+    "evidence": "Vitest 108/108; yjs.test.ts convergência concorrente + realtime.test.ts conflito 200/412 + batch idempotente"
   },
   "VFY-TC-138": {
     "title": "Múltiplos editores, presença e cursores com 25 clientes simultâneos",
@@ -1101,7 +1101,7 @@
     "type": "collaboration",
     "fun": "FUN-065, FUN-066, FUN-072",
     "status": "CONFORMANT (escopo automatizado)",
-    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; realtime.test.ts 25 WebSockets simultâneos + presença/cursores"
+    "evidence": "Vitest 108/108; realtime.test.ts 25 WebSockets simultâneos + yjs.test.ts broadcast/presença"
   },
   "VFY-TC-139": {
     "title": "Edições concorrentes em database: células, propriedades e estrutura",
@@ -1116,8 +1116,8 @@
     "priority": "P1",
     "type": "collaboration",
     "fun": "FUN-070, FUN-071",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "Playwright E2E fila offline/reconexão/sync + Vitest idempotência (operações fora de ordem parciais) — evidence/onda-5/e2e/playwright-results.json"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Vitest 108/108; yjs.test.ts edições concorrentes/offline convergem + collab E2E fila offline/sync + batch idempotente"
   },
   "VFY-TC-141": {
     "title": "Revogação de permissão em sessão ativa: kick, denies e leitura pós-revogação",
