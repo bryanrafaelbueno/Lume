@@ -1,6 +1,6 @@
-# Relatório de Conformidade — build candidata v1.0.0-rc.8
+# Relatório de Conformidade — build candidata v1.0.0-rc.9
 
-Data: 2026-12-17 · Build: `v1.0.0-rc.8` · Ambiente: Linux, Node 26, PGlite (PostgreSQL 17 WASM), Vitest 3, Playwright + Chromium + axe-core · Licença MIT · Sem billing (ADR-0001)
+Data: 2026-12-17 · Build: `v1.0.0-rc.9` · Ambiente: Linux, Node 26, PGlite (PostgreSQL 17 WASM), Vitest 4, Playwright + Chromium + axe-core · Licença MIT · Sem billing (ADR-0001)
 
 ## 1. Resumo executivo
 
@@ -18,15 +18,18 @@ Data: 2026-12-17 · Build: `v1.0.0-rc.8` · Ambiente: Linux, Node 26, PGlite (Po
 - **Supply chain**: inventário de dependências (`sbom-dependencies.json`), `pnpm audit` completo e de produção (`pnpm-audit.json`, `pnpm-audit-prod.json`): **0 advisories** em produção e no grafo completo. Migração para Zod 4.6.6, Vitest 4.1.12, Electron 42.11.18/electron-builder 26.18 e overrides de tar/minimatch/glob/semver; lockfile policies verdes.
 - **SAST**: Semgrep OWASP Top Ten em `apps/`, `packages/` e `scripts/` (`semgrep-sast.json`): **0 erros**; 20 warnings revisados (responses binárias/export, dangerouslySetInnerHTML sanitizado, nginx `$host`). Corrigidos: AES-GCM com `authTagLength:16`, Dockerfile non-root (`USER lume`), CSP no Fastify e nginx.
 - **DAST**: OWASP ZAP 2.17.1 quick scan em `http://127.0.0.1:8799/` (`zap-quick-scan.json`): **0 altas/críticas**; 5 médias de CSP (diretivas ausentes/wildcard/`unsafe-inline` para estilos inline do React e script de tema inline) documentadas como hardening residual; CSP presente em API e nginx.
+- **Docker Compose real**: `docker compose config` + `up -d --build postgres api web` concluído; nginx web 200, API pronta, seed e login demo via proxy web (`docker-compose-build.log`, `docker-compose-smoke.log`). `LUME_AI_PROVIDER` default `none`.
+- **PITR PostgreSQL 18 real**: `initdb` + WAL archiving (`archive_command`), `pg_basebackup`, mutações e restauração para ponto intermediário (`PITR ANTES`) e final (`PITR DEPOIS`) via `recovery_target_time`/LSN (`pitr-drill.log`).
+- **Lighthouse local**: `/app` desktop performance 99/a11y 100/boas práticas 100 (LCP 920ms, CLS 0.011, TBT 0) e mobile simulado 84/a11y 100 (LCP 4.4s, CLS 0.0002, TBT 0) (`lighthouse-desktop.json`, `lighthouse-mobile.json`).
 - **Desktop Electron**: build Linux unpacked (`electron-linux-build.log`) e smoke headless real carregando `/app` (`electron-smoke.log`, `LUME_DESKTOP_SMOKE_OK`); Android/iOS seguem sem toolchain nativa (sem Android SDK/Xcode).
-- **Conclusão honesta: o checklist da seção 12 NÃO está integralmente comprovado.** 81 dos 156 `VFY-TC` têm evidência automatizada explícita (42 de 70 P0); os demais estão `PARTIALLY CONFORMANT` (60) ou `NOT VERIFIED` (19). Consequentemente os gates de produto **não podem ser declarados aprovados**.
+- **Conclusão honesta: o checklist da seção 12 NÃO está integralmente comprovado.** 82 dos 156 `VFY-TC` têm evidência automatizada explícita (42 de 70 P0); os demais estão `PARTIALLY CONFORMANT` (55) ou `NOT VERIFIED` (19). Consequentemente os gates de produto **não podem ser declarados aprovados**.
 
 ## 2. Catálogo VFY-TC — contagem real
 
 | Status                                            |   Total |     P0 |
 | ------------------------------------------------- | ------: | -----: |
-| CONFORMANT (escopo automatizado, build candidata) |      77 |     38 |
-| PARTIALLY CONFORMANT                              |      60 |     25 |
+| CONFORMANT (escopo automatizado, build candidata) |      82 |     42 |
+| PARTIALLY CONFORMANT                              |      55 |     21 |
 | NOT VERIFIED                                      |      19 |      7 |
 | **Total**                                         | **156** | **70** |
 

@@ -285,7 +285,7 @@
     "type": "integration",
     "fun": "FUN-034, FUN-035, FUN-036, FUN-042…",
     "status": "CONFORMANT (escopo automatizado)",
-    "evidence": "Vitest 107/107 (11 arquivos) — evidence/onda-5/v1.0.0-candidate/vitest-results.json; api.test.ts + Playwright 19/19 + axe/visual — evidence/onda-5/e2e/playwright-results.json"
+    "evidence": "111/111 Vitest + E2E; Docker Compose build/up/seed/login smoke OK (docker-compose-smoke.log)"
   },
   "VFY-TC-037": {
     "title": "Dispatcher de webhooks: retries, backoff, DLQ, rotação e replay",
@@ -629,7 +629,7 @@
     "type": "performance",
     "fun": "—",
     "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "evidence": "Lighthouse local desktop 99/100 a11y/best-practices 100 (LCP 920ms, CLS 0.011, TBT 0) — lighthouse-desktop.json; rotas adicionais/referência pendentes"
   },
   "VFY-TC-080": {
     "title": "Web Vitals mobile (4G, mid-tier)",
@@ -637,7 +637,7 @@
     "type": "performance",
     "fun": "—",
     "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "evidence": "Lighthouse local mobile simulado 84 performance/a11y 100 (LCP 4.4s, CLS 0.0002, TBT 0) — lighthouse-mobile.json; dispositivo/4G físico pendente"
   },
   "VFY-TC-081": {
     "title": "Interação do editor: digitação, scroll, slash menu e renderização de página longa",
@@ -901,7 +901,7 @@
     "type": "security",
     "fun": "FUN-121, FUN-122, FUN-124",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Semgrep OWASP 0 erros; pnpm audit 0 vulnerabilidades (prod/grafo); workers/custom blocks sandbox; supply chain/SBOM; integridade assinada de build pendente"
   },
   "VFY-TC-114": {
     "title": "Auditoria, legal hold, residência de dados, KMS, DPO/LGPD e resposta a incidentes",
@@ -909,7 +909,7 @@
     "type": "security",
     "fun": "FUN-082, FUN-086, FUN-087, FUN-088…",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Audit chain/legal hold/retention/RLS tests; Semgrep/ZAP/audit locais; revisão DPO/LGPD/incidentes formal pendente"
   },
   "VFY-TC-115": {
     "title": "Edição offline, fila persistente e reconexão sem perda/duplicidade",
@@ -948,8 +948,8 @@
     "priority": "P0",
     "type": "reliability",
     "fun": "FUN-008, FUN-032",
-    "status": "PARTIALLY CONFORMANT",
-    "evidence": "DR drill local backup/restore PGlite — evidence/.../dr-drill.log; PITR PostgreSQL real pendente"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "PITR PostgreSQL 18 real (basebackup + archive_command + recovery_target_time/LSN) validado antes/depois de mutação — evidence/onda-5/v1.0.0-candidate/pitr-drill.log; DR PGlite/Postgres cold restore"
   },
   "VFY-TC-120": {
     "title": "Failover e failback regional, fencing e split-brain",

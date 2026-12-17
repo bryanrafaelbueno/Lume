@@ -58,7 +58,7 @@ services:
       LUME_PUBLIC_URL: http://localhost:8787
       LUME_WEB_ORIGIN: http://localhost:8080
       LUME_SIGNING_SECRET: ${LUME_SIGNING_SECRET:-dev-only-change-me-in-production}
-      LUME_AI_PROVIDER: ${LUME_AI_PROVIDER:-stub}
+      LUME_AI_PROVIDER: ${LUME_AI_PROVIDER:-none}
       LUME_DATA_DIR: /data
     ports: ["8787:8787"]
     volumes: ["lume_data:/data"]

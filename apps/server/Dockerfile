@@ -8,7 +8,7 @@ COPY apps/server/src ./apps/server/src
 COPY apps/server/tsconfig.json ./apps/server/tsconfig.json
 COPY infra ./infra
 COPY api ./api
-RUN pnpm install --frozen-lockfile --allow-build=esbuild && addgroup -S lume && adduser -S lume -G lume && mkdir -p /app/.data && chown -R lume:lume /app
+RUN pnpm install --frozen-lockfile --allow-build=esbuild --allow-build=@embedded-postgres/linux-x64 --allow-build=electron-winstaller && addgroup -S lume && adduser -S lume -G lume && mkdir -p /app/.data && chown -R lume:lume /app
 ENV NODE_ENV=production PORT=8787 HOST=0.0.0.0
 USER lume
 EXPOSE 8787

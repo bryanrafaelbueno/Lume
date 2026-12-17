@@ -1,4 +1,4 @@
-# Release Notes — v1.0.0-rc.8 (release candidate)
+# Release Notes — v1.0.0-rc.9 (release candidate)
 
 Data: 2026-12-16 · Licença: MIT · Edição: Open Source (sem billing)
 
@@ -25,7 +25,7 @@ Data: 2026-12-16 · Licença: MIT · Edição: Open Source (sem billing)
 
 ## Limitações conhecidas / verificação pendente (não concluído para Gate 7)
 
-- 156 `VFY-TC` planejados: 81 com evidência automatizada explícita (42 P0), 60 parcialmente conformes, 19 não verificados (performance/reliability/DR/parte da matriz visual e funcional etc.). Gates 1–7 **não aprovados**.
+- 156 `VFY-TC` planejados: 81 com evidência automatizada explícita (42 P0), 55 parcialmente conformes, 19 não verificados (performance/reliability/DR/parte da matriz visual e funcional etc.). Gates 1–7 **não aprovados**.
 - Suíte E2E Playwright + Chromium + axe-core: **22/22 aprovados** (também em PostgreSQL 19 real)
 - **Yjs CRDT backend** (migração 0002 + WS/HTTP + persistência PostgreSQL/RLS) com testes de convergência concorrente; migração do editor React para `Y.Text` planejada em `PLAN.md` (onboarding/editor/compartilhamento/lixeira, database/views/form, colaboração/presença/comentários/offline, busca/IA/templates/calendário/admin/styleguide, mobile/i18n/deep link, WCAG 2.2 AA automatizado e baseline visual Lume). Evidência em `evidence/onda-5/e2e/playwright-results.json`; prints em `docs/screenshots/`.
 - Correções de defeitos encontrados no browser documentadas em `docs/DEFECTS.md` (slash command, acessibilidade axe, menu mobile, modal, persistência de bloco, query boolean, heading público, rota de database).
