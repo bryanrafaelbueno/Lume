@@ -53,7 +53,7 @@ Invitations still get created if delivery fails; the API returns `email.sent=fal
 - Create a **Web application** OAuth client in Google Cloud Console and enable the Gmail API, Google Calendar API and Google Drive API.
 - Add the authorized redirect URI `https://lume-workspace.vercel.app/api/oauth/google/callback` (or `<LUME_WEB_ORIGIN>/api/oauth/google/callback`).
 - Set `LUME_GOOGLE_CLIENT_ID` and `LUME_GOOGLE_CLIENT_SECRET` in Vercel Production. Tokens are encrypted at rest with `LUME_SIGNING_SECRET` in the `oauth_connections` table (migration `0007_oauth_connections.sql`).
-- Users connect from **Settings > Integrations**, **Lume Mail** or **Calendar**; the consent screen requests Gmail, Calendar and read-only Drive access. Once connected, Lume Mail can sync the Gmail inbox and send messages as the user, Calendar can import primary Google Calendar events, and AI connectors can use the stored Google token.
+- Users connect from **Settings > Integrations**, **Lume Mail** or **Calendar**; the consent screen requests Gmail, Calendar and read-only Drive access. Once connected, Lume Mail can sync the Gmail inbox and send messages as the user, and Calendar can import primary Google Calendar events. The read-only Drive scope is included in the consent for Google Workspace access.
 - To test with a personal account before Google verification, add the account as a Test user on the OAuth consent screen.
 
 ## Serverless parity
