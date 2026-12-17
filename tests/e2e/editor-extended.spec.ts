@@ -32,6 +32,28 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
     await page.locator(".page-title-input").click();
     await expect(page.getByLabel("Page title")).toBeFocused();
     await expect(page.getByRole("toolbar", { name: "Text formatting" })).toBeHidden();
+
+    await page.getByRole("button", { name: "More actions" }).click();
+    await expect(page.locator(".editor-more-menu")).toBeVisible();
+    await page.getByLabel("Page title").click();
+    await expect(page.locator(".editor-more-menu")).toBeHidden();
+
+    await page.getByRole("button", { name: "More actions" }).click();
+    await expect(page.locator(".editor-more-menu select")).toHaveCount(0);
+    await page.locator(".page-layout-trigger").click();
+    await expect(page.getByRole("menu", { name: "Page layout" })).toBeVisible();
+    await page.getByRole("menuitemradio", { name: /Full width/ }).click();
+    await expect(page.locator(".editor-more-menu")).toBeHidden();
+    await expect(page.locator(".editor-page")).toHaveCSS("max-width", "1120px");
+
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.locator(".page-layout-trigger").click();
+    await page.getByRole("menuitemradio", { name: /Default font/ }).click();
+    await expect(page.locator(".editor-page")).toHaveCSS("max-width", "760px");
+    await page.getByRole("button", { name: "More actions" }).click();
+    await expect(page.locator(".page-layout-trigger")).toContainText("Default font");
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".editor-more-menu")).toBeHidden();
   });
 
   test("workspace switcher, history, deep links and AI tab in settings", async ({ page }) => {
@@ -49,11 +71,11 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
     await page.locator("#ai-provider").selectOption("ollama");
     await expect(page.getByLabel(/API base URL/)).toBeVisible();
     await page.locator("#ai-base-url").fill("http://127.0.0.1:11434");
-    await page.getByRole("button", { name: "Save AI configuration" }).click();
+    await page.getByRole("button", { name: "Save settings" }).click();
     await expect(page.getByText("AI configuration saved.")).toBeVisible();
     // reset so it does not interfere with other tests
     await page.locator("#ai-provider").selectOption("none");
-    await page.getByRole("button", { name: "Save AI configuration" }).click();
+    await page.getByRole("button", { name: "Save settings" }).click();
     await expect(page.getByText(/AI is off/).first()).toBeVisible();
   });
 

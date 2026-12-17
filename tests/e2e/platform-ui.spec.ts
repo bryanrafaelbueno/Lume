@@ -21,6 +21,11 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
       await expect(page.locator(".settings-content")).not.toBeEmpty();
     }
 
+    await page.locator(".settings-nav").getByRole("button", { name: "Profile and account" }).click();
+    await page.locator("#profile-name").fill("Demo User");
+    await page.locator(".settings-save-bar").getByRole("button", { name: "Save settings" }).click();
+    await expect(page.getByText("Profile updated.")).toBeVisible();
+
     // Teamspace
     await page.locator(".settings-nav").getByRole("button", { name: "Teamspaces" }).click();
     await page.getByLabel("Teamspace name").fill("E2E Team");

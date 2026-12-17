@@ -70,6 +70,32 @@ function coverImageStyle(url: string): { backgroundImage: string } {
 const TEXT_COLORS = ["default", "gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"] as const;
 type TextColor = (typeof TEXT_COLORS)[number];
 
+interface PageLayoutOption {
+  value: string;
+  label: string;
+  detail: string;
+  glyph: "sans" | "serif" | "small" | "wide";
+}
+
+const PAGE_LAYOUT_OPTIONS: PageLayoutOption[] = [
+  { value: "sans|normal|narrow", label: "Default font", detail: "Normal text", glyph: "sans" },
+  { value: "serif|normal|narrow", label: "Serif font", detail: "Classic reading style", glyph: "serif" },
+  { value: "sans|small|narrow", label: "Small text", detail: "Compact typography", glyph: "small" },
+  { value: "sans|normal|wide", label: "Full width", detail: "Wider page content", glyph: "wide" },
+];
+
+const ACCESS_LEVEL_LABELS: Record<string, string> = {
+  view: "Can view",
+  comment: "Can comment",
+  edit: "Can edit",
+  full: "Full access",
+};
+
+function PageLayoutGlyph(props: { glyph: PageLayoutOption["glyph"] }) {
+  if (props.glyph === "wide") return <Icon name="panel-left" size={15} />;
+  return <span className={`page-layout-glyph page-layout-glyph-${props.glyph}`}>Aa</span>;
+}
+
 function isTextColor(value: string | undefined): value is TextColor {
   return Boolean(value && (TEXT_COLORS as readonly string[]).includes(value));
 }
@@ -548,6 +574,7 @@ export function EditorPage(props: {
   } | null>(null);
   const [blockMenu, setBlockMenu] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [layoutOpen, setLayoutOpen] = useState(false);
   const [pageAiOpen, setPageAiOpen] = useState(false);
   const [panel, setPanel] = useState<"comments" | "history" | "share" | "ai" | "backlinks" | null>(null);
   const [aiContext, setAiContext] = useState<{
@@ -1158,6 +1185,32 @@ export function EditorPage(props: {
     };
   }, [blockMenu]);
 
+  useEffect(() => {
+    if (!moreOpen) {
+      setLayoutOpen(false);
+      return;
+    }
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest(".editor-more-menu") || target.closest(".editor-more")) return;
+      setMoreOpen(false);
+      setLayoutOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMoreOpen(false);
+        setLayoutOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [moreOpen]);
+
   async function patchPage(patch: Record<string, unknown>) {
     if (!detail) return;
     setSaveState("saving");
@@ -1185,6 +1238,21 @@ export function EditorPage(props: {
       notify(errorMessage(caught), "error");
       throw caught;
     }
+  }
+
+  function applyPageLayout(value: string) {
+    if (!detail) return;
+    const [nextFont, size, width] = value.split("|");
+    setLayoutOpen(false);
+    setMoreOpen(false);
+    void patchPage({
+      layout: {
+        ...(detail.page.layout ?? {}),
+        font: nextFont,
+        smallText: size === "small",
+        fullWidth: width === "wide",
+      },
+    });
   }
 
   function saveTitleSoon(nextTitle: string) {
@@ -2320,6 +2388,9 @@ export function EditorPage(props: {
   const smallText = Boolean(detail.page.layout?.smallText);
   const fullWidth = Boolean(detail.page.layout?.fullWidth);
   const locked = isLocked && detail.page.accessLevel !== "full";
+  const layoutValue = `${font}|${smallText ? "small" : "normal"}|${fullWidth ? "wide" : "narrow"}`;
+  const currentLayoutOption =
+    PAGE_LAYOUT_OPTIONS.find((option) => option.value === layoutValue) ?? PAGE_LAYOUT_OPTIONS[0]!;
   function isInsideTabContainer(blockId: string): boolean {
     let current = flat.find((item) => item.block.id === blockId)?.block;
     const visited = new Set<string>();
@@ -2707,29 +2778,60 @@ export function EditorPage(props: {
                 </button>
               ) : null}
               {canEdit ? (
-                <div className="row">
-                  <select
-                    className="select input-sm"
-                    aria-label="Layout settings"
-                    value={`${font}|${smallText ? "small" : "normal"}|${fullWidth ? "wide" : "narrow"}`}
-                    onChange={(event) => {
-                      const [nextFont, size, width] = event.target.value.split("|");
-                      void patchPage({
-                        layout: {
-                          ...(detail.page.layout ?? {}),
-                          font: nextFont,
-                          smallText: size === "small",
-                          fullWidth: width === "wide",
-                        },
-                      });
-                      setMoreOpen(false);
-                    }}
+                <div className={`page-layout-picker${layoutOpen ? " open" : ""}`}>
+                  <button
+                    type="button"
+                    className="page-layout-trigger"
+                    role="menuitem"
+                    aria-haspopup="menu"
+                    aria-expanded={layoutOpen}
+                    aria-label={`Layout settings: ${currentLayoutOption.label} · ${currentLayoutOption.detail}`}
+                    onClick={() => setLayoutOpen((open) => !open)}
                   >
-                    <option value="sans|normal|narrow">Default font · normal text</option>
-                    <option value="serif|normal|narrow">Serif font</option>
-                    <option value="sans|small|narrow">Small text</option>
-                    <option value="sans|normal|wide">Full width</option>
-                  </select>
+                    <span className="page-layout-trigger-icon" aria-hidden="true">
+                      <PageLayoutGlyph glyph={currentLayoutOption.glyph} />
+                    </span>
+                    <span className="page-layout-trigger-text">
+                      <span className="page-layout-caption">Page layout</span>
+                      <span className="page-layout-current">
+                        {currentLayoutOption.label} · {currentLayoutOption.detail}
+                      </span>
+                    </span>
+                    <span className={`page-layout-chevron${layoutOpen ? " open" : ""}`} aria-hidden="true">
+                      <Icon name="chevron-down" size={14} />
+                    </span>
+                  </button>
+                  {layoutOpen ? (
+                    <div className="page-layout-options" role="menu" aria-label="Page layout">
+                      {PAGE_LAYOUT_OPTIONS.map((option) => {
+                        const selected = option.value === layoutValue;
+                        return (
+                          <button
+                            key={option.value}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={selected}
+                            aria-label={`${option.label} · ${option.detail}`}
+                            className={`page-layout-option${selected ? " selected" : ""}`}
+                            onClick={() => applyPageLayout(option.value)}
+                          >
+                            <span className="page-layout-option-icon" aria-hidden="true">
+                              <PageLayoutGlyph glyph={option.glyph} />
+                            </span>
+                            <span className="page-layout-option-copy">
+                              <span className="page-layout-option-label">{option.label}</span>
+                              <span className="page-layout-option-detail">{option.detail}</span>
+                            </span>
+                            {selected ? (
+                              <span className="page-layout-option-check" aria-hidden="true">
+                                <Icon name="check" size={14} />
+                              </span>
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
               {detail.capabilities.canShare ? (
@@ -3314,6 +3416,7 @@ function EditorBlock(props: {
   const editableNodeRef = useRef<HTMLDivElement | null>(null);
   const editableRefProp = useRef(props.editableRef);
   editableRefProp.current = props.editableRef;
+  const suppressBlockMenuClickRef = useRef(false);
   const setEditableRef = useCallback((element: HTMLDivElement | null) => {
     editableNodeRef.current = element;
     if (element && document.activeElement !== element && element.innerHTML !== editableHtmlRef.current) {
@@ -3433,30 +3536,43 @@ function EditorBlock(props: {
             className="icon-btn block-drag-handle"
             role="button"
             tabIndex={props.editable ? 0 : -1}
-            aria-label="Drag block"
-            title="Drag to reorder"
+            aria-label="Block options"
+            aria-haspopup="menu"
+            aria-expanded={props.menuOpen}
+            title={props.editable ? "Drag to reorder or click for options" : "Block options"}
             draggable={props.editable}
             onDragStart={(event) => {
               if (!props.editable) return;
+              suppressBlockMenuClickRef.current = true;
               event.stopPropagation();
               event.dataTransfer.effectAllowed = "move";
               event.dataTransfer.setData(BLOCK_DRAG_MIME, block.id);
               event.dataTransfer.setData("text/plain", "");
               props.onDragStart?.();
             }}
-            onDragEnd={() => props.onDragEnd?.()}
+            onDragEnd={() => {
+              window.setTimeout(() => {
+                suppressBlockMenuClickRef.current = false;
+              }, 0);
+              props.onDragEnd?.();
+            }}
+            onClick={(event) => {
+              if (suppressBlockMenuClickRef.current) {
+                event.preventDefault();
+                suppressBlockMenuClickRef.current = false;
+                return;
+              }
+              props.onOpenMenu?.();
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                props.onOpenMenu?.();
+              }
+            }}
           >
             <Icon name="grip" size={14} />
           </span>
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="Block options"
-            aria-expanded={props.menuOpen}
-            onClick={props.onOpenMenu}
-          >
-            <Icon name="more-horizontal" size={15} />
-          </button>
         </div>
         <div style={{ flex: 1, minWidth: 0, position: "relative" }}>
           {isSimpleTextBlock ? (
@@ -5206,7 +5322,7 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
       </section>
 
       <section style={{ marginBottom: 16 }}>
-        <h3 style={{ fontSize: "var(--text-md)", marginBottom: 8 }}>People and groups with access</h3>
+        <h3 style={{ fontSize: "var(--text-md)", marginBottom: 8 }}>People with access</h3>
         {access.entries.length === 0 ? <p className="small">No direct grants; creator has full access.</p> : null}
         <div className="stack">
           {access.entries.map((entry) => (
@@ -5218,7 +5334,9 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
                 />{" "}
                 {entry.name ?? entry.email ?? entry.principalId}
               </span>
-              <span className="badge badge-muted">{entry.level}</span>
+              <span className={`badge ${entry.level === "full" ? "badge-success" : "badge-muted"}`}>
+                {ACCESS_LEVEL_LABELS[entry.level] ?? entry.level}
+              </span>
               {access.canShare ? (
                 <button
                   type="button"

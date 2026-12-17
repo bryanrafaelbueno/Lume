@@ -19,6 +19,16 @@ const TABS = [
   ["about", "About"],
 ] as const;
 
+function SaveSettingsBar(props: { disabled?: boolean; onClick: () => void }) {
+  return (
+    <div className="settings-save-bar">
+      <button type="button" className="btn btn-primary" disabled={props.disabled} onClick={props.onClick}>
+        Save settings
+      </button>
+    </div>
+  );
+}
+
 export function SettingsPage(props: {
   workspaceId: string;
   workspace: Workspace;
@@ -96,6 +106,18 @@ function ProfileTab(props: { user: CurrentUser; onUserUpdate: (user: CurrentUser
   useEffect(() => {
     void loadSessions();
   }, [loadSessions]);
+  async function saveProfile() {
+    try {
+      const result = await api.patch<{ user: CurrentUser }>("/api/users/me", {
+        name,
+        timezone,
+      });
+      props.onUserUpdate(result.user);
+      notify("Profile updated.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
   return (
     <div className="stack">
       <section className="card">
@@ -122,24 +144,6 @@ function ProfileTab(props: { user: CurrentUser; onUserUpdate: (user: CurrentUser
           <label className="label">Email</label>
           <div className="panel">{props.user.email}</div>
         </div>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={async () => {
-            try {
-              const result = await api.patch<{ user: CurrentUser }>("/api/users/me", {
-                name,
-                timezone,
-              });
-              props.onUserUpdate(result.user);
-              notify("Profile updated.");
-            } catch (caught) {
-              notify(errorMessage(caught), "error");
-            }
-          }}
-        >
-          Save profile
-        </button>
       </section>
       <section className="card">
         <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Two-factor authentication (TOTP)</h2>
@@ -300,6 +304,7 @@ function ProfileTab(props: { user: CurrentUser; onUserUpdate: (user: CurrentUser
           ))}
         </div>
       </section>
+      <SaveSettingsBar onClick={() => void saveProfile()} />
     </div>
   );
 }
@@ -414,11 +419,6 @@ function WorkspaceTab(props: {
             </label>
           ))}
         </div>
-        <div className="row" style={{ marginTop: 12 }}>
-          <button type="button" className="btn btn-primary" onClick={() => void save()}>
-            Save settings
-          </button>
-        </div>
       </section>
       <section className="card">
         <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Search index</h2>
@@ -469,6 +469,7 @@ function WorkspaceTab(props: {
           Delete workspace
         </button>
       </section>
+      <SaveSettingsBar onClick={() => void save()} />
     </div>
   );
 }
@@ -1322,6 +1323,32 @@ function AiSettingsTab(props: { workspaceId: string }) {
     void load().catch((caught) => notify(errorMessage(caught), "error"));
   }, [load, notify]);
   if (!config) return <LoadingBlock />;
+  const savedKeyExists = config.hasApiKey;
+  async function saveAiConfiguration() {
+    setBusy(true);
+    try {
+      const payload: Record<string, unknown> = {
+        provider,
+        baseUrl: baseUrl.trim() || null,
+        model: model.trim() || null,
+      };
+      if (provider !== "none" && provider !== "ollama") {
+        const key = apiKey.trim();
+        if (key === " ") payload.apiKey = null;
+        else if (key) payload.apiKey = key;
+        if (!key && !savedKeyExists) throw new Error("Enter the API key.");
+      }
+      if (provider === "none") payload.apiKey = null;
+      await api.put(`/api/workspaces/${props.workspaceId}/ai/config`, payload);
+      setApiKey("");
+      await load();
+      notify("AI configuration saved.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <div className="stack">
       <section className="card">
@@ -1417,39 +1444,8 @@ function AiSettingsTab(props: { workspaceId: string }) {
             </div>
           </>
         ) : null}
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            try {
-              const payload: Record<string, unknown> = {
-                provider,
-                baseUrl: baseUrl.trim() || null,
-                model: model.trim() || null,
-              };
-              if (provider !== "none" && provider !== "ollama") {
-                const key = apiKey.trim();
-                if (key === " ") payload.apiKey = null;
-                else if (key) payload.apiKey = key;
-                if (!key && !config.hasApiKey) throw new Error("Enter the API key.");
-              }
-              if (provider === "none") payload.apiKey = null;
-              await api.put(`/api/workspaces/${props.workspaceId}/ai/config`, payload);
-              setApiKey("");
-              await load();
-              notify("AI configuration saved.");
-            } catch (caught) {
-              notify(errorMessage(caught), "error");
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          Save AI configuration
-        </button>
       </section>
+      <SaveSettingsBar disabled={busy} onClick={() => void saveAiConfiguration()} />
     </div>
   );
 }
