@@ -526,6 +526,24 @@ paths:
         - { name: signature, in: query, required: true, schema: { type: string } }
       responses:
         "200": { description: Binary content }
+  /api/covers/search:
+    get:
+      tags: [Pages]
+      summary: Searches Unsplash photos for page covers (live with an Unsplash API key, curated collection in the web picker)
+      security: [{ CookieAuth: [] }]
+      parameters:
+        - { name: query, in: query, schema: { type: string } }
+      responses:
+        "200": { description: Cover photo results }
+  /api/covers/file/{fileId}:
+    get:
+      tags: [Pages]
+      summary: Serves an uploaded page cover image by unguessable file ID
+      security: []
+      parameters:
+        - { name: fileId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Cover image }
   /api/oauth/google/start:
     get:
       tags: [Integrations]

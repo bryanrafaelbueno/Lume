@@ -15,6 +15,14 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
     await firstBlock.locator('[aria-label="Block options"]').click();
     await expect(page.getByRole("button", { name: /Duplicate block/ })).toBeVisible();
     await expect(page.getByRole("button", { name: /Delete block/ })).toBeVisible();
+    const blockMenu = page.locator(".block-options-menu");
+    const footerBefore = await blockMenu.locator(".block-options-footer").boundingBox();
+    await blockMenu.locator(".block-options-scroll").evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    const footerAfter = await blockMenu.locator(".block-options-footer").boundingBox();
+    expect(footerBefore && footerAfter).toBeTruthy();
+    expect(Math.abs(footerAfter!.y - footerBefore!.y)).toBeLessThan(1);
     await page.keyboard.press("Escape");
     await page.locator(".block-editable").first().click();
     const toolbar = page.getByRole("toolbar", { name: "Text formatting" });
@@ -391,6 +399,9 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await drawer.getByRole("button", { name: "Send", exact: true }).click();
       await expect(drawer.getByText("New section")).toBeVisible();
       await drawer.getByRole("button", { name: "Replace page" }).click();
+      expect(
+        receivedBodies.some((body) => body.includes("ready-to-use Markdown") && body.includes("Do not refuse")),
+      ).toBe(true);
       await expect(page.getByText("Page content replaced.")).toBeVisible();
       await expect(page.locator('[aria-label="Block heading_1"]')).toContainText("AI Page");
       await expect(page.locator('[aria-label="Block heading_2"]')).toContainText("New section");
@@ -435,6 +446,149 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
         headers: { "x-csrf-token": session.csrfToken },
       });
       await new Promise<void>((resolve) => fakeProvider.close(() => resolve()));
+    }
+  });
+
+  test("page covers from Unsplash, link and upload persist and can be removed", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as {
+      workspaces: Array<{ id: string }>;
+    };
+    const created = await apiPost<{ page: { id: string } }>(
+      page.request,
+      `/api/workspaces/${ws.workspaces[0]!.id}/pages`,
+      { title: "Cover E2E", text: "Covered page" },
+      session.csrfToken,
+    );
+    const pageId = created.page.id;
+    try {
+      await page.goto(`/app/page/${pageId}`);
+      await page.getByRole("button", { name: "Add cover" }).click();
+      let dialog = page.getByRole("dialog", { name: "Choose page cover" });
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole("tab", { name: "Unsplash" })).toHaveAttribute("aria-selected", "true");
+      await dialog.getByLabel("Search Unsplash photos").fill("chem");
+      await dialog.getByRole("button", { name: "Choose photo: Chemistry glass" }).click();
+      await expect(dialog.getByRole("img", { name: "Cover preview" })).toHaveCSS(
+        "background-image",
+        /images\.unsplash\.com/,
+      );
+      await dialog.getByRole("button", { name: "Use cover" }).click();
+      await expect(dialog).toBeHidden();
+      await expect(page.getByText("Cover updated.")).toBeVisible();
+      const cover = page.locator(".editor-cover");
+      await expect(cover).toBeVisible();
+      await expect
+        .poll(() => cover.evaluate((element) => getComputedStyle(element).backgroundImage))
+        .toContain("photo-1576086213369-97a306d36557");
+      const coverBox = await cover.boundingBox();
+      expect(coverBox).toBeTruthy();
+      expect(coverBox!.width / coverBox!.height).toBeGreaterThan(3.5);
+      await page.reload();
+      await expect(page.locator(".editor-cover")).toBeVisible();
+
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Change cover" }).click();
+      dialog = page.getByRole("dialog", { name: "Choose page cover" });
+      await dialog.getByRole("tab", { name: "Link" }).click();
+      await dialog.getByLabel("Cover image link").fill("http://insecure.example/cover.jpg");
+      await expect(dialog.getByText("Enter a valid https:// image link.")).toBeVisible();
+      await dialog
+        .getByLabel("Cover image link")
+        .fill("https://images.unsplash.com/photo-1441974231531-c6227db76b6e?auto=format&fit=crop&w=1200&q=80");
+      await dialog.getByRole("button", { name: "Use cover" }).click();
+      await expect(dialog).toBeHidden();
+      await expect
+        .poll(() => page.locator(".editor-cover").evaluate((element) => getComputedStyle(element).backgroundImage))
+        .toContain("photo-1441974231531-c6227db76b6e");
+      await page.reload();
+      await expect
+        .poll(() => page.locator(".editor-cover").evaluate((element) => getComputedStyle(element).backgroundImage))
+        .toContain("photo-1441974231531-c6227db76b6e");
+
+      await page.locator(".editor-cover-wrap").hover();
+      await page.getByRole("button", { name: "Change cover" }).click();
+      dialog = page.getByRole("dialog", { name: "Choose page cover" });
+      await dialog.getByRole("tab", { name: "Upload" }).click();
+      const png = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        "base64",
+      );
+      await dialog
+        .getByLabel("Upload cover image")
+        .setInputFiles({ name: "cover.png", mimeType: "image/png", buffer: png });
+      await expect(dialog.getByRole("img", { name: "Selected cover preview" })).toBeVisible();
+      await dialog.getByRole("button", { name: "Use cover" }).click();
+      await expect(dialog).toBeHidden();
+      await expect
+        .poll(() => page.locator(".editor-cover").evaluate((element) => getComputedStyle(element).backgroundImage))
+        .toMatch(/\/api\/covers\/file\/fil_/);
+      const detail = (await (await page.request.get(`/api/pages/${pageId}`)).json()) as {
+        page: { cover: string | null };
+      };
+      expect(detail.page.cover).toContain("/api/covers/file/");
+      const coverResponse = await page.request.get(detail.page.cover!);
+      expect(coverResponse.status()).toBe(200);
+      expect(coverResponse.headers()["content-type"]).toContain("image/png");
+      const coverMeta = (await (await page.request.get(`/api/pages/${pageId}`)).json()) as {
+        page: { cover: string | null };
+      };
+      expect(coverMeta.page.cover).toBe(detail.page.cover);
+
+      await page.locator(".editor-cover-wrap").hover();
+      await page.getByRole("button", { name: "Remove", exact: true }).click();
+      await expect(page.getByText("Cover removed.")).toBeVisible();
+      await expect(page.locator(".editor-cover")).toHaveCount(0);
+      await page.reload();
+      await expect(page.locator(".editor-cover")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Add cover" })).toBeVisible();
+    } finally {
+      await page.request.delete(`/api/pages/${pageId}/permanent`, {
+        headers: { "x-csrf-token": session.csrfToken },
+      });
+    }
+  });
+
+  test("backspacing typed text keeps the block until it is already empty", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as {
+      workspaces: Array<{ id: string }>;
+    };
+    const created = await apiPost<{ page: { id: string } }>(
+      page.request,
+      `/api/workspaces/${ws.workspaces[0]!.id}/pages`,
+      { title: "Backspace E2E" },
+      session.csrfToken,
+    );
+    const pageId = created.page.id;
+    try {
+      await page.goto(`/app/page/${pageId}`);
+      const editable = page.locator(".block-editable");
+      await expect(editable).toHaveCount(1);
+      await editable.first().click();
+      await page.keyboard.type("wdasd");
+      await expect(editable.first()).toHaveText("wdasd");
+      for (let index = 0; index < 5; index += 1) {
+        await page.keyboard.press("Backspace");
+      }
+      await expect(editable).toHaveCount(1);
+      await expect(editable.first()).toHaveText("");
+      await page.keyboard.type("Corrected text");
+      await expect(editable.first()).toHaveText("Corrected text");
+      await page.locator(".page-title-input").click();
+      await expect(editable.first()).toHaveText("Corrected text");
+      await page.reload();
+      await expect(page.locator(".block-editable")).toHaveCount(1);
+      await expect(page.locator(".block-editable").first()).toHaveText("Corrected text");
+      const detail = (await (await page.request.get(`/api/pages/${pageId}`)).json()) as {
+        blocks: Array<{ type: string; richText?: Array<{ text: string }> }>;
+      };
+      expect(detail.blocks).toHaveLength(1);
+      expect(detail.blocks[0]?.richText?.map((span) => span.text).join("")).toBe("Corrected text");
+    } finally {
+      await page.request.delete(`/api/pages/${pageId}/permanent`, {
+        headers: { "x-csrf-token": session.csrfToken },
+      });
     }
   });
 
@@ -658,6 +812,20 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await page.locator(".block-drag-handle").nth(1).dragTo(page.locator(".block-row").first());
       await expect(editable.nth(0)).toHaveText("Beta");
       await expect(editable.nth(1)).toHaveText("Alpha");
+      await expect(page.locator(".block-list")).not.toContainText("blk_");
+
+      const secondRow = page.locator(".block-row").nth(1);
+      const secondRowBox = await secondRow.boundingBox();
+      expect(secondRowBox).toBeTruthy();
+      await page
+        .locator(".block-drag-handle")
+        .first()
+        .dragTo(secondRow, {
+          targetPosition: { x: Math.min(320, secondRowBox!.width - 20), y: secondRowBox!.height - 4 },
+        });
+      await expect(editable.nth(0)).toHaveText("Alpha");
+      await expect(editable.nth(1)).toHaveText("Beta");
+      await expect(page.locator(".block-list")).not.toContainText("blk_");
 
       await page.getByRole("button", { name: "Comments" }).click();
       const comments = page.getByRole("dialog", { name: "Comments" });

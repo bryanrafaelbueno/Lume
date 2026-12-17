@@ -13,9 +13,9 @@ interface DrawerMessage {
 }
 
 const QUICK_PROMPTS = [
-  "Rewrite this page with clear headings and bullet points.",
-  "Add a new section with the key topics I should cover.",
-  "Turn this page into a checklist.",
+  "Rewrite this page in Markdown with clear headings, sections and bullet points.",
+  "Add a new section with the topics I should cover.",
+  "Turn this page into a checklist with Markdown checkboxes.",
 ];
 
 function stripMarkdownFence(content: string): string {
@@ -80,6 +80,8 @@ export function PageAiDrawer(props: {
         sessionId,
         message: trimmed,
         pageId: props.pageId,
+        mode: "page_edit",
+        useConnectors: false,
       });
       setSessionId(response.sessionId);
       setMessages((current) => [

@@ -75,7 +75,8 @@ The `pnpm db:seed` command prints the generated user and password in the termina
 ### Everyday use
 
 - Create pages, subpages and inline databases for notes, documentation, tables with formulas, study and planning.
-- Reorder blocks with drag and drop, create side-by-side column layouts, switchable tabs and synced block copies, configure interactive buttons, and mention workspace members in comments.
+- Reorder blocks reliably with drag and drop (before/after drop indicators), create side-by-side column layouts, switchable tabs and synced block copies, configure interactive buttons, and mention workspace members in comments.
+- Add wide page covers from the built-in Unsplash collection (with live Unsplash search when `LUME_UNSPLASH_ACCESS_KEY` is configured), upload your own image, or paste an HTTPS link; change or remove covers from the page or from More actions.
 - Hover a block to add a new block below from the plus button, or use the slash menu with real icons for every block.
 - Select text to open a formatting toolbar with block types, text colors, bold, italic, underline, strikethrough, code, links, comments and AI skills (Improve writing, Proofread, Explain, Reformat) plus an inline **Edit with AI** prompt. AI editing stays inline on the page: select text and edit without opening another screen.
 - Use the slash menu with icons for every block type: headings 1 to 4, lists, to-do, toggle, callout, quote, divider, code, equation, columns, tabs, synced blocks, simple tables, PDF, image, video, audio, file, embed, bookmark, link preview, subpage, database, all 10 database views, table of contents, breadcrumb, buttons and AI.

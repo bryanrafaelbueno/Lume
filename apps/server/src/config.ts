@@ -46,6 +46,7 @@ export interface AppConfig {
   allowPrivateWebhooks: boolean;
   loginRateLimit: number;
   registerRateLimit: number;
+  unsplashAccessKey: string | null;
 }
 
 export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
@@ -107,6 +108,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     allowPrivateWebhooks: process.env.LUME_ALLOW_PRIVATE_WEBHOOKS === "1",
     loginRateLimit: Number(process.env.LUME_LOGIN_RATE_LIMIT ?? 10),
     registerRateLimit: Number(process.env.LUME_REGISTER_RATE_LIMIT ?? 20),
+    unsplashAccessKey: process.env.LUME_UNSPLASH_ACCESS_KEY ?? process.env.UNSPLASH_ACCESS_KEY ?? null,
     ...overrides,
   };
 }

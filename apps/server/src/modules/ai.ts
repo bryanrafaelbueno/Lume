@@ -10,6 +10,7 @@ import { encryptSecret } from "../lib/secrets";
 import {
   generateAiCompletion,
   getAiUsageSummary,
+  PAGE_EDIT_SYSTEM_PROMPT,
   resolveAiConfig,
   retrieveAccessibleContext,
 } from "../services/aiService";
@@ -479,6 +480,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         agentId: z.string().nullable().optional(),
         pageId: z.string().nullable().optional(),
         useConnectors: z.boolean().default(true),
+        mode: z.enum(["chat", "page_edit"]).default("chat"),
       })
       .parse(request.body);
 
@@ -498,6 +500,9 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       if (!agent.enabled) throw errors.validation("Agent is paused/disabled");
       agentId = agent.id;
       systemExtra = `You are the agent "${agent.name}". Instructions: ${agent.instructions}`;
+    }
+    if (input.mode === "page_edit") {
+      systemExtra = [systemExtra, PAGE_EDIT_SYSTEM_PROMPT].filter(Boolean).join("\n\n");
     }
     let history: Array<{ role: "user" | "assistant"; content: string }> = [];
     if (sessionId) {
@@ -541,11 +546,13 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       if (page.workspace_id !== wid) throw errors.notFound("Page not found");
       await requirePageView(db, { workspaceId: wid, auth, pageId: page.id });
       const pageBlocks = await listBlocksFlat(db, page.id);
-      const pageContent = blocksToSearchContent(pageBlocks);
+      const pageBody = blocksToSearchContent(pageBlocks);
+      const pageTitle = page.title || "Untitled page";
+      const pageContent = [`Page title: ${pageTitle}`, pageBody].filter(Boolean).join("\n");
       context = [
         {
           id: page.id,
-          title: page.title,
+          title: pageTitle,
           content: pageContent,
           snippet: pageContent.slice(0, 160),
         },

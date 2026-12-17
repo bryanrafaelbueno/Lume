@@ -22,6 +22,7 @@ import { api } from "../api";
 import { formatDate, useLocale } from "../i18n";
 import { Link, navigate } from "../navigation";
 import type { Block, DatabaseBundle, PageSummary, PropertyDef, RecordRow, RichTextSpan } from "../types";
+import { CoverPicker } from "./CoverPicker";
 import { Icon, type IconName, PageIcon, REACTION_EMOJIS, ReactionIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
 import { PageAiDrawer } from "./PageAiDrawer";
@@ -52,6 +53,18 @@ interface PageDetail {
 interface FlatBlock {
   block: Block;
   depth: number;
+}
+
+const BLOCK_DRAG_MIME = "application/x-lume-block";
+type BlockDropPosition = "before" | "after";
+
+function isBlockDrag(dataTransfer: DataTransfer | null): boolean {
+  if (!dataTransfer) return false;
+  return Array.from(dataTransfer.types ?? []).includes(BLOCK_DRAG_MIME);
+}
+
+function coverImageStyle(url: string): { backgroundImage: string } {
+  return { backgroundImage: `url(${JSON.stringify(url)})` };
 }
 
 const TEXT_COLORS = ["default", "gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"] as const;
@@ -516,7 +529,10 @@ export function EditorPage(props: {
   const [saveState, setSaveState] = useState<"saved" | "saving" | "offline">("saved");
   const [activeBlockId, setActiveBlockId] = useState<string | null>(null);
   const [draggedBlockId, setDraggedBlockId] = useState<string | null>(null);
-  const [dragOverBlockId, setDragOverBlockId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ blockId: string; position: BlockDropPosition } | null>(null);
+  const dragSourceRef = useRef<string | null>(null);
+  const blockListRef = useRef<HTMLDivElement | null>(null);
+  const [coverPickerOpen, setCoverPickerOpen] = useState(false);
   const [toolbarBelow, setToolbarBelow] = useState(false);
   const [selectionMenu, setSelectionMenu] = useState<SelectionMenuState | null>(null);
   const [selectionMode, setSelectionMode] = useState<"menu" | "ai">("menu");
@@ -568,6 +584,39 @@ export function EditorPage(props: {
   const selectionAiInputRef = useRef<HTMLInputElement | null>(null);
   selectionMenuRef.current = selectionMenu;
   selectionModeRef.current = selectionMode;
+
+  // While a block is being dragged, prevent the browser from dropping its
+  // payload as text into contenteditable blocks or any other field.
+  useEffect(() => {
+    const clear = () => {
+      dragSourceRef.current = null;
+      setDraggedBlockId(null);
+      setDropTarget(null);
+    };
+    const handleDragOver = (event: DragEvent) => {
+      if (!dragSourceRef.current) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+    };
+    const handleDrop = (event: DragEvent) => {
+      if (!dragSourceRef.current) return;
+      event.preventDefault();
+      window.setTimeout(() => {
+        if (dragSourceRef.current) clear();
+      }, 0);
+    };
+    const handleDragEnd = () => {
+      if (dragSourceRef.current) clear();
+    };
+    document.addEventListener("dragover", handleDragOver, true);
+    document.addEventListener("drop", handleDrop, true);
+    document.addEventListener("dragend", handleDragEnd, true);
+    return () => {
+      document.removeEventListener("dragover", handleDragOver, true);
+      document.removeEventListener("drop", handleDrop, true);
+      document.removeEventListener("dragend", handleDragEnd, true);
+    };
+  }, []);
 
   const updateQueue = useCallback(
     (next: Array<Record<string, unknown>>) => {
@@ -1123,6 +1172,21 @@ export function EditorPage(props: {
     }
   }
 
+  async function applyPageCover(cover: string | null) {
+    setSaveState("saving");
+    try {
+      const result = await api.patch<{ page: PageSummary }>(`/api/pages/${props.pageId}`, { cover });
+      setDetail((current) => (current ? { ...current, page: { ...current.page, ...result.page } } : current));
+      setSaveState("saved");
+      props.onPagesChanged();
+      notify(cover ? "Cover updated." : "Cover removed.");
+    } catch (caught) {
+      setSaveState("saved");
+      notify(errorMessage(caught), "error");
+      throw caught;
+    }
+  }
+
   function saveTitleSoon(nextTitle: string) {
     setTitle(nextTitle);
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
@@ -1445,23 +1509,79 @@ export function EditorPage(props: {
     }
   }
 
-  async function moveBlockBefore(draggedId: string, targetId: string): Promise<void> {
-    if (draggedId === targetId) return;
-    const target = flat.find((item) => item.block.id === targetId)?.block;
-    if (!target) return;
-    let ancestor = target;
+  function isBlockAncestor(ancestorId: string, candidateId: string): boolean {
+    let current = flat.find((item) => item.block.id === candidateId)?.block;
     const seen = new Set<string>();
-    while (ancestor && !seen.has(ancestor.id)) {
-      if (ancestor.id === draggedId) return;
-      seen.add(ancestor.id);
-      ancestor = ancestor.parentId
-        ? (flat.find((item) => item.block.id === ancestor!.parentId)?.block ?? (null as unknown as Block))
-        : (null as unknown as Block);
+    while (current?.parentId && !seen.has(current.parentId)) {
+      if (current.parentId === ancestorId) return true;
+      seen.add(current.parentId);
+      current = flat.find((item) => item.block.id === current!.parentId)?.block;
     }
+    return false;
+  }
+
+  function resetBlockDrag() {
+    dragSourceRef.current = null;
+    setDraggedBlockId(null);
+    setDropTarget(null);
+  }
+
+  function dropTargetFor(draggedId: string, targetId: string, position: BlockDropPosition) {
+    if (draggedId === targetId) return null;
+    if (!flat.some((item) => item.block.id === targetId)) return null;
+    if (isBlockAncestor(draggedId, targetId)) return null;
+    return { blockId: targetId, position };
+  }
+
+  function updateDropTarget(blockId: string, position: BlockDropPosition) {
+    const source = dragSourceRef.current;
+    if (!source) return;
+    const next = dropTargetFor(source, blockId, position);
+    if (!next) {
+      setDropTarget(null);
+      return;
+    }
+    setDropTarget((current) =>
+      current?.blockId === next.blockId && current.position === next.position ? current : next,
+    );
+  }
+
+  function findDropTargetAtPoint(clientY: number): { blockId: string; position: BlockDropPosition } | null {
+    const container = blockListRef.current;
+    if (!container) return null;
+    const rows = Array.from(container.querySelectorAll<HTMLElement>(".block-row[data-block-id]"));
+    let nearest: HTMLElement | null = null;
+    let nearestDistance = Number.POSITIVE_INFINITY;
+    for (const row of rows) {
+      if (row.classList.contains("dragging")) continue;
+      const rect = row.getBoundingClientRect();
+      if (clientY >= rect.top && clientY <= rect.bottom) {
+        return {
+          blockId: row.dataset.blockId ?? "",
+          position: clientY < rect.top + rect.height / 2 ? "before" : "after",
+        };
+      }
+      const distance = clientY < rect.top ? rect.top - clientY : clientY - rect.bottom;
+      if (distance < nearestDistance) {
+        nearest = row;
+        nearestDistance = distance;
+      }
+    }
+    if (!nearest) return null;
+    const rect = nearest.getBoundingClientRect();
+    return {
+      blockId: nearest.dataset.blockId ?? "",
+      position: clientY < rect.top + rect.height / 2 ? "before" : "after",
+    };
+  }
+
+  async function moveBlockRelative(draggedId: string, targetId: string, position: BlockDropPosition): Promise<void> {
+    const target = flat.find((item) => item.block.id === targetId)?.block;
+    if (!target || !dropTargetFor(draggedId, targetId, position)) return;
     try {
       await api.post(`/api/blocks/${draggedId}/move`, {
         parentId: target.parentId ?? null,
-        beforeBlockId: target.id,
+        ...(position === "before" ? { beforeBlockId: target.id } : { afterBlockId: target.id }),
       });
       await refreshBlocks();
     } catch (caught) {
@@ -1751,7 +1871,18 @@ export function EditorPage(props: {
       }
       void addBlock(block.id, "paragraph", block.parentId ?? null);
     }
-    if (event.key === "Backspace" && blockText(block) === "" && !block.children?.length) {
+    const hasLiveText = element
+      ? (element.textContent ?? "").replace(/\u200B/g, "").length > 0
+      : blockText(block).length > 0;
+    if (
+      event.key === "Backspace" &&
+      !event.nativeEvent.isComposing &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !hasLiveText &&
+      !block.children?.length
+    ) {
       event.preventDefault();
       const index = flat.findIndex((item) => item.block.id === block.id);
       const previous = index > 0 ? flat[index - 1]?.block : null;
@@ -2241,21 +2372,20 @@ export function EditorPage(props: {
         onUpload={(file) => uploadMedia(block, file)}
         workspaceId={props.workspaceId}
         dragging={draggedBlockId === block.id}
-        dragOver={dragOverBlockId === block.id && draggedBlockId !== block.id}
-        onDragStart={() => setDraggedBlockId(block.id)}
-        onDragOver={() => {
-          if (draggedBlockId && draggedBlockId !== block.id) setDragOverBlockId(block.id);
+        blockDragActive={draggedBlockId !== null}
+        dropPosition={dropTarget?.blockId === block.id ? dropTarget.position : null}
+        onDragStart={() => {
+          dragSourceRef.current = block.id;
+          setDraggedBlockId(block.id);
+          setDropTarget(null);
         }}
-        onDrop={() => {
-          const source = draggedBlockId;
-          setDraggedBlockId(null);
-          setDragOverBlockId(null);
-          if (source && source !== block.id) void moveBlockBefore(source, block.id);
+        onDragOver={(position) => updateDropTarget(block.id, position)}
+        onDrop={(position) => {
+          const source = dragSourceRef.current;
+          resetBlockDrag();
+          if (source) void moveBlockRelative(source, block.id, position);
         }}
-        onDragEnd={() => {
-          setDraggedBlockId(null);
-          setDragOverBlockId(null);
-        }}
+        onDragEnd={resetBlockDrag}
         onRefresh={refreshBlocks}
         renderChildBlocks={(children, nextDepth) => children.map((child) => renderBlockItem(child, nextDepth))}
       />
@@ -2380,6 +2510,34 @@ export function EditorPage(props: {
           ))}
         </nav>
       ) : null}
+      {detail.page.cover ? (
+        <div className="editor-cover-wrap">
+          <div className="editor-cover" style={coverImageStyle(detail.page.cover)} role="img" aria-label="Page cover" />
+          {canEdit ? (
+            <div className="editor-cover-actions">
+              <button type="button" className="btn btn-sm editor-cover-action" onClick={() => setCoverPickerOpen(true)}>
+                <Icon name="image" size={14} /> Change cover
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm editor-cover-action"
+                onClick={() => void applyPageCover(null).catch(() => undefined)}
+              >
+                <Icon name="x" size={14} /> Remove
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : canEdit ? (
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost editor-cover-add"
+          onClick={() => setCoverPickerOpen(true)}
+        >
+          <Icon name="image" size={14} /> Add cover
+        </button>
+      ) : null}
+
       <div className="page-meta-row">
         <span>
           {saveState === "saving" ? (
@@ -2409,15 +2567,6 @@ export function EditorPage(props: {
           </div>
         ) : null}
       </div>
-
-      {detail.page.cover ? (
-        <div
-          className="editor-cover"
-          style={{ backgroundImage: `url("${detail.page.cover}")` }}
-          role="img"
-          aria-label="Page cover"
-        />
-      ) : null}
 
       <button
         type="button"
@@ -2606,13 +2755,12 @@ export function EditorPage(props: {
                     type="button"
                     className="btn btn-sm btn-ghost"
                     role="menuitem"
-                    onClick={async () => {
+                    onClick={() => {
                       setMoreOpen(false);
-                      const url = window.prompt("Cover URL (https://…)", detail.page.cover ?? "");
-                      if (url !== null) await patchPage({ cover: url || null });
+                      setCoverPickerOpen(true);
                     }}
                   >
-                    <Icon name="image" size={14} /> Change cover
+                    <Icon name="image" size={14} /> {detail.page.cover ? "Change cover" : "Add cover"}
                   </button>
                   <div className="row">
                     <span className="small">Export:</span>
@@ -2653,7 +2801,27 @@ export function EditorPage(props: {
         </div>
       </div>
 
-      <div className="block-list" role="list" aria-label="Page blocks">
+      <div
+        className="block-list"
+        role="list"
+        aria-label="Page blocks"
+        ref={blockListRef}
+        onDragOver={(event) => {
+          if (!dragSourceRef.current || !isBlockDrag(event.dataTransfer)) return;
+          event.preventDefault();
+          if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+          const target = findDropTargetAtPoint(event.clientY);
+          if (target?.blockId) updateDropTarget(target.blockId, target.position);
+        }}
+        onDrop={(event) => {
+          if (!dragSourceRef.current || !isBlockDrag(event.dataTransfer)) return;
+          event.preventDefault();
+          const source = dragSourceRef.current;
+          const target = findDropTargetAtPoint(event.clientY);
+          resetBlockDrag();
+          if (source && target?.blockId) void moveBlockRelative(source, target.blockId, target.position);
+        }}
+      >
         {flat.length === 0 ? (
           <button
             type="button"
@@ -3091,6 +3259,14 @@ export function EditorPage(props: {
           onClose={() => setIconPickerOpen(false)}
         />
       ) : null}
+      {coverPickerOpen && detail ? (
+        <CoverPicker
+          workspaceId={props.workspaceId}
+          initialCover={detail.page.cover ?? null}
+          onApply={applyPageCover}
+          onClose={() => setCoverPickerOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -3122,10 +3298,11 @@ function EditorBlock(props: {
   onUpload: (file: File) => void;
   renderChildBlocks?: (blocks: Block[], depth: number) => ReactNode;
   dragging?: boolean;
-  dragOver?: boolean;
+  blockDragActive?: boolean;
+  dropPosition?: BlockDropPosition | null;
   onDragStart?: () => void;
-  onDragOver?: () => void;
-  onDrop?: () => void;
+  onDragOver?: (position: BlockDropPosition) => void;
+  onDrop?: (position: BlockDropPosition) => void;
   onDragEnd?: () => void;
   onRefresh?: () => Promise<void>;
 }) {
@@ -3215,19 +3392,29 @@ function EditorBlock(props: {
     "numbered_list_item",
     "to_do",
   ].includes(block.type);
+  const dropClass =
+    props.dropPosition === "before" ? " drop-before" : props.dropPosition === "after" ? " drop-after" : "";
   return (
     <div role="listitem" style={{ marginLeft: depth * 22 }}>
       <div
-        className={`block-row${props.selected ? " selected" : ""}${props.dragging ? " dragging" : ""}${props.dragOver ? " drag-over" : ""}`}
+        className={`block-row${props.selected ? " selected" : ""}${props.dragging ? " dragging" : ""}${dropClass}`}
+        data-block-id={block.id}
         onDragOver={(event) => {
-          if (!props.editable) return;
+          if (!props.editable || !(props.blockDragActive || isBlockDrag(event.dataTransfer))) return;
           event.preventDefault();
-          props.onDragOver?.();
+          event.stopPropagation();
+          if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+          const rect = event.currentTarget.getBoundingClientRect();
+          const position = event.clientY < rect.top + rect.height / 2 ? "before" : "after";
+          props.onDragOver?.(position);
         }}
         onDrop={(event) => {
-          if (!props.editable) return;
+          if (!props.editable || !(props.blockDragActive || isBlockDrag(event.dataTransfer))) return;
           event.preventDefault();
-          props.onDrop?.();
+          event.stopPropagation();
+          const rect = event.currentTarget.getBoundingClientRect();
+          const position = event.clientY < rect.top + rect.height / 2 ? "before" : "after";
+          props.onDrop?.(position);
         }}
       >
         {props.toolbar}
@@ -3253,7 +3440,8 @@ function EditorBlock(props: {
               if (!props.editable) return;
               event.stopPropagation();
               event.dataTransfer.effectAllowed = "move";
-              event.dataTransfer.setData("text/plain", block.id);
+              event.dataTransfer.setData(BLOCK_DRAG_MIME, block.id);
+              event.dataTransfer.setData("text/plain", "");
               props.onDragStart?.();
             }}
             onDragEnd={() => props.onDragEnd?.()}
@@ -3439,49 +3627,52 @@ function EditorBlock(props: {
           )}
           {props.menuOpen ? (
             <div className="menu block-options-menu" style={{ top: 30, left: 0, zIndex: 40 }}>
-              <div className="menu-label">Turn into</div>
-              {SLASH_COMMANDS.filter(
-                (command) =>
-                  ![
-                    "image",
-                    "video",
-                    "audio",
-                    "file",
-                    "embed",
-                    "bookmark",
-                    "child_page",
-                    "child_database",
-                    "button",
-                  ].includes(command.blockType),
-              )
-                .slice(0, 14)
-                .map((command) => (
-                  <button
-                    key={command.id}
-                    type="button"
-                    className="menu-item"
-                    onClick={() => props.onTurnInto(command.blockType)}
-                    disabled={!props.editable}
-                  >
-                    <Icon name={iconNameForBlockType(command.blockType)} size={14} />
-                    {command.label}
-                  </button>
-                ))}
-              <div style={{ borderTop: "1px solid var(--color-border-subtle)", margin: "4px 0" }} />
-              <button type="button" className="menu-item" onClick={props.onDuplicate} disabled={!props.editable}>
-                <Icon name="copy" size={14} /> Duplicate block
-              </button>
-              <button type="button" className="menu-item" onClick={props.onSyncDuplicate} disabled={!props.editable}>
-                <Icon name="link" size={14} /> Sync as copy
-              </button>
-              <button
-                type="button"
-                className="menu-item menu-item-danger"
-                onClick={props.onDelete}
-                disabled={!props.editable}
-              >
-                <Icon name="trash" size={14} /> Delete block
-              </button>
+              <div className="block-options-scroll">
+                <div className="menu-label">Turn into</div>
+                {SLASH_COMMANDS.filter(
+                  (command) =>
+                    ![
+                      "image",
+                      "video",
+                      "audio",
+                      "file",
+                      "embed",
+                      "bookmark",
+                      "child_page",
+                      "child_database",
+                      "button",
+                    ].includes(command.blockType),
+                )
+                  .slice(0, 14)
+                  .map((command) => (
+                    <button
+                      key={command.id}
+                      type="button"
+                      className="menu-item"
+                      onClick={() => props.onTurnInto(command.blockType)}
+                      disabled={!props.editable}
+                    >
+                      <Icon name={iconNameForBlockType(command.blockType)} size={14} />
+                      {command.label}
+                    </button>
+                  ))}
+              </div>
+              <div className="block-options-footer">
+                <button type="button" className="menu-item" onClick={props.onDuplicate} disabled={!props.editable}>
+                  <Icon name="copy" size={14} /> Duplicate block
+                </button>
+                <button type="button" className="menu-item" onClick={props.onSyncDuplicate} disabled={!props.editable}>
+                  <Icon name="link" size={14} /> Sync as copy
+                </button>
+                <button
+                  type="button"
+                  className="menu-item menu-item-danger"
+                  onClick={props.onDelete}
+                  disabled={!props.editable}
+                >
+                  <Icon name="trash" size={14} /> Delete block
+                </button>
+              </div>
             </div>
           ) : null}
         </div>

@@ -368,6 +368,39 @@ export function registerFileRoutes(app: FastifyInstance, ctx: AppContext): void 
     return reply.send(data);
   });
 
+  // Public uploaded cover endpoint: stable URL backed by an unguessable file ID.
+  app.get("/api/covers/file/:fileId", async (request, reply) => {
+    const { fileId } = z.object({ fileId: z.string() }).parse(request.params);
+    const row = await db.query<{
+      name: string;
+      mime_type: string;
+      storage_key: string;
+      status: string;
+      deleted_at: string | null;
+    }>("SELECT name, mime_type, storage_key, status, deleted_at FROM files WHERE id = $1", [fileId]);
+    const file = row.rows[0];
+    if (!file || file.deleted_at || file.status !== "uploaded") throw errors.notFound("Cover not found");
+    const mime = file.mime_type.toLowerCase();
+    const allowed = new Set([
+      "image/svg+xml",
+      "image/png",
+      "image/jpeg",
+      "image/jpg",
+      "image/webp",
+      "image/gif",
+      "image/avif",
+    ]);
+    if (!allowed.has(mime)) throw errors.notFound("Cover not found");
+    let data = await storage.get(file.storage_key);
+    if (mime === "image/svg+xml") data = Buffer.from(sanitizeSvg(data.toString("utf8")), "utf8");
+    reply.header("content-type", mime === "image/jpg" ? "image/jpeg" : mime);
+    reply.header("content-disposition", "inline");
+    reply.header("cache-control", "public, max-age=86400, immutable");
+    reply.header("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+    reply.header("x-content-type-options", "nosniff");
+    return reply.send(data);
+  });
+
   app.get("/api/files/:fileId/content", async (request, reply) => {
     const { fileId } = z.object({ fileId: z.string() }).parse(request.params);
     const query = z.object({ expires: z.coerce.number(), signature: z.string() }).parse(request.query);

@@ -20,6 +20,7 @@ import { registerAiRoutes } from "./modules/ai";
 import { registerAuthRoutes } from "./modules/auth";
 import { registerAutomationRoutes } from "./modules/automations";
 import { registerCollabRoutes } from "./modules/collab";
+import { registerCoverRoutes } from "./modules/covers";
 import { registerDatabaseRoutes } from "./modules/databases";
 import { registerDeveloperRoutes } from "./modules/developer";
 import { registerFileRoutes } from "./modules/files";
@@ -135,6 +136,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
     if (
       request.url.startsWith("/api/public/") ||
       request.url.startsWith("/api/icons/") ||
+      request.url.startsWith("/api/covers/file/") ||
       request.url.startsWith("/api/auth/sso/") ||
       request.url.startsWith("/api/auth/saml/") ||
       request.url.startsWith("/scim/v2/") ||
@@ -202,6 +204,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   registerDeveloperRoutes(app, ctx);
   registerCollabRoutes(app, ctx);
   registerFileRoutes(app, ctx);
+  registerCoverRoutes(app, ctx);
   registerSearchRoutes(app, ctx);
   registerAutomationRoutes(app, ctx);
   registerProductivityRoutes(app, ctx);

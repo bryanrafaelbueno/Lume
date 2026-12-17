@@ -32,7 +32,10 @@ function headers(session: Session, extra: Record<string, string> = {}) {
 }
 
 beforeAll(async () => {
-  built = await buildApp({ config: { nodeEnv: "test", signingSecret: "sec-test-secret" }, memoryDb: true });
+  built = await buildApp({
+    config: { nodeEnv: "test", signingSecret: "sec-test-secret", unsplashAccessKey: null },
+    memoryDb: true,
+  });
 });
 afterAll(async () => {
   await built.close();
@@ -249,5 +252,42 @@ describe("Search and files - scopes, filters, cursor, ACL, dedup and signed URL 
       headers: { cookie: owner.cookie },
     });
     expect(tampered.statusCode).toBe(403);
+
+    // Uploaded page covers are served from a stable public image endpoint.
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    );
+    const coverBoundary = "----lumeCoverBoundary";
+    const coverUpload = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/files`,
+      headers: { ...headers(owner), "content-type": `multipart/form-data; boundary=${coverBoundary}` },
+      payload: Buffer.concat([
+        Buffer.from(
+          `--${coverBoundary}\r\nContent-Disposition: form-data; name="file"; filename="cover.png"\r\nContent-Type: image/png\r\n\r\n`,
+          "utf8",
+        ),
+        png,
+        Buffer.from(`\r\n--${coverBoundary}--\r\n`, "utf8"),
+      ]),
+    });
+    expect(coverUpload.statusCode, coverUpload.body).toBe(201);
+    const coverFile = (coverUpload.json() as { file: { id: string } }).file;
+    const coverResponse = await built.app.inject({ method: "GET", url: `/api/covers/file/${coverFile.id}` });
+    expect(coverResponse.statusCode).toBe(200);
+    expect(coverResponse.headers["content-type"]).toContain("image/png");
+    expect(coverResponse.rawPayload.equals(png)).toBe(true);
+    const nonImageCover = await built.app.inject({ method: "GET", url: `/api/covers/file/${first.id}` });
+    expect(nonImageCover.statusCode).toBe(404);
+    const coverSearch = await built.app.inject({
+      method: "GET",
+      url: "/api/covers/search?query=ocean",
+      headers: { cookie: owner.cookie },
+    });
+    expect(coverSearch.statusCode, coverSearch.body).toBe(200);
+    expect(coverSearch.json()).toMatchObject({ results: [], live: false, provider: "unsplash" });
+    const coverSearchAnon = await built.app.inject({ method: "GET", url: "/api/covers/search?query=ocean" });
+    expect(coverSearchAnon.statusCode).toBe(401);
   });
 });

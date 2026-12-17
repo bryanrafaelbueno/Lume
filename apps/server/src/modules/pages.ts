@@ -86,6 +86,17 @@ function blockJson(block: BlockRow | BlockNode): Record<string, unknown> {
   };
 }
 
+function isAllowedCoverUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed.startsWith("/api/covers/file/")) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return ["http:", "https:"].includes(parsed.protocol) && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
 export async function getBreadcrumbs(
   db: AppContext["db"],
   page: PageRow,
@@ -388,6 +399,9 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (input.icon && /^https?:/.test(input.icon)) {
       // icons may be emoji or short text; remote URLs are not accepted here.
       throw errors.validation("Icon must be an emoji or short text");
+    }
+    if (input.cover !== undefined && input.cover !== null && !isAllowedCoverUrl(input.cover)) {
+      throw errors.validation("Cover must be an http(s) image link or an uploaded cover file");
     }
     const before = await snapshotPage(db, access.page, access.userId, "pre-update");
     const updated = await db.query<PageRow>(

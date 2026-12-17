@@ -249,7 +249,7 @@ const EMOJI_BY_CHAR = new Map(EMOJI_ITEMS.map((item) => [item.char, item]));
 
 const CATALOG_CACHE_KEY = "lume_icon_catalog_v1";
 const CATALOG_CACHE_TTL = 10 * 60 * 1000;
-const MAX_BRAND_ICONS = 240;
+const BRAND_ICON_PAGE_SIZE = 48;
 
 let memoryCatalog: { at: number; data: BrandCatalog } | null = null;
 
@@ -329,7 +329,7 @@ export function IconPicker(props: {
   const [catalogLoading, setCatalogLoading] = useState(!brandCatalog);
   const [catalogError, setCatalogError] = useState(false);
   const [catalogReload, setCatalogReload] = useState(0);
-  const [brandLimit, setBrandLimit] = useState(MAX_BRAND_ICONS);
+  const [brandLimit, setBrandLimit] = useState(BRAND_ICON_PAGE_SIZE);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [customName, setCustomName] = useState("");
@@ -356,7 +356,7 @@ export function IconPicker(props: {
   }, [brandCatalog, catalogReload]);
 
   useEffect(() => {
-    setBrandLimit(MAX_BRAND_ICONS);
+    setBrandLimit(BRAND_ICON_PAGE_SIZE);
   }, [tab, query]);
 
   const parsedDraft = parsePageIcon(draft);
@@ -448,6 +448,11 @@ export function IconPicker(props: {
     }
     setUploading(true);
     setUploadError(null);
+    // Let the grid unmount its remote icon previews first so the browser
+    // cancels queued image downloads and frees connections for the upload.
+    await new Promise<void>((resolve) => {
+      window.requestAnimationFrame(() => window.setTimeout(resolve, 0));
+    });
     try {
       const result = await api.upload<{ file: { id: string; name: string } }>(
         `/api/workspaces/${encodeURIComponent(props.workspaceId)}/files`,
@@ -701,13 +706,17 @@ export function IconPicker(props: {
                       );
                     }}
                   >
-                    <img
-                      src={brandIconProxyUrl(icon.url, tint)}
-                      alt=""
-                      loading="lazy"
-                      decoding="async"
-                      draggable={false}
-                    />
+                    {uploading ? (
+                      <span className="icon-picker-cell-loading" aria-hidden="true" />
+                    ) : (
+                      <img
+                        src={brandIconProxyUrl(icon.url, tint)}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        draggable={false}
+                      />
+                    )}
                   </button>
                 );
               })}
@@ -715,7 +724,7 @@ export function IconPicker(props: {
                 <button
                   type="button"
                   className="icon-picker-more"
-                  onClick={() => setBrandLimit((value) => value + MAX_BRAND_ICONS)}
+                  onClick={() => setBrandLimit((value) => value + BRAND_ICON_PAGE_SIZE)}
                 >
                   Show more ({remainingBrandIcons} remaining)
                 </button>

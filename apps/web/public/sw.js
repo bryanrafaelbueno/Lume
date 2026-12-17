@@ -1,4 +1,4 @@
-const CACHE = "lume-shell-v1";
+const CACHE = "lume-shell-v2";
 const SHELL = ["/", "/app", "/manifest.webmanifest", "/favicon.svg"];
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL).catch(() => undefined)));
@@ -12,10 +12,14 @@ self.addEventListener("activate", (event) => {
 });
 self.addEventListener("fetch", (event) => {
   const request = event.request;
+  const url = new URL(request.url);
+  // Only handle same-origin app shell requests; external images, fonts and
+  // third-party assets must go straight to the browser network stack.
   if (
     request.method !== "GET" ||
-    new URL(request.url).pathname.startsWith("/api/") ||
-    new URL(request.url).pathname.startsWith("/v1/")
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/v1/")
   )
     return;
   event.respondWith(
