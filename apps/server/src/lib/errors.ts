@@ -43,7 +43,15 @@ export function problemBody(error: AppError, requestId: string): Record<string, 
 
 export function registerErrorHandlers(app: FastifyInstance, spaRoot: string | null = null): void {
   app.setNotFoundHandler((request: FastifyRequest, reply: FastifyReply) => {
-    if (spaRoot && request.method === "GET" && !request.url.startsWith("/api") && !request.url.startsWith("/v1") && !request.url.startsWith("/scim") && !request.url.startsWith("/mcp") && !request.url.startsWith("/openapi")) {
+    if (
+      spaRoot &&
+      request.method === "GET" &&
+      !request.url.startsWith("/api") &&
+      !request.url.startsWith("/v1") &&
+      !request.url.startsWith("/scim") &&
+      !request.url.startsWith("/mcp") &&
+      !request.url.startsWith("/openapi")
+    ) {
       reply.header("cache-control", "no-cache");
       return reply.sendFile("index.html");
     }

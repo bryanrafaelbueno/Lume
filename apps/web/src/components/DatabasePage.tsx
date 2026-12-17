@@ -442,24 +442,32 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
         </div>
       </header>
 
-      <div className="db-views" role="tablist" aria-label="Views do database">
-        {bundle.views
-          .filter((view) => !view.dataSourceId || view.dataSourceId === activeDs.id || bundle.dataSources.length === 1)
-          .map((view) => (
-            <button
-              key={view.id}
-              type="button"
-              role="tab"
-              aria-selected={view.id === activeView?.id}
-              className={`view-tab${view.id === activeView?.id ? " active" : ""}`}
-              onClick={() => {
-                setActiveViewId(view.id);
-                setActiveDsId(view.dataSourceId ?? activeDs.id);
-              }}
-            >
-              <span aria-hidden="true">{VIEW_TYPE_ICONS[view.type] ?? "▦"}</span> {view.name}
-            </button>
-          ))}
+      <div className="db-views">
+        <div
+          role="tablist"
+          aria-label="Views do database"
+          style={{ display: "flex", alignItems: "center", gap: "var(--space-1)" }}
+        >
+          {bundle.views
+            .filter(
+              (view) => !view.dataSourceId || view.dataSourceId === activeDs.id || bundle.dataSources.length === 1,
+            )
+            .map((view) => (
+              <button
+                key={view.id}
+                type="button"
+                role="tab"
+                aria-selected={view.id === activeView?.id}
+                className={`view-tab${view.id === activeView?.id ? " active" : ""}`}
+                onClick={() => {
+                  setActiveViewId(view.id);
+                  setActiveDsId(view.dataSourceId ?? activeDs.id);
+                }}
+              >
+                <span aria-hidden="true">{VIEW_TYPE_ICONS[view.type] ?? "▦"}</span> {view.name}
+              </button>
+            ))}
+        </div>
         {capabilities.canEditContent && activeView ? (
           <button
             type="button"

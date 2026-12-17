@@ -19,7 +19,16 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
   app.get("/api/pages/:pageId/comments", async (request) => {
     const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
     const auth = requireAuth(request);
-    const query = z.object({ includeResolved: z.coerce.boolean().optional() }).parse(request.query);
+    const query = z
+      .object({
+        includeResolved: z
+          .preprocess(
+            (value) => (typeof value === "string" ? ["true", "1"].includes(value.toLowerCase()) : value),
+            z.boolean(),
+          )
+          .optional(),
+      })
+      .parse(request.query);
     const page = await getPageRow(db, pageId);
     await requirePageView(db, { workspaceId: page.workspace_id, auth, pageId });
     const rows = await db.query<{

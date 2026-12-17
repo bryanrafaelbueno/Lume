@@ -1,10 +1,12 @@
 # Notas de implementação, decisões e lacunas
 
 ## Decisões de produto
+
 - **Open source sem billing (ADR-0001, solicitado pelo usuário):** `FUN-009` adaptado para edição única `community` (preço 0, todos os recursos); removidos checkout/assinaturas/faturas/créditos pagos e templates pagos. `GET /api/workspaces/:wid/entitlements` informa a edição. `FUN-109` mantém contadores informativos de uso de IA sem paywall.
 - **FUN-095** (cliente standalone de e-mail): `NOT APPLICABLE` (DEF-013). Conector Gmail condicional existe em `ai_connectors` e no fluxo de IA (`FUN-106`/`FUN-099`).
 
 ## Arquitetura/implementação
+
 - **Banco:** `pg` para `DATABASE_URL=postgres://...`; PGlite (PostgreSQL 17.5 WASM) embutido como padrão local/teste (ADR-0002). RLS criada para todas as tabelas com `workspace_id` (61 políticas), exceto `templates` que tem política própria para templates públicos. Em PGlite (superuser) a RLS não é imposta pelo SGBD; isolamento garantido por `workspace_id` em todas as consultas e testes cross-tenant; em PostgreSQL real com papel não-superuser as políticas valem.
 - **Formula Engine (ADR-0004):** o texto do blueprint cita “88 funções”, mas as tabelas §7.1–7.5 listam 90 nomes; todos os 90 + 12 extensões propostas foram implementados. `fromTimestamp` descarta segundos/ms conforme §4. `replaceAll("Notion 123","\\d","")` produz `"Notion "` (espaço residual inerente à regex do exemplo oficial); teste ajustado para o resultado logicamente correto.
 - **Colaboração (ADR-0003):** batch idempotente + LWW por bloco + broadcast WS; não é CRDT caractere a caractere. Presença/cursores e revogação (close 4003) implementados.
@@ -18,12 +20,24 @@
 - **Token de workspace:** preHandler rejeita tokens vinculados a workspace quando a rota solicita outro workspace; `requirePageAccess` valida `token.workspaceId === page.workspace_id`.
 
 ## Lacunas/UNVERIFIED do blueprint
+
 - Semântica fina de mensagens de erro/exibição de fórmulas, conflitos offline e UI de automações/agentes são `PROPOSED`/`UNVERIFIED` no blueprint; adotadas decisões próprias documentadas nos ADRs/testes.
 - Certificações (SOC 2/ISO 27001) não são alegadas; postura de compliance é factual.
 - Limites de planos/IA foram substituídos por decisão do usuário (sem billing).
 - `features` de planos no core foram colapsadas em `COMMUNITY_LIMITS`; `guestLimitForPlan` retorna infinito (sem cota comercial).
 
 ## Testes e evidências
+
 - `pnpm test`: 99/99 em 7 arquivos (core 71 + API 11 + plataforma 11 + segurança 6).
-- Evidências em `evidence/onda-5/v1.0.0-candidate/`.
-- Cobertura explícita de VFY-TC: 50/156 (25/70 P0); ver `docs/traceability.md` e `docs/CONFORMANCE_REPORT.md` para o mapa honesto.
+- `pnpm test:e2e`: 14/14 em 7 arquivos Playwright (`tests/e2e/`) com Chromium headless, axe-core WCAG 2.2 AA, baseline visual Lume e responsividade mobile; evidência em `evidence/onda-5/e2e/playwright-results.json` (artefatos HTML em `evidence/onda-5/e2e/html/`).
+- Prints limpos da aplicação em `docs/screenshots/` (galeria `index.html`; script `scripts/capture-screenshots.mjs`).
+- Evidências Vitest em `evidence/onda-5/v1.0.0-candidate/`.
+- Cobertura explícita de VFY-TC: 53/156 (28/70 P0); 76 parciais; 27 não verificados. Ver `docs/traceability.md` e `docs/CONFORMANCE_REPORT.md` para o mapa honesto.
+- Defeitos encontrados/corrigidos com E2E/axe registrados em `docs/DEFECTS.md` (DEF-IMPL-009..016).
+
+## Interface — alinhamento visual com referência (2026-12-16)
+
+- A pedido do usuário, a UI web foi aproximada da referência enviada (workspace escuro): tema escuro neutro (#191919/#202020), sidebar com busca "Busque ou peça Ctrl+K", seções compactas ("Particular", "Produtividade", "Administração"), topbar com breadcrumb da página + selo "Particular", editor em coluna central estreita (760px) com ícone grande, título 40px, ações discretas (Favoritar/Comentários/Compartilhar/⋯), trilha de sumário à direita, botão flutuante de ajuda e rodapé de conta.
+- Identidade própria Lume preservada (nome, marca, tokens próprios, licença MIT); nenhum ativo proprietário, logo ou texto do Notion foi copiado, apenas padrões de layout/interação.
+- Tema escuro agora é o padrão quando não há preferência salva; temas claro e alto contraste continuam disponíveis e testados.
+- Suíte Playwright/axe/baseline visual re-executada e atualizada (14/14), incluindo correção de alvo de toque da trilha de sumário (axe target-size).

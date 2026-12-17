@@ -957,7 +957,12 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
         cursor: z.string().optional(),
         filter: z.string().optional(),
         sorts: z.string().optional(),
-        templates: z.coerce.boolean().optional(),
+        templates: z
+          .preprocess(
+            (value) => (typeof value === "string" ? ["true", "1"].includes(value.toLowerCase()) : value),
+            z.boolean(),
+          )
+          .optional(),
       })
       .parse(request.query);
     if (query.templates) {

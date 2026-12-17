@@ -98,6 +98,7 @@ export function EditorPage(props: {
     y: number;
   } | null>(null);
   const [blockMenu, setBlockMenu] = useState<string | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [panel, setPanel] = useState<"comments" | "history" | "share" | "ai" | "backlinks" | null>(null);
   const [presence, setPresence] = useState<
     Array<{ userId: string; name: string; color: string; cursor?: { blockId?: string } }>
@@ -139,6 +140,12 @@ export function EditorPage(props: {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    const databaseId =
+      detail?.page.layout && typeof detail.page.layout.databaseId === "string" ? detail.page.layout.databaseId : null;
+    if (databaseId) navigate(`/app/db/${databaseId}`, true);
+  }, [detail?.page.layout]);
 
   useEffect(() => {
     const onOnline = () => setOnline(true);
@@ -251,6 +258,13 @@ export function EditorPage(props: {
   }, [props.pageId]);
 
   const flat = useMemo(() => flatten(detail?.blocks ?? []), [detail?.blocks]);
+  const tocHeadings = useMemo(
+    () =>
+      flat
+        .filter(({ block }) => ["heading_1", "heading_2", "heading_3"].includes(block.type) && blockText(block).trim())
+        .map(({ block }) => ({ id: block.id, text: blockText(block).trim() })),
+    [flat],
+  );
   const canEdit = Boolean(detail?.capabilities.canEdit);
   const isLocked = Boolean(detail?.page.isLocked);
 
@@ -447,35 +461,34 @@ export function EditorPage(props: {
   async function selectSlashCommand(command: SlashCommand) {
     if (!slash) return;
     const current = flat.find((item) => item.block.id === slash.blockId)?.block;
+    const queryLength = slash.query.length;
     setSlash(null);
     if (!current) return;
+    const element = editableRefs.current.get(current.id);
     try {
       if (
-        blockText(current).trim() === slash.query ||
+        blockText(current).trim() === "" ||
         blockText(current).trim() === `/${slash.query}` ||
-        blockText(current).length <= slash.query.length + 1
+        blockText(current).length <= queryLength + 1
       ) {
+        // Limpa o texto "/..." do DOM antes de transformar o bloco; o retorno do servidor
+        // tem richText vazio e o React não reescreveria o innerHTML por ser igual.
+        if (element) element.innerText = "";
         const result = await api.post<{ block: Block }>(`/api/blocks/${current.id}/turn-into`, {
           type: command.blockType,
         });
         setDetail((detailState) =>
           detailState
-            ? {
-                ...detailState,
-                blocks: replaceBlockInTree(detailState.blocks, current.id, () => result.block),
-              }
+            ? { ...detailState, blocks: replaceBlockInTree(detailState.blocks, current.id, () => result.block) }
             : detailState,
         );
+        window.setTimeout(() => editableRefs.current.get(current.id)?.focus(), 30);
       } else {
-        await updateBlock(current, {
-          richText: [
-            {
-              text: blockText(current)
-                .replace(/\/\S*$/, "")
-                .trim(),
-            },
-          ],
-        });
+        const cleaned = blockText(current)
+          .replace(/\/\S*$/, "")
+          .trim();
+        if (element) element.innerText = cleaned;
+        await updateBlock(current, { richText: cleaned ? [{ text: cleaned }] : [] });
         await addBlock(current.id, command.blockType);
       }
     } catch (caught) {
@@ -532,19 +545,8 @@ export function EditorPage(props: {
       }
     }
     setSlash(null);
-    if (!block.id.startsWith("tmp-")) {
-      setDetail((current) =>
-        current
-          ? {
-              ...current,
-              blocks: replaceBlockInTree(current.blocks, block.id, (existing) => ({
-                ...existing,
-                richText: text ? [{ text }] : [],
-              })),
-            }
-          : current,
-      );
-    }
+    // O conteúdo é confirmado no blur (updateBlock), evitando sobrescrever o DOM
+    // a cada tecla e garantindo persistência no servidor ou na fila offline.
   }
 
   function onEditableBlur(block: Block) {
@@ -600,7 +602,7 @@ export function EditorPage(props: {
     <div
       className={`editor-page${fullWidth ? "" : ""}`}
       style={{
-        maxWidth: fullWidth ? "1120px" : "900px",
+        maxWidth: fullWidth ? "1120px" : "760px",
         fontFamily: font === "serif" ? "var(--font-serif)" : undefined,
         fontSize: smallText ? "0.9rem" : undefined,
       }}
@@ -638,20 +640,24 @@ export function EditorPage(props: {
           🔒 {t("editor.locked")} — somente leitura. Peça a um owner para desbloquear.
         </div>
       ) : null}
-      <div className="page-meta-row">
-        <div className="breadcrumbs" aria-label="Trilha de navegação">
-          {detail.page.breadcrumbs.map((crumb, index) => (
-            <span key={crumb.id} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-              {index > 0 ? <span aria-hidden="true">/</span> : null}
-              {crumb.type === "database" ? (
-                <span>{crumb.title}</span>
-              ) : (
-                <Link to={`/app/page/${crumb.id}`}>{crumb.title}</Link>
-              )}
-            </span>
+      {tocHeadings.length > 1 ? (
+        <nav className="page-toc-rail" aria-label="Sumário da página">
+          {tocHeadings.map((heading) => (
+            <button
+              key={heading.id}
+              type="button"
+              aria-label={`Ir para ${heading.text}`}
+              title={heading.text}
+              onClick={() => {
+                const target = document.querySelector(`[data-block-id="${heading.id}"]`);
+                target?.scrollIntoView({ behavior: "smooth", block: "center" });
+              }}
+            />
           ))}
-        </div>
-        <span style={{ marginLeft: "auto" }}>
+        </nav>
+      ) : null}
+      <div className="page-meta-row">
+        <span>
           {saveState === "saving"
             ? t("editor.saving")
             : saveState === "offline"
@@ -685,35 +691,31 @@ export function EditorPage(props: {
         />
       ) : null}
 
-      <div className="row-between" style={{ alignItems: "flex-start", marginBottom: "var(--space-2)" }}>
-        <div style={{ flex: 1, minWidth: 240 }}>
-          <button
-            type="button"
-            className="page-icon-btn"
-            aria-label="Alterar ícone da página"
-            disabled={!canEdit}
-            onClick={() => {
-              const next = window.prompt("Ícone (emoji ou texto curto)", detail.page.icon ?? "📄");
-              if (next !== null) void patchPage({ icon: next.slice(0, 8) });
-            }}
-          >
-            {detail.page.icon || "📄"}
-          </button>
-          <input
-            className="page-title-input"
-            aria-label="Título da página"
-            placeholder={t("editor.untitled")}
-            value={title}
-            readOnly={!canEdit}
-            onChange={(event) => saveTitleSoon(event.target.value)}
-            onBlur={() => {
-              if (canEdit && title !== detail.page.title) void patchPage({ title });
-            }}
-          />
-        </div>
-      </div>
+      <button
+        type="button"
+        className="page-icon-btn"
+        aria-label="Alterar ícone da página"
+        disabled={!canEdit}
+        onClick={() => {
+          const next = window.prompt("Ícone (emoji ou texto curto)", detail.page.icon ?? "📄");
+          if (next !== null) void patchPage({ icon: next.slice(0, 8) });
+        }}
+      >
+        {detail.page.icon || "📄"}
+      </button>
+      <input
+        className="page-title-input"
+        aria-label="Título da página"
+        placeholder={t("editor.untitled")}
+        value={title}
+        readOnly={!canEdit}
+        onChange={(event) => saveTitleSoon(event.target.value)}
+        onBlur={() => {
+          if (canEdit && title !== detail.page.title) void patchPage({ title });
+        }}
+      />
 
-      <div className="row" style={{ marginBottom: "var(--space-3)" }}>
+      <div className="editor-actions">
         <button
           type="button"
           className="btn btn-sm btn-ghost"
@@ -729,113 +731,173 @@ export function EditorPage(props: {
         >
           {detail.page.isFavorite ? "★ Favorito" : "☆ Favoritar"}
         </button>
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost"
-          aria-pressed={detail.page.following}
-          onClick={async () => {
-            try {
-              await api.post(`/api/pages/${props.pageId}/follow`, {});
-              await load();
-            } catch (caught) {
-              notify(errorMessage(caught), "error");
-            }
-          }}
-        >
-          {detail.page.following ? "🔔 Seguindo" : "🔕 Seguir"}
-        </button>
         <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPanel("comments")}>
           💬 {t("common.comments")}
         </button>
-        <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPanel("backlinks")}>
-          🔗 Backlinks ({detail.backlinksCount})
-        </button>
-        <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPanel("history")}>
-          🕘 {t("common.history")}
-        </button>
-        <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPanel("ai")}>
-          ✨ {t("common.ai")}
-        </button>
-        {canEdit ? (
-          <select
-            className="select input-sm"
-            style={{ width: "auto" }}
-            aria-label="Configurações de layout"
-            value={`${font}|${smallText ? "small" : "normal"}|${fullWidth ? "wide" : "narrow"}`}
-            onChange={(event) => {
-              const [nextFont, size, width] = event.target.value.split("|");
-              void patchPage({
-                layout: {
-                  ...(detail.page.layout ?? {}),
-                  font: nextFont,
-                  smallText: size === "small",
-                  fullWidth: width === "wide",
-                },
-              });
-            }}
-          >
-            <option value="sans|normal|narrow">Fonte padrão · texto normal</option>
-            <option value="serif|normal|narrow">Fonte serifada</option>
-            <option value="sans|small|narrow">Texto pequeno</option>
-            <option value="sans|normal|wide">Largura total</option>
-          </select>
-        ) : null}
         {detail.capabilities.canShare ? (
-          <>
-            <button type="button" className="btn btn-sm btn-primary" onClick={() => setPanel("share")}>
-              🔗 {t("common.share")}
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={async () => {
-                try {
-                  await api.post(`/api/pages/${props.pageId}/${detail.page.isLocked ? "unlock" : "lock"}`, {});
-                  await load();
-                } catch (caught) {
-                  notify(errorMessage(caught), "error");
-                }
-              }}
-            >
-              {detail.page.isLocked ? "🔓 Desbloquear" : "🔒 Bloquear"}
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => window.prompt("URL da capa (https://…)", detail.page.cover ?? "")}
-              aria-label="Definir capa"
-            >
-              🖼️
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={async () => {
-                const url = window.prompt("URL da capa (https://…)", detail.page.cover ?? "");
-                if (url !== null) await patchPage({ cover: url || null });
-              }}
-            >
-              Capa
-            </button>
-          </>
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => setPanel("share")}>
+            🔗 {t("common.share")}
+          </button>
         ) : null}
-      </div>
-      <div className="row" style={{ marginBottom: "var(--space-4)" }}>
-        <span className="small">Exportar:</span>
-        {(["markdown", "html", "pdf", "json"] as const).map((format) => (
-          <a
-            key={format}
+        <div className="editor-more">
+          <button
+            type="button"
             className="btn btn-sm btn-ghost"
-            href={`/api/workspaces/${props.workspaceId}/export?pageId=${props.pageId}&format=${format}`}
-            target="_blank"
-            rel="noopener noreferrer"
+            aria-label="Mais ações"
+            aria-haspopup="menu"
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((open) => !open)}
           >
-            .{format}
-          </a>
-        ))}
+            ⋯
+          </button>
+          {moreOpen ? (
+            <div className="editor-more-menu" role="menu" aria-label="Mais ações da página">
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                role="menuitem"
+                aria-pressed={detail.page.following}
+                onClick={async () => {
+                  setMoreOpen(false);
+                  try {
+                    await api.post(`/api/pages/${props.pageId}/follow`, {});
+                    await load();
+                  } catch (caught) {
+                    notify(errorMessage(caught), "error");
+                  }
+                }}
+              >
+                {detail.page.following ? "🔔 Seguindo" : "🔕 Seguir"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                role="menuitem"
+                onClick={() => {
+                  setMoreOpen(false);
+                  setPanel("backlinks");
+                }}
+              >
+                🔗 Backlinks ({detail.backlinksCount})
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                role="menuitem"
+                onClick={() => {
+                  setMoreOpen(false);
+                  setPanel("history");
+                }}
+              >
+                🕘 {t("common.history")}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                role="menuitem"
+                onClick={() => {
+                  setMoreOpen(false);
+                  setPanel("ai");
+                }}
+              >
+                ✨ {t("common.ai")}
+              </button>
+              {canEdit ? (
+                <div className="row">
+                  <select
+                    className="select input-sm"
+                    aria-label="Configurações de layout"
+                    value={`${font}|${smallText ? "small" : "normal"}|${fullWidth ? "wide" : "narrow"}`}
+                    onChange={(event) => {
+                      const [nextFont, size, width] = event.target.value.split("|");
+                      void patchPage({
+                        layout: {
+                          ...(detail.page.layout ?? {}),
+                          font: nextFont,
+                          smallText: size === "small",
+                          fullWidth: width === "wide",
+                        },
+                      });
+                      setMoreOpen(false);
+                    }}
+                  >
+                    <option value="sans|normal|narrow">Fonte padrão · texto normal</option>
+                    <option value="serif|normal|narrow">Fonte serifada</option>
+                    <option value="sans|small|narrow">Texto pequeno</option>
+                    <option value="sans|normal|wide">Largura total</option>
+                  </select>
+                </div>
+              ) : null}
+              {detail.capabilities.canShare ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    role="menuitem"
+                    onClick={async () => {
+                      setMoreOpen(false);
+                      try {
+                        await api.post(`/api/pages/${props.pageId}/${detail.page.isLocked ? "unlock" : "lock"}`, {});
+                        await load();
+                      } catch (caught) {
+                        notify(errorMessage(caught), "error");
+                      }
+                    }}
+                  >
+                    {detail.page.isLocked ? "🔓 Desbloquear página" : "🔒 Bloquear página"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    role="menuitem"
+                    onClick={async () => {
+                      setMoreOpen(false);
+                      const url = window.prompt("URL da capa (https://…)", detail.page.cover ?? "");
+                      if (url !== null) await patchPage({ cover: url || null });
+                    }}
+                  >
+                    🖼️ Alterar capa
+                  </button>
+                  <div className="row">
+                    <span className="small">Exportar:</span>
+                    {(["markdown", "html", "pdf", "json"] as const).map((format) => (
+                      <a
+                        key={format}
+                        className="btn btn-sm btn-ghost"
+                        href={`/api/workspaces/${props.workspaceId}/export?pageId=${props.pageId}&format=${format}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        .{format}
+                      </a>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    role="menuitem"
+                    onClick={async () => {
+                      setMoreOpen(false);
+                      if (!window.confirm("Mover esta página para a lixeira?")) return;
+                      try {
+                        await api.delete(`/api/pages/${props.pageId}`);
+                        props.onPagesChanged();
+                        navigate("/app/trash");
+                      } catch (caught) {
+                        notify(errorMessage(caught), "error");
+                      }
+                    }}
+                  >
+                    🗑️ Excluir
+                  </button>
+                </>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       </div>
 
-      {canEdit && !locked ? (
+      {canEdit && !locked && activeBlockId ? (
         <div className="editor-toolbar" role="toolbar" aria-label="Formatação de texto">
           <button type="button" className="btn btn-sm btn-ghost" title="Negrito" onClick={() => applyFormat("bold")}>
             <strong>B</strong>
@@ -941,10 +1003,7 @@ export function EditorPage(props: {
             placeholder="Filtrar comandos…"
             value={slash.query}
             onChange={(event) => {
-              const query = event.target.value;
-              setSlash({ ...slash, query });
-              const element = editableRefs.current.get(slash.blockId);
-              if (element) element.innerText = `/${query}`;
+              setSlash({ ...slash, query: event.target.value });
             }}
             onKeyDown={(event) => {
               if (event.key === "Enter") {
@@ -1124,6 +1183,7 @@ function EditorBlock(props: {
     role: "textbox",
     "aria-label": `Bloco ${block.type}`,
     "data-placeholder": props.editable ? placeholder : "",
+    "data-block-id": block.id,
     onFocus: props.onFocus,
     onKeyDown: props.onKeyDown,
     onInput: props.onInput,

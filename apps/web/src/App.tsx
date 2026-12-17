@@ -19,6 +19,7 @@ import {
 import { InvitePage, PublicFormPage, PublicPage } from "./components/PublicPages";
 import { SettingsPage } from "./components/SettingsPage";
 import { Shell } from "./components/Shell";
+import { StyleguidePage } from "./components/StyleguidePage";
 import { ErrorBanner, errorMessage, LoadingBlock, ToastProvider } from "./components/ui";
 import { navigate, useLocation } from "./navigation";
 import type { PageSummary, Workspace } from "./types";
@@ -48,7 +49,7 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
   const [pages, setPages] = useState<PageSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [theme, setTheme] = useState<ThemeMode>(
-    () => (window.localStorage.getItem(THEME_KEY) as ThemeMode) || (props.user.theme === "dark" ? "dark" : "light"),
+    () => (window.localStorage.getItem(THEME_KEY) as ThemeMode) || (props.user.theme === "light" ? "light" : "dark"),
   );
   const [newWorkspaceName, setNewWorkspaceName] = useState("");
   const [creating, setCreating] = useState(false);
@@ -232,6 +233,7 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
   else if (path.startsWith("/app/calendar")) content = <CalendarPage workspaceId={workspace.id} />;
   else if (path.startsWith("/app/ai")) content = <AiPage workspaceId={workspace.id} />;
   else if (path.startsWith("/app/developers")) content = <DevelopersPage workspaceId={workspace.id} />;
+  else if (path.startsWith("/app/styleguide")) content = <StyleguidePage />;
   else if (path.startsWith("/app/admin")) content = <AdminPage workspaceId={workspace.id} />;
   else if (path.startsWith("/app/settings"))
     content = (

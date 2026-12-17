@@ -40,21 +40,21 @@ function PublicBlocks(props: { blocks: Block[]; depth?: number }) {
         const common = { style: { marginLeft: (props.depth ?? 0) * 20 } };
         if (block.type === "heading_1")
           return (
-            <h1 key={block.id} {...common}>
-              <PublicRichText spans={block.richText} />
-            </h1>
-          );
-        if (block.type === "heading_2")
-          return (
-            <h2 key={block.id} {...common}>
+            <h2 key={block.id} className="block-heading-1" {...common}>
               <PublicRichText spans={block.richText} />
             </h2>
           );
-        if (block.type === "heading_3")
+        if (block.type === "heading_2")
           return (
-            <h3 key={block.id} {...common}>
+            <h3 key={block.id} className="block-heading-2" {...common}>
               <PublicRichText spans={block.richText} />
             </h3>
+          );
+        if (block.type === "heading_3")
+          return (
+            <h4 key={block.id} className="block-heading-3" {...common}>
+              <PublicRichText spans={block.richText} />
+            </h4>
           );
         if (block.type === "divider") return <hr key={block.id} />;
         if (block.type === "code")
@@ -195,9 +195,10 @@ export function PublicPage(props: { slug: string }) {
             aria-label="Capa"
           />
         ) : null}
-        <h1 style={{ fontSize: "clamp(2rem, 4vw, 2.6rem)", marginBottom: 16 }}>
-          {data.page.icon || "📄"} {data.page.title || "Sem título"}
-        </h1>
+        <div className="public-page-icon" aria-hidden="true">
+          {data.page.icon || "📄"}
+        </div>
+        <h1>{data.page.title || "Sem título"}</h1>
         <article className="stack" style={{ gap: 10 }}>
           <PublicBlocks blocks={data.blocks} />
         </article>

@@ -1,6 +1,7 @@
 # Arquitetura as built — Lume Workspace
 
 ## Visão geral
+
 Monólito modular em TypeScript estrito, com domínio puro isolado e adaptadores de infraestrutura.
 
 ```
@@ -16,26 +17,28 @@ PostgreSQL 16+ (RLS por workspace) · storage local/S3 SigV4 · jobs/outbox em t
 ```
 
 ## Mapeamento para serviços do blueprint (`ARC-SVC-*`)
-| Serviço blueprint | Implementação as built |
-| --- | --- |
-| Identity & Auth / Session | `modules/auth.ts`, `lib/auth.ts` (scrypt, sessões, CSRF, TOTP, reset, rate limit), `lib/saml.ts` |
-| Workspace & Membership | `modules/workspaces.ts`, `lib/access.ts` |
-| Permissions / PDP | `packages/core/src/permissions.ts`, `lib/access.ts`, tabela `acl`, RLS |
-| Page & Block Content | `modules/pages.ts`, `services/pageService.ts`, tabelas `pages/blocks/page_versions/page_links/collab_ops` |
-| Database & Formula | `modules/databases.ts`, `services/databaseService.ts`, `packages/core/src/database.ts`, `formula/*` |
-| Collaboration & Realtime | `modules/collab.ts`, `lib/realtime.ts` (WS), `/blocks/batch` idempotente, `collab_ops` |
-| Search | `modules/search.ts`, `packages/core/src/search.ts`, tabela `search_index` + job de reindexação |
-| Files & Media | `modules/files.ts`, `lib/storage.ts` (LocalDisk/S3 SigV4), URLs HMAC, quarentena determinística |
-| Notifications / Activity | `lib/events.ts`, `notifications`, `audit_logs`, `outbox_events` |
-| Automation / Workers | `modules/automations.ts`, `services/automationRunner.ts`, `developer.ts` (vm sandbox), `services/jobs.ts` |
-| AI Gateway / Agents / MCP | `modules/ai.ts`, `services/aiService.ts`, `developer.ts` (`/mcp`), conectores sandbox |
-| Developer Platform / API | `modules/publicApi.ts` (`/v1`, OAuth 2.1), `modules/developer.ts`, `api/openapi.yaml`, `packages/sdk`, `packages/cli` |
-| Enterprise Admin / Compliance | `modules/admin.ts` (audit hash chain, analytics, SSO/SAML, SCIM 2.0, domínios, legal hold, retenção, sessões) |
-| Integrations | `modules/integrations.ts` (catálogo, conexões, ações sandbox/live Slack-GitHub, inbound) |
-| Web Client / Lume DS | `apps/web` (React 19, Vite, tokens Lume em `styles.css`, PWA) |
-| Desktop / Mobile / Clipper | `apps/desktop` (Electron), `apps/mobile` (PWA+Capacitor), `apps/clipper` (MV3) |
+
+| Serviço blueprint             | Implementação as built                                                                                                |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Identity & Auth / Session     | `modules/auth.ts`, `lib/auth.ts` (scrypt, sessões, CSRF, TOTP, reset, rate limit), `lib/saml.ts`                      |
+| Workspace & Membership        | `modules/workspaces.ts`, `lib/access.ts`                                                                              |
+| Permissions / PDP             | `packages/core/src/permissions.ts`, `lib/access.ts`, tabela `acl`, RLS                                                |
+| Page & Block Content          | `modules/pages.ts`, `services/pageService.ts`, tabelas `pages/blocks/page_versions/page_links/collab_ops`             |
+| Database & Formula            | `modules/databases.ts`, `services/databaseService.ts`, `packages/core/src/database.ts`, `formula/*`                   |
+| Collaboration & Realtime      | `modules/collab.ts`, `lib/realtime.ts` (WS), `/blocks/batch` idempotente, `collab_ops`                                |
+| Search                        | `modules/search.ts`, `packages/core/src/search.ts`, tabela `search_index` + job de reindexação                        |
+| Files & Media                 | `modules/files.ts`, `lib/storage.ts` (LocalDisk/S3 SigV4), URLs HMAC, quarentena determinística                       |
+| Notifications / Activity      | `lib/events.ts`, `notifications`, `audit_logs`, `outbox_events`                                                       |
+| Automation / Workers          | `modules/automations.ts`, `services/automationRunner.ts`, `developer.ts` (vm sandbox), `services/jobs.ts`             |
+| AI Gateway / Agents / MCP     | `modules/ai.ts`, `services/aiService.ts`, `developer.ts` (`/mcp`), conectores sandbox                                 |
+| Developer Platform / API      | `modules/publicApi.ts` (`/v1`, OAuth 2.1), `modules/developer.ts`, `api/openapi.yaml`, `packages/sdk`, `packages/cli` |
+| Enterprise Admin / Compliance | `modules/admin.ts` (audit hash chain, analytics, SSO/SAML, SCIM 2.0, domínios, legal hold, retenção, sessões)         |
+| Integrations                  | `modules/integrations.ts` (catálogo, conexões, ações sandbox/live Slack-GitHub, inbound)                              |
+| Web Client / Lume DS          | `apps/web` (React 19, Vite, tokens Lume em `styles.css`, PWA)                                                         |
+| Desktop / Mobile / Clipper    | `apps/desktop` (Electron), `apps/mobile` (PWA+Capacitor), `apps/clipper` (MV3)                                        |
 
 ## Decisões principais (ADRs)
+
 - `docs/adr/0001-open-source-no-billing.md`: edição única gratuita MIT; remove billing/planos pagos/créditos pagos.
 - `docs/adr/0002-database-pglite-postgres.md`: porta `DbClient` com PostgreSQL real (`pg`) e PGlite (Postgres 17 WASM) para dev/testes sem Docker; DDL e RLS compartilhados.
 - `docs/adr/0003-collaboration-lww-oplog.md`: serialização por linha de página + log idempotente de operações (`collab_ops`) + broadcast WS; LWW por bloco, reconciliação por estado canônico.
@@ -43,6 +46,7 @@ PostgreSQL 16+ (RLS por workspace) · storage local/S3 SigV4 · jobs/outbox em t
 - `docs/adr/0005-jobs-outbox.md`: jobs, outbox, webhook deliveries e lembretes em tabelas Postgres processados por tick in-process; interface pronta para worker dedicado/Redpanda.
 
 ## Segurança
+
 - `workspace_id` em todas as tabelas e consultas; RLS habilitada nas tabelas com `workspace_id` (61 políticas); testes de isolamento cross-tenant.
 - Sessões por cookie HttpOnly/SameSite=Lax + CSRF em mutações; tokens com hash SHA-256, capabilities e vínculo de workspace validado no preHandler.
 - Uploads: sanitização de nome, limite por plano, SHA-256/dedup, URL assinada HMAC, quarentena determinística; download força attachment para tipos não inlines.
@@ -52,4 +56,5 @@ PostgreSQL 16+ (RLS por workspace) · storage local/S3 SigV4 · jobs/outbox em t
 - Workers/custom blocks: timeout 500 ms, bloqueio de identificadores perigosos, iframe sandbox sem same-origin.
 
 ## Observabilidade
+
 Logs estruturados Fastify com redaction de authorization/cookie/CSRF e `request_id`; `/metrics` Prometheus (requisições, erros, histograma de duração); `/healthz`, `/readyz`.

@@ -3,6 +3,7 @@
 Alternativa de workspace colaborativo construída de forma independente (Clean Room) a partir do blueprint `notion-clean-room-blueprint/`. Identidade visual própria **Lume Design System**, licença **MIT**, **sem planos pagos, checkout, faturas ou créditos**.
 
 ## Destaques
+
 - **Páginas e editor de blocos**: títulos, listas, to-dos, toggles, callout, quote, código, equação, colunas, abas, tabela simples, mídia/upload, embeds/bookmarks, child pages/databases, bloco sincronizado, botão, custom blocks; slash menu, formatação rich text, histórico/versões/diff/restore, lixeira, bloqueio, duplicação, movimentação, backlinks, favoritos, seguidores, presença via WebSocket, fila offline.
 - **Databases e 10 views**: data sources múltiplos, 23 tipos de propriedade, relations (simples/dual/auto-relação), rollups (22 funções), fórmulas, templates, sub-itens, dependências, filtros/sorts/grouping/cálculos, views table/board/gallery/list/calendar/timeline/chart/map/dashboard/form, page-level access.
 - **Formula Engine**: parser/AST/avaliador, operadores e precedência, catálogo oficial do blueprint + extensões propostas, datas/fusos, listas de ordem superior (`map/filter/find...`), limites de hops/data sources/profundidade e erros tipados.
@@ -17,6 +18,7 @@ Alternativa de workspace colaborativo construída de forma independente (Clean R
 - **Clientes**: web responsiva/PWA, wrapper Electron, empacotamento Capacitor/PWA, extensão Web Clipper.
 
 ## Início rápido (sem Docker, banco embutido)
+
 Requisitos: Node.js 22+ e pnpm 12+. O servidor usa **PGlite** (PostgreSQL 17 real em WASM) quando `DATABASE_URL` não está definido.
 
 ```bash
@@ -29,6 +31,7 @@ pnpm dev:web             # Web em http://localhost:5173 (proxy para a API)
 Acesse `http://localhost:5173`, entre com `seed@lume.local` / `[REDACTED_DEMO_PASSWORD]` (ou registre uma conta).
 
 ## Início rápido com Docker Compose
+
 ```bash
 cp .env.example .env   # defina LUME_SIGNING_SECRET
 docker compose up --build   # web em http://localhost:8080, API em http://localhost:8787
@@ -38,6 +41,7 @@ docker compose --profile events up -d redpanda
 Serviços: PostgreSQL 16, Redis 7, MinIO (S3), API (migra + inicia), Web (Nginx proxy), perfis opcionais OpenSearch e Redpanda. O adaptador de busca padrão é o índice interno no PostgreSQL; OpenSearch/Redpanda estão provisionados para evolução.
 
 ## Comandos
+
 ```bash
 pnpm lint            # Biome
 pnpm typecheck       # TypeScript estrito em todo o monorepo
@@ -46,9 +50,16 @@ pnpm build           # web (Vite) + pacotes + mobile PWA
 pnpm exec tsx scripts/validate-openapi.ts
 pnpm exec tsx scripts/check-contrast.ts
 pnpm exec tsx scripts/bench.ts
+pnpm exec playwright install chromium   # uma vez
+pnpm test:e2e        # Playwright: E2E, axe WCAG 2.2 AA, visual baseline e responsividade
 ```
 
+## Prints do site
+
+Galeria com capturas reais da aplicação web (claro/escuro/alto contraste/mobile): abra [`docs/screenshots/index.html`](docs/screenshots/index.html) ou regenere com `node scripts/capture-screenshots.mjs` com o servidor local em `:8797`.
+
 ## Estrutura
+
 ```
 apps/server     Fastify + PostgreSQL/PGlite (módulos por domínio, jobs, webhooks, realtime, MCP, OAuth)
 apps/web        React + Vite + Lume DS (PWA)
@@ -65,7 +76,8 @@ evidence/       Relatórios de execução da build candidata
 ```
 
 ## Limitações conhecidas e status de verificação
-- A implementação cobre o escopo funcional descrito, mas a **verificação formal completa** (156 `VFY-TC`, 112 `SEC-TEST`, benchmarks `PER-*` em ambiente de referência, auditoria WCAG manual/axe, pentest externo, builds nativos desktop/mobile, DR drill) **não foi concluída** neste ambiente. Veja `docs/CONFORMANCE_REPORT.md`, `IMPLEMENTATION_STATUS.md` e `HANDOFF.md`.
+
+- A implementação cobre o escopo funcional descrito, mas a **verificação formal completa** (156 `VFY-TC`, 112 `SEC-TEST`, benchmarks `PER-*` em ambiente de referência, auditoria WCAG manual com leitor de tela/zoom, pentest externo, builds nativos desktop/mobile, DR drill) **não foi concluída** neste ambiente. Já foram executados 99 testes Vitest, 14 testes E2E Playwright com axe/baseline visual e os checks de lint/typecheck/build/OpenAPI/contraste. Veja `docs/CONFORMANCE_REPORT.md`, `IMPLEMENTATION_STATUS.md` e `HANDOFF.md`.
 - Por decisão explícita do produto (**ADR-0001**), não há billing/planos pagos/créditos pagos; `FUN-009` foi adaptado para edição open source única e `FUN-109` mantém apenas uso informativo sem paywall. `FUN-095` (cliente de e-mail standalone) permanece `NOT APPLICABLE`; o conector Gmail condicional está implementado via adaptador de IA.
 - Integrações externas e IA externa dependem de credenciais por variável de ambiente; sem credenciais rodam em sandbox/stub determinístico. Verificações "live" ficam `BLOCKED` por ausência de credenciais.
-- Builds nativos Electron/Android/iOS e auditoria com navegador real estão `BLOCKED` pela ausência de toolchain (Electron SDK/Xcode/Android SDK/Chromium) no ambiente Linux atual; o código e os pipelines estão no repositório.
+- Builds nativos Electron/Android/iOS estão `BLOCKED` pela ausência de toolchain (Electron SDK/Xcode/Android SDK) no ambiente Linux atual; o código e os pipelines estão no repositório. A verificação em navegador real (Chromium headless via Playwright + axe + baseline visual) foi executada localmente.

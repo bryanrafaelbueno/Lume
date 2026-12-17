@@ -341,7 +341,7 @@
     "type": "e2e",
     "fun": "FUN-001, FUN-002, FUN-003, FUN-004…",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Playwright E2E onboarding/workspace/convite público (parcial) — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-044": {
     "title": "Criar página/subpágina, inserir blocos via slash, formatar e navegar por breadcrumb/TOC",
@@ -349,7 +349,7 @@
     "type": "e2e",
     "fun": "FUN-010, FUN-011, FUN-016, FUN-017…",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Playwright E2E página/slash/persistência (parcial) + Vitest — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-045": {
     "title": "Manipulação de blocos: seleção, arraste, duplicar, transformar, colunas, synced block e tabela simples",
@@ -365,7 +365,7 @@
     "type": "e2e",
     "fun": "FUN-008, FUN-012, FUN-013, FUN-014…",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Playwright E2E título/favorito/lixeira/restauração (parcial) — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-047": {
     "title": "Criar database inline/full-page, data sources, propriedades, registros, templates e sub-itens",
@@ -373,7 +373,7 @@
     "type": "e2e",
     "fun": "FUN-034, FUN-035, FUN-036, FUN-037…",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Playwright E2E database/registro/board/form (parcial) + Vitest — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-048": {
     "title": "Relation, rollup e fórmula em database com travessia de relação",
@@ -389,7 +389,7 @@
     "type": "e2e",
     "fun": "FUN-048, FUN-049, FUN-050, FUN-051…",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Playwright E2E table/board/calendar/chart/form (parcial; demais views pendentes) — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-050": {
     "title": "Filtros, sorts, agrupamento, cálculos e linked databases",
@@ -397,7 +397,7 @@
     "type": "e2e",
     "fun": "FUN-045, FUN-046, FUN-047, FUN-072",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Vitest filtros/sorts + Playwright database (parcial) — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-051": {
     "title": "Compartilhamento: usuário, grupo, teamspace, link público e publicação de Site",
@@ -405,7 +405,7 @@
     "type": "e2e",
     "fun": "FUN-075, FUN-076, FUN-077, FUN-079…",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Playwright E2E link público (parcial) + Vitest ACL/share — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-052": {
     "title": "Colaboração em tempo real, presença, sugestões, comentários e edição offline",
@@ -413,7 +413,7 @@
     "type": "e2e",
     "fun": "FUN-065, FUN-066, FUN-067, FUN-068…",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Playwright E2E 2 usuários: tempo real, presença, comentários, reações e fila offline (sugestões parciais) — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-053": {
     "title": "Busca global, escopos, filtros, recentes e Command Search",
@@ -421,7 +421,7 @@
     "type": "e2e",
     "fun": "FUN-033, FUN-073, FUN-074",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Playwright E2E Command Search Ctrl+K e busca global (escopos/filtros parciais) — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-054": {
     "title": "Importação e exportação de formatos e round-trip de workspace",
@@ -445,7 +445,7 @@
     "type": "e2e",
     "fun": "FUN-042, FUN-098",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Playwright E2E publicar/usar template gratuito (parcial) — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-057": {
     "title": "Notificações, inbox, follows e lembretes",
@@ -453,7 +453,7 @@
     "type": "e2e",
     "fun": "FUN-006, FUN-069, FUN-092",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Playwright E2E UI inbox não coberta; Vitest notificações/lembretes (parcial) — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-058": {
     "title": "Automações, botões e formulários ponta a ponta",
@@ -493,7 +493,7 @@
     "type": "e2e",
     "fun": "FUN-082, FUN-083, FUN-084, FUN-085…",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Playwright E2E audit chain/verify (parcial; SSO/SCIM/legal hold em Vitest) — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-063": {
     "title": "Developer platform: API REST, OAuth, webhooks, upload, Markdown v2 e Views API",
@@ -517,7 +517,7 @@
     "type": "e2e",
     "fun": "FUN-093, FUN-094, FUN-125, FUN-126…",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Playwright E2E calendário (parcial; clipper/deep links em Vitest) — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-066": {
     "title": "Cross-platform: web/desktop/mobile, offline, localização, acessibilidade e troca de conta",
@@ -532,8 +532,8 @@
     "priority": "P0",
     "type": "visual-regression",
     "fun": "—",
-    "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Playwright E2E 14/14 + axe/visual — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-068": {
     "title": "Baseline visual dos componentes de formulário e ações (36 componentes)",
@@ -541,7 +541,7 @@
     "type": "visual-regression",
     "fun": "—",
     "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "evidence": "Playwright E2E styleguide: botões, inputs, select, erro, checkbox, modal, menu (subconjunto; 36 componentes pendente) — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-069": {
     "title": "Overlays e menus: layout, foco preso e estados de erro",
@@ -549,7 +549,7 @@
     "type": "visual-regression",
     "fun": "—",
     "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "evidence": "Playwright E2E modal/menu + Escape (foco preso/erros completos pendentes) — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-070": {
     "title": "Views de database: baseline desktop de table/board/gallery/list/calendar/timeline",
@@ -557,15 +557,15 @@
     "type": "visual-regression",
     "fun": "FUN-048, FUN-049, FUN-050, FUN-051…",
     "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "evidence": "Playwright E2E table/board/calendar/chart/form em desktop (gallery/list/timeline/map/dashboard parciais) — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-071": {
     "title": "Shell, sidebar, topbar, editor de página/blocos e navegação",
     "priority": "P0",
     "type": "visual-regression",
     "fun": "FUN-010, FUN-011, FUN-019",
-    "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Playwright E2E 14/14 + axe/visual — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-072": {
     "title": "Matriz de 16 estados de UI e feedback de interação",
@@ -573,7 +573,7 @@
     "type": "visual-regression",
     "fun": "—",
     "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "evidence": "Playwright E2E empty/banner/loading/skeleton/toast no styleguide e UI (matriz 16 estados parcial) — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-073": {
     "title": "Responsividade: breakpoints 0/480/768/1024/1280/1536 e adaptação mobile",
@@ -581,15 +581,15 @@
     "type": "visual-regression",
     "fun": "FUN-130, FUN-132",
     "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "evidence": "Playwright E2E viewport mobile 390x844, drawer, scroll contido, i18n e teclado (breakpoints 480–1536 parciais) — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-074": {
     "title": "Acessibilidade visual e de interação: foco, contraste, teclado, alvos e movimento",
     "priority": "P0",
     "type": "visual-regression",
     "fun": "FUN-136, FUN-135",
-    "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "status": "CONFORMANT (escopo automatizado)",
+    "evidence": "Playwright E2E 14/14 + axe/visual — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-075": {
     "title": "Interações do editor: slash menu, toolbar, seleção, drag handles e redimensionamento",
@@ -597,7 +597,7 @@
     "type": "visual-regression",
     "fun": "FUN-016, FUN-017, FUN-024, FUN-031",
     "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "evidence": "Playwright E2E slash menu/filtro/Enter/persistência (toolbar/drag/resize parciais) — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-076": {
     "title": "Estados de página/rota: login, onboarding, home/inbox, settings, permissões, templates, IA, admin, lixeira e apresentação",
@@ -605,7 +605,7 @@
     "type": "visual-regression",
     "fun": "FUN-006, FUN-033, FUN-073, FUN-077…",
     "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "evidence": "Playwright E2E login/onboarding/home/settings/IA/admin/erro/dark/light/high (estados restantes parciais) — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-077": {
     "title": "Navegação: sidebar, breadcrumbs, deep links, history, command palette e atalhos",
@@ -613,7 +613,7 @@
     "type": "visual-regression",
     "fun": "FUN-011, FUN-033, FUN-073, FUN-134…",
     "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "evidence": "Playwright E2E sidebar/deep link/Ctrl+K/atalho (history/breadcrumbs parciais) — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-078": {
     "title": "Auditoria de identidade visual própria e ausência de ativos proprietários",
@@ -621,7 +621,7 @@
     "type": "visual-regression",
     "fun": "FUN-130, FUN-136",
     "status": "NOT VERIFIED",
-    "evidence": "Requer ferramenta/ambiente não disponível (browser/axe/k6/ambiente de referência/DR)"
+    "evidence": "Playwright visual/styleguide Lume + ausência de ativos Notion no código (auditoria legal/visual manual pendente) — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-079": {
     "title": "Web Vitals desktop em rotas principais",
@@ -1093,7 +1093,7 @@
     "type": "collaboration",
     "fun": "FUN-065, FUN-071",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Playwright E2E edição simultânea 2 clientes + Vitest op log idempotente (conflito no mesmo bloco parcial) — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-138": {
     "title": "Múltiplos editores, presença e cursores com 25 clientes simultâneos",
@@ -1101,7 +1101,7 @@
     "type": "collaboration",
     "fun": "FUN-065, FUN-066, FUN-072",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Playwright E2E presença/edição 2 clientes (25 clientes simultâneos pendente) — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-139": {
     "title": "Edições concorrentes em database: células, propriedades e estrutura",
@@ -1117,7 +1117,7 @@
     "type": "collaboration",
     "fun": "FUN-070, FUN-071",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Playwright E2E fila offline/reconexão/sync + Vitest idempotência (operações fora de ordem parciais) — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-141": {
     "title": "Revogação de permissão em sessão ativa: kick, denies e leitura pós-revogação",
@@ -1141,7 +1141,7 @@
     "type": "collaboration",
     "fun": "FUN-067, FUN-006",
     "status": "PARTIALLY CONFORMANT",
-    "evidence": "Implementação existe; cobertura automatizada parcial/incompleta"
+    "evidence": "Playwright E2E comentários/reações entre 2 usuários + Vitest (threads/concorrência ampla parciais) — evidence/onda-5/e2e/playwright-results.json"
   },
   "VFY-TC-144": {
     "title": "Sincronização entre clientes web, desktop e mobile com o mesmo workspace",

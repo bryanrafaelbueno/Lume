@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
-import { formatDate, useLocale } from "../i18n";
+import { useLocale } from "../i18n";
 import { Link, navigate, useLocation } from "../navigation";
 import type { PageSummary, Workspace } from "../types";
 import type { CurrentUser } from "./Auth";
@@ -111,6 +111,14 @@ export function Shell(props: {
 
   const isActive = (path: string) =>
     location.pathname === path || (path !== "/app" && location.pathname.startsWith(`${path}/`));
+  const currentPageId = /^\/app\/(?:page|db)\/([^/]+)/.exec(location.pathname)?.[1] ?? null;
+  const currentPage = currentPageId
+    ? (props.pages.find(
+        (page) =>
+          page.id === currentPageId ||
+          (typeof page.layout?.databaseId === "string" && page.layout.databaseId === currentPageId),
+      ) ?? null)
+    : null;
 
   return (
     <div className="app-shell">
@@ -123,7 +131,7 @@ export function Shell(props: {
       <aside className={`sidebar${sidebarOpen ? " open" : ""}`} aria-label="Navegação principal">
         <div className="sidebar-header" ref={menuRef} style={{ position: "relative" }}>
           <div className="row-between">
-            <Link to="/app" className="brand" aria-label="Lume Workspace — Início">
+            <Link to="/app" className="brand">
               <span className="brand-mark">L</span>
               <span>Lume</span>
             </Link>
@@ -203,15 +211,21 @@ export function Shell(props: {
         </div>
 
         <nav className="sidebar-nav" aria-label="Seções do workspace">
-          <Link to="/app/search" className={`sidebar-link${isActive("/app/search") ? " active" : ""}`}>
-            <span aria-hidden="true">🔍</span> {t("nav.search")}{" "}
-            <kbd style={{ marginLeft: "auto", fontSize: 10, opacity: 0.7 }}>⌘K</kbd>
+          <Link to="/app/search" className={`sidebar-link sidebar-search${isActive("/app/search") ? " active" : ""}`}>
+            <span>Busque ou peça</span>
+            <kbd>Ctrl+K</kbd>
           </Link>
           <Link to="/app" className={`sidebar-link${location.pathname === "/app" ? " active" : ""}`}>
-            <span aria-hidden="true">🏠</span> {t("nav.home")}
+            <span className="sidebar-icon" aria-hidden="true">
+              ⌂
+            </span>{" "}
+            {t("nav.home")}
           </Link>
           <Link to="/app/inbox" className={`sidebar-link${isActive("/app/inbox") ? " active" : ""}`}>
-            <span aria-hidden="true">📥</span> {t("nav.inbox")}
+            <span className="sidebar-icon" aria-hidden="true">
+              ▤
+            </span>{" "}
+            {t("nav.inbox")}
             {(props.workspace.unreadNotifications ?? 0) > 0 ? (
               <span className="badge" style={{ marginLeft: "auto" }}>
                 {props.workspace.unreadNotifications}
@@ -219,14 +233,20 @@ export function Shell(props: {
             ) : null}
           </Link>
           <Link to="/app/calendar" className={`sidebar-link${isActive("/app/calendar") ? " active" : ""}`}>
-            <span aria-hidden="true">📅</span> {t("nav.calendar")}
+            <span className="sidebar-icon" aria-hidden="true">
+              ▦
+            </span>{" "}
+            {t("nav.calendar")}
           </Link>
           <Link to="/app/ai" className={`sidebar-link${isActive("/app/ai") ? " active" : ""}`}>
-            <span aria-hidden="true">✨</span> {t("nav.ai")}
+            <span className="sidebar-icon" aria-hidden="true">
+              ✦
+            </span>{" "}
+            {t("nav.ai")}
           </Link>
 
           <div className="sidebar-section">
-            <span>{t("home.pages")}</span>
+            <span>Particular</span>
             <button
               type="button"
               className="icon-btn"
@@ -244,55 +264,86 @@ export function Shell(props: {
                 Nenhuma página ainda.
               </p>
             ) : null}
-            {tree.map(({ page, depth }) => (
-              <Link
-                key={page.id}
-                to={`/app/page/${page.id}`}
-                className={`page-tree-item depth-${Math.min(depth, 4)}${location.pathname === `/app/page/${page.id}` ? " active" : ""}`}
-                title={page.title || "Sem título"}
-              >
-                <span aria-hidden="true">{page.icon || "📄"}</span>
-                <span className="tree-title">{page.title || "Sem título"}</span>
-                {page.isFavorite ? (
-                  <span aria-hidden="true" style={{ marginLeft: "auto" }}>
-                    ★
-                  </span>
-                ) : null}
-              </Link>
-            ))}
+            {tree.map(({ page, depth }) => {
+              const databaseId = typeof page.layout?.databaseId === "string" ? page.layout.databaseId : null;
+              const target = databaseId ? `/app/db/${databaseId}` : `/app/page/${page.id}`;
+              return (
+                <Link
+                  key={page.id}
+                  to={target}
+                  className={`page-tree-item depth-${Math.min(depth, 4)}${location.pathname === target ? " active" : ""}`}
+                  title={page.title || "Sem título"}
+                >
+                  <span aria-hidden="true">{page.icon || "📄"}</span>
+                  <span className="tree-title">{page.title || "Sem título"}</span>
+                  {page.isFavorite ? (
+                    <span aria-hidden="true" style={{ marginLeft: "auto" }}>
+                      ★
+                    </span>
+                  ) : null}
+                </Link>
+              );
+            })}
           </div>
 
           <div className="sidebar-section" style={{ marginTop: "var(--space-4)" }}>
             <span>Produtividade</span>
           </div>
           <Link to="/app/templates" className={`sidebar-link${isActive("/app/templates") ? " active" : ""}`}>
-            <span aria-hidden="true">🧩</span> {t("nav.templates")}
+            <span className="sidebar-icon" aria-hidden="true">
+              🧩
+            </span>{" "}
+            {t("nav.templates")}
           </Link>
           <Link to="/app/automations" className={`sidebar-link${isActive("/app/automations") ? " active" : ""}`}>
-            <span aria-hidden="true">⚡</span> {t("nav.automations")}
+            <span className="sidebar-icon" aria-hidden="true">
+              ⚡
+            </span>{" "}
+            {t("nav.automations")}
           </Link>
           <Link to="/app/trash" className={`sidebar-link${isActive("/app/trash") ? " active" : ""}`}>
-            <span aria-hidden="true">🗑️</span> {t("nav.trash")}
+            <span className="sidebar-icon" aria-hidden="true">
+              🗑️
+            </span>{" "}
+            {t("nav.trash")}
           </Link>
 
           <div className="sidebar-section" style={{ marginTop: "var(--space-4)" }}>
             <span>Administração</span>
           </div>
           <Link to="/app/settings" className={`sidebar-link${isActive("/app/settings") ? " active" : ""}`}>
-            <span aria-hidden="true">⚙️</span> {t("nav.settings")}
+            <span className="sidebar-icon" aria-hidden="true">
+              ⚙️
+            </span>{" "}
+            {t("nav.settings")}
           </Link>
           <Link to="/app/admin" className={`sidebar-link${isActive("/app/admin") ? " active" : ""}`}>
-            <span aria-hidden="true">🛡️</span> {t("nav.admin")}
+            <span className="sidebar-icon" aria-hidden="true">
+              🛡️
+            </span>{" "}
+            {t("nav.admin")}
           </Link>
           <Link to="/app/developers" className={`sidebar-link${isActive("/app/developers") ? " active" : ""}`}>
-            <span aria-hidden="true">🧑‍💻</span> {t("nav.developers")}
+            <span className="sidebar-icon" aria-hidden="true">
+              🧑‍💻
+            </span>{" "}
+            {t("nav.developers")}
+          </Link>
+          <Link to="/app/styleguide" className={`sidebar-link${isActive("/app/styleguide") ? " active" : ""}`}>
+            <span className="sidebar-icon" aria-hidden="true">
+              🎨
+            </span>{" "}
+            Lume Styleguide
           </Link>
         </nav>
 
         <div className="sidebar-footer">
-          <div className="small" style={{ textAlign: "center" }}>
-            {t("common.free")} · MIT
-          </div>
+          <Link to="/app/settings" className="sidebar-link sidebar-footer-link">
+            <span className="sidebar-icon" aria-hidden="true">
+              ☰
+            </span>{" "}
+            Personalizar barra lateral
+          </Link>
           <div style={{ position: "relative" }} ref={userMenuRef}>
             <button
               type="button"
@@ -319,6 +370,7 @@ export function Shell(props: {
                       className={`btn btn-sm${locale === code ? " btn-primary" : ""}`}
                       onClick={() => {
                         changeLocale(code);
+                        setUserMenu(false);
                         void api
                           .patch("/api/users/me", { locale: code })
                           .then((result) =>
@@ -362,8 +414,24 @@ export function Shell(props: {
             >
               ☰
             </button>
-            <span className="small desktop-only">{formatDate(new Date(), locale, { dateStyle: "medium" })}</span>
-            <span className="badge badge-success desktop-only">Open Source</span>
+            <span className="topbar-breadcrumb">
+              {currentPage ? (
+                <>
+                  <span aria-hidden="true">{currentPage.icon || "📄"}</span>
+                  <span className="topbar-page-title">{currentPage.title || "Sem título"}</span>
+                </>
+              ) : (
+                <>
+                  <span className="sidebar-icon" aria-hidden="true">
+                    ⌂
+                  </span>
+                  <span className="topbar-page-title">{props.workspace.name}</span>
+                </>
+              )}
+              <span className="topbar-badge">
+                🔒 Particular <span aria-hidden="true">▾</span>
+              </span>
+            </span>
           </div>
           <div className="topbar-actions">
             <button
@@ -375,7 +443,12 @@ export function Shell(props: {
               <span aria-hidden="true">🔍</span>
               <span>{t("common.search")}…</span>
             </button>
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => void createPage()}>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              aria-label={t("nav.newPage")}
+              onClick={() => void createPage()}
+            >
               ＋ <span className="desktop-only">{t("nav.newPage")}</span>
             </button>
           </div>
@@ -383,6 +456,9 @@ export function Shell(props: {
         <main id="main-content" className="content-scroll" tabIndex={-1}>
           {props.children}
         </main>
+        <Link to="/app/styleguide" className="help-fab" aria-label="Ajuda e atalhos">
+          ?
+        </Link>
       </div>
     </div>
   );

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DATA_DIR="${LUME_E2E_DATA_DIR:-/tmp/lume-e2e-data}"
+rm -rf "$DATA_DIR"
+mkdir -p "$DATA_DIR"
+cd "$ROOT/apps/server"
+LUME_DATA_DIR="$DATA_DIR" ../../node_modules/.bin/tsx src/db/migrate-cli.ts >/dev/null
+LUME_DATA_DIR="$DATA_DIR" ../../node_modules/.bin/tsx src/db/seed-cli.ts >/dev/null
+export LUME_DATA_DIR="$DATA_DIR"
+export PORT="${LUME_E2E_PORT:-8799}"
+export HOST=127.0.0.1
+export NODE_ENV=development
+export LUME_WORKER_ENABLED=0
+export LUME_PUBLIC_URL="http://127.0.0.1:${PORT}"
+export LUME_WEB_ORIGIN="http://127.0.0.1:${PORT}"
+export LUME_AI_PROVIDER=stub
+export LUME_SIGNING_SECRET="e2e-signing-secret-fixed"
+export LUME_ALLOW_PRIVATE_WEBHOOKS=1
+exec ../../node_modules/.bin/tsx src/index.ts

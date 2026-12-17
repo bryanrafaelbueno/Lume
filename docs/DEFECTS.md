@@ -1,12 +1,23 @@
 # Catálogo de defeitos da implementação
 
-Nenhum defeito de produto P0/P1 aberto conhecido na build candidata `v1.0.0-candidate` no escopo automatizado.
+Nenhum defeito de produto P0/P1 aberto conhecido na build candidata `v1.0.0-rc.1` no escopo automatizado. A suíte E2E Playwright (14 testes) + axe + baseline visual foi executada com 14/14 aprovados em 2026-12-16.
 
 ## Observações de implementação (não são defeitos de produto)
-- `DEF-IMPL-001` (P2, aberto): testes de concorrência real com 25 clientes WebSocket, visual regression e axe dependem de Chromium/Playwright indisponíveis neste ambiente — ver `HANDOFF.md`.
+
+- `DEF-IMPL-001` (P2, resolvido): Chromium/Playwright instalados; suíte E2E + axe + baseline visual adicionada em `tests/e2e/` e aprovada 14/14. Concorrência real com 25 clientes WebSocket permanece pendente (`DEF-IMPL-008`).
 - `DEF-IMPL-002` (P2, aberto): builds nativos Electron/Android/iOS não executados por ausência de toolchain; empacotamento web/PWA e checagens de sintaxe executados.
 - `DEF-IMPL-003` (P3, aberto): divergência 88 vs 90 funções no texto do blueprint; 90 nomes listados implementados (ADR-0004).
 - `DEF-IMPL-004` (P3, resolvido): `seed-cli` continha caracteres inválidos em string de bloco e tabela `comment_attachments` era criada antes de `files`; corrigidos e validados por migração/seed limpos.
 - `DEF-IMPL-005` (P2, resolvido): busca exigia que todos os tokens da consulta aparecessem no documento, impedindo perguntas em linguagem natural no Q&A; corrigido para permitir correspondência parcial por token (VFY-TC-016/059).
 - `DEF-IMPL-006` (P2, resolvido): `ETag` usava `Date.toString()` (perdia ms) causando 412 indevido; normalizado para ISO 8601 (VFY-TC-150).
 - `DEF-IMPL-007` (P2, resolvido): `commentJSON` CSV de auditoria usava `escape` global depreciado; substituído por escape CSV próprio.
+- `DEF-IMPL-008` (P2, aberto): teste de concorrência com 25 clientes WebSocket simultâneos e soak não executado; cobertura automatizada atual usa 2 clientes reais em navegador + testes de op log idempotente.
+- `DEF-IMPL-009` (P1, resolvido): slash command no editor deixava o texto `/...` no `contenteditable` após transformar bloco porque o retorno do servidor tinha `richText` vazio e o React não reescrevia o DOM; corrigido limpando o DOM/foco e confirmando conteúdo no blur (VFY-TC-044/075).
+- `DEF-IMPL-010` (P2, resolvido): problemas de acessibilidade detectados por axe no browser — contraste de `kbd` (3.58:1), mismatch de nome acessível em `.brand`, `role=tablist` contendo botão de ação e tokens `disabled`/`inverse` crus no styleguide; corrigidos e revalidados com axe WCAG 2.2 AA (VFY-TC-067/074).
+- `DEF-IMPL-011` (P2, resolvido): botão de menu mobile oculto por ordem de regras CSS (`.mobile-only` posterior sobrescrevia o media query) e botão de nova página sem nome acessível no mobile; corrigido (VFY-TC-073).
+- `DEF-IMPL-012` (P2, resolvido): `includeResolved=false` em query era interpretado como booleano verdadeiro por `z.coerce.boolean`, exibindo comentários resolvidos; adicionado preprocess booleano em collab/pages/databases (VFY-TC-143).
+- `DEF-IMPL-013` (P2, resolvido): página pública duplicava `h1` (título + bloco `heading_1`), violando hierarquia de headings; blocos de heading foram rebaixados (VFY-TC-074).
+- `DEF-IMPL-014` (P2, resolvido): modal do styleguide não fechava por Escape/foco preso; passou a usar o componente `Modal` acessível (VFY-TC-069).
+- `DEF-IMPL-015` (P1, resolvido): estado de bloco do editor era reescrito a cada tecla no `onInput`, causando perda de conteúdo em transformação/desfoque; conteúdo agora é confirmado por blur/fila offline e persistido (VFY-TC-044).
+- `DEF-IMPL-016` (P2, resolvido): árvore lateral de páginas apontava registros de database para rota de página; corrigida para `/app/db/:databaseId` com redirecionamento no editor (VFY-TC-047).
+- `DEF-IMPL-017` (P2, resolvido): após redesenho visual, a trilha de sumário (TOC) à direita usava botões 18×2px e falhava axe `target-size`/`target-offset`; corrigida para alvo 24×24px com linha visual em pseudo-elemento (VFY-TC-074).

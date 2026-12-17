@@ -4,12 +4,25 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Lume Workspace — workspace colaborativo open source com páginas, databases, IA e integrações." />
-    <meta name="theme-color" content="#2352D8" />
+    <meta name="theme-color" content="#191919" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <title>Lume Workspace</title>
   </head>
   <body>
+    <script>
+      try {
+        const savedTheme = window.localStorage.getItem("lume_theme");
+        if (savedTheme === "light" || savedTheme === "dark" || savedTheme === "high") {
+          document.documentElement.dataset.theme = savedTheme === "light" ? "light" : "dark";
+          if (savedTheme === "high") document.documentElement.dataset.contrast = "high";
+        } else {
+          document.documentElement.dataset.theme = "dark";
+        }
+      } catch {
+        document.documentElement.dataset.theme = "dark";
+      }
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

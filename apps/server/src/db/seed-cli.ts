@@ -2,6 +2,7 @@ import { PLANS } from "@lume/core";
 import { loadConfig } from "../config";
 import { hashPassword } from "../lib/auth";
 import { newId } from "../lib/ids";
+import { rebuildSearchIndex } from "../modules/search";
 import { createDbClient } from "./client";
 import { runMigrations } from "./migrator";
 
@@ -350,6 +351,7 @@ try {
     );
   });
   // Rebuild search index via direct import of route helper is unnecessary for seed; use core search documents via SQL insert.
+  await rebuildSearchIndex(db, workspaceId);
   console.log(
     JSON.stringify({
       seeded: true,

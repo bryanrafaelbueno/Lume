@@ -1,0 +1,788 @@
+{
+  "config": {
+    "argv": [
+      "/usr/bin/node",
+      "/home/bryanrbr/Documentos/Projeto Padrão/notion-alt/node_modules/.pnpm/@playwright+test@1.66.0/node_modules/@playwright/test/cli.js",
+      "test"
+    ],
+    "configFile": "/home/bryanrbr/Documentos/Projeto Padrão/notion-alt/playwright.config.ts",
+    "rootDir": "/home/bryanrbr/Documentos/Projeto Padrão/notion-alt/tests/e2e",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/home/bryanrbr/Documentos/Projeto Padrão/notion-alt/evidence/onda-5/e2e/artifacts",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "/home/bryanrbr/Documentos/Projeto Padrão/notion-alt/tests/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 45000
+      }
+    ],
+    "filteredProjects": [
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "/home/bryanrbr/Documentos/Projeto Padrão/notion-alt/evidence/onda-5/e2e/artifacts",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "name": "",
+        "testDir": "/home/bryanrbr/Documentos/Projeto Padrão/notion-alt/tests/e2e",
+        "snapshotDir": "/home/bryanrbr/Documentos/Projeto Padrão/notion-alt/tests/e2e",
+        "testIgnore": [],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 45000,
+        "use": {
+          "baseURL": "http://127.0.0.1:8799",
+          "viewport": {
+            "width": 1366,
+            "height": 900
+          },
+          "locale": "pt-BR",
+          "timezoneId": "America/Sao_Paulo",
+          "trace": "retain-on-failure",
+          "screenshot": "only-on-failure",
+          "video": "off"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "webServer": [],
+        "__projectId": ""
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "evidence/onda-5/e2e/playwright-results.json"
+        }
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "evidence/onda-5/e2e/html",
+          "open": "never"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "default",
+    "updateSourceMethod": "patch",
+    "version": "1.66.0",
+    "workers": 1,
+    "webServer": {
+      "command": "bash scripts/e2e-server.sh",
+      "url": "http://127.0.0.1:8799/healthz",
+      "reuseExistingServer": false,
+      "timeout": 120000,
+      "stdout": "ignore",
+      "stderr": "pipe"
+    }
+  },
+  "suites": [
+    {
+      "title": "accessibility.spec.ts",
+      "file": "accessibility.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "VFY-TC-074/067/068/069/136 — Acessibilidade WCAG 2.2 AA (axe) e teclado",
+          "file": "accessibility.spec.ts",
+          "line": 27,
+          "column": 6,
+          "specs": [
+            {
+              "title": "página de login é acessível por axe e teclado",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [
+                    {
+                      "type": "axe",
+                      "description": "{\"page\":\"login\",\"violations\":[]}"
+                    }
+                  ],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1247,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-17T00:16:03.881Z",
+                      "annotations": [
+                        {
+                          "type": "axe",
+                          "description": "{\"page\":\"login\",\"violations\":[]}"
+                        }
+                      ],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "ddd864604af8a6a0198f-f42d9651da8ff4c8cb86",
+              "file": "accessibility.spec.ts",
+              "line": 28,
+              "column": 3
+            },
+            {
+              "title": "shell, editor, database, styleguide, IA, admin e configurações passam em axe",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [
+                    {
+                      "type": "axe",
+                      "description": "{\"page\":\"home\",\"violations\":[]}"
+                    },
+                    {
+                      "type": "axe",
+                      "description": "{\"page\":\"editor\",\"violations\":[]}"
+                    },
+                    {
+                      "type": "axe",
+                      "description": "{\"page\":\"styleguide\",\"violations\":[]}"
+                    },
+                    {
+                      "type": "axe",
+                      "description": "{\"page\":\"database-table\",\"violations\":[]}"
+                    },
+                    {
+                      "type": "axe",
+                      "description": "{\"page\":\"settings-profile\",\"violations\":[]}"
+                    },
+                    {
+                      "type": "axe",
+                      "description": "{\"page\":\"ai-chat\",\"violations\":[]}"
+                    },
+                    {
+                      "type": "axe",
+                      "description": "{\"page\":\"admin-audit\",\"violations\":[]}"
+                    }
+                  ],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 6023,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-17T00:16:05.200Z",
+                      "annotations": [
+                        {
+                          "type": "axe",
+                          "description": "{\"page\":\"home\",\"violations\":[]}"
+                        },
+                        {
+                          "type": "axe",
+                          "description": "{\"page\":\"editor\",\"violations\":[]}"
+                        },
+                        {
+                          "type": "axe",
+                          "description": "{\"page\":\"styleguide\",\"violations\":[]}"
+                        },
+                        {
+                          "type": "axe",
+                          "description": "{\"page\":\"database-table\",\"violations\":[]}"
+                        },
+                        {
+                          "type": "axe",
+                          "description": "{\"page\":\"settings-profile\",\"violations\":[]}"
+                        },
+                        {
+                          "type": "axe",
+                          "description": "{\"page\":\"ai-chat\",\"violations\":[]}"
+                        },
+                        {
+                          "type": "axe",
+                          "description": "{\"page\":\"admin-audit\",\"violations\":[]}"
+                        }
+                      ],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "ddd864604af8a6a0198f-cc1bd2d335875dea6c6d",
+              "file": "accessibility.spec.ts",
+              "line": 42,
+              "column": 3
+            },
+            {
+              "title": "alvos de toque, foco visível e redução de movimento",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 719,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-17T00:16:11.227Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "ddd864604af8a6a0198f-c13646997bb66ef1ba21",
+              "file": "accessibility.spec.ts",
+              "line": 82,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "collab.spec.ts",
+      "file": "collab.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "VFY-TC-052/137/138/140/143/154 — Colaboração, presença, comentários e offline",
+          "file": "collab.spec.ts",
+          "line": 4,
+          "column": 6,
+          "specs": [
+            {
+              "title": "dois usuários editam a mesma página, veem presença, comentam e sincronizam fila offline",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 2095,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-17T00:16:11.956Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "dd5be036173d9a599155-c619fedddc4309fd1772",
+              "file": "collab.spec.ts",
+              "line": 5,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "database.spec.ts",
+      "file": "database.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "VFY-TC-047/048/049/050/070 — Database, views e form view",
+          "file": "database.spec.ts",
+          "line": 4,
+          "column": 6,
+          "specs": [
+            {
+              "title": "abre database pela sidebar, cria/edita registro, alterna views, board e formulário público",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 2991,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-17T00:16:14.066Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "4add86b697651c504d0f-79cdf49a5b6a52146438",
+              "file": "database.spec.ts",
+              "line": 5,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "onboarding-editor.spec.ts",
+      "file": "onboarding-editor.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "VFY-TC-043/044/046/051/071 — Onboarding, workspace, editor, slash, compartilhamento e lixeira",
+          "file": "onboarding-editor.spec.ts",
+          "line": 4,
+          "column": 6,
+          "specs": [
+            {
+              "title": "cadastro gratuito, criação de workspace, página, slash command, persistência, link público e lixeira",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 3317,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-17T00:16:17.067Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "1a04003b12757bdb522b-a4511c5dc50043f2cd70",
+              "file": "onboarding-editor.spec.ts",
+              "line": 5,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "productivity.spec.ts",
+      "file": "productivity.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "VFY-TC-053/056/057/059/062/065 — Busca, IA, templates, calendário, admin e styleguide",
+          "file": "productivity.spec.ts",
+          "line": 4,
+          "column": 6,
+          "specs": [
+            {
+              "title": "Command Search (Ctrl+K), busca e navegação para página",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 547,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-17T00:16:20.393Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "db75230824c68828c34b-7f8c9497055fbe779ce1",
+              "file": "productivity.spec.ts",
+              "line": 5,
+              "column": 3
+            },
+            {
+              "title": "Lume IA: chat com citação acessível, escrita com redação e políticas",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 909,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-17T00:16:20.944Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "db75230824c68828c34b-40055140ce1e50cc3288",
+              "file": "productivity.spec.ts",
+              "line": 22,
+              "column": 3
+            },
+            {
+              "title": "Templates gratuitos, calendário e admin audit chain",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1830,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-17T00:16:21.856Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "db75230824c68828c34b-97b2330b84623096eb98",
+              "file": "productivity.spec.ts",
+              "line": 48,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "responsive.spec.ts",
+      "file": "responsive.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "VFY-TC-073/132/135 — Responsividade mobile, toque, i18n e deep link",
+          "file": "responsive.spec.ts",
+          "line": 4,
+          "column": 6,
+          "specs": [
+            {
+              "title": "shell mobile: menu drawer, editor, database com scroll contido e sem overflow horizontal",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1364,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-17T00:16:23.696Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e0223b006feb3d306446-0a226f65618fc4f314a4",
+              "file": "responsive.spec.ts",
+              "line": 7,
+              "column": 3
+            },
+            {
+              "title": "troca de idioma e deep link direto para registro",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1021,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-17T00:16:25.064Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e0223b006feb3d306446-fec00698943ea1837e6b",
+              "file": "responsive.spec.ts",
+              "line": 43,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "visual.spec.ts",
+      "file": "visual.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "VFY-TC-067/071/078 — Baseline visual Lume (claro, escuro, alto contraste)",
+          "file": "visual.spec.ts",
+          "line": 6,
+          "column": 6,
+          "specs": [
+            {
+              "title": "login light e dark",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 933,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-17T00:16:26.093Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "8324bb52c49185e48ff4-0efc563133ba83965348",
+              "file": "visual.spec.ts",
+              "line": 7,
+              "column": 3
+            },
+            {
+              "title": "styleguide light, dark e high contrast",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1182,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-17T00:16:27.029Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "8324bb52c49185e48ff4-659777610510b9aa5ab0",
+              "file": "visual.spec.ts",
+              "line": 18,
+              "column": 3
+            },
+            {
+              "title": "editor e database em light/dark",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 45000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 2133,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-17T00:16:28.214Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "8324bb52c49185e48ff4-c32a2c8d09af86989d6b",
+              "file": "visual.spec.ts",
+              "line": 39,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-17T00:15:58.356Z",
+    "duration": 32071.551,
+    "expected": 14,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

@@ -20,11 +20,14 @@
     "db:seed": "pnpm --filter @lume/server db:seed",
     "infra:up": "docker compose up -d",
     "infra:down": "docker compose down",
-    "test:e2e": "playwright test",
-    "test:coverage": "vitest run --coverage"
+    "test:e2e": "pnpm --filter @lume/web build && pnpm exec playwright test",
+    "test:coverage": "vitest run --coverage",
+    "test:e2e:visual": "pnpm --filter @lume/web build && pnpm exec playwright test tests/e2e/visual.spec.ts"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@biomejs/biome": "^2.0.0",
+    "@playwright/test": "^1.66.0",
     "@types/node": "^24.0.0",
     "tsx": "^4.20.0",
     "typescript": "^5.8.0",
