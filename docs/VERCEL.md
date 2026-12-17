@@ -7,7 +7,7 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 - URL: **https://lume-workspace.vercel.app**
 - Healthcheck: `GET /readyz` returns `{"status":"ready","database":"postgres"}`.
 - Database: Neon PostgreSQL provisioned by the `neon` integration on Vercel; the `DATABASE_URL` (pooled) variable is injected automatically into Production, Preview and Development environments.
-- Migrations applied in production: `0001_init.sql`, `0002_yjs.sql`, `0003_standalone_mail.sql`.
+- Migrations applied in production: `0001_init.sql`, `0002_yjs.sql`, `0003_standalone_mail.sql`, `0004_yjs_revision.sql`.
 
 ## How it works
 
@@ -37,7 +37,7 @@ Configured in the project (Production, Preview and Development):
 
 ## Vercel Functions limits
 
-- **Real-time WebSocket/Yjs:** HTTP Functions do not keep long-lived WebSocket connections. HTTP/offline editing and Yjs persistence in PostgreSQL work; for real-time WS presence/collaboration use a host with a persistent process (Docker Compose, Railway, Fly.io, Render) and point `VITE_API_WS_ORIGIN`.
+- **Real-time Yjs collaboration:** HTTP Functions do not keep long-lived WebSocket connections. Lume therefore uses an HTTP Yjs polling fallback (`/api/public/pages/:slug/yjs` and `/yjs/update`) on serverless, keeping public-link multiplayer and workspace editing in sync through PostgreSQL. On a host with a persistent process (Docker Compose, Railway, Fly.io, Render) the WebSocket transport adds lower latency and live presence cursors.
 - **In-process workers/outbox:** long-running jobs do not run continuously in serverless; use a persistent host when you need background processing.
 - **Uploads:** `/tmp` is ephemeral in serverless. For persistent attachments configure S3/MinIO storage (`LUME_STORAGE_DRIVER=s3`).
 

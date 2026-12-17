@@ -122,6 +122,10 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
   const textsRef = useRef(new Map<string, string>());
   const savedTextsRef = useRef(new Map<string, string>());
   const saveTimersRef = useRef(new Map<string, number>());
+  const lastRevisionRef = useRef(0);
+  const lastPollAtRef = useRef(0);
+  const pendingUpdatesRef = useRef<Uint8Array[]>([]);
+  const flushTimerRef = useRef<number | null>(null);
   if (textsRef.current.size === 0) {
     for (const { block } of flatBlocks) {
       const text = publicBlockText(block);
@@ -204,12 +208,45 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
     let closed = false;
     let reconnectTimer: number | null = null;
 
+    async function flushPendingHttpUpdates() {
+      const pending = pendingUpdatesRef.current.splice(0);
+      if (pending.length === 0) return;
+      const merged = pending.length === 1 ? pending[0]! : Y.mergeUpdates(pending);
+      try {
+        const response = await fetch(`/api/public/pages/${encodeURIComponent(slug)}/yjs/update`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ update: toBase64(merged), guestId: identity.id }),
+        });
+        if (response.status === 404 || response.status === 403) {
+          setConnection("forbidden");
+          return;
+        }
+        if (response.ok) {
+          const data = (await response.json()) as { revision?: number };
+          if (typeof data.revision === "number") {
+            lastRevisionRef.current = Math.max(lastRevisionRef.current, data.revision);
+          }
+          if (socketRef.current?.readyState !== 1) setConnection("online");
+        }
+      } catch {
+        // The polling loop will reconcile state when the connection returns.
+      }
+    }
+
     const onDocUpdate = (update: Uint8Array, origin: unknown) => {
       if (origin === "remote") return;
       const socket = socketRef.current;
       if (socket && socket.readyState === 1) {
         socket.send(JSON.stringify({ type: "yjs.update", update: toBase64(update) }));
+        return;
       }
+      pendingUpdatesRef.current.push(update);
+      if (flushTimerRef.current) window.clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = window.setTimeout(() => {
+        void flushPendingHttpUpdates();
+      }, 180);
     };
     const onAwarenessUpdate = (changes: { added: number[]; updated: number[]; removed: number[] }, origin: unknown) => {
       if (origin === "remote") return;
@@ -281,16 +318,50 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
           setConnection("forbidden");
           return;
         }
-        setConnection("offline");
-        reconnectTimer = window.setTimeout(connect, 2500);
+        if (Date.now() - lastPollAtRef.current > 2500) setConnection("offline");
+        reconnectTimer = window.setTimeout(connect, 5000);
       };
       socket.onerror = () => socket.close();
     };
     connect();
 
+    // HTTP polling keeps multiplayer working where WebSockets are unavailable (Vercel serverless).
+    const pollState = async () => {
+      if (closed) return;
+      const socket = socketRef.current;
+      if (socket && socket.readyState === 1) return;
+      try {
+        const response = await fetch(
+          `/api/public/pages/${encodeURIComponent(slug)}/yjs?since=${lastRevisionRef.current}`,
+          { credentials: "same-origin" },
+        );
+        if (response.status === 404 || response.status === 403) {
+          setConnection("forbidden");
+          return;
+        }
+        if (!response.ok) return;
+        const data = (await response.json()) as { revision?: number; state?: string };
+        if (typeof data.revision === "number") lastRevisionRef.current = data.revision;
+        if (data.state) {
+          Y.applyUpdate(doc, fromBase64(data.state), "remote");
+          applySharedTexts(doc);
+        }
+        lastPollAtRef.current = Date.now();
+        setConnection("online");
+      } catch {
+        if (!socket || socket.readyState !== 1) {
+          if (Date.now() - lastPollAtRef.current > 3000) setConnection("offline");
+        }
+      }
+    };
+    const pollTimer = window.setInterval(() => void pollState(), 900);
+    void pollState();
+
     return () => {
       closed = true;
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      if (flushTimerRef.current) window.clearTimeout(flushTimerRef.current);
+      window.clearInterval(pollTimer);
       socketRef.current?.close();
       for (const timer of saveTimersRef.current.values()) window.clearTimeout(timer);
       saveTimersRef.current.clear();

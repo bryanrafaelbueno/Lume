@@ -273,6 +273,35 @@ describe("Yjs CRDT - sync via WebSocket, persistence and authorization (VFY-TC-0
     }
     expect(ownerDoc.getText(`block:${blockId}`).toString()).toContain("+ guest");
 
+    const publicYjs = await built.app.inject({ method: "GET", url: `/api/public/pages/${slug}/yjs` });
+    expect(publicYjs.statusCode, publicYjs.body).toBe(200);
+    const publicState = publicYjs.json() as { revision: number; state: string };
+    const publicDoc = new Y.Doc();
+    Y.applyUpdate(publicDoc, unb64(publicState.state));
+    expect(publicDoc.getText(`block:${blockId}`).toString()).toContain("+ guest");
+
+    const httpDoc = new Y.Doc();
+    Y.applyUpdate(httpDoc, unb64(publicState.state));
+    const httpUpdates: Uint8Array[] = [];
+    httpDoc.on("update", (update: Uint8Array) => httpUpdates.push(update));
+    httpDoc.getText(`block:${blockId}`).insert(httpDoc.getText(`block:${blockId}`).length, " + http");
+    const httpUpdate = await built.app.inject({
+      method: "POST",
+      url: `/api/public/pages/${slug}/yjs/update`,
+      payload: { update: b64(httpUpdates[0]!), guestId: "guest_http123" },
+    });
+    expect(httpUpdate.statusCode, httpUpdate.body).toBe(200);
+    expect((httpUpdate.json() as { revision: number }).revision).toBeGreaterThan(publicState.revision);
+    const publicYjsAfter = await built.app.inject({
+      method: "GET",
+      url: `/api/public/pages/${slug}/yjs?since=${publicState.revision}`,
+    });
+    const afterState = publicYjsAfter.json() as { revision: number; state?: string };
+    expect(afterState.state).toBeTruthy();
+    const afterDoc = new Y.Doc();
+    Y.applyUpdate(afterDoc, unb64(afterState.state!));
+    expect(afterDoc.getText(`block:${blockId}`).toString()).toContain("+ http");
+
     const publicPatch = await built.app.inject({
       method: "PATCH",
       url: `/api/public/pages/${slug}/blocks/${blockId}`,

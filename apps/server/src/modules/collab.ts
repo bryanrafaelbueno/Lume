@@ -13,15 +13,19 @@ import { getPageRow, listBlocksFlat, rebuildPageDerivedData, updateBlockRow } fr
 
 export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, realtime } = ctx;
-  const yjsDocs = new Map<string, Y.Doc>();
+  const yjsDocs = new Map<string, { doc: Y.Doc; revision: number }>();
   const encodeYjs = (update: Uint8Array): string => Buffer.from(update).toString("base64");
   const decodeYjs = (value: string): Uint8Array => new Uint8Array(Buffer.from(value, "base64"));
 
   async function getYDoc(pageId: string, workspaceId: string): Promise<Y.Doc> {
+    const existing = await db.query<{ state: string; revision: string }>(
+      "SELECT state, revision FROM yjs_documents WHERE page_id = $1",
+      [pageId],
+    );
+    const dbRevision = Number(existing.rows[0]?.revision ?? 0);
     const cached = yjsDocs.get(pageId);
-    if (cached) return cached;
+    if (cached && cached.revision === dbRevision) return cached.doc;
     const doc = new Y.Doc();
-    const existing = await db.query<{ state: string }>("SELECT state FROM yjs_documents WHERE page_id = $1", [pageId]);
     let hasDocumentState = false;
     if (existing.rows[0]?.state) {
       try {
@@ -47,19 +51,26 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
         }
       });
       await persistYDoc(pageId, workspaceId, doc);
+    } else {
+      yjsDocs.set(pageId, { doc, revision: dbRevision });
     }
-    yjsDocs.set(pageId, doc);
     return doc;
   }
 
   async function persistYDoc(pageId: string, workspaceId: string, doc: Y.Doc): Promise<string> {
     const state = encodeYjs(Y.encodeStateAsUpdate(doc));
     await db.query(
-      `INSERT INTO yjs_documents (page_id, workspace_id, state, updated_at) VALUES ($1, $2, $3, now())
-       ON CONFLICT (page_id) DO UPDATE SET state = EXCLUDED.state, updated_at = now()`,
+      `INSERT INTO yjs_documents (page_id, workspace_id, state, revision, updated_at) VALUES ($1, $2, $3, 1, now())
+       ON CONFLICT (page_id) DO UPDATE SET state = EXCLUDED.state, revision = yjs_documents.revision + 1, updated_at = now()`,
       [pageId, workspaceId, state],
     );
+    yjsDocs.set(pageId, { doc, revision: await getYDocRevision(pageId) });
     return state;
+  }
+
+  async function getYDocRevision(pageId: string): Promise<number> {
+    const row = await db.query<{ revision: string }>("SELECT revision FROM yjs_documents WHERE page_id = $1", [pageId]);
+    return Number(row.rows[0]?.revision ?? 0);
   }
 
   // -------------------------------------------------------------------------
@@ -842,6 +853,40 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       payload: { pageId, bytes: update.byteLength },
     }).catch(() => undefined);
     return { ok: true, state };
+  });
+
+  // HTTP Yjs transport for public links (also used as fallback where WebSockets are unavailable, e.g. serverless).
+  app.get("/api/public/pages/:slug/yjs", async (request) => {
+    const { slug } = z.object({ slug: z.string() }).parse(request.params);
+    const since = z.object({ since: z.coerce.number().int().min(0).optional() }).parse(request.query).since;
+    const target = await findEditablePublicPage(db, slug);
+    if (!target) throw errors.notFound("Public page not found");
+    const doc = await getYDoc(target.page.id, target.page.workspace_id);
+    const revision = await getYDocRevision(target.page.id);
+    if (since !== undefined && since === revision) return { revision, unchanged: true };
+    return { revision, state: encodeYjs(Y.encodeStateAsUpdate(doc)) };
+  });
+
+  app.post("/api/public/pages/:slug/yjs/update", async (request) => {
+    const { slug } = z.object({ slug: z.string() }).parse(request.params);
+    const input = z
+      .object({
+        update: z.string().min(1).max(5_000_000),
+        guestId: z.string().max(80).optional(),
+      })
+      .parse(request.body);
+    const target = await findEditablePublicPage(db, slug);
+    if (!target) throw errors.notFound("Public page not found");
+    const update = decodeYjs(input.update);
+    const doc = await getYDoc(target.page.id, target.page.workspace_id);
+    Y.applyUpdate(doc, update);
+    await persistYDoc(target.page.id, target.page.workspace_id, doc);
+    realtime.broadcastPage(target.page.id, {
+      type: "yjs.update",
+      update: input.update,
+      actorId: `public:${input.guestId ?? "guest"}`,
+    });
+    return { ok: true, revision: await getYDocRevision(target.page.id) };
   });
 
   // -------------------------------------------------------------------------

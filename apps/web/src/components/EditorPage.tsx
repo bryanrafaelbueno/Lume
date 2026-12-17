@@ -368,6 +368,55 @@ export function EditorPage(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.pageId]);
 
+  // HTTP polling fallback for environments without WebSocket support (for example Vercel serverless).
+  useEffect(() => {
+    if (!props.pageId) return;
+    let cancelled = false;
+    const poll = async () => {
+      const socket = socketRef.current;
+      if (socket && socket.readyState === 1) return;
+      try {
+        const result = await api.get<{ state: string }>(`/api/pages/${props.pageId}/yjs`);
+        const doc = ydocRef.current;
+        if (!doc || cancelled || !result.state) return;
+        Y.applyUpdate(doc, fromBase64(result.state), "remote");
+        const currentFlat = flatRef.current;
+        const changed = new Map<string, string>();
+        for (const { block } of currentFlat) {
+          const element = editableRefs.current.get(block.id);
+          if (element && document.activeElement === element) continue;
+          const ytext = doc.getText(`block:${block.id}`);
+          const shared = ytext.toString();
+          if (shared !== "" && shared !== blockText(block)) changed.set(block.id, shared);
+        }
+        if (changed.size > 0) {
+          setDetail((detailState) => {
+            if (!detailState) return detailState;
+            let blocks = detailState.blocks;
+            for (const [blockId, shared] of changed) {
+              blocks = replaceBlockInTree(blocks, blockId, (existing) => ({
+                ...existing,
+                richText: [{ text: shared }],
+              }));
+              const element = editableRefs.current.get(blockId);
+              if (element && document.activeElement !== element) element.innerText = shared;
+            }
+            return { ...detailState, blocks };
+          });
+        }
+      } catch {
+        // Ignore transient polling errors; the next tick retries.
+      }
+    };
+    const timer = window.setInterval(() => void poll(), 1400);
+    void poll();
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.pageId]);
+
   const refreshBlocks = useCallback(async () => {
     try {
       const response = await api.get<PageDetail>(`/api/pages/${props.pageId}`);
