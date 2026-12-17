@@ -104,9 +104,11 @@ export function Modal(props: {
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(props.onClose);
+  onCloseRef.current = props.onClose;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") props.onClose();
+      if (event.key === "Escape") onCloseRef.current();
       if (event.key === "Tab") {
         const focusable = ref.current?.querySelectorAll<HTMLElement>(
           'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
@@ -133,7 +135,7 @@ export function Modal(props: {
       document.removeEventListener("keydown", onKey);
       previous?.focus?.();
     };
-  }, [props]);
+  }, []);
   return (
     <div
       className="modal-backdrop"

@@ -732,7 +732,7 @@ export function TemplatesPage(props: { workspaceId: string; onChanged: () => voi
       setTitle("");
       setDescription("");
       await templates.reload();
-      notify("Template published for free.");
+      notify("Template published.");
     } catch (caught) {
       notify(errorMessage(caught), "error");
     }
@@ -742,7 +742,6 @@ export function TemplatesPage(props: { workspaceId: string; onChanged: () => voi
       <div className="page-header">
         <div>
           <h1>Templates and Marketplace</h1>
-          <p className="page-subtitle">All templates are free.</p>
         </div>
         <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
           <Icon name="plus" size={15} /> Publish template
@@ -950,9 +949,7 @@ export function AutomationsPage(props: { workspaceId: string }) {
       <div className="page-header">
         <div>
           <h1>Automations and buttons</h1>
-          <p className="page-subtitle">
-            Trigger and action rules with run history and loop protection. No commercial quotas.
-          </p>
+          <p className="page-subtitle">Trigger and action rules with run history and loop protection.</p>
         </div>
         <button type="button" className="btn btn-primary" onClick={() => setModal(true)}>
           <Icon name="plus" size={15} /> New automation

@@ -1440,6 +1440,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (block.page_id !== access.page.id) throw errors.notFound("Block not found");
     const input = z
       .object({
+        type: z.string().optional(),
         content: z.record(z.string(), z.unknown()).optional(),
         richText: z.array(z.unknown()).optional(),
         text: z.string().optional(),
@@ -1451,10 +1452,12 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       throw errors.preconditionFailed(`Block modified (current version ${block.version}); reload and try again`);
     }
     const patch: {
+      type?: string;
       content?: Record<string, unknown>;
       richText?: RichTextSpan[];
       archived?: boolean;
     } = {};
+    if (input.type) patch.type = input.type;
     if (input.content) patch.content = input.content;
     if (input.richText !== undefined) patch.richText = validateRichText(input.richText);
     if (input.text !== undefined) patch.richText = input.text ? [{ text: input.text }] : [];

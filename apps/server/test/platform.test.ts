@@ -693,6 +693,33 @@ describe("Webhooks, jobs, search, AI, admin, MCP, workers and integrations", () 
     };
     expect(chatBody.provider).toBe("stub");
     expect(chatBody.message.citations.some((citation) => citation.pageId === pageId)).toBe(true);
+    const pageChat = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/ai/chat`,
+      headers: headers(owner),
+      payload: { message: "What is on this page?", pageId, sessionId: chatBody.sessionId },
+    });
+    expect(pageChat.statusCode, pageChat.body).toBe(200);
+    const pageChatBody = pageChat.json() as {
+      message: { content: string; citations: Array<{ pageId: string; title: string }> };
+    };
+    expect(pageChatBody.message.citations[0]).toMatchObject({ pageId, title: "Product document" });
+    expect(pageChatBody.message.content).toContain("Product document");
+    const customWrite = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/ai/write`,
+      headers: headers(owner),
+      payload: { action: "custom", instruction: "Turn into bullet points", text: "Alpha beta" },
+    });
+    expect(customWrite.statusCode, customWrite.body).toBe(200);
+    expect((customWrite.json() as { text: string }).text).toContain("Turn into bullet points");
+    const missingInstruction = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/ai/write`,
+      headers: headers(owner),
+      payload: { action: "custom", text: "Alpha beta" },
+    });
+    expect(missingInstruction.statusCode).toBe(400);
     const connector = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/ai/connectors`,

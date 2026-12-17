@@ -78,7 +78,7 @@ try {
         {},
         [
           {
-            text: "This is a free, open source demo workspace. Explore the block editor, databases, views, AI, automations and the API.",
+            text: "This is an open source demo workspace. Explore the block editor, databases, views, AI, automations and the API.",
           },
         ],
       ],

@@ -1,5 +1,6 @@
+import http from "node:http";
 import { expect, test } from "@playwright/test";
-import { apiPatch, openDemoApp } from "./helpers";
+import { apiPatch, apiPost, openDemoApp } from "./helpers";
 
 test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace and database UI", () => {
   test("TOC, contextual toolbar, block menu and block duplication", async ({ page }) => {
@@ -174,6 +175,213 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await page.request.delete(`/api/pages/${pageId}/permanent`, {
         headers: { "x-csrf-token": session.csrfToken },
       });
+    }
+  });
+
+  test("Markdown shortcuts, inline formatting and floating toolbar above the active block", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
+    const created = await apiPost<{ page: { id: string } }>(
+      page.request,
+      `/api/workspaces/${ws.workspaces[0]!.id}/pages`,
+      { title: "Markdown E2E" },
+      session.csrfToken,
+    );
+    const pageId = created.page.id;
+    try {
+      await page.goto(`/app/page/${pageId}`);
+      await expect(page.getByLabel("Page title")).toHaveValue("Markdown E2E");
+      const editable = page.locator(".block-editable");
+      await editable.first().click();
+      await page.keyboard.type("# Markdown Heading");
+      await expect(page.locator(".block-heading-1")).toContainText("Markdown Heading");
+
+      const toolbar = page.getByRole("toolbar", { name: "Text formatting" });
+      await expect(toolbar).toBeVisible();
+      const row = editable.first().locator("xpath=ancestor::div[contains(@class,'block-row')]");
+      const rowBox = await row.boundingBox();
+      const toolbarBox = await toolbar.boundingBox();
+      expect(rowBox && toolbarBox).toBeTruthy();
+      expect(toolbarBox!.y + toolbarBox!.height).toBeLessThanOrEqual(rowBox!.y);
+
+      await page.keyboard.press("Enter");
+      await expect(editable).toHaveCount(2);
+      await expect(editable.nth(1)).toBeFocused();
+      await page.keyboard.type("- bullet item");
+      await expect(page.locator('[aria-label="Block bulleted_list_item"]')).toContainText("bullet item");
+
+      await page.keyboard.press("Enter");
+      await expect(editable).toHaveCount(3);
+      await expect(editable.nth(2)).toBeFocused();
+      await page.keyboard.type("- [ ] task item");
+      await expect(page.locator('[aria-label="Block to_do"]')).toContainText("task item");
+      await expect(page.locator(".block-todo-check")).not.toBeChecked();
+
+      await page.keyboard.press("Enter");
+      await expect(editable).toHaveCount(4);
+      await expect(editable.nth(3)).toBeFocused();
+      await page.keyboard.type("1. numbered item");
+      await expect(page.locator('[aria-label="Block numbered_list_item"]')).toContainText("numbered item");
+
+      await page.keyboard.press("Enter");
+      await expect(editable).toHaveCount(5);
+      await expect(editable.nth(4)).toBeFocused();
+      await page.keyboard.type("> quoted text");
+      await expect(page.locator(".block-quote")).toContainText("quoted text");
+
+      await page.keyboard.press("Enter");
+      await expect(editable).toHaveCount(6);
+      await expect(editable.nth(5)).toBeFocused();
+      await page.keyboard.type(
+        "This is **bold** and *italic* and `code` and [link](https://example.com) and ~~strike~~ end",
+      );
+      const rich = editable.nth(5);
+      await expect(rich.locator("strong")).toHaveText("bold");
+      await expect(rich.locator("em")).toHaveText("italic");
+      await expect(rich.locator("code")).toHaveText("code");
+      await expect(rich.locator('a[href="https://example.com"]')).toHaveText("link");
+      await expect(rich.locator("s")).toHaveText("strike");
+      await expect(rich).toContainText("end");
+
+      await page.keyboard.press("Enter");
+      await expect(editable).toHaveCount(7);
+      await expect(editable.nth(6)).toBeFocused();
+      await page.keyboard.type("---");
+      await page.keyboard.press("Enter");
+      await expect(page.locator(".block-divider")).toBeVisible();
+      await expect(editable.last()).toBeFocused();
+      await page.keyboard.type("```ts");
+      await page.keyboard.press("Enter");
+      await expect(page.locator(".block-code")).toContainText("ts");
+      const codeEditable = page.locator(".block-code .block-editable");
+      await expect(codeEditable).toBeFocused();
+      await page.keyboard.type("const x = 1;");
+
+      await page.getByLabel("Page title").click();
+      await expect(toolbar).toHaveCount(0);
+
+      await page.reload();
+      await expect(page.locator(".block-heading-1")).toContainText("Markdown Heading");
+      await expect(page.locator('[aria-label="Block bulleted_list_item"]')).toContainText("bullet item");
+      await expect(page.locator('[aria-label="Block to_do"]')).toContainText("task item");
+      await expect(page.locator('[aria-label="Block numbered_list_item"]')).toContainText("numbered item");
+      await expect(page.locator(".block-quote")).toContainText("quoted text");
+      const persistedRich = page.locator(".block-editable").filter({ hasText: "This is bold" });
+      await expect(persistedRich.locator("strong")).toHaveText("bold");
+      await expect(persistedRich.locator("em")).toHaveText("italic");
+      await expect(persistedRich.locator("code")).toHaveText("code");
+      await expect(persistedRich.locator("s")).toHaveText("strike");
+      await expect(page.locator(".block-divider")).toBeVisible();
+      await expect(page.locator(".block-code .block-editable")).toContainText("const x = 1;");
+    } finally {
+      await page.request.delete(`/api/pages/${pageId}/permanent`, {
+        headers: { "x-csrf-token": session.csrfToken },
+      });
+    }
+  });
+
+  test("Share dialog keeps focus, favorite toggles, and AI integrates with the page", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
+    const workspaceId = ws.workspaces[0]!.id;
+    const created = await apiPost<{ page: { id: string } }>(
+      page.request,
+      `/api/workspaces/${workspaceId}/pages`,
+      { title: "AI Page E2E", text: "Roadmap planning notes for Q3." },
+      session.csrfToken,
+    );
+    const pageId = created.page.id;
+    const receivedBodies: string[] = [];
+    const fakeProvider = http.createServer((req, res) => {
+      let body = "";
+      req.on("data", (chunk) => (body += chunk));
+      req.on("end", () => {
+        receivedBodies.push(body);
+        res.writeHead(200, { "content-type": "application/json" });
+        const content = body.includes("Rewrite as a short title")
+          ? "Rewritten by fake AI."
+          : "Based on the accessible sources, this page covers roadmap planning.";
+        res.end(JSON.stringify({ choices: [{ message: { content } }] }));
+      });
+    });
+    await new Promise<void>((resolve) => fakeProvider.listen(0, "127.0.0.1", () => resolve()));
+    const address = fakeProvider.address();
+    if (!address || typeof address === "string") throw new Error("Fake provider has no port");
+    try {
+      await page.goto(`/app/page/${pageId}`);
+      await expect(page.getByLabel("Page title")).toHaveValue("AI Page E2E");
+      await expect(page.locator(".block-editable").first()).toContainText("Roadmap planning notes");
+
+      await page.getByRole("button", { name: "Favorite", exact: true }).click();
+      await expect(page.getByRole("button", { name: "Favorited", exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Favorited", exact: true }).click();
+      await expect(page.getByRole("button", { name: "Favorite", exact: true })).toBeVisible();
+
+      await page.getByRole("button", { name: /Share/ }).click();
+      const shareDialog = page.getByRole("dialog", { name: "Share page" });
+      await expect(shareDialog).toBeVisible();
+      const inviteEmail = shareDialog.getByLabel("Invitee email");
+      await inviteEmail.click();
+      await page.keyboard.type("typing@example.com");
+      await expect(inviteEmail).toHaveValue("typing@example.com");
+      await expect(inviteEmail).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(shareDialog).toBeHidden();
+
+      const configured = await page.request.put(`/api/workspaces/${workspaceId}/ai/config`, {
+        headers: { "x-csrf-token": session.csrfToken },
+        data: {
+          provider: "openai",
+          apiKey: "sk-e2e-page",
+          baseUrl: `http://127.0.0.1:${address.port}/v1`,
+          model: "gpt-e2e",
+        },
+      });
+      expect(configured.ok(), await configured.text()).toBeTruthy();
+
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: /AI/ }).click();
+      const aiDialog = page.getByRole("dialog", { name: "Lume AI" });
+      await expect(aiDialog).toBeVisible();
+      await aiDialog.getByLabel("Ask Lume AI about this page").fill("What is this page about?");
+      await aiDialog.getByRole("button", { name: "Ask", exact: true }).click();
+      await expect(aiDialog.getByText("Based on the accessible sources")).toBeVisible();
+      await expect(aiDialog.getByRole("link", { name: /AI Page E2E/ })).toBeVisible();
+      expect(receivedBodies.some((body) => body.includes("Roadmap planning notes"))).toBe(true);
+      const beforeCount = await page.locator(".block-editable").count();
+      await aiDialog.getByRole("button", { name: "Insert below" }).first().click();
+      await expect(aiDialog).toBeHidden();
+      await expect(page.locator(".block-editable")).toHaveCount(beforeCount + 1);
+      await expect(page.locator(".block-editable").last()).toContainText("roadmap planning");
+
+      await page.locator(".block-editable").last().click();
+      await page.getByRole("toolbar", { name: "Text formatting" }).getByRole("button", { name: "Ask AI" }).click();
+      const writeDialog = page.getByRole("dialog", { name: "Lume AI" });
+      await expect(writeDialog).toBeVisible();
+      await writeDialog.getByRole("tab", { name: "Write" }).click();
+      await writeDialog.getByLabel("AI action").selectOption("custom");
+      await writeDialog.getByLabel("Instruction").fill("Rewrite as a short title");
+      await writeDialog.getByRole("button", { name: /Generate/ }).click();
+      await expect(writeDialog.getByText("Rewritten by fake AI.")).toBeVisible();
+      await writeDialog.getByRole("button", { name: "Replace block" }).click();
+      await expect(writeDialog).toBeHidden();
+      await expect(page.locator(".block-editable").last()).toContainText("Rewritten by fake AI.");
+
+      await page.goto("/app/settings");
+      await page.locator(".settings-nav").getByRole("button", { name: "Workspace", exact: true }).click();
+      await page.getByRole("button", { name: "Save settings" }).click();
+      await expect(page.getByText("Workspace updated.").first()).toBeVisible();
+    } finally {
+      await page.request
+        .put(`/api/workspaces/${workspaceId}/ai/config`, {
+          headers: { "x-csrf-token": session.csrfToken },
+          data: { provider: "none" },
+        })
+        .catch(() => undefined);
+      await page.request.delete(`/api/pages/${pageId}/permanent`, {
+        headers: { "x-csrf-token": session.csrfToken },
+      });
+      await new Promise<void>((resolve) => fakeProvider.close(() => resolve()));
     }
   });
 });

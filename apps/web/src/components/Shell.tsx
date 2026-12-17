@@ -415,6 +415,7 @@ export function Shell(props: {
                   to={target}
                   className={`page-tree-item depth-${Math.min(depth, 4)}${location.pathname === target ? " active" : ""}`}
                   title={page.title || "Untitled"}
+                  onClick={() => setSidebarOpen(false)}
                 >
                   <PageIcon icon={page.icon} size={15} />
                   <span className="tree-title">{page.title || "Untitled"}</span>

@@ -92,7 +92,7 @@ export function AuthPage(props: {
           </span>
           <span style={{ fontSize: "1.2rem" }}>Lume Workspace</span>
         </div>
-        <h1>Your collaborative, free, and open source workspace.</h1>
+        <h1>Your collaborative, open source workspace.</h1>
         <p>Pages, databases, views, formulas, real-time collaboration, pluggable AI, and a complete API.</p>
         <div className="auth-features">
           <div className="auth-feature">
@@ -115,7 +115,7 @@ export function AuthPage(props: {
           </div>
         </div>
         <p className="small" style={{ color: "rgba(255,255,255,.75)" }}>
-          MIT License · Open source edition
+          MIT License · Open source
         </p>
       </section>
       <section className="auth-panel">
@@ -131,7 +131,7 @@ export function AuthPage(props: {
           </h2>
           <p className="muted" style={{ marginBottom: 16, fontSize: "var(--text-sm)" }}>
             {mode === "register"
-              ? "Create a free account."
+              ? "Create an account."
               : mode === "login"
                 ? "Sign in to access your workspaces."
                 : mode === "forgot"

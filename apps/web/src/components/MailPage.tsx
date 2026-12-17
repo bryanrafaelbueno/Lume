@@ -275,7 +275,7 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
         <section className="card">
           <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Connect an email account</h2>
           <p className="small" style={{ marginBottom: 12 }}>
-            Sandbox mode is free and local (no external credentials). For a real account, configure the provider on the
+            Sandbox mode runs locally without external credentials. For a real account, configure the provider on the
             server/environment; the standalone interface remains optional.
           </p>
           <div className="row">

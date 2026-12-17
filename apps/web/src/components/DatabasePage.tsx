@@ -1765,6 +1765,7 @@ function RecordPeek(props: {
   } | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [filling, setFilling] = useState<string | null>(null);
   const load = useCallback(async () => {
     const response = await api.get<NonNullable<typeof data>>(`/api/records/${props.recordId}`);
     setData(response);
@@ -1814,9 +1815,51 @@ function RecordPeek(props: {
         ) : null}
         {props.properties.map((property) => (
           <div key={property.id} className="field">
-            <label className="label" htmlFor={`peek-${property.id}`}>
-              {property.name} <span className="small">({property.type})</span>
-            </label>
+            <div className="row-between">
+              <label className="label" htmlFor={`peek-${property.id}`}>
+                {property.name} <span className="small">({property.type})</span>
+              </label>
+              {props.canEdit &&
+              [
+                "rich_text",
+                "text",
+                "number",
+                "select",
+                "status",
+                "checkbox",
+                "multi_select",
+                "date",
+                "url",
+                "email",
+                "phone",
+              ].includes(property.type) ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  aria-label={`Fill ${property.name} with AI`}
+                  title="Fill with AI"
+                  disabled={filling === property.name}
+                  onClick={async () => {
+                    setFilling(property.name);
+                    try {
+                      const result = await api.post<{ value: unknown }>(`/api/records/${props.recordId}/ai/autofill`, {
+                        property: property.name,
+                      });
+                      setValues((current) => ({ ...current, [property.name]: valueToText(result.value) }));
+                      notify("AI filled the property.");
+                      await load();
+                      props.onChanged();
+                    } catch (caught) {
+                      notify(errorMessage(caught), "error");
+                    } finally {
+                      setFilling(null);
+                    }
+                  }}
+                >
+                  {filling === property.name ? <Spinner /> : <Icon name="sparkles" size={12} />} AI
+                </button>
+              ) : null}
+            </div>
             {isReadOnlyType(property.type) ? (
               <div className="panel" style={{ padding: "6px 10px" }}>
                 {valueToText(data.properties[property.name]) || <span className="muted">-</span>}

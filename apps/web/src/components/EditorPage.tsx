@@ -1,5 +1,21 @@
-import { SLASH_COMMANDS, type SlashCommand, searchSlashCommands } from "@lume/core";
-import { type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  isSafeUrl,
+  markdownToBlocks,
+  parseInlineMarkdown,
+  SLASH_COMMANDS,
+  type SlashCommand,
+  searchSlashCommands,
+} from "@lume/core";
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
 import { api } from "../api";
@@ -81,6 +97,125 @@ function makeOpId(): string {
   return `op-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
+function escapeHtmlText(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function richTextToEditableHtml(spans: RichTextSpan[] | undefined, fallbackText = ""): string {
+  const list = spans && spans.length > 0 ? spans : fallbackText ? [{ text: fallbackText }] : [];
+  return list
+    .map((span) => {
+      let html = escapeHtmlText(span.text).replace(/\n/g, "<br>");
+      if (span.annotations?.code) html = `<code>${html}</code>`;
+      if (span.annotations?.strikethrough) html = `<s>${html}</s>`;
+      if (span.annotations?.underline) html = `<u>${html}</u>`;
+      if (span.annotations?.italic) html = `<em>${html}</em>`;
+      if (span.annotations?.bold) html = `<strong>${html}</strong>`;
+      if (span.link?.url && isSafeUrl(span.link.url)) {
+        const url = escapeHtmlText(span.link.url);
+        html = `<a href="${url}" data-url="${url}" target="_blank" rel="noopener noreferrer">${html}</a>`;
+      }
+      return html;
+    })
+    .join("");
+}
+
+function domToRichText(root: HTMLElement): RichTextSpan[] {
+  const spans: RichTextSpan[] = [];
+  const push = (text: string, annotations: NonNullable<RichTextSpan["annotations"]>, link?: RichTextSpan["link"]) => {
+    if (!text) return;
+    const last = spans[spans.length - 1];
+    if (
+      last &&
+      JSON.stringify(last.annotations ?? {}) === JSON.stringify(annotations) &&
+      (last.link?.url ?? "") === (link?.url ?? "")
+    ) {
+      last.text += text;
+      return;
+    }
+    const span: RichTextSpan = { text };
+    if (Object.keys(annotations).length > 0) span.annotations = annotations;
+    if (link?.url) span.link = link;
+    spans.push(span);
+  };
+  const walk = (node: Node, annotations: NonNullable<RichTextSpan["annotations"]>, link?: RichTextSpan["link"]) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      push((node.textContent ?? "").replace(/\u200B/g, ""), annotations, link);
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    const element = node as HTMLElement;
+    const tag = element.tagName.toLowerCase();
+    if (tag === "br") {
+      push("\n", annotations, link);
+      return;
+    }
+    const nextAnnotations = { ...annotations };
+    let nextLink = link;
+    if (tag === "strong" || tag === "b") nextAnnotations.bold = true;
+    else if (tag === "em" || tag === "i") nextAnnotations.italic = true;
+    else if (tag === "u") nextAnnotations.underline = true;
+    else if (tag === "s" || tag === "del" || tag === "strike") nextAnnotations.strikethrough = true;
+    else if (tag === "code") nextAnnotations.code = true;
+    else if (tag === "a") {
+      const href = element.getAttribute("data-url") ?? element.getAttribute("href") ?? "";
+      if (href && isSafeUrl(href)) nextLink = { url: href };
+    }
+    for (const child of Array.from(element.childNodes)) walk(child, nextAnnotations, nextLink);
+  };
+  for (const child of Array.from(root.childNodes)) walk(child, {}, undefined);
+  return spans;
+}
+
+function spansPlainText(spans: RichTextSpan[]): string {
+  return spans.map((span) => span.text).join("");
+}
+
+const ZERO_WIDTH = "\u200B";
+
+function editablePlainText(element: HTMLElement): string {
+  return element.innerText.replace(/\u200B/g, "");
+}
+
+function placeCaretAtEnd(element: HTMLElement): void {
+  const selection = window.getSelection();
+  if (!selection) return;
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  range.collapse(false);
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+const INLINE_MARKDOWN_END =
+  /((?<!\*)\*\*\*[^*\n]+\*\*\*(?!\*)|(?<!_)___[^_\n]+___(?!_)|(?<!\*)\*\*[^*\n]+\*\*(?!\*)|(?<!_)__[^_\n]+__(?!_)|(?<!\*)\*[^*\n]+\*(?!\*)|(?<!_)_[^_\n]+_(?!_)|`[^`\n]+`|~~[^~\n]+~~|\[[^\]\n]+\]\((?:[^()\n]+|\([^)]*\))*\)|<https?:\/\/[^>\s]+>)$/;
+
+function markdownBlockShortcut(
+  text: string,
+  currentType = "paragraph",
+): { type: string; rest: string; content: Record<string, unknown> } | null {
+  const code = /^```([A-Za-z0-9_+#.-]*)\s([\s\S]*)$/.exec(text);
+  if (code) {
+    return { type: "code", rest: code[2] ?? "", content: { language: code[1] || "plain text" } };
+  }
+  const todo = /^(?:[-*+]|\d+[.)])\s+\[([ xX]?)\]\s([\s\S]*)$/.exec(text) ?? /^\[([ xX]?)\]\s([\s\S]*)$/.exec(text);
+  if (todo) {
+    return { type: "to_do", rest: todo[2] ?? "", content: { checked: (todo[1] ?? "").toLowerCase() === "x" } };
+  }
+  if (currentType !== "paragraph") return null;
+  const heading = /^(#{1,6})\s([\s\S]*)$/.exec(text);
+  if (heading) {
+    return { type: `heading_${Math.min(3, heading[1]!.length)}`, rest: heading[2] ?? "", content: {} };
+  }
+  const bullet = /^[-*+]\s([\s\S]*)$/.exec(text);
+  if (bullet) return { type: "bulleted_list_item", rest: bullet[1] ?? "", content: {} };
+  const numbered = /^\d+[.)]\s([\s\S]*)$/.exec(text);
+  if (numbered) return { type: "numbered_list_item", rest: numbered[1] ?? "", content: {} };
+  const quote = /^>\s([\s\S]*)$/.exec(text);
+  if (quote) return { type: "quote", rest: quote[1] ?? "", content: {} };
+  return null;
+}
+
 export function EditorPage(props: {
   pageId: string;
   workspaceId: string;
@@ -95,6 +230,7 @@ export function EditorPage(props: {
   const [title, setTitle] = useState("");
   const [saveState, setSaveState] = useState<"saved" | "saving" | "offline">("saved");
   const [activeBlockId, setActiveBlockId] = useState<string | null>(null);
+  const [toolbarBelow, setToolbarBelow] = useState(false);
   const [slash, setSlash] = useState<{
     blockId: string;
     query: string;
@@ -104,6 +240,12 @@ export function EditorPage(props: {
   const [blockMenu, setBlockMenu] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [panel, setPanel] = useState<"comments" | "history" | "share" | "ai" | "backlinks" | null>(null);
+  const [aiContext, setAiContext] = useState<{
+    blockId: string | null;
+    text: string;
+    tab: "ask" | "write";
+    instruction: string;
+  }>({ blockId: null, text: "", tab: "ask", instruction: "" });
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [presence, setPresence] = useState<
     Array<{ userId: string; name: string; color: string; cursor?: { blockId?: string } }>
@@ -119,6 +261,10 @@ export function EditorPage(props: {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const editableRefs = useRef(new Map<string, HTMLDivElement>());
+  const lastBlockIdRef = useRef<string | null>(null);
+  const blockVersionsRef = useRef(new Map<string, number>());
+  const blockPatchChainsRef = useRef(new Map<string, Promise<void>>());
+  const blockPatchSeqRef = useRef(new Map<string, number>());
   const socketRef = useRef<WebSocket | null>(null);
   const ydocRef = useRef<Y.Doc | null>(null);
   const awarenessRef = useRef<Awareness | null>(null);
@@ -132,17 +278,26 @@ export function EditorPage(props: {
     [props.pageId],
   );
 
+  const rememberVersions = useCallback((blocks: Block[]) => {
+    for (const block of blocks) {
+      const known = blockVersionsRef.current.get(block.id) ?? 0;
+      if (block.version > known) blockVersionsRef.current.set(block.id, block.version);
+      if (block.children && block.children.length > 0) rememberVersions(block.children);
+    }
+  }, []);
+
   const load = useCallback(async () => {
     setError(null);
     try {
       const response = await api.get<PageDetail>(`/api/pages/${props.pageId}`);
+      rememberVersions(response.blocks);
       setDetail(response);
       setTitle(response.page.title);
       setSaveState("saved");
     } catch (caught) {
       setError(errorMessage(caught));
     }
-  }, [props.pageId]);
+  }, [props.pageId, rememberVersions]);
 
   useEffect(() => {
     void load();
@@ -245,6 +400,25 @@ export function EditorPage(props: {
       window.removeEventListener("offline", onOffline);
     };
   }, []);
+
+  useEffect(() => {
+    if (!activeBlockId) {
+      setToolbarBelow(false);
+      return;
+    }
+    const updatePlacement = () => {
+      const row = editableRefs.current.get(activeBlockId)?.closest(".block-row");
+      if (!row) return;
+      setToolbarBelow(row.getBoundingClientRect().top < 112);
+    };
+    updatePlacement();
+    window.addEventListener("scroll", updatePlacement, true);
+    window.addEventListener("resize", updatePlacement);
+    return () => {
+      window.removeEventListener("scroll", updatePlacement, true);
+      window.removeEventListener("resize", updatePlacement);
+    };
+  }, [activeBlockId, detail?.blocks]);
 
   useEffect(() => {
     if (!props.pageId) return;
@@ -420,6 +594,7 @@ export function EditorPage(props: {
   const refreshBlocks = useCallback(async () => {
     try {
       const response = await api.get<PageDetail>(`/api/pages/${props.pageId}`);
+      rememberVersions(response.blocks);
       setDetail((current) =>
         current
           ? {
@@ -433,7 +608,7 @@ export function EditorPage(props: {
     } catch {
       // keep local state when transient
     }
-  }, [props.pageId]);
+  }, [props.pageId, rememberVersions]);
 
   const flat = useMemo(() => flatten(detail?.blocks ?? []), [detail?.blocks]);
   const flatRef = useRef(flat);
@@ -561,6 +736,8 @@ export function EditorPage(props: {
     },
   ): Promise<void> {
     if (!canEdit) return;
+    const seq = (blockPatchSeqRef.current.get(block.id) ?? 0) + 1;
+    blockPatchSeqRef.current.set(block.id, seq);
     setDetail((current) =>
       current
         ? {
@@ -570,6 +747,7 @@ export function EditorPage(props: {
               ...(patch.type ? { type: patch.type } : {}),
               ...(patch.content ? { content: { ...existing.content, ...patch.content } } : {}),
               ...(patch.richText ? { richText: patch.richText } : {}),
+              version: existing.version + 1,
             })),
           }
         : current,
@@ -578,20 +756,124 @@ export function EditorPage(props: {
       queueOperation({ opId: makeOpId(), kind: "update", blockId: block.id, ...patch });
       return;
     }
-    setSaveState("saving");
-    try {
-      const result = await api.patch<{ block: Block }>(`/api/blocks/${block.id}`, {
-        ...patch,
-        version: block.version,
+    const previous = blockPatchChainsRef.current.get(block.id) ?? Promise.resolve();
+    const task = previous
+      .catch(() => undefined)
+      .then(async () => {
+        setSaveState("saving");
+        const version = blockVersionsRef.current.get(block.id) ?? block.version;
+        try {
+          const result = await api.patch<{ block: Block }>(`/api/blocks/${block.id}`, {
+            ...patch,
+            version,
+          });
+          blockVersionsRef.current.set(block.id, result.block.version);
+          const isLatest = blockPatchSeqRef.current.get(block.id) === seq;
+          setDetail((current) =>
+            current
+              ? {
+                  ...current,
+                  blocks: replaceBlockInTree(current.blocks, block.id, (existing) =>
+                    isLatest
+                      ? result.block
+                      : { ...existing, version: Math.max(existing.version, result.block.version) },
+                  ),
+                }
+              : current,
+          );
+          setSaveState("saved");
+        } catch (caught) {
+          setSaveState("saved");
+          blockVersionsRef.current.delete(block.id);
+          notify(errorMessage(caught), "error");
+          void refreshBlocks();
+        }
       });
-      setDetail((current) =>
-        current ? { ...current, blocks: replaceBlockInTree(current.blocks, block.id, () => result.block) } : current,
-      );
-      setSaveState("saved");
+    blockPatchChainsRef.current.set(block.id, task);
+    await task;
+  }
+
+  function pageAsPlainText(): string {
+    const body = flat
+      .map((item) => blockText(item.block))
+      .filter(Boolean)
+      .join("\n");
+    return `${title}\n\n${body}`;
+  }
+
+  function openAiPanel(tab: "ask" | "write" = "ask", blockIdOverride?: string | null) {
+    const selected = window.getSelection()?.toString().trim() ?? "";
+    const lastId = lastBlockIdRef.current;
+    const fallbackId = flat[flat.length - 1]?.block.id ?? null;
+    const blockId = blockIdOverride ?? activeBlockId ?? lastId ?? fallbackId;
+    const block = blockId ? flat.find((item) => item.block.id === blockId)?.block : null;
+    const blockValue = block ? blockText(block) : "";
+    setAiContext({
+      blockId,
+      text: selected || blockValue || pageAsPlainText(),
+      tab,
+      instruction: "",
+    });
+    setPanel("ai");
+  }
+
+  function openAiFromSlash() {
+    if (!slash) return;
+    const { blockId, query } = slash;
+    const instruction = query.replace(/^(?:ask|ai)\s*/i, "").trim();
+    const block = flat.find((item) => item.block.id === blockId)?.block ?? null;
+    const element = editableRefs.current.get(blockId);
+    if (element && editablePlainText(element).trim().startsWith("/")) {
+      element.innerText = "";
+      syncLocalBlockText(blockId, "");
+      if (block) void updateBlock(block, { richText: [] });
+    }
+    setSlash(null);
+    setAiContext({
+      blockId,
+      text: pageAsPlainText(),
+      tab: "write",
+      instruction,
+    });
+    setPanel("ai");
+  }
+
+  async function applyAiResult(text: string, mode: "replace" | "insert", targetBlockId: string | null) {
+    const parsed = markdownToBlocks(text);
+    const items = parsed.length > 0 ? parsed : [{ type: "paragraph", richText: text ? [{ text }] : [], content: {} }];
+    try {
+      let anchorId = targetBlockId ?? flat[flat.length - 1]?.block.id ?? null;
+      let startIndex = 0;
+      if (mode === "replace" && anchorId) {
+        const target = flat.find((item) => item.block.id === anchorId)?.block;
+        const first = items[0];
+        if (target && first) {
+          await updateBlock(target, {
+            type: first.type,
+            richText: first.richText ?? [],
+            content: first.content ?? {},
+          });
+          startIndex = 1;
+        }
+      }
+      for (const item of items.slice(startIndex)) {
+        const created = await api.post<{ block: Block }>(`/api/pages/${props.pageId}/blocks`, {
+          type: item.type,
+          richText: item.richText ?? [],
+          content: item.content ?? {},
+          ...(anchorId ? { afterBlockId: anchorId } : {}),
+        });
+        anchorId = created.block.id;
+      }
+      await refreshBlocks();
+      const inserted = Math.max(0, items.length - startIndex);
+      if (mode === "replace") {
+        notify(inserted > 0 ? `AI result applied (${inserted + 1} blocks).` : "AI result applied to the block.");
+      } else {
+        notify(`Inserted ${Math.max(1, inserted)} block(s) from AI.`);
+      }
     } catch (caught) {
-      setSaveState("saved");
       notify(errorMessage(caught), "error");
-      void refreshBlocks();
     }
   }
 
@@ -689,10 +971,62 @@ export function EditorPage(props: {
     }
   }
 
+  function focusBlockSoon(blockId: string) {
+    window.setTimeout(() => {
+      const element = editableRefs.current.get(blockId);
+      if (!element) return;
+      element.focus();
+      placeCaretAtEnd(element);
+    }, 0);
+  }
+
   function onEditableKeyDown(event: ReactKeyboardEvent<HTMLDivElement>, block: Block) {
+    const element = editableRefs.current.get(block.id);
+    const currentText = element ? editablePlainText(element) : "";
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       if (slash && slash.blockId === block.id) return;
+      if (canEdit && block.type === "paragraph") {
+        const trimmed = currentText.trim();
+        if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+          if (element) element.innerText = "";
+          void updateBlock(block, { type: "divider", richText: [], content: {} }).then(() =>
+            addBlock(block.id, "paragraph"),
+          );
+          return;
+        }
+        const fence = /^```([A-Za-z0-9_+#.-]*)$/.exec(trimmed);
+        if (fence) {
+          if (element) element.innerText = "";
+          void updateBlock(block, {
+            type: "code",
+            richText: [],
+            content: { language: fence[1] || "plain text" },
+          });
+          focusBlockSoon(block.id);
+          return;
+        }
+        const image = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(trimmed);
+        if (image && isSafeUrl(image[2]!)) {
+          if (element) element.innerText = "";
+          void updateBlock(block, {
+            type: "image",
+            richText: [],
+            content: { url: image[2], caption: image[1] ?? "" },
+          }).then(() => addBlock(block.id, "paragraph"));
+          return;
+        }
+        const equation = /^\$\$([\s\S]+)\$\$$/.exec(trimmed);
+        if (equation) {
+          if (element) element.innerText = "";
+          void updateBlock(block, {
+            type: "equation",
+            richText: [],
+            content: { expression: equation[1] ?? "" },
+          }).then(() => addBlock(block.id, "paragraph"));
+          return;
+        }
+      }
       void addBlock(block.id, "paragraph");
     }
     if (event.key === "Backspace" && blockText(block) === "" && !block.children?.length) {
@@ -709,10 +1043,83 @@ export function EditorPage(props: {
     }
   }
 
+  function convertInlineMarkdown(element: HTMLElement, block: Block): boolean {
+    if (!canEdit || block.type === "code" || block.type === "equation") return false;
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    let last: Text | null = null;
+    let node = walker.nextNode();
+    while (node) {
+      if ((node.textContent ?? "").length > 0) last = node as Text;
+      node = walker.nextNode();
+    }
+    if (!last) return false;
+    const value = last.textContent ?? "";
+    const match = INLINE_MARKDOWN_END.exec(value);
+    if (!match || match.index === undefined) return false;
+    const token = match[0];
+    const spans = parseInlineMarkdown(token);
+    const hasFormatting = spans.some(
+      (span) => (span.annotations && Object.keys(span.annotations).length > 0) || Boolean(span.link?.url),
+    );
+    if (!hasFormatting) return false;
+    const template = document.createElement("template");
+    template.innerHTML = richTextToEditableHtml(spans, token);
+    const fragment = template.content;
+    const parent = last.parentNode;
+    if (!parent) return false;
+    const before = value.slice(0, match.index);
+    const insertedNodes = Array.from(fragment.childNodes);
+    const lastInserted = insertedNodes[insertedNodes.length - 1] ?? null;
+    if (before) {
+      last.textContent = before;
+      parent.insertBefore(fragment, last.nextSibling);
+    } else {
+      parent.replaceChild(fragment, last);
+    }
+    if (lastInserted) {
+      const tail = document.createTextNode(ZERO_WIDTH);
+      parent.insertBefore(tail, lastInserted.nextSibling);
+      const selection = window.getSelection();
+      const range = document.createRange();
+      range.setStart(tail, 1);
+      range.collapse(true);
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    } else {
+      placeCaretAtEnd(element);
+    }
+    const domSpans = domToRichText(element);
+    syncLocalBlockText(block.id, spansPlainText(domSpans));
+    void updateBlock(block, { richText: domSpans });
+    return true;
+  }
+
   function onEditableInput(block: Block) {
     const element = editableRefs.current.get(block.id);
     if (!element) return;
-    const text = element.innerText;
+    const text = editablePlainText(element);
+    if (
+      canEdit &&
+      (block.type === "paragraph" || block.type === "bulleted_list_item" || block.type === "numbered_list_item")
+    ) {
+      const shortcut = markdownBlockShortcut(text, block.type);
+      if (shortcut) {
+        const spans =
+          shortcut.type === "code"
+            ? shortcut.rest
+              ? [{ text: shortcut.rest }]
+              : []
+            : parseInlineMarkdown(shortcut.rest);
+        const plain = spansPlainText(spans);
+        element.innerHTML = richTextToEditableHtml(spans, plain);
+        placeCaretAtEnd(element);
+        setSlash(null);
+        syncLocalBlockText(block.id, plain);
+        void updateBlock(block, { type: shortcut.type, richText: spans, content: shortcut.content });
+        return;
+      }
+    }
+    if (convertInlineMarkdown(element, block)) return;
     if (text.startsWith("/")) {
       const query = text.slice(1);
       if (!query.includes("\n")) {
@@ -736,12 +1143,90 @@ export function EditorPage(props: {
     setActiveBlockId((current) => (current === block.id ? null : current));
     const element = editableRefs.current.get(block.id);
     if (!element || !canEdit) return;
-    const text = element.innerText;
-    if (blockText(block) === text) return;
+    let spans = domToRichText(element);
+    let text = spansPlainText(spans);
+    if (!text) text = editablePlainText(element);
+    if (!text) {
+      spans = [];
+    } else if (spans.length === 0) {
+      spans = [{ text }];
+    }
+    const hasInlineSyntax =
+      (block.type !== "code" && block.type !== "equation" && INLINE_MARKDOWN_END.test(text)) ||
+      /\*\*|__|~~|`[^`]+`|\[[^\]]+\]\([^)]+\)/.test(text);
+    if (hasInlineSyntax && block.type !== "code" && block.type !== "equation") {
+      const parsed = parseInlineMarkdown(text);
+      const hasFormatting = parsed.some(
+        (span) => (span.annotations && Object.keys(span.annotations).length > 0) || Boolean(span.link?.url),
+      );
+      if (hasFormatting) {
+        spans = parsed;
+        element.innerHTML = richTextToEditableHtml(spans, text);
+      }
+    }
     if (text.startsWith("/") && slash) return;
     if (block.id.startsWith("tmp-")) return;
     syncLocalBlockText(block.id, text);
-    void updateBlock(block, { richText: text ? [{ text }] : [] });
+    const nextRichText = text ? spans : [];
+    if (blockText(block) === text && JSON.stringify(block.richText ?? []) === JSON.stringify(nextRichText)) return;
+    void updateBlock(block, { richText: nextRichText });
+  }
+
+  function onEditablePaste(event: React.ClipboardEvent<HTMLDivElement>, block: Block) {
+    if (!canEdit) return;
+    const pasted = event.clipboardData?.getData("text/plain") ?? "";
+    const inlineOrPlain = /\n/.test(pasted)
+      ? false
+      : markdownToBlocks(pasted).length === 1
+        ? markdownToBlocks(pasted)[0]?.type !== "paragraph"
+        : false;
+    if (block.type === "code" || block.type === "equation") return;
+    const parsed = markdownToBlocks(pasted);
+    const isMultiBlock = pasted.includes("\n") && parsed.length > 1;
+    if (!isMultiBlock && !inlineOrPlain) return;
+    event.preventDefault();
+    if (!isMultiBlock) {
+      const only = parsed[0];
+      if (!only) return;
+      const spans = only.richText ?? [];
+      const element = editableRefs.current.get(block.id);
+      if (element) {
+        element.innerHTML = richTextToEditableHtml(spans, spansPlainText(spans));
+        placeCaretAtEnd(element);
+      }
+      syncLocalBlockText(block.id, spansPlainText(spans));
+      void updateBlock(block, {
+        type: only.type,
+        richText: spans,
+        content: only.content ?? {},
+      });
+      return;
+    }
+    void (async () => {
+      try {
+        const [first, ...rest] = parsed;
+        if (!first) return;
+        await updateBlock(block, {
+          type: first.type,
+          richText: first.richText ?? [],
+          content: first.content ?? {},
+        });
+        let afterId = block.id;
+        for (const item of rest) {
+          const created = await api.post<{ block: Block }>(`/api/pages/${props.pageId}/blocks`, {
+            type: item.type,
+            richText: item.richText ?? [],
+            content: item.content ?? {},
+            afterBlockId: afterId,
+          });
+          afterId = created.block.id;
+        }
+        await refreshBlocks();
+        notify(`Pasted ${parsed.length} Markdown blocks.`);
+      } catch (caught) {
+        notify(errorMessage(caught), "error");
+      }
+    })();
   }
 
   function applyFormat(annotation: "bold" | "italic" | "underline" | "strikethrough" | "code") {
@@ -765,6 +1250,7 @@ export function EditorPage(props: {
   }
 
   function sendCursor(blockId: string) {
+    lastBlockIdRef.current = blockId;
     setActiveBlockId(blockId);
     awarenessRef.current?.setLocalStateField("cursor", { blockId });
     const socket = socketRef.current;
@@ -783,6 +1269,47 @@ export function EditorPage(props: {
   const smallText = Boolean(detail.page.layout?.smallText);
   const fullWidth = Boolean(detail.page.layout?.fullWidth);
   const locked = isLocked && detail.page.accessLevel !== "full";
+  const formattingToolbar = (
+    <div
+      className={`editor-toolbar editor-toolbar-inline${toolbarBelow ? " is-below" : ""}`}
+      role="toolbar"
+      aria-label="Text formatting"
+      onMouseDown={(event) => event.preventDefault()}
+    >
+      <button type="button" className="btn btn-sm btn-ghost" title="Bold" onClick={() => applyFormat("bold")}>
+        <strong>B</strong>
+      </button>
+      <button type="button" className="btn btn-sm btn-ghost" title="Italic" onClick={() => applyFormat("italic")}>
+        <em>I</em>
+      </button>
+      <button type="button" className="btn btn-sm btn-ghost" title="Underline" onClick={() => applyFormat("underline")}>
+        <u>U</u>
+      </button>
+      <button
+        type="button"
+        className="btn btn-sm btn-ghost"
+        title="Strikethrough"
+        onClick={() => applyFormat("strikethrough")}
+      >
+        <s>S</s>
+      </button>
+      <button type="button" className="btn btn-sm btn-ghost" title="Inline code" onClick={() => applyFormat("code")}>
+        {"</>"}
+      </button>
+      <button
+        type="button"
+        className="btn btn-sm btn-ghost"
+        title="Ask AI"
+        aria-label="Ask AI"
+        onClick={() => openAiPanel("write")}
+      >
+        <Icon name="sparkles" size={13} />
+      </button>
+      <span className="small" style={{ marginLeft: "auto" }}>
+        Tip: type “/” in a block to open commands
+      </span>
+    </div>
+  );
 
   return (
     <div
@@ -909,8 +1436,13 @@ export function EditorPage(props: {
           aria-pressed={detail.page.isFavorite}
           onClick={async () => {
             try {
-              await api.post(`/api/pages/${props.pageId}/favorite`, {});
-              await load();
+              const result = detail.page.isFavorite
+                ? await api.delete<{ isFavorite: boolean }>(`/api/pages/${props.pageId}/favorite`)
+                : await api.post<{ isFavorite: boolean }>(`/api/pages/${props.pageId}/favorite`, {});
+              setDetail((current) =>
+                current ? { ...current, page: { ...current.page, isFavorite: result.isFavorite } } : current,
+              );
+              props.onPagesChanged();
             } catch (caught) {
               notify(errorMessage(caught), "error");
             }
@@ -986,7 +1518,7 @@ export function EditorPage(props: {
                 role="menuitem"
                 onClick={() => {
                   setMoreOpen(false);
-                  setPanel("ai");
+                  openAiPanel("ask");
                 }}
               >
                 <Icon name="sparkles" size={14} /> {t("common.ai")}
@@ -1087,49 +1619,6 @@ export function EditorPage(props: {
         </div>
       </div>
 
-      {canEdit && !locked && activeBlockId ? (
-        <div
-          className="editor-toolbar"
-          role="toolbar"
-          aria-label="Text formatting"
-          onMouseDown={(event) => event.preventDefault()}
-        >
-          <button type="button" className="btn btn-sm btn-ghost" title="Bold" onClick={() => applyFormat("bold")}>
-            <strong>B</strong>
-          </button>
-          <button type="button" className="btn btn-sm btn-ghost" title="Italic" onClick={() => applyFormat("italic")}>
-            <em>I</em>
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost"
-            title="Underline"
-            onClick={() => applyFormat("underline")}
-          >
-            <u>U</u>
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost"
-            title="Strikethrough"
-            onClick={() => applyFormat("strikethrough")}
-          >
-            <s>S</s>
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost"
-            title="Inline code"
-            onClick={() => applyFormat("code")}
-          >
-            {"</>"}
-          </button>
-          <span className="small" style={{ marginLeft: "auto" }}>
-            Tip: type “/” in a block to open commands
-          </span>
-        </div>
-      ) : null}
-
       <div className="block-list" role="list" aria-label="Page blocks">
         {flat.length === 0 ? (
           <button
@@ -1148,6 +1637,7 @@ export function EditorPage(props: {
             depth={depth}
             editable={canEdit && !locked && !block.syncedFromBlockId}
             selected={activeBlockId === block.id}
+            toolbar={activeBlockId === block.id && canEdit && !locked ? formattingToolbar : null}
             collapsed={Boolean(collapsed[block.id])}
             onToggleCollapse={() => setCollapsed((current) => ({ ...current, [block.id]: !current[block.id] }))}
             editableRef={(element) => {
@@ -1157,6 +1647,7 @@ export function EditorPage(props: {
             onFocus={() => sendCursor(block.id)}
             onKeyDown={(event) => onEditableKeyDown(event, block)}
             onInput={() => onEditableInput(block)}
+            onPaste={(event) => onEditablePaste(event, block)}
             onBlur={() => onEditableBlur(block)}
             onUpdate={(patch) => void updateBlock(block, patch)}
             onMove={(direction) => void moveBlock(block, direction)}
@@ -1198,6 +1689,10 @@ export function EditorPage(props: {
             onKeyDown={(event) => {
               if (event.key === "Enter") {
                 event.preventDefault();
+                if (/^(?:ai|ask)(?:\s|$)/i.test(slash.query.trim())) {
+                  openAiFromSlash();
+                  return;
+                }
                 const first = searchSlashCommands(slash.query)[0];
                 if (first) void selectSlashCommand(first);
               }
@@ -1241,6 +1736,34 @@ export function EditorPage(props: {
               </div>
             );
           })}
+          {(() => {
+            const normalized = slash.query.trim().toLowerCase();
+            const showAi =
+              normalized === "" ||
+              normalized.startsWith("ai") ||
+              normalized.startsWith("ask") ||
+              "ask ai".includes(normalized);
+            if (!showAi) return null;
+            return (
+              <div>
+                <div className="slash-group">AI</div>
+                <button
+                  type="button"
+                  className="menu-item"
+                  role="option"
+                  aria-selected={false}
+                  onClick={openAiFromSlash}
+                >
+                  <strong style={{ minWidth: 22 }}>AI</strong>
+                  <span style={{ flex: 1 }}>
+                    Ask AI
+                    <br />
+                    <span className="small">Write, edit, summarize or answer about this page</span>
+                  </span>
+                </button>
+              </div>
+            );
+          })()}
         </div>
       ) : null}
 
@@ -1291,21 +1814,13 @@ export function EditorPage(props: {
         <AiPanel
           pageId={props.pageId}
           workspaceId={props.workspaceId}
-          getPageText={() =>
-            `${title}\n\n${flat
-              .map((item) => blockText(item.block))
-              .filter(Boolean)
-              .join("\n")}`
-          }
-          onInsert={async (text, mode) => {
-            if (mode === "replace" && flat.length > 0) {
-              for (const item of flat)
-                await api.patch(`/api/blocks/${item.block.id}`, { archived: true }).catch(() => undefined);
-            }
-            await addBlock(null, "paragraph");
-            const response = await api.get<PageDetail>(`/api/pages/${props.pageId}`);
-            const lastBlock = flatten(response.blocks).at(-1)?.block;
-            if (lastBlock) await updateBlock(lastBlock, { richText: [{ text }] });
+          pageTitle={title}
+          initialBlockId={aiContext.blockId}
+          initialTab={aiContext.tab}
+          initialText={aiContext.text}
+          initialInstruction={aiContext.instruction}
+          onInsert={async (text, mode, blockId) => {
+            await applyAiResult(text, mode, blockId);
             setPanel(null);
           }}
           onClose={() => setPanel(null)}
@@ -1334,6 +1849,7 @@ function EditorBlock(props: {
   onFocus: () => void;
   onKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
   onInput: () => void;
+  onPaste: (event: React.ClipboardEvent<HTMLDivElement>) => void;
   onBlur: () => void;
   onUpdate: (patch: { richText?: RichTextSpan[]; content?: Record<string, unknown>; type?: string }) => void;
   onMove: (direction: -1 | 1) => void;
@@ -1341,11 +1857,31 @@ function EditorBlock(props: {
   onDelete: () => void;
   onOpenMenu: () => void;
   menuOpen: boolean;
+  toolbar?: ReactNode;
   onTurnInto: (type: string) => void;
   onUpload: (file: File) => void;
 }) {
   const { block, depth } = props;
   const text = blockText(block);
+  const editableHtml = richTextToEditableHtml(block.richText, text);
+  const editableHtmlRef = useRef(editableHtml);
+  editableHtmlRef.current = editableHtml;
+  const editableNodeRef = useRef<HTMLDivElement | null>(null);
+  const editableRefProp = useRef(props.editableRef);
+  editableRefProp.current = props.editableRef;
+  const setEditableRef = useCallback((element: HTMLDivElement | null) => {
+    editableNodeRef.current = element;
+    if (element && document.activeElement !== element && element.innerHTML !== editableHtmlRef.current) {
+      element.innerHTML = editableHtmlRef.current;
+    }
+    editableRefProp.current(element);
+  }, []);
+  useLayoutEffect(() => {
+    const element = editableNodeRef.current;
+    if (!element) return;
+    if (document.activeElement === element) return;
+    if (element.innerHTML !== editableHtml) element.innerHTML = editableHtml;
+  }, [editableHtml]);
   const className =
     block.type === "heading_1"
       ? "block-heading-1"
@@ -1373,7 +1909,7 @@ function EditorBlock(props: {
                     ? "Toggle…"
                     : "Type something…";
   const editableProps = {
-    ref: props.editableRef,
+    ref: setEditableRef,
     className: `block-editable ${className}`,
     contentEditable: props.editable,
     suppressContentEditableWarning: true,
@@ -1384,16 +1920,32 @@ function EditorBlock(props: {
     onFocus: props.onFocus,
     onKeyDown: props.onKeyDown,
     onInput: props.onInput,
+    onPaste: props.onPaste,
     onBlur: props.onBlur,
     onMouseUp: props.onFocus,
+    onClick: (event: React.MouseEvent<HTMLDivElement>) => {
+      const anchor = (event.target as HTMLElement).closest("a");
+      if (anchor && !event.metaKey && !event.ctrlKey) event.preventDefault();
+    },
   };
 
-  const editableNode = <div {...editableProps} dangerouslySetInnerHTML={{ __html: escapeForEditable(text) }} />;
+  const editableNode = <div {...editableProps} />;
 
   const children = block.children ?? [];
+  const isSimpleTextBlock = [
+    "paragraph",
+    "heading_1",
+    "heading_2",
+    "heading_3",
+    "quote",
+    "bulleted_list_item",
+    "numbered_list_item",
+    "to_do",
+  ].includes(block.type);
   return (
     <div role="listitem" style={{ marginLeft: depth * 22 }}>
       <div className={`block-row${props.selected ? " selected" : ""}`}>
+        {props.toolbar}
         <div className="block-handle">
           <button
             type="button"
@@ -1426,24 +1978,35 @@ function EditorBlock(props: {
           </button>
         </div>
         <div style={{ flex: 1, minWidth: 0, position: "relative" }}>
-          {block.type === "divider" ? (
-            <hr className="block-divider" />
-          ) : block.type === "to_do" ? (
-            <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
-              <input
-                type="checkbox"
-                className="block-todo-check"
-                aria-label="Task completed"
-                checked={Boolean(block.content.checked)}
-                disabled={!props.editable}
-                onChange={(event) => props.onUpdate({ content: { checked: event.target.checked } })}
-              />
+          {isSimpleTextBlock ? (
+            <div
+              className={`block-text-row${block.type === "quote" ? " block-quote" : ""}${block.type === "bulleted_list_item" ? " block-bullet" : ""}`}
+            >
+              <span className="block-prefix">
+                {block.type === "to_do" ? (
+                  <input
+                    type="checkbox"
+                    className="block-todo-check"
+                    aria-label="Task completed"
+                    checked={Boolean(block.content.checked)}
+                    disabled={!props.editable}
+                    onChange={(event) => props.onUpdate({ content: { checked: event.target.checked } })}
+                  />
+                ) : block.type === "bulleted_list_item" ? (
+                  <span className="block-bullet-dot" aria-hidden="true" />
+                ) : block.type === "numbered_list_item" ? (
+                  <span className="block-number-marker" aria-hidden="true">
+                    1.
+                  </span>
+                ) : null}
+              </span>
               <div
                 {...editableProps}
-                className={`block-editable ${className}${block.content.checked ? " block-todo-done" : ""}`}
-                dangerouslySetInnerHTML={{ __html: escapeForEditable(text) }}
+                className={`block-editable ${className}${block.type === "to_do" && block.content.checked ? " block-todo-done" : ""}`}
               />
             </div>
+          ) : block.type === "divider" ? (
+            <hr className="block-divider" />
           ) : block.type === "toggle" ? (
             <details open={!props.collapsed} onToggle={props.onToggleCollapse}>
               <summary>
@@ -1454,7 +2017,6 @@ function EditorBlock(props: {
                   <span
                     {...editableProps}
                     className={`block-editable ${className}`}
-                    dangerouslySetInnerHTML={{ __html: escapeForEditable(text) }}
                     onClick={(event) => event.preventDefault()}
                   />
                 </span>
@@ -1467,8 +2029,6 @@ function EditorBlock(props: {
               </span>
               {editableNode}
             </div>
-          ) : block.type === "quote" ? (
-            <div className="block-quote">{editableNode}</div>
           ) : block.type === "code" ? (
             <div className="block-code" style={{ flex: 1 }}>
               <div className="block-code-language">
@@ -1485,9 +2045,6 @@ function EditorBlock(props: {
                 {...editableProps}
                 className="block-editable"
                 style={{ fontFamily: "var(--font-mono)", whiteSpace: "pre-wrap" }}
-                dangerouslySetInnerHTML={{
-                  __html: escapeForEditable(text || String(block.content.code ?? "")),
-                }}
               />
             </div>
           ) : block.type === "equation" ? (
@@ -1554,13 +2111,6 @@ function EditorBlock(props: {
             </div>
           ) : block.type === "column_list" || block.type === "column" || block.type === "tab" ? (
             <div className={block.type === "column" ? "block-column" : "block-columns"}>{editableNode}</div>
-          ) : block.type === "bulleted_list_item" ? (
-            <div className="block-bullet">{editableNode}</div>
-          ) : block.type === "numbered_list_item" ? (
-            <div style={{ display: "flex", gap: 6 }}>
-              <span aria-hidden="true">1.</span>
-              {editableNode}
-            </div>
           ) : (
             editableNode
           )}
@@ -2424,109 +2974,332 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
   );
 }
 
+interface AiPanelCitation {
+  pageId: string;
+  title: string;
+  snippet: string;
+}
+
+interface AiPanelMessage {
+  id: string;
+  role: string;
+  content: string;
+  citations: AiPanelCitation[];
+  createdAt: string;
+}
+
 function AiPanel(props: {
   pageId: string;
   workspaceId: string;
-  getPageText: () => string;
-  onInsert: (text: string, mode: "append" | "replace") => Promise<void>;
+  pageTitle: string;
+  initialBlockId: string | null;
+  initialTab: "ask" | "write";
+  initialText: string;
+  initialInstruction: string;
+  onInsert: (text: string, mode: "replace" | "insert", blockId: string | null) => Promise<void>;
   onClose: () => void;
 }) {
   const { notify } = useToast();
-  const [mode, setMode] = useState("improve");
-  const [text, setText] = useState(props.getPageText());
+  const [tab, setTab] = useState<"ask" | "write">(props.initialTab);
+  const [messages, setMessages] = useState<AiPanelMessage[]>([]);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [question, setQuestion] = useState("");
+  const [asking, setAsking] = useState(false);
+  const [action, setAction] = useState(props.initialInstruction ? "custom" : "improve");
+  const [instruction, setInstruction] = useState(props.initialInstruction);
+  const [text, setText] = useState(props.initialText);
   const [result, setResult] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    setText(props.getPageText());
-  }, [props]);
-  async function run() {
-    setBusy(true);
+  const [writing, setWriting] = useState(false);
+  const [applying, setApplying] = useState(false);
+
+  async function ask() {
+    const trimmed = question.trim();
+    if (!trimmed || asking) return;
+    setAsking(true);
+    setQuestion("");
+    setMessages((current) => [
+      ...current,
+      {
+        id: `tmp-${Date.now()}`,
+        role: "user",
+        content: trimmed,
+        citations: [],
+        createdAt: new Date().toISOString(),
+      },
+    ]);
+    try {
+      const response = await api.post<{
+        sessionId: string;
+        message: { id: string; content: string; citations: AiPanelCitation[]; createdAt: string };
+      }>(`/api/workspaces/${props.workspaceId}/ai/chat`, {
+        sessionId,
+        message: trimmed,
+        pageId: props.pageId,
+      });
+      setSessionId(response.sessionId);
+      setMessages((current) => [
+        ...current,
+        {
+          id: response.message.id,
+          role: "assistant",
+          content: response.message.content,
+          citations: response.message.citations ?? [],
+          createdAt: response.message.createdAt,
+        },
+      ]);
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setAsking(false);
+    }
+  }
+
+  async function runWriting() {
+    if (!text.trim() || writing) return;
+    if (action === "custom" && !instruction.trim()) return;
+    setWriting(true);
     setResult(null);
     try {
       const response = await api.post<{ text: string }>(`/api/workspaces/${props.workspaceId}/ai/write`, {
-        action: mode,
+        action,
         text: text.slice(0, 15_000),
+        ...(action === "custom" ? { instruction: instruction.trim() } : {}),
       });
       setResult(response.text);
     } catch (caught) {
       notify(errorMessage(caught), "error");
     } finally {
-      setBusy(false);
+      setWriting(false);
     }
   }
+
+  async function applyToPage(raw: string, mode: "replace" | "insert") {
+    if (!raw.trim() || applying) return;
+    setApplying(true);
+    try {
+      await props.onInsert(raw, mode, props.initialBlockId);
+    } finally {
+      setApplying(false);
+    }
+  }
+
   return (
-    <Modal title="AI assistance - Lume AI" onClose={props.onClose} wide>
-      <div className="banner">
-        Optional AI: the text is sent to the AI provider configured by the user in the workspace or on the server.
-        Provider costs are the user's responsibility.
+    <Modal title="Lume AI" onClose={props.onClose} wide>
+      <div className="banner" style={{ marginBottom: 12 }}>
+        AI uses the provider configured for this workspace or server. When you ask about the page, its content is
+        included as context.
       </div>
-      <div className="row" style={{ marginBottom: 8 }}>
-        <select
-          className="select"
-          style={{ maxWidth: 200 }}
-          aria-label="AI action"
-          value={mode}
-          onChange={(event) => setMode(event.target.value)}
+      <div className="tabs" role="tablist" aria-label="AI modes" style={{ marginBottom: 12 }}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "ask"}
+          className={`tab${tab === "ask" ? " active" : ""}`}
+          onClick={() => setTab("ask")}
         >
-          <option value="improve">Improve writing</option>
-          <option value="fix">Fix grammar</option>
-          <option value="summarize">Summarize</option>
-          <option value="translate">Translate to English</option>
-          <option value="tone">Formal tone</option>
-          <option value="continue">Continue writing</option>
-        </select>
-        <button type="button" className="btn btn-primary" disabled={busy || !text.trim()} onClick={() => void run()}>
-          {busy ? (
-            <Spinner />
-          ) : (
-            <>
-              <Icon name="sparkles" size={14} /> Generate
-            </>
-          )}
+          Ask AI
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "write"}
+          className={`tab${tab === "write" ? " active" : ""}`}
+          onClick={() => setTab("write")}
+        >
+          Write
         </button>
       </div>
-      <div className="field">
-        <label className="label" htmlFor="ai-panel-text">
-          Text
-        </label>
-        <textarea
-          id="ai-panel-text"
-          className="textarea"
-          rows={8}
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-        />
-      </div>
-      {result ? (
-        <div className="panel">
-          <div className="row-between" style={{ marginBottom: 8 }}>
-            <strong>Result</strong>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => {
-                void navigator.clipboard?.writeText(result);
-                notify("Copied.");
-              }}
-            >
-              Copy
-            </button>
+      {tab === "ask" ? (
+        <div className="stack">
+          <div className="stack" style={{ maxHeight: 320, overflowY: "auto" }}>
+            {messages.length === 0 ? (
+              <EmptyState
+                title="Ask about this page or workspace"
+                hint="Answers use the current page and other sources you can access, with citations."
+              />
+            ) : null}
+            {messages.map((message) => (
+              <div
+                key={message.id}
+                className="comment"
+                style={{
+                  background: message.role === "user" ? "var(--color-surface-sunken)" : "var(--color-accent-subtle)",
+                }}
+              >
+                <div className="comment-meta">
+                  <strong>{message.role === "user" ? "You" : "Lume AI"}</strong>
+                  <span>{formatDate(message.createdAt)}</span>
+                </div>
+                <p style={{ whiteSpace: "pre-wrap" }}>{message.content}</p>
+                {message.citations?.length ? (
+                  <div className="row" style={{ marginTop: 8 }}>
+                    {message.citations.map((citation) => (
+                      <Link
+                        key={citation.pageId}
+                        className="chip"
+                        to={`/app/page/${citation.pageId}`}
+                        onClick={props.onClose}
+                      >
+                        <Icon name="file-text" size={14} /> {citation.title}
+                      </Link>
+                    ))}
+                  </div>
+                ) : null}
+                {message.role === "assistant" ? (
+                  <div className="row" style={{ marginTop: 8 }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={applying}
+                      onClick={() => void applyToPage(message.content, "insert")}
+                    >
+                      <Icon name="plus" size={13} /> Insert below
+                    </button>
+                    {props.initialBlockId ? (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={applying}
+                        onClick={() => void applyToPage(message.content, "replace")}
+                      >
+                        Replace block
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ))}
+            {asking ? <div className="small">Lume AI is thinking…</div> : null}
           </div>
-          <p style={{ whiteSpace: "pre-wrap", marginBottom: 12 }}>{result}</p>
-          <div className="row">
+          <div className="row" style={{ alignItems: "flex-end" }}>
+            <textarea
+              className="textarea"
+              style={{ flex: 1, minHeight: 60 }}
+              aria-label="Ask Lume AI about this page"
+              placeholder="Ask AI about this page… (Enter sends, Shift+Enter adds a line break)"
+              value={question}
+              onChange={(event) => setQuestion(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  void ask();
+                }
+              }}
+            />
             <button
               type="button"
-              className="btn btn-primary btn-sm"
-              onClick={async () => {
-                await props.onInsert(result, "append");
-                notify("Inserted as a block.");
-              }}
+              className="btn btn-primary"
+              disabled={!question.trim() || asking}
+              onClick={() => void ask()}
             >
-              Insert as new block
+              {asking ? <Spinner /> : "Ask"}
             </button>
           </div>
         </div>
-      ) : null}
+      ) : (
+        <div className="stack">
+          <div className="row" style={{ alignItems: "flex-end" }}>
+            <div className="field" style={{ marginBottom: 0, minWidth: 180 }}>
+              <label className="label" htmlFor="ai-panel-action">
+                Action
+              </label>
+              <select
+                id="ai-panel-action"
+                className="select"
+                aria-label="AI action"
+                value={action}
+                onChange={(event) => setAction(event.target.value)}
+              >
+                <option value="improve">Improve writing</option>
+                <option value="fix">Fix grammar</option>
+                <option value="summarize">Summarize</option>
+                <option value="translate">Translate to English</option>
+                <option value="tone">Formal tone</option>
+                <option value="continue">Continue writing</option>
+                <option value="custom">Custom prompt</option>
+              </select>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={writing || !text.trim() || (action === "custom" && !instruction.trim())}
+              onClick={() => void runWriting()}
+            >
+              {writing ? (
+                <Spinner />
+              ) : (
+                <>
+                  <Icon name="sparkles" size={14} /> Generate
+                </>
+              )}
+            </button>
+          </div>
+          {action === "custom" ? (
+            <div className="field" style={{ marginBottom: 0 }}>
+              <label className="label" htmlFor="ai-panel-instruction">
+                Instruction
+              </label>
+              <input
+                id="ai-panel-instruction"
+                className="input"
+                placeholder="e.g. Turn this into a concise project brief"
+                value={instruction}
+                onChange={(event) => setInstruction(event.target.value)}
+              />
+            </div>
+          ) : null}
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label className="label" htmlFor="ai-panel-text">
+              Text
+            </label>
+            <textarea
+              id="ai-panel-text"
+              className="textarea"
+              rows={7}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+            />
+          </div>
+          {result ? (
+            <div className="panel">
+              <div className="row-between" style={{ marginBottom: 8 }}>
+                <strong>Result</strong>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(result);
+                    notify("Copied.");
+                  }}
+                >
+                  Copy
+                </button>
+              </div>
+              <p style={{ whiteSpace: "pre-wrap", marginBottom: 12 }}>{result}</p>
+              <div className="row">
+                {props.initialBlockId ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={applying}
+                    onClick={() => void applyToPage(result, "replace")}
+                  >
+                    Replace block
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className={`btn btn-sm${props.initialBlockId ? "" : " btn-primary"}`}
+                  disabled={applying}
+                  onClick={() => void applyToPage(result, "insert")}
+                >
+                  Insert below
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      )}
     </Modal>
   );
 }

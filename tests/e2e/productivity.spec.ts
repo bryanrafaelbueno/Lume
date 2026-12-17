@@ -99,7 +99,6 @@ test.describe("VFY-TC-053/056/057/059/062/065 - Search, AI, templates, calendar,
     await page.goto("/app/templates");
     await expect(page.getByRole("heading", { name: "Templates and Marketplace" })).toBeVisible();
     await expect(page.getByText("Team meeting")).toBeVisible();
-    await expect(page.getByText("All templates are free")).toBeVisible();
     await page.getByRole("button", { name: "Publish template" }).click();
     const publish = page.getByRole("dialog", { name: "Publish template" });
     await publish.getByLabel("Title").fill("E2E Template");

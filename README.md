@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <b>Your free and open source collaborative web workspace</b><br/>
+  <b>Your open source collaborative web workspace</b><br/>
   An open source alternative to Notion for organizing pages, projects, tasks, documents and teams. Your data stays under your control.
 </p>
 
@@ -15,7 +15,7 @@
 
 ## What is Lume?
 
-**Lume** is a web workspace built to be a free and open source alternative to Notion. It brings together in one place:
+**Lume** is a web workspace built to be an open source alternative to Notion. It brings together in one place:
 
 - **Pages and documents** with a simple visual editor for headings, lists, tasks, tables, images and code.
 - **Databases and views** with table, kanban board, calendar, list, gallery, timeline, chart, map, dashboard and form views.
@@ -25,7 +25,7 @@
 - **Optional AI** to help with writing and research, using the API you configure yourself (OpenAI, Anthropic or Ollama).
 - **Access from anywhere** in your browser as an installable PWA, with light, dark and high contrast themes.
 
-Lume is an independent project, not affiliated with Notion. It is released under the **MIT** license and is free to use.
+Lume is an independent project, not affiliated with Notion. It is released under the **MIT** license.
 
 ## Screenshots
 
@@ -39,7 +39,7 @@ See more images in [`docs/screenshots/index.html`](./docs/screenshots/index.html
 
 ### Use it in your browser
 
-Open **https://lume-workspace.vercel.app** and create your free account.
+Open **https://lume-workspace.vercel.app** and create your account.
 
 > The production site runs the serverless API on Vercel itself with persistent Neon PostgreSQL (see [`docs/VERCEL.md`](./docs/VERCEL.md)). To run it on your own computer or server, use one of the options below.
 
@@ -54,7 +54,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Then open **http://localhost:8080**, click **Create a free account** and start using it.
+Then open **http://localhost:8080**, click **Create account** and start using it.
 
 ### Run locally for development
 
@@ -101,12 +101,12 @@ The `pnpm db:seed` command prints the generated user and password in the termina
 
 ### Optional AI
 
-AI is off by default and is not free or unlimited. If you want to use AI features, configure your own API key (OpenAI, Anthropic or Ollama) in **Settings - AI (optional)**. The cost of the provider you choose is your responsibility and the key is encrypted on the server.
+AI is off by default. If you want to use AI features, configure your own API key (OpenAI, Anthropic or Ollama) in **Settings - AI (optional)**. Usage is charged by the provider you choose, and the key is encrypted on the server.
 
 ## Frequently asked questions
 
-**Is Lume really free?**
-Yes. Lume is open source under the MIT license and can be used for free.
+**What is the license?**
+Lume is open source under the MIT license. You can use, modify and self-host it.
 
 **Where is my data stored?**
 When you run Lume on your own computer or server, your data lives in your PostgreSQL database. You control backups, access and hosting.
@@ -140,4 +140,4 @@ Useful documentation:
 
 ## License
 
-MIT. Open source and free project.
+MIT License.

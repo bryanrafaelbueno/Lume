@@ -31,6 +31,7 @@ export interface AiCompletionInput {
   action: AiAction;
   prompt: string;
   system?: string;
+  history?: Array<{ role: "user" | "assistant"; content: string }>;
   context?: Array<{ title: string; content: string; id?: string }>;
   maxTokens?: number;
   recordTitle?: string;
@@ -253,6 +254,7 @@ async function callExternalProvider(
         ? "claude-3-5-haiku-latest"
         : "llama3.2";
   const model = runtime.model && runtime.model !== "lume-stub-1" ? runtime.model : modelDefault;
+  const history = (input.history ?? []).slice(-8);
   try {
     if (runtime.provider === "openai") {
       const endpoint = resolveOpenAiEndpoint(runtime.baseUrl);
@@ -260,6 +262,7 @@ async function callExternalProvider(
         model,
         messages: [
           { role: "system", content: systemPrompt },
+          ...history.map((message) => ({ role: message.role, content: message.content })),
           { role: "user", content: userPrompt },
         ],
         max_tokens: input.maxTokens ?? 600,
@@ -323,7 +326,10 @@ async function callExternalProvider(
         body: JSON.stringify({
           model,
           system: systemPrompt,
-          messages: [{ role: "user", content: userPrompt }],
+          messages: [
+            ...history.map((message) => ({ role: message.role, content: message.content })),
+            { role: "user", content: userPrompt },
+          ],
           max_tokens: input.maxTokens ?? 600,
         }),
         signal: timeout,
@@ -340,7 +346,15 @@ async function callExternalProvider(
       const response = await fetch(`${base}/api/generate`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ model, system: systemPrompt, prompt: userPrompt, stream: false }),
+        body: JSON.stringify({
+          model,
+          system: systemPrompt,
+          prompt:
+            history.length > 0
+              ? `${history.map((message) => `${message.role === "user" ? "User" : "Assistant"}: ${message.content}`).join("\n")}\nUser: ${userPrompt}`
+              : userPrompt,
+          stream: false,
+        }),
         signal: timeout,
       });
       if (!response.ok) {

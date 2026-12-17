@@ -108,18 +108,25 @@ export function toCsv(rows: ReadonlyArray<Record<string, unknown>>, columns?: re
 /** Parses inline Markdown into rich text spans. */
 export function parseInlineMarkdown(text: string): RichTextSpan[] {
   const spans: RichTextSpan[] = [];
-  const pattern = /(\*\*[^*]+\*\*|__[^_]+__|\*[^*]+\*|_[^_]+_|`[^`]+`|~~[^~]+~~|\[[^\]]+\]\((?:[^()]+|\([^)]*\))*\))/g;
+  const pattern =
+    /(\*\*\*[^*\n]+\*\*\*|___[^_\n]+___|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_|`[^`\n]+`|~~[^~\n]+~~|\[[^\]]+\]\((?:[^()]+|\([^)]*\))*\)|<https?:\/\/[^>\s]+>)/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(text)) !== null) {
     if (match.index > lastIndex) spans.push({ text: text.slice(lastIndex, match.index) });
     const token = match[0];
-    if (token.startsWith("**") || token.startsWith("__")) {
+    if (token.startsWith("***") || token.startsWith("___")) {
+      spans.push({ text: token.slice(3, -3), annotations: { bold: true, italic: true } });
+    } else if (token.startsWith("**") || token.startsWith("__")) {
       spans.push({ text: token.slice(2, -2), annotations: { bold: true } });
     } else if (token.startsWith("`")) {
       spans.push({ text: token.slice(1, -1), annotations: { code: true } });
     } else if (token.startsWith("~~")) {
       spans.push({ text: token.slice(2, -2), annotations: { strikethrough: true } });
+    } else if (token.startsWith("<")) {
+      const url = token.slice(1, -1);
+      if (isSafeUrl(url)) spans.push({ text: url, link: { url } });
+      else spans.push({ text: token });
     } else if (token.startsWith("[")) {
       const linkMatch = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token);
       if (linkMatch && isSafeUrl(linkMatch[2]!)) {
@@ -159,22 +166,22 @@ export function markdownToBlocks(markdown: string): ParsedBlock[] {
       });
       continue;
     }
-    if (/^#{1,3}\s+/.test(line)) {
-      const level = line.match(/^#+/)?.[0].length ?? 1;
+    if (/^#{1,6}\s+/.test(line)) {
+      const level = Math.min(3, line.match(/^#+/)?.[0].length ?? 1);
       const type = `heading_${level}` as BlockType;
       blocks.push({
         type,
-        richText: parseInlineMarkdown(line.replace(/^#{1,3}\s+/, "")),
+        richText: parseInlineMarkdown(line.replace(/^#{1,6}\s+/, "")),
         content: {},
       });
       index += 1;
       continue;
     }
-    if (/^[-*+]\s+\[[ xX]\]\s+/.test(line)) {
+    if (/^(?:[-*+]|\d+[.)])\s+\[[ xX]\]\s+/.test(line)) {
       const checked = /\[[xX]\]/.test(line);
       blocks.push({
         type: "to_do",
-        richText: parseInlineMarkdown(line.replace(/^[-*+]\s+\[[ xX]\]\s+/, "")),
+        richText: parseInlineMarkdown(line.replace(/^(?:[-*+]|\d+[.)])\s+\[[ xX]\]\s+/, "")),
         content: { checked },
       });
       index += 1;
@@ -189,10 +196,10 @@ export function markdownToBlocks(markdown: string): ParsedBlock[] {
       index += 1;
       continue;
     }
-    if (/^\d+\.\s+/.test(line)) {
+    if (/^\d+[.)]\s+/.test(line)) {
       blocks.push({
         type: "numbered_list_item",
-        richText: parseInlineMarkdown(line.replace(/^\d+\.\s+/, "")),
+        richText: parseInlineMarkdown(line.replace(/^\d+[.)]\s+/, "")),
         content: {},
       });
       index += 1;
@@ -206,6 +213,27 @@ export function markdownToBlocks(markdown: string): ParsedBlock[] {
     if (/^(-{3,}|\*{3,}|_{3,})$/.test(line.trim())) {
       blocks.push({ type: "divider", content: {} });
       index += 1;
+      continue;
+    }
+    if (
+      line.trim().includes("|") &&
+      index + 1 < lines.length &&
+      /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[index + 1]!.trim())
+    ) {
+      const parseRow = (rowLine: string) =>
+        rowLine
+          .trim()
+          .replace(/^\|/, "")
+          .replace(/\|$/, "")
+          .split("|")
+          .map((cell) => cell.trim());
+      const rows: string[][] = [parseRow(line)];
+      index += 2;
+      while (index < lines.length && lines[index]!.trim() !== "" && lines[index]!.includes("|")) {
+        rows.push(parseRow(lines[index]!));
+        index += 1;
+      }
+      blocks.push({ type: "table", richText: [], content: { rows } });
       continue;
     }
     if (/^\$\$.+\$\$$/.test(line.trim())) {

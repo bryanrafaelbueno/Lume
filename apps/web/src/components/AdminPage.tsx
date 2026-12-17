@@ -24,7 +24,7 @@ export function AdminPage(props: { workspaceId: string }) {
         <div>
           <h1>Administration & Security</h1>
           <p className="page-subtitle">
-            Enterprise controls of the open source edition. Administrative actions require owner/admin role.
+            Administration and security controls. Administrative actions require owner/admin role.
           </p>
         </div>
       </div>

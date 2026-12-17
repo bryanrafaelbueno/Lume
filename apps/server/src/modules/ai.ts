@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../context";
-import { buildWorkspaceAccessMap, requirePageAccess, requireWorkspaceMember } from "../lib/access";
+import { buildWorkspaceAccessMap, requirePageAccess, requirePageView, requireWorkspaceMember } from "../lib/access";
 import { requireAuth } from "../lib/auth";
 import { errors } from "../lib/errors";
 import { recordAudit } from "../lib/events";
@@ -15,7 +15,13 @@ import {
 } from "../services/aiService";
 import type { RecordRow } from "../services/databaseService";
 import { computeSourceRows, validateRecordInput } from "../services/databaseService";
-import { createPage, rebuildPageDerivedData } from "../services/pageService";
+import {
+  blocksToSearchContent,
+  createPage,
+  getPageRow,
+  listBlocksFlat,
+  rebuildPageDerivedData,
+} from "../services/pageService";
 
 const AI_PROVIDERS = ["slack", "google_drive", "github", "gmail", "microsoft_365", "calendar"] as const;
 
@@ -257,12 +263,16 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     await requireAiMember(wid, auth.userId);
     const input = z
       .object({
-        action: z.enum(["improve", "fix", "summarize", "translate", "tone", "continue"]).default("improve"),
+        action: z.enum(["improve", "fix", "summarize", "translate", "tone", "continue", "custom"]).default("improve"),
         text: z.string().min(1).max(20_000),
         tone: z.enum(["formal", "casual", "confident", "friendly"]).optional(),
         language: z.string().max(40).optional(),
+        instruction: z.string().trim().min(1).max(2000).optional(),
       })
       .parse(request.body);
+    if (input.action === "custom" && !input.instruction) {
+      throw errors.validation("Provide an instruction for the custom AI action.");
+    }
     const toneLabel = input.tone ?? "formal";
     const instructionMap: Record<string, string> = {
       improve: "Improve the clarity and conciseness of the following text while preserving the meaning.",
@@ -271,12 +281,13 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       translate: `Translate the following text to ${input.language ?? "English"}.`,
       tone: `Rewrite the following text in a ${toneLabel} tone.`,
       continue: "Continue writing the following text coherently.",
+      custom: input.instruction ?? "",
     };
     const result = await generateAiCompletion(db, config, {
       workspaceId: wid,
       userId: auth.userId,
       action: "writing",
-      prompt: `${instructionMap[input.action]}\n\nText:\n${input.text}`,
+      prompt: `${instructionMap[input.action]}\nReturn only the resulting text.\n\nText:\n${input.text}`,
       context: [],
     });
     await recordAudit(db, {
@@ -329,6 +340,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       agentId = agent.id;
       systemExtra = `You are the agent "${agent.name}". Instructions: ${agent.instructions}`;
     }
+    let history: Array<{ role: "user" | "assistant"; content: string }> = [];
     if (sessionId) {
       const session = await db.query("SELECT 1 FROM ai_sessions WHERE id = $1 AND workspace_id = $2 AND user_id = $3", [
         sessionId,
@@ -336,6 +348,15 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         auth.userId,
       ]);
       if (!session.rows[0]) throw errors.notFound("Session not found");
+      const previousMessages = await db.query<{ role: string; content: string }>(
+        "SELECT role, content FROM ai_messages WHERE session_id = $1 AND role IN ('user', 'assistant') ORDER BY created_at DESC, id DESC LIMIT 8",
+        [sessionId],
+      );
+      history = previousMessages.rows.reverse().map((row) => ({
+        role: row.role === "assistant" ? ("assistant" as const) : ("user" as const),
+        content: row.content.slice(0, 4000),
+      }));
+      while (history[0]?.role === "assistant") history.shift();
     } else {
       sessionId = newId("ais");
       await db.query(
@@ -356,6 +377,22 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       query: input.message,
       limit: 6,
     });
+    if (input.pageId) {
+      const page = await getPageRow(db, input.pageId);
+      if (page.workspace_id !== wid) throw errors.notFound("Page not found");
+      await requirePageView(db, { workspaceId: wid, auth, pageId: page.id });
+      const pageBlocks = await listBlocksFlat(db, page.id);
+      const pageContent = blocksToSearchContent(pageBlocks);
+      context = [
+        {
+          id: page.id,
+          title: page.title,
+          content: pageContent,
+          snippet: pageContent.slice(0, 160),
+        },
+        ...context.filter((item) => item.id !== page.id),
+      ];
+    }
     const policyRow = await db.query<{ settings: Record<string, unknown> }>(
       "SELECT settings FROM ai_policies WHERE workspace_id = $1",
       [wid],
@@ -394,6 +431,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       agentId,
       action: agentId ? "agent" : "chat",
       prompt: input.message,
+      history,
       ...(systemExtra ? { system: systemExtra } : {}),
       context: context.map((item) => ({ id: item.id, title: item.title, content: item.content })),
     });

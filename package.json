@@ -1,7 +1,7 @@
 {
   "name": "lume-workspace",
   "version": "1.0.0",
-  "description": "Lume Workspace - free and open source web workspace",
+  "description": "Lume Workspace - open source collaborative web workspace",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.29.0",

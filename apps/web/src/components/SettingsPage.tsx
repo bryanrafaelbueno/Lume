@@ -62,7 +62,7 @@ export function SettingsPage(props: {
             <ImportExportTab workspaceId={props.workspaceId} onChanged={props.onChanged} />
           ) : null}
           {tab === "ai" ? <AiSettingsTab workspaceId={props.workspaceId} /> : null}
-          {tab === "about" ? <AboutTab workspaceId={props.workspaceId} /> : null}
+          {tab === "about" ? <AboutTab /> : null}
         </div>
       </div>
     </div>
@@ -318,19 +318,6 @@ function WorkspaceTab(props: {
   useEffect(() => {
     setSettings(props.workspace.settings ?? {});
   }, [props.workspace]);
-  async function save() {
-    try {
-      const result = await api.patch<{ workspace: Workspace }>(`/api/workspaces/${props.workspaceId}`, {
-        name,
-        icon,
-        settings,
-      });
-      props.onWorkspaceUpdate(result.workspace);
-      notify("Workspace updated.");
-    } catch (caught) {
-      notify(errorMessage(caught), "error");
-    }
-  }
   const flags: Array<[string, string]> = [
     ["disableGuests", "Disable guests"],
     ["disablePublicLinks", "Disable public links, Sites, and forms"],
@@ -342,6 +329,23 @@ function WorkspaceTab(props: {
     ["aiRequireConsent", "Require consent for meeting recordings"],
     ["aiAgentIntersectionPolicy", "Agents only respond within the intersection of user permissions"],
   ];
+  async function save() {
+    try {
+      const editableSettings: Record<string, unknown> = {};
+      for (const [key] of flags) {
+        if (key in settings) editableSettings[key] = Boolean(settings[key]);
+      }
+      const result = await api.patch<{ workspace: Workspace }>(`/api/workspaces/${props.workspaceId}`, {
+        name,
+        icon,
+        settings: editableSettings,
+      });
+      props.onWorkspaceUpdate(result.workspace);
+      notify("Workspace updated.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
   return (
     <div className="stack">
       <section className="card">
@@ -1216,20 +1220,15 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
   );
 }
 
-function AboutTab(props: { workspaceId: string }) {
-  const [info, setInfo] = useState<Record<string, unknown> | null>(null);
-  useEffect(() => {
-    api
-      .get<Record<string, unknown>>(`/api/workspaces/${props.workspaceId}/entitlements`)
-      .then(setInfo)
-      .catch(() => undefined);
-  }, [props.workspaceId]);
+function AboutTab() {
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Lume Open Source</h2>
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Lume</h2>
+        <p className="muted" style={{ marginBottom: 12 }}>
+          Collaborative web workspace for pages, databases, projects and teams.
+        </p>
         <div className="banner">Open source project under the MIT License.</div>
-        {info ? <pre className="code-block">{JSON.stringify(info, null, 2)}</pre> : <LoadingBlock />}
       </section>
     </div>
   );

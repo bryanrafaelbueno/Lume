@@ -45,7 +45,7 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
     await expect(page.getByRole("heading", { name: "Import content" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Export workspace" })).toBeVisible();
     await page.locator(".settings-nav").getByRole("button", { name: "About (open source)" }).click();
-    await expect(page.getByRole("heading", { name: /Lume Open Source/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Lume", exact: true })).toBeVisible();
   });
 
   test("admin: all enterprise sections and test IdP", async ({ page }) => {

@@ -9,7 +9,7 @@ test.describe("VFY-TC-043/044/046/051/071 - Onboarding, workspace, editor, slash
     const email = uniqueEmail("e2e-onboarding");
     await page.goto("/app");
     await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-    await page.getByRole("button", { name: "Create a free account" }).click();
+    await page.getByRole("button", { name: "Create an account" }).click();
     await expect(page.getByRole("heading", { name: "Create account" })).toBeVisible();
     await page.locator("#auth-email").fill(email);
     await page.locator("#auth-name").fill("E2E Person");

@@ -1318,21 +1318,41 @@ p {
   line-height: 1.35;
 }
 
-.block-bullet::before {
-  content: "•";
-  margin-right: 6px;
+.block-text-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+.block-text-row .block-editable {
+  flex: 1;
+  min-width: 0;
+}
+.block-prefix {
+  display: inline-flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  flex: none;
+  min-width: 10px;
+  padding-top: 4px;
   color: var(--color-text-tertiary);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  user-select: none;
 }
-
-.block-numbered {
-  counter-increment: lume-ol;
+.block-prefix:empty {
+  display: none;
 }
-
-.block-numbered::before {
-  content: counter(lume-ol) ".";
-  margin-right: 6px;
+.block-bullet-dot::before {
+  content: "•";
+  font-size: 1.1em;
+  line-height: 1.55;
+}
+.block-number-marker {
   color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
+  line-height: 1.55;
 }
 
 .block-table {
@@ -3662,4 +3682,66 @@ input[type="file"]::file-selector-button:hover {
   content: "Type something…";
   color: var(--color-text-placeholder);
   pointer-events: none;
+}
+
+/* Floating block formatting toolbar */
+.editor-toolbar-floating {
+  position: fixed;
+  z-index: 70;
+  margin-bottom: 0;
+  width: max-content;
+  max-width: min(540px, calc(100vw - 16px));
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.28),
+    0 2px 8px rgba(0, 0, 0, 0.16);
+}
+.editor-toolbar-floating .small {
+  white-space: nowrap;
+}
+.block-editable a {
+  color: var(--color-text-link);
+  text-decoration: underline;
+}
+.block-editable code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--color-surface-sunken);
+}
+
+.editor-toolbar-inline {
+  position: absolute;
+  left: 44px;
+  top: 0;
+  transform: translateY(calc(-100% - 6px));
+  z-index: 70;
+  margin-bottom: 0;
+  width: max-content;
+  max-width: min(540px, calc(100vw - 72px));
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.28),
+    0 2px 8px rgba(0, 0, 0, 0.16);
+  pointer-events: none;
+}
+.editor-toolbar-inline.is-below {
+  top: 100%;
+  transform: translateY(6px);
+}
+.editor-toolbar-inline > button {
+  pointer-events: auto;
+}
+.editor-toolbar-inline .small {
+  white-space: nowrap;
+  pointer-events: none;
+}
+@media (max-width: 640px) {
+  .editor-toolbar-inline {
+    left: 4px;
+    max-width: calc(100vw - 24px);
+    flex-wrap: wrap;
+  }
+  .editor-toolbar-inline .small {
+    display: none;
+  }
 }

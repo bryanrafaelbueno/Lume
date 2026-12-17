@@ -53,10 +53,15 @@ describe("Blocks - VFY-TC-013 model, rich text, containers and slash", () => {
   });
 
   it("parses inline markdown into annotated spans", () => {
-    const spans = parseInlineMarkdown("Hello **world** and `code` [link](https://example.com)");
+    const spans = parseInlineMarkdown(
+      "Hello **world** and `code` [link](https://example.com) and ~~gone~~ and ***both*** <https://lume.example>",
+    );
     expect(spans.find((span) => span.annotations?.bold)?.text).toBe("world");
     expect(spans.find((span) => span.annotations?.code)?.text).toBe("code");
     expect(spans.find((span) => span.link)?.link?.url).toBe("https://example.com");
+    expect(spans.find((span) => span.annotations?.strikethrough)?.text).toBe("gone");
+    expect(spans.find((span) => span.annotations?.bold && span.annotations?.italic)?.text).toBe("both");
+    expect(spans.find((span) => span.text === "https://lume.example")?.link?.url).toBe("https://lume.example");
   });
 
   it("rejects unsafe links in rich text", () => {
@@ -131,13 +136,17 @@ describe("Import/Export - VFY-TC-017 mapping and validation", () => {
   it("round-trips Markdown to blocks and back", () => {
     const markdown = [
       "# Title",
+      "## Section",
+      "### Subsection",
       "",
       "Paragraph with **bold** and *italic*.",
       "",
       "- item",
       "- [x] done",
+      "* [ ] open task",
       "",
       "1. first",
+      "2) second",
       "",
       "> quote",
       "",
@@ -148,23 +157,43 @@ describe("Import/Export - VFY-TC-017 mapping and validation", () => {
       "---",
       "",
       "$$a^2 + b^2$$",
+      "",
+      "![Alt](https://example.com/pic.png)",
+      "",
+      "| Name | Status |",
+      "| --- | --- |",
+      "| Launch | Ready |",
     ].join("\n");
     const blocks = markdownToBlocks(markdown);
     expect(blocks.map((block) => block.type)).toEqual([
       "heading_1",
+      "heading_2",
+      "heading_3",
       "paragraph",
       "bulleted_list_item",
       "to_do",
+      "to_do",
+      "numbered_list_item",
       "numbered_list_item",
       "quote",
       "code",
       "divider",
       "equation",
+      "image",
+      "table",
     ]);
-    expect(blocks[3]?.content.checked).toBe(true);
+    expect(blocks[5]?.content.checked).toBe(true);
+    expect(blocks[6]?.content.checked).toBe(false);
+    expect(blocks.at(-1)?.content.rows).toEqual([
+      ["Name", "Status"],
+      ["Launch", "Ready"],
+    ]);
     const out = blocksToMarkdown(blocks);
     expect(out).toContain("# Title");
+    expect(out).toContain("## Section");
     expect(out).toContain("- [x] done");
+    expect(out).toContain("| Name | Status |");
+    expect(out).toContain("![Alt](https://example.com/pic.png)");
     expect(out).toContain("$$a^2 + b^2$$");
     expect(blocksToHtml(blocks)).toContain("<h1>Title</h1>");
   });

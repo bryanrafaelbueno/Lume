@@ -265,7 +265,7 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
               <span>Welcome to Lume</span>
             </div>
             <h2>Create your first workspace</h2>
-            <p className="muted">It's free and open source.</p>
+            <p className="muted">Set up a workspace to get started.</p>
             <div className="field">
               <label className="label" htmlFor="first-ws">
                 Workspace name
