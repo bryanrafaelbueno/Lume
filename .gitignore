@@ -12,4 +12,3 @@ test-results/
 evidence/**/tmp/
 .vercel
 .env*
-api/proxy.js

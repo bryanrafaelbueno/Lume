@@ -1,6 +1,8 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.0.0/schema.json",
-  "vcs": { "enabled": false },
+  "vcs": {
+    "enabled": false
+  },
   "files": {
     "includes": [
       "**",
@@ -10,10 +12,16 @@
       "!**/.data",
       "!**/evidence",
       "!**/notion-clean-room-blueprint",
-      "!**/api/openapi.yaml"
+      "!**/api/openapi.yaml",
+      "!**/api/proxy.js"
     ]
   },
-  "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 120
+  },
   "linter": {
     "enabled": true,
     "rules": {
@@ -24,11 +32,24 @@
         "noArrayIndexKey": "off",
         "noAssignInExpressions": "off"
       },
-      "style": { "noNonNullAssertion": "off", "noDescendingSpecificity": "off" },
-      "complexity": { "noImportantStyles": "off", "noUselessFragments": "warn" },
-      "correctness": { "useExhaustiveDependencies": "off", "useJsxKeyInIterable": "off" },
-      "performance": { "useDomNodeTextContent": "off" },
-      "security": { "noDangerouslySetInnerHtml": "off" },
+      "style": {
+        "noNonNullAssertion": "off",
+        "noDescendingSpecificity": "off"
+      },
+      "complexity": {
+        "noImportantStyles": "off",
+        "noUselessFragments": "warn"
+      },
+      "correctness": {
+        "useExhaustiveDependencies": "off",
+        "useJsxKeyInIterable": "off"
+      },
+      "performance": {
+        "useDomNodeTextContent": "off"
+      },
+      "security": {
+        "noDangerouslySetInnerHtml": "off"
+      },
       "a11y": {
         "useSemanticElements": "off",
         "useAriaPropsSupportedByRole": "off",

@@ -4,6 +4,7 @@ await build({
   entryPoints: ["serverless/proxy.ts"],
   outfile: "api/proxy.js",
   bundle: true,
+  minify: true,
   platform: "node",
   format: "esm",
   target: "node22",
