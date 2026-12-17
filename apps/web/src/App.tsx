@@ -402,7 +402,11 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
       onUserUpdate={props.onUserUpdate}
       onLogout={props.onLogout}
       theme={theme}
-      onCycleTheme={() => setTheme((current) => (current === "light" ? "dark" : current === "dark" ? "high" : "light"))}
+      onCycleTheme={() => {
+        const next = theme === "light" ? "dark" : theme === "dark" ? "high" : "light";
+        applyTheme(next);
+        setTheme(next);
+      }}
     >
       {content}
     </Shell>

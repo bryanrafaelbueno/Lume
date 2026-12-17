@@ -78,6 +78,77 @@ export function monochromeSvg(svg: string, hex: string): string {
   return out;
 }
 
+interface RgbColor {
+  r: number;
+  g: number;
+  b: number;
+}
+
+function parseColorToken(raw: string): RgbColor | null {
+  const value = raw.trim().toLowerCase();
+  if (value === "black") return { r: 0, g: 0, b: 0 };
+  if (value === "white") return { r: 255, g: 255, b: 255 };
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(value);
+  if (hex) {
+    const digits = hex[1]!;
+    const full =
+      digits.length === 3
+        ? digits
+            .split("")
+            .map((part) => part + part)
+            .join("")
+        : digits;
+    return {
+      r: Number.parseInt(full.slice(0, 2), 16),
+      g: Number.parseInt(full.slice(2, 4), 16),
+      b: Number.parseInt(full.slice(4, 6), 16),
+    };
+  }
+  const rgb = /^rgba?\(\s*([0-9.]+)[,\s]+([0-9.]+)[,\s]+([0-9.]+)/.exec(value);
+  if (rgb) return { r: Number(rgb[1]), g: Number(rgb[2]), b: Number(rgb[3]) };
+  return null;
+}
+
+function relativeLuminance(color: RgbColor): number {
+  const channel = (value: number) => {
+    const normalized = Math.min(255, Math.max(0, value)) / 255;
+    return normalized <= 0.03928 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b);
+}
+
+function extractSvgColors(svg: string): RgbColor[] {
+  const colors: RgbColor[] = [];
+  const inspect = (value: string) => {
+    const lower = value.trim().toLowerCase();
+    if (!lower || lower === "none" || lower === "transparent" || lower.startsWith("url(") || lower === "currentcolor")
+      return;
+    const parsed = parseColorToken(lower);
+    if (parsed) colors.push(parsed);
+  };
+  for (const match of svg.matchAll(/\b(?:fill|stroke|stop-color|color)\s*=\s*["']([^"']+)["']/gi)) inspect(match[1]!);
+  for (const match of svg.matchAll(/style\s*=\s*["']([^"']+)["']/gi)) {
+    for (const declaration of match[1]!.split(";")) {
+      const [name, ...rest] = declaration.split(":");
+      if (!name || rest.length === 0) continue;
+      if (/^(?:fill|stroke|stop-color|color)$/i.test(name.trim())) inspect(rest.join(":"));
+    }
+  }
+  return colors;
+}
+
+/** Dark monochrome logos/wordmarks are invisible on dark surfaces; lift only those to a light neutral. */
+export function prepareSvgForDisplay(svg: string, color: string | null, theme: "light" | "dark"): string {
+  if (color) return ensureSvgNamespace(monochromeSvg(ensureSvgNamespace(svg), color));
+  const colors = extractSvgColors(svg);
+  const hasCurrentColor = /currentColor/i.test(svg);
+  const darkOnly = colors.every((entry) => relativeLuminance(entry) <= 0.22);
+  if (theme === "dark" && darkOnly && (colors.length > 0 || hasCurrentColor || /<path\b/i.test(svg))) {
+    return ensureSvgNamespace(monochromeSvg(ensureSvgNamespace(svg), "#e5e7eb"));
+  }
+  return ensureSvgNamespace(svg.replace(/currentColor/g, theme === "dark" ? "#e5e7eb" : "#334155"));
+}
+
 function sanitizeSvg(svg: string): string {
   return svg.replace(/<script\b[\s\S]*?<\/script>/gi, "").replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
 }
@@ -208,17 +279,15 @@ export async function getIconCatalog(): Promise<IconCatalog> {
   return data;
 }
 
-async function loadSvg(url: string, color: string | null): Promise<string> {
-  const key = `${url}|${color ?? ""}`;
+async function loadSvg(url: string, color: string | null, theme: "light" | "dark"): Promise<string> {
+  const key = `${url}|${color ?? ""}|${color ? "" : theme}`;
   const cached = svgCache.get(key);
   if (cached && Date.now() - cached.at < SVG_CACHE_TTL_MS) return cached.body;
   const response = await fetchUpstream(url, "image/svg+xml,text/plain,*/*", 12_000);
   if (!response.ok) throw new AppError(502, "icon_proxy_error", `Could not load icon (HTTP ${response.status}).`);
   const buffer = Buffer.from(await response.arrayBuffer());
   if (buffer.byteLength > MAX_SVG_BYTES) throw new AppError(502, "icon_proxy_error", "Icon file is too large.");
-  let body = ensureSvgNamespace(sanitizeSvg(buffer.toString("utf8")));
-  if (color) body = ensureSvgNamespace(monochromeSvg(body, color));
-  else body = body.replace(/currentColor/g, "#94a3b8");
+  const body = prepareSvgForDisplay(sanitizeSvg(buffer.toString("utf8")), color, theme);
   if (svgCache.size >= MAX_SVG_CACHE_ENTRIES) {
     const oldest = svgCache.keys().next().value;
     if (oldest) svgCache.delete(oldest);
@@ -242,10 +311,11 @@ export function registerIconRoutes(app: FastifyInstance): void {
           .string()
           .regex(/^#[0-9a-fA-F]{6}$/)
           .optional(),
+        theme: z.enum(["light", "dark"]).optional(),
       })
       .parse(request.query);
     if (!isAllowedIconUrl(query.url)) throw errors.validation("Icon host is not allowed.");
-    const body = await loadSvg(query.url, query.color?.toLowerCase() ?? null);
+    const body = await loadSvg(query.url, query.color?.toLowerCase() ?? null, query.theme ?? "dark");
     reply.header("cache-control", "public, max-age=86400");
     reply.type("image/svg+xml; charset=utf-8");
     return body;

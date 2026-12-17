@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildIconCatalog, isAllowedIconUrl, monochromeSvg } from "../src/modules/icons";
+import { buildIconCatalog, isAllowedIconUrl, monochromeSvg, prepareSvgForDisplay } from "../src/modules/icons";
 
 describe("remote icon catalog (SVGL + theSVG, Delta.tools-compatible sources)", () => {
   it("normalizes brand icons, merges category counts and whitelists hosts", () => {
@@ -48,5 +48,15 @@ describe("remote icon catalog (SVGL + theSVG, Delta.tools-compatible sources)", 
     expect(recolored).toContain('fill="#ff5c5c"');
     expect(recolored).toContain('stroke="none"');
     expect(recolored).toContain("fill:#ff5c5c");
+
+    // Only dark monochrome icons are lifted on dark surfaces; colored logos stay untouched.
+    const blackLogo = '<svg viewBox="0 0 24 24"><path fill="#000000" d="M2 2h20v20H2z"/></svg>';
+    const darkAdapted = prepareSvgForDisplay(blackLogo, null, "dark");
+    expect(darkAdapted).toContain("#e5e7eb");
+    expect(darkAdapted).not.toContain("#000000");
+    expect(prepareSvgForDisplay(blackLogo, null, "light")).toContain("#000000");
+    const coloredLogo = '<svg viewBox="0 0 24 24"><path fill="#ff5c5c" d="M2 2h20v20H2z"/></svg>';
+    expect(prepareSvgForDisplay(coloredLogo, null, "dark")).toContain("#ff5c5c");
+    expect(prepareSvgForDisplay(coloredLogo, "#38bdf8", "dark")).toContain("#38bdf8");
   });
 });

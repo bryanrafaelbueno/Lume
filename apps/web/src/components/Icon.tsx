@@ -526,9 +526,15 @@ export function encodeBrandIcon(url: string, color: string | null): string {
   return `${BRAND_ICON_PREFIX}${encodeURIComponent(url)}${color ? `|${color.toLowerCase()}` : ""}`;
 }
 
-export function brandIconProxyUrl(url: string, color: string | null): string {
+function currentIconTheme(): "light" | "dark" {
+  if (typeof document === "undefined") return "light";
+  return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+}
+
+export function brandIconProxyUrl(url: string, color: string | null, theme = currentIconTheme()): string {
   const params = new URLSearchParams({ url });
   if (color) params.set("color", color);
+  else params.set("theme", theme);
   return `/api/icons/svg?${params.toString()}`;
 }
 
