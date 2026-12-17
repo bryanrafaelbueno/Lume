@@ -616,9 +616,7 @@ export function TrashPage(props: { workspaceId: string; onChanged: () => void })
       <div className="page-header">
         <div>
           <h1>Trash</h1>
-          <p className="page-subtitle">
-            Deleted items can be restored or permanently deleted. Pages under an active legal hold cannot be purged.
-          </p>
+          <p className="page-subtitle">Deleted items can be restored or permanently deleted.</p>
         </div>
       </div>
       {trash.error ? <ErrorBanner message={trash.error} /> : null}

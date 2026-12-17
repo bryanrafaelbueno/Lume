@@ -137,6 +137,8 @@ describe("User-configurable optional AI - returns 503 when no API is configured 
     expect(writeBody.text).toBe("Response from the user-configured provider.");
     expect(writeBody.provider).toBe("openai");
     expect(writeBody.model).toBe("gpt-test");
+    const sentPayload = JSON.parse(received.at(-1)!.body) as { max_tokens?: number };
+    expect(sentPayload.max_tokens).toBeUndefined();
     expect(received.at(-1)?.auth).toBe("Bearer sk-test-user-key");
     expect(received.at(-1)?.url).toBe("/v1/chat/completions");
     // PII was redacted before leaving for the external provider.

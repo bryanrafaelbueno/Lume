@@ -265,7 +265,7 @@ async function callExternalProvider(
           ...history.map((message) => ({ role: message.role, content: message.content })),
           { role: "user", content: userPrompt },
         ],
-        max_tokens: input.maxTokens ?? 600,
+        ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
         temperature: 0.2,
       });
       const headers: Record<string, string> = {
@@ -330,7 +330,7 @@ async function callExternalProvider(
             ...history.map((message) => ({ role: message.role, content: message.content })),
             { role: "user", content: userPrompt },
           ],
-          max_tokens: input.maxTokens ?? 600,
+          max_tokens: input.maxTokens ?? 8192,
         }),
         signal: timeout,
       });
@@ -354,6 +354,7 @@ async function callExternalProvider(
               ? `${history.map((message) => `${message.role === "user" ? "User" : "Assistant"}: ${message.content}`).join("\n")}\nUser: ${userPrompt}`
               : userPrompt,
           stream: false,
+          options: { num_predict: input.maxTokens ?? -1 },
         }),
         signal: timeout,
       });
