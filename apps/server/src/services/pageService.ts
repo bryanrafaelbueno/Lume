@@ -211,6 +211,12 @@ export async function rebuildPageDerivedData(db: DbClient, page: PageRow): Promi
       let wikiMatch: RegExpExecArray | null;
       while ((wikiMatch = wiki.exec(span.text)) !== null) titleCandidates.add(wikiMatch[1]!.trim());
     }
+    const blockUrl = typeof block.content.url === "string" ? block.content.url : "";
+    if (blockUrl) {
+      const match = /(?:\/app\/page\/|lume:\/\/page\/)([A-Za-z0-9_-]+)/.exec(blockUrl);
+      if (match) targets.add(match[1]!);
+    }
+    if (block.type === "child_page" && typeof block.content.pageId === "string") targets.add(block.content.pageId);
   }
   for (const title of titleCandidates) {
     const found = await db.query<{ id: string }>(

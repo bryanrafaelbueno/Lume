@@ -273,6 +273,19 @@ describe("Google OAuth, Gmail and Calendar integration", () => {
     expect(JSON.stringify(inbox.json())).toContain("bodyHtml");
     expect(JSON.stringify(inbox.json())).toContain("<strong>Gmail</strong>");
 
+    // Older Gmail messages stored as plain text can be upgraded on demand to the real HTML body.
+    await built.ctx.db.query("UPDATE mail_messages SET body = $1 WHERE id = $2", ["Hello from Gmail body", "gml_m1"]);
+    const refresh = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/mail/messages/gml_m1/refresh`,
+      headers,
+      payload: {},
+    });
+    expect(refresh.statusCode, refresh.body).toBe(200);
+    const refreshed = refresh.json() as { message: { body: string; bodyHtml: string | null } };
+    expect(refreshed.message.bodyHtml).toContain("<strong>Gmail</strong>");
+    expect(refreshed.message.bodyHtml).toContain('href="https://example.test"');
+
     const sent = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspaceId}/mail/messages`,

@@ -236,6 +236,57 @@ function RichTextDisplay(props: { spans: RichTextSpan[] }) {
   );
 }
 
+const pageMentionMetaCache = new Map<string, { title: string; icon: string | null }>();
+
+function internalPageIdFromUrl(url: string): string | null {
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed, window.location.origin);
+    const match = /^\/app\/page\/([A-Za-z0-9_-]+)\/?$/.exec(parsed.pathname);
+    if (match?.[1]) return match[1];
+  } catch {
+    // Fall through to raw path matching below.
+  }
+  const raw = /(?:^|\/)app\/page\/([A-Za-z0-9_-]+)(?:[?#].*)?$/.exec(trimmed);
+  return raw?.[1] ?? null;
+}
+
+function PageMentionCard(props: { pageId: string }) {
+  const [meta, setMeta] = useState<{ title: string; icon: string | null } | null>(
+    () => pageMentionMetaCache.get(props.pageId) ?? null,
+  );
+  useEffect(() => {
+    const cached = pageMentionMetaCache.get(props.pageId);
+    if (cached) {
+      setMeta(cached);
+      return;
+    }
+    let cancelled = false;
+    api
+      .get<{ page: { title: string; icon?: string | null } }>(`/api/pages/${props.pageId}`)
+      .then((detail) => {
+        if (cancelled) return;
+        const next = { title: detail.page.title?.trim() || "Untitled", icon: detail.page.icon ?? null };
+        pageMentionMetaCache.set(props.pageId, next);
+        setMeta(next);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [props.pageId]);
+  return (
+    <Link to={`/app/page/${props.pageId}`} className="block-bookmark page-mention-card">
+      <PageIcon icon={meta?.icon ?? "file-text"} size={18} />
+      <span className="page-mention-text">
+        <strong>{meta?.title ?? "Page"}</strong>
+        <span className="small">Page mention</span>
+      </span>
+    </Link>
+  );
+}
+
 function makeOpId(): string {
   return `op-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
@@ -651,7 +702,7 @@ export function EditorPage(props: {
   const [detail, setDetail] = useState<PageDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [title, setTitle] = useState("");
-  const [saveState, setSaveState] = useState<"saved" | "saving" | "offline">("saved");
+  const [saveState, setSaveState] = useState<"idle" | "saved" | "saving" | "offline">("idle");
   const [activeBlockId, setActiveBlockId] = useState<string | null>(null);
   const [draggedBlockId, setDraggedBlockId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ blockId: string; position: BlockDropPosition } | null>(null);
@@ -719,6 +770,22 @@ export function EditorPage(props: {
   const ydocRef = useRef<Y.Doc | null>(null);
   const awarenessRef = useRef<Awareness | null>(null);
   const saveTimer = useRef<number | null>(null);
+  const savedNoticeTimerRef = useRef<number | null>(null);
+  const markSaved = useCallback(() => {
+    setSaveState("saved");
+    if (savedNoticeTimerRef.current) window.clearTimeout(savedNoticeTimerRef.current);
+    savedNoticeTimerRef.current = window.setTimeout(() => {
+      savedNoticeTimerRef.current = null;
+      setSaveState((current) => (current === "saved" ? "idle" : current));
+    }, 5000);
+  }, []);
+  useEffect(
+    () => () => {
+      if (savedNoticeTimerRef.current) window.clearTimeout(savedNoticeTimerRef.current);
+      if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    },
+    [],
+  );
   const selectionMenuRef = useRef<SelectionMenuState | null>(null);
   const selectionModeRef = useRef<"menu" | "ai">("menu");
   const selectionAiInputRef = useRef<HTMLInputElement | null>(null);
@@ -817,7 +884,7 @@ export function EditorPage(props: {
       rememberVersions(response.blocks);
       setDetail(response);
       setTitle(response.page.title);
-      setSaveState("saved");
+      setSaveState("idle");
     } catch (caught) {
       setError(errorMessage(caught));
     }
@@ -1585,10 +1652,10 @@ export function EditorPage(props: {
     try {
       const result = await api.patch<{ page: PageSummary }>(`/api/pages/${props.pageId}`, patch);
       setDetail((current) => (current ? { ...current, page: { ...current.page, ...result.page } } : current));
-      setSaveState("saved");
+      markSaved();
       props.onPagesChanged();
     } catch (caught) {
-      setSaveState("saved");
+      setSaveState(navigator.onLine ? "idle" : "offline");
       notify(errorMessage(caught), "error");
     }
   }
@@ -1598,11 +1665,11 @@ export function EditorPage(props: {
     try {
       const result = await api.patch<{ page: PageSummary }>(`/api/pages/${props.pageId}`, { cover });
       setDetail((current) => (current ? { ...current, page: { ...current.page, ...result.page } } : current));
-      setSaveState("saved");
+      markSaved();
       props.onPagesChanged();
       notify(cover ? "Cover updated." : "Cover removed.");
     } catch (caught) {
-      setSaveState("saved");
+      setSaveState(navigator.onLine ? "idle" : "offline");
       notify(errorMessage(caught), "error");
       throw caught;
     }
@@ -1646,7 +1713,8 @@ export function EditorPage(props: {
       const remaining = queue.filter((op) => result.results.some((r) => r.opId === op.opId && r.status === "rejected"));
       updateQueue(remaining);
       setDetail((current) => (current ? { ...current, blocks: result.blocks } : current));
-      setSaveState(navigator.onLine ? "saved" : "offline");
+      if (navigator.onLine) markSaved();
+      else setSaveState("offline");
       if (rejected.length > 0) notify(`${rejected.length} operation(s) rejected: ${rejected[0]?.error ?? ""}`, "error");
       else notify("Queue synced successfully.");
     } catch (caught) {
@@ -1783,9 +1851,9 @@ export function EditorPage(props: {
                 }
               : current,
           );
-          setSaveState("saved");
+          markSaved();
         } catch (caught) {
-          setSaveState("saved");
+          setSaveState(navigator.onLine ? "idle" : "offline");
           blockVersionsRef.current.delete(block.id);
           notify(errorMessage(caught), "error");
           void refreshBlocks();
@@ -3095,17 +3163,19 @@ export function EditorPage(props: {
       ) : null}
 
       <div className="page-meta-row">
-        <span>
-          {saveState === "saving" ? (
-            t("editor.saving")
-          ) : saveState === "offline" ? (
-            t("editor.offline")
-          ) : (
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-              <Icon name="check" size={12} /> {t("editor.saved")}
-            </span>
-          )}
-        </span>
+        {saveState === "saving" ? (
+          <span role="status" aria-live="polite">
+            {t("editor.saving")}
+          </span>
+        ) : saveState === "offline" ? (
+          <span role="status" aria-live="polite">
+            {t("editor.offline")}
+          </span>
+        ) : saveState === "saved" ? (
+          <span role="status" aria-live="polite" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+            <Icon name="check" size={12} /> {t("editor.saved")}
+          </span>
+        ) : null}
         {presence.filter((item) => item.userId !== props.userId).length > 0 ? (
           <div className="presence-stack" aria-label="People editing now">
             {presence
@@ -4034,6 +4104,7 @@ function EditorBlock(props: {
 
   const editableNode = <div {...editableProps} />;
 
+  const bookmarkPageId = internalPageIdFromUrl(typeof block.content.url === "string" ? block.content.url : "");
   const children = block.children ?? [];
   const isSimpleTextBlock = [
     "paragraph",
@@ -4213,24 +4284,28 @@ function EditorBlock(props: {
               editableRef={props.editableRef}
             />
           ) : block.type === "embed" || block.type === "bookmark" || block.type === "link_preview" ? (
-            <div className="block-bookmark">
-              <div style={{ fontWeight: 600 }}>{String(block.content.title ?? text ?? "Link")}</div>
-              <a href={String(block.content.url ?? "#")} target="_blank" rel="noopener noreferrer">
-                {String(block.content.url ?? "Set URL")}
-              </a>
-              <div style={{ marginTop: 6, display: "flex", gap: 4 }}>
-                <input
-                  className="input input-sm"
-                  aria-label="Bookmark URL"
-                  defaultValue={String(block.content.url ?? "")}
-                  disabled={!props.editable}
-                  onBlur={(event) => {
-                    if (event.target.value !== (block.content.url ?? ""))
-                      props.onUpdate({ content: { url: event.target.value } });
-                  }}
-                />
+            bookmarkPageId ? (
+              <PageMentionCard pageId={bookmarkPageId} />
+            ) : (
+              <div className="block-bookmark">
+                <div style={{ fontWeight: 600 }}>{String(block.content.title ?? text ?? "Link")}</div>
+                <a href={String(block.content.url ?? "#")} target="_blank" rel="noopener noreferrer">
+                  {String(block.content.url ?? "Set URL")}
+                </a>
+                <div style={{ marginTop: 6, display: "flex", gap: 4 }}>
+                  <input
+                    className="input input-sm"
+                    aria-label="Bookmark URL"
+                    defaultValue={String(block.content.url ?? "")}
+                    disabled={!props.editable}
+                    onBlur={(event) => {
+                      if (event.target.value !== (block.content.url ?? ""))
+                        props.onUpdate({ content: { url: event.target.value } });
+                    }}
+                  />
+                </div>
               </div>
-            </div>
+            )
           ) : block.type === "child_page" ? (
             <Link to={`/app/page/${String(block.content.pageId ?? "")}`} className="block-bookmark">
               <Icon name="file-text" size={15} /> {String(block.content.title ?? "Subpage")}
@@ -5157,6 +5232,15 @@ function ButtonBlock(props: {
     add_record: "New record title",
     run_automation: "Automation ID",
   };
+  const valueLabel: Record<string, string> = {
+    insert_blocks: "Text",
+    open_url: "URL",
+    open_page: "Page ID",
+    add_page: "Page title",
+    show_confirmation: "Message",
+    add_record: "Record title",
+    run_automation: "Automation ID",
+  };
   function defaultConfig(type: string): Record<string, unknown> {
     if (type === "insert_blocks") return { text: "Text inserted by button" };
     if (type === "open_url") return { url: "https://example.com" };
@@ -5171,7 +5255,7 @@ function ButtonBlock(props: {
     props.onUpdate({ content: { actions: next } });
   }
   return (
-    <div className="button-block stack" style={{ gap: 6 }}>
+    <div className="button-block stack">
       <div className="row">
         <button
           type="button"
@@ -5216,14 +5300,14 @@ function ButtonBlock(props: {
         ) : null}
       </div>
       {editing && props.editable ? (
-        <div className="panel stack" style={{ gap: 8 }}>
-          <div className="field" style={{ marginBottom: 0 }}>
-            <label className="label" htmlFor={`button-label-${props.block.id}`}>
-              Button label
-            </label>
+        <div className="button-config-card">
+          <div className="button-config-header">
+            <span className="button-config-icon" aria-hidden="true">
+              <Icon name="play" size={14} />
+            </span>
             <input
               id={`button-label-${props.block.id}`}
-              className="input input-sm"
+              className="input input-sm button-config-label"
               aria-label="Button label"
               defaultValue={label}
               key={`label:${label}`}
@@ -5233,117 +5317,147 @@ function ButtonBlock(props: {
               }}
             />
           </div>
-          {actions.map((action, index) => {
-            const configKey = valueKey[action.type];
-            const value = configKey ? String(action.config?.[configKey] ?? "") : "";
-            return (
-              <div key={index} className="row" style={{ gap: 6 }}>
-                <select
-                  className="select input-sm"
-                  style={{ width: "auto" }}
-                  aria-label={`Button action type ${index + 1}`}
-                  value={action.type}
-                  onChange={(event) =>
-                    updateActions(
-                      actions.map((item, itemIndex) =>
-                        itemIndex === index
-                          ? { type: event.target.value, config: defaultConfig(event.target.value) }
-                          : item,
-                      ),
-                    )
-                  }
-                >
-                  {actionTypes.map(([value, text]) => (
-                    <option key={value} value={value}>
-                      {text}
-                    </option>
-                  ))}
-                  {action.type === "run_automation" ? <option value="run_automation">Run automation</option> : null}
-                </select>
-                {action.type === "add_record" ? (
-                  <>
+          <div className="button-config-section">
+            <span className="button-config-section-label">When</span>
+            <div className="button-trigger-box">
+              <Icon name="zap" size={14} />
+              <span>The button is clicked</span>
+            </div>
+          </div>
+          <div className="button-config-section">
+            <span className="button-config-section-label">Do</span>
+            {actions.map((action, index) => {
+              const configKey = valueKey[action.type];
+              const value = configKey ? String(action.config?.[configKey] ?? "") : "";
+              return (
+                <div key={index} className="button-action-card">
+                  <div className="button-action-head">
                     <select
                       className="select input-sm"
-                      style={{ width: "auto", minWidth: 130 }}
-                      aria-label={`Button target database ${index + 1}`}
-                      value={String(action.config?.databaseId ?? "")}
+                      aria-label={`Button action type ${index + 1}`}
+                      value={action.type}
                       onChange={(event) =>
                         updateActions(
                           actions.map((item, itemIndex) =>
                             itemIndex === index
-                              ? { ...item, config: { ...(item.config ?? {}), databaseId: event.target.value } }
+                              ? { type: event.target.value, config: defaultConfig(event.target.value) }
                               : item,
                           ),
                         )
                       }
                     >
-                      <option value="">Database…</option>
-                      {databases.map((database) => (
-                        <option key={database.id} value={database.id}>
-                          {database.name}
+                      {actionTypes.map(([value, text]) => (
+                        <option key={value} value={value}>
+                          {text}
                         </option>
                       ))}
+                      {action.type === "run_automation" ? <option value="run_automation">Run automation</option> : null}
                     </select>
-                    <input
-                      className="input input-sm"
-                      style={{ flex: 1, minWidth: 120 }}
-                      aria-label={`Button record title ${index + 1}`}
-                      placeholder="New record title"
-                      defaultValue={String(action.config?.title ?? "New record")}
-                      key={`${index}:add_record:${String(action.config?.title ?? "")}`}
-                      onBlur={(event) => {
-                        const next = event.target.value;
-                        if (next === String(action.config?.title ?? "")) return;
-                        updateActions(
-                          actions.map((item, itemIndex) =>
-                            itemIndex === index ? { ...item, config: { ...(item.config ?? {}), title: next } } : item,
-                          ),
-                        );
-                      }}
-                    />
-                  </>
-                ) : configKey ? (
-                  <input
-                    className="input input-sm"
-                    style={{ flex: 1, minWidth: 120 }}
-                    aria-label={`Button action value ${index + 1}`}
-                    placeholder={valuePlaceholder[action.type] ?? "Value"}
-                    defaultValue={value}
-                    key={`${index}:${action.type}:${value}`}
-                    onBlur={(event) => {
-                      if (event.target.value === value) return;
-                      updateActions(
-                        actions.map((item, itemIndex) =>
-                          itemIndex === index
-                            ? { ...item, config: { ...(item.config ?? {}), [configKey]: event.target.value } }
-                            : item,
-                        ),
-                      );
-                    }}
-                  />
-                ) : null}
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
-                  aria-label={`Remove button action ${index + 1}`}
-                  onClick={() => updateActions(actions.filter((_, itemIndex) => itemIndex !== index))}
-                >
-                  Remove
-                </button>
-              </div>
-            );
-          })}
-          <div className="row">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost button-action-remove"
+                      aria-label={`Remove button action ${index + 1}`}
+                      title="Remove action"
+                      onClick={() => updateActions(actions.filter((_, itemIndex) => itemIndex !== index))}
+                    >
+                      <Icon name="x" size={14} />
+                    </button>
+                  </div>
+                  {action.type === "add_record" ? (
+                    <>
+                      <div className="button-action-field">
+                        <label className="label" htmlFor={`button-action-database-${props.block.id}-${index}`}>
+                          Database
+                        </label>
+                        <select
+                          id={`button-action-database-${props.block.id}-${index}`}
+                          className="select input-sm"
+                          aria-label={`Button target database ${index + 1}`}
+                          value={String(action.config?.databaseId ?? "")}
+                          onChange={(event) =>
+                            updateActions(
+                              actions.map((item, itemIndex) =>
+                                itemIndex === index
+                                  ? { ...item, config: { ...(item.config ?? {}), databaseId: event.target.value } }
+                                  : item,
+                              ),
+                            )
+                          }
+                        >
+                          <option value="">Select database…</option>
+                          {databases.map((database) => (
+                            <option key={database.id} value={database.id}>
+                              {database.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="button-action-field">
+                        <label className="label" htmlFor={`button-action-title-${props.block.id}-${index}`}>
+                          Record title
+                        </label>
+                        <input
+                          id={`button-action-title-${props.block.id}-${index}`}
+                          className="input input-sm"
+                          aria-label={`Button record title ${index + 1}`}
+                          placeholder="New record title"
+                          defaultValue={String(action.config?.title ?? "New record")}
+                          key={`${index}:add_record:${String(action.config?.title ?? "")}`}
+                          onBlur={(event) => {
+                            const next = event.target.value;
+                            if (next === String(action.config?.title ?? "")) return;
+                            updateActions(
+                              actions.map((item, itemIndex) =>
+                                itemIndex === index
+                                  ? { ...item, config: { ...(item.config ?? {}), title: next } }
+                                  : item,
+                              ),
+                            );
+                          }}
+                        />
+                      </div>
+                    </>
+                  ) : configKey ? (
+                    <div className="button-action-field">
+                      <label className="label" htmlFor={`button-action-value-${props.block.id}-${index}`}>
+                        {valueLabel[action.type] ?? "Value"}
+                      </label>
+                      <input
+                        id={`button-action-value-${props.block.id}-${index}`}
+                        className="input input-sm"
+                        aria-label={`Button action value ${index + 1}`}
+                        placeholder={valuePlaceholder[action.type] ?? "Value"}
+                        defaultValue={value}
+                        key={`${index}:${action.type}:${value}`}
+                        onBlur={(event) => {
+                          if (event.target.value === value) return;
+                          updateActions(
+                            actions.map((item, itemIndex) =>
+                              itemIndex === index
+                                ? { ...item, config: { ...(item.config ?? {}), [configKey]: event.target.value } }
+                                : item,
+                            ),
+                          );
+                        }}
+                      />
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
             <button
               type="button"
-              className="btn btn-sm"
+              className="button-add-action"
               onClick={() =>
                 updateActions([...actions, { type: "insert_blocks", config: defaultConfig("insert_blocks") }])
               }
             >
-              <Icon name="plus" size={13} /> Add action
+              <Icon name="plus" size={14} /> Add action
             </button>
           </div>
+          <button type="button" className="btn btn-primary button-done-btn" onClick={() => setEditing(false)}>
+            Done
+          </button>
         </div>
       ) : null}
     </div>

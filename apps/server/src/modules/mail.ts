@@ -594,6 +594,44 @@ export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void 
     return { messages: rows.rows.map(messageJson), folders };
   });
 
+  app.post("/api/workspaces/:wid/mail/messages/:messageId/refresh", async (request) => {
+    const { wid, messageId } = z.object({ wid: z.string(), messageId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    await requireWorkspaceMember(db, wid, auth.userId);
+    const current = await db.query<MessageRow>(
+      "SELECT * FROM mail_messages WHERE id = $1 AND workspace_id = $2 AND user_id = $3 AND deleted_at IS NULL",
+      [messageId, wid, auth.userId],
+    );
+    const row = current.rows[0];
+    if (!row) throw errors.notFound("Message not found");
+    if (!row.id.startsWith("gml_")) return { message: messageJson(row) };
+    const account = await accountForUser(wid, row.account_id, auth.userId);
+    if (account.provider !== "gmail") return { message: messageJson(row) };
+    const token = await googleAccessTokenForUser(db, config, wid, auth.userId).catch(() => null);
+    if (!token) return { message: messageJson(row) };
+    const base = config.googleGmailApiUrl.replace(/\/+$/, "");
+    const gmailId = row.id.slice("gml_".length);
+    try {
+      const response = await fetch(`${base}/users/me/messages/${encodeURIComponent(gmailId)}?format=full`, {
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!response.ok) return { message: messageJson(row) };
+      const gmailMessage = (await response.json()) as { payload?: unknown };
+      const decoded = decodeGmailPayload(gmailMessage.payload);
+      if (!decoded.html) return { message: messageJson(row) };
+      const bodyText = (decoded.text || row.snippet || "").trim();
+      const storedBody = encodeMailBody(bodyText, decoded.html);
+      const updated = await db.query<MessageRow>(
+        "UPDATE mail_messages SET body = $2, updated_at = now() WHERE id = $1 AND workspace_id = $3 AND user_id = $4 RETURNING *",
+        [row.id, storedBody, wid, auth.userId],
+      );
+      return { message: messageJson(updated.rows[0] ?? row) };
+    } catch {
+      return { message: messageJson(row) };
+    }
+  });
+
   app.post("/api/workspaces/:wid/mail/messages", async (request, reply) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);

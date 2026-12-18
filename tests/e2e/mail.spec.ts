@@ -55,6 +55,21 @@ test.describe("Lume Mail - IMAP/SMTP account (backend + UI + axe)", () => {
     await page.getByLabel("Search emails").fill("roadmap");
     await page.locator(".mail-page").getByRole("button", { name: "Search", exact: true }).click();
     await expect(page.getByText("Quarterly roadmap review").first()).toBeVisible();
+    await page.getByText("Quarterly roadmap review").first().click();
+    const plainDialog = page.getByRole("dialog", { name: "Quarterly roadmap review" });
+    await expect(plainDialog).toBeVisible();
+    const plainFrame = plainDialog.frameLocator('iframe[title="Email HTML content"]');
+    await expect(plainFrame.getByText("Can we review the roadmap on Friday at 2 PM?")).toBeVisible();
+    await expect(plainFrame.getByRole("link", { name: "https://example.test/roadmap" })).toHaveAttribute(
+      "href",
+      "https://example.test/roadmap",
+    );
+    await expect(plainFrame.getByRole("link", { name: "https://example.test/meet" })).toHaveAttribute(
+      "href",
+      "https://example.test/meet",
+    );
+    await page.keyboard.press("Escape");
+    await expect(plainDialog).toBeHidden();
     await page.getByLabel("Search emails").fill("");
     await page.locator(".mail-page").getByRole("button", { name: "Search", exact: true }).click();
     await expect(page.getByText("Welcome to Lume Mail").first()).toBeVisible();

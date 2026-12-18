@@ -944,11 +944,30 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       const actionValue = buttonBlock.getByLabel("Button action value 1");
       await actionValue.fill("Hello from button");
       await actionValue.blur();
+      await expect(buttonBlock.getByText("When", { exact: true })).toBeVisible();
+      await expect(buttonBlock.getByText("The button is clicked")).toBeVisible();
+      await expect(buttonBlock.getByText("Do", { exact: true })).toBeVisible();
+      await buttonBlock.getByRole("button", { name: "Done" }).click();
+      await expect(buttonBlock.getByLabel("Button label")).toHaveCount(0);
       const runButton = buttonBlock.getByRole("button", { name: /Say hello/ });
       await expect(runButton).toBeVisible();
       await runButton.click();
       await expect(page.getByText("Button executed.")).toBeVisible();
       await expect(page.locator(".block-editable", { hasText: "Hello from button" })).toBeVisible();
+      const mentionBlock = await apiPost<{ block: { id: string } }>(
+        page.request,
+        `/api/pages/${pageId}/blocks`,
+        { type: "bookmark", content: { url: `${new URL(page.url()).origin}/app/page/${pageId}` } },
+        session.csrfToken,
+      );
+      expect(mentionBlock.block.id).toBeTruthy();
+      await page.reload();
+      const mentionCard = page.locator(".page-mention-card");
+      await expect(mentionCard).toBeVisible();
+      await expect(mentionCard).toHaveAttribute("href", `/app/page/${pageId}`);
+      await expect(mentionCard).toContainText("Mentions and drag E2E");
+      await expect(mentionCard).toContainText("Page mention");
+      await expect(page.getByLabel("Bookmark URL")).toHaveCount(0);
     } finally {
       await page.request.delete(`/api/pages/${pageId}/permanent`, {
         headers: { "x-csrf-token": session.csrfToken },

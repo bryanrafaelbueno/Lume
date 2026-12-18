@@ -1293,6 +1293,7 @@ p {
   font-size: var(--text-xs);
   margin-bottom: var(--space-2);
   flex-wrap: wrap;
+  min-height: 16.5px;
 }
 
 .page-icon-btn {
@@ -5641,4 +5642,173 @@ input[type="checkbox"]:disabled {
 
 .ai-drawer-content.ai-markdown {
   white-space: normal;
+}
+
+/* Button block configuration panel */
+.button-config-card {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-base);
+}
+
+.button-config-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.button-config-icon {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-sunken);
+  color: var(--color-accent-default);
+}
+
+.button-config-label {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  font-size: var(--text-md);
+  background: transparent;
+  border-color: transparent;
+}
+
+.button-config-label:focus {
+  background: var(--color-surface-sunken);
+  border-color: var(--color-border-focus);
+}
+
+.button-config-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.button-config-section-label {
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+}
+
+.button-trigger-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+  font-size: var(--text-sm);
+}
+
+.button-action-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+}
+
+.button-action-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.button-action-head .select {
+  flex: 1;
+  min-width: 0;
+}
+
+.button-action-remove {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+
+.button-action-field {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+
+.button-action-field .label {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+.button-add-action {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.button-add-action:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.button-done-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+/* Page mentions rendered from internal page links */
+.page-mention-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: var(--color-text-primary);
+}
+
+.page-mention-card:hover {
+  background: var(--color-surface-hover);
+  text-decoration: none;
+}
+
+.page-mention-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.page-mention-text strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .button-action-field {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
 }

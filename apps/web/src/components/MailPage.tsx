@@ -53,6 +53,70 @@ const FOLDERS: Array<[folder: string, label: string]> = [
   ["trash", "Trash"],
 ];
 
+function escapeEmailHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function linkifyEmailText(text: string): string {
+  const pattern = /<((?:https?:\/\/|mailto:)[^\s<>]+)>|((?:https?:\/\/|www\.)[^\s<>]+)/gi;
+  let output = "";
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text))) {
+    output += escapeEmailHtml(text.slice(lastIndex, match.index));
+    let rawUrl = (match[1] ?? match[2] ?? "").trim();
+    let trailing = "";
+    const trailingMatch = /[.,;:!?)\]}]+$/.exec(rawUrl);
+    if (trailingMatch) {
+      trailing = trailingMatch[0];
+      rawUrl = rawUrl.slice(0, -trailing.length);
+    }
+    if (rawUrl) {
+      const href = rawUrl.toLowerCase().startsWith("www.") ? `https://${rawUrl}` : rawUrl;
+      output += `<a href="${escapeEmailHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeEmailHtml(rawUrl)}</a>`;
+    }
+    output += escapeEmailHtml(trailing);
+    lastIndex = match.index + match[0].length;
+  }
+  output += escapeEmailHtml(text.slice(lastIndex));
+  return output;
+}
+
+function plainTextToEmailHtml(text: string): string {
+  const normalized = text.replace(/\r\n?/g, "\n").replace(/\u00a0/g, " ");
+  const paragraphs: string[] = [];
+  let current: string[] = [];
+  const flush = () => {
+    const paragraph = current.join(" ").trim();
+    if (paragraph) paragraphs.push(linkifyEmailText(paragraph));
+    current = [];
+  };
+  for (const rawLine of normalized.split("\n")) {
+    const line = rawLine.trim();
+    if (!line) {
+      flush();
+      continue;
+    }
+    const standaloneLink =
+      /^<(?:(?:https?:\/\/|mailto:)[^\s<>]+)>$/i.test(line) || /^(?:(?:https?:\/\/|www\.)\S+)$/i.test(line);
+    const listLine = /^(?:[-*•]|\d+[.)]|>)/.test(line);
+    if (standaloneLink || listLine) {
+      flush();
+      paragraphs.push(linkifyEmailText(line));
+      continue;
+    }
+    if (current.length > 0 && /[.!?;:]$/.test(current[current.length - 1] ?? "")) flush();
+    current.push(line);
+  }
+  flush();
+  return paragraphs.map((paragraph) => `<p>${paragraph}</p>`).join("");
+}
+
 function buildEmailHtmlDocument(html: string): string {
   return `<!doctype html>
 <html>
@@ -72,7 +136,7 @@ function buildEmailHtmlDocument(html: string): string {
     line-height: 1.55;
     overflow-wrap: anywhere;
   }
-  a { color: #1a5fd0; }
+  a { color: #1a5fd0; text-decoration: underline; overflow-wrap: anywhere; }
   img { max-width: 100%; height: auto; }
   table { border-collapse: collapse; max-width: 100%; }
   pre { white-space: pre-wrap; }
@@ -257,17 +321,33 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
 
   async function openMessage(message: MailMessage) {
     setSelected(message);
+    let opened = message;
     if (!message.isRead) {
       try {
         const result = await api.patch<{ message: MailMessage }>(
           `/api/workspaces/${props.workspaceId}/mail/messages/${message.id}`,
           { isRead: true },
         );
-        setSelected(result.message);
+        opened = result.message;
+        setSelected((current) => (current?.id === message.id ? result.message : current));
         setMessages((current) => current?.map((item) => (item.id === message.id ? result.message : item)) ?? null);
         void loadMessages();
       } catch (caught) {
         notify(errorMessage(caught), "error");
+        return;
+      }
+    }
+    const account = accounts?.find((item) => item.id === message.accountId);
+    if (!opened.bodyHtml && account?.provider === "gmail") {
+      try {
+        const refreshed = await api.post<{ message: MailMessage }>(
+          `/api/workspaces/${props.workspaceId}/mail/messages/${message.id}/refresh`,
+          {},
+        );
+        setSelected((current) => (current?.id === message.id ? refreshed.message : current));
+        setMessages((current) => current?.map((item) => (item.id === message.id ? refreshed.message : item)) ?? null);
+      } catch {
+        // Keep the readable plain-text rendering when the live refresh is unavailable.
       }
     }
   }
@@ -565,11 +645,7 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
               <br />
               {formatDate(selected.sentAt ?? selected.createdAt)}
             </div>
-            {selected.bodyHtml ? (
-              <EmailHtmlFrame html={selected.bodyHtml} />
-            ) : (
-              <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.65 }}>{selected.body}</p>
-            )}
+            <EmailHtmlFrame html={selected.bodyHtml ?? plainTextToEmailHtml(selected.body)} />
           </div>
         </Modal>
       ) : null}

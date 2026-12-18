@@ -30,7 +30,7 @@ const RAW_MESSAGES = [
     from: "Product <product@example.test>",
     date: "Tue, 15 Dec 2026 10:00:00 +0000",
     messageId: "<roadmap@example.test>",
-    body: "Can we review the roadmap on Friday at 2 PM?",
+    body: "Can we review the roadmap on Friday at 2 PM?\n\nJoin here: <https://example.test/roadmap>\nOr at https://example.test/meet",
   },
   {
     uid: 3,

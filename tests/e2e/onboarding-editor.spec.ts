@@ -33,6 +33,7 @@ test.describe("VFY-TC-043/044/046/051/071 - Onboarding, workspace, editor, slash
     await titleInput.fill("E2E Page");
     await titleInput.blur();
     await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+    await expect(page.getByText("Saved", { exact: true })).toBeHidden({ timeout: 7000 });
 
     // First block and Enter creates a new block
     const firstBlock = page.locator(".block-editable").first();

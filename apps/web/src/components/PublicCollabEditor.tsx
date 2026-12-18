@@ -116,8 +116,9 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
   const [selfUserId, setSelfUserId] = useState(identity.userId);
   const [connection, setConnection] = useState<"connecting" | "online" | "offline" | "forbidden">("connecting");
   const [locked, setLocked] = useState(Boolean(initial.page.isLocked));
-  const [saveState, setSaveState] = useState<"saved" | "saving" | "error">("saved");
+  const [saveState, setSaveState] = useState<"idle" | "saved" | "saving" | "error">("idle");
   const [linkCopied, setLinkCopied] = useState(false);
+  const savedNoticeTimerRef = useRef<number | null>(null);
   const ydocRef = useRef<Y.Doc | null>(null);
   const awarenessRef = useRef<Awareness | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
@@ -404,6 +405,7 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
       socketRef.current?.close();
       for (const timer of saveTimersRef.current.values()) window.clearTimeout(timer);
       saveTimersRef.current.clear();
+      if (savedNoticeTimerRef.current) window.clearTimeout(savedNoticeTimerRef.current);
       awareness.off("update", onAwarenessUpdate);
       doc.off("update", onDocUpdate);
       awareness.destroy();
@@ -430,6 +432,11 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       savedTextsRef.current.set(blockId, text);
       setSaveState("saved");
+      if (savedNoticeTimerRef.current) window.clearTimeout(savedNoticeTimerRef.current);
+      savedNoticeTimerRef.current = window.setTimeout(() => {
+        savedNoticeTimerRef.current = null;
+        setSaveState((current) => (current === "saved" ? "idle" : current));
+      }, 5000);
     } catch {
       setSaveState("error");
     }
@@ -516,9 +523,11 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
                     ? "Reconnecting…"
                     : "Editing disabled"}
             </span>
-            <span className="small">
-              {saveState === "saving" ? "Saving…" : saveState === "error" ? "Save failed" : "Saved"}
-            </span>
+            {saveState === "saving" || saveState === "error" || saveState === "saved" ? (
+              <span className="small" role="status" aria-live="polite">
+                {saveState === "saving" ? "Saving…" : saveState === "error" ? "Save failed" : "Saved"}
+              </span>
+            ) : null}
             <span className="small">
               You are {myName}
               {peers.length > 0 ? ` · ${peers.length} other${peers.length === 1 ? "" : "s"} editing` : ""}
