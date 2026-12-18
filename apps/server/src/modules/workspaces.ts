@@ -1,4 +1,12 @@
-import { getPlanLimits, guestLimitForPlan, type WorkspaceRole } from "@lume/core";
+import {
+  getPlanLimits,
+  guestLimitForPlan,
+  normalizeSidebarPreferences,
+  SIDEBAR_APP_IDS,
+  SIDEBAR_BUILTIN_LINKS,
+  SIDEBAR_BUILTIN_SECTIONS,
+  type WorkspaceRole,
+} from "@lume/core";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../context";
@@ -39,6 +47,42 @@ const ALLOWED_SETTINGS = new Set([
   "breakGlassUserIds",
   "defaultPageVisibility",
 ]);
+
+const sidebarPreferencesSchema = z.object({
+  appOrder: z
+    .array(z.enum(SIDEBAR_APP_IDS))
+    .max(8)
+    .default([...SIDEBAR_APP_IDS]),
+  hiddenApps: z.array(z.enum(SIDEBAR_APP_IDS)).max(8).default([]),
+  shortcuts: z
+    .array(
+      z.object({
+        pageId: z.string().trim().min(1).max(100),
+        label: z.string().trim().max(120).optional(),
+      }),
+    )
+    .max(30)
+    .default([]),
+  sectionOrder: z
+    .array(z.string().trim().min(1).max(80))
+    .max(30)
+    .default([...SIDEBAR_BUILTIN_SECTIONS]),
+  hiddenSections: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
+  hiddenLinks: z.array(z.enum(SIDEBAR_BUILTIN_LINKS)).max(12).default([]),
+  customSections: z
+    .array(
+      z.object({
+        id: z
+          .string()
+          .trim()
+          .regex(/^[a-z0-9_-]{1,80}$/),
+        name: z.string().trim().min(1).max(80),
+        pageIds: z.array(z.string().trim().min(1).max(100)).max(50).default([]),
+      }),
+    )
+    .max(20)
+    .default([]),
+});
 
 async function uniqueWorkspaceSlug(db: AppContext["db"], name: string): Promise<string> {
   const base = slugify(name);
@@ -1063,6 +1107,55 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
   // -------------------------------------------------------------------------
   // Notifications (FUN-006, FUN-069)
   // -------------------------------------------------------------------------
+  app.get("/api/workspaces/:wid/sidebar", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    await requireWorkspaceMember(db, wid, auth.userId);
+    const result = await db.query<{ sidebar: unknown }>(
+      "SELECT sidebar FROM user_workspace_preferences WHERE user_id = $1 AND workspace_id = $2",
+      [auth.userId, wid],
+    );
+    return { preferences: normalizeSidebarPreferences(result.rows[0]?.sidebar ?? {}) };
+  });
+
+  app.put("/api/workspaces/:wid/sidebar", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    await requireWorkspaceMember(db, wid, auth.userId);
+    const parsed = sidebarPreferencesSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      throw errors.validation(
+        "Invalid sidebar preferences",
+        parsed.error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
+      );
+    }
+    const preferences = normalizeSidebarPreferences(parsed.data);
+    const pageIds = [
+      ...new Set([
+        ...preferences.shortcuts.map((item) => item.pageId),
+        ...preferences.customSections.flatMap((section) => section.pageIds),
+      ]),
+    ];
+    if (pageIds.length > 0) {
+      const pages = await db.query<{ id: string }>(
+        "SELECT id FROM pages WHERE workspace_id = $1 AND deleted_at IS NULL AND id = ANY($2::text[])",
+        [wid, pageIds],
+      );
+      const found = new Set(pages.rows.map((row) => row.id));
+      if (pageIds.some((pageId) => !found.has(pageId))) {
+        throw errors.validation("Sidebar shortcut references an unavailable page");
+      }
+    }
+    await db.query(
+      `INSERT INTO user_workspace_preferences (user_id, workspace_id, sidebar, updated_at)
+       VALUES ($1, $2, $3::jsonb, now())
+       ON CONFLICT (user_id, workspace_id)
+       DO UPDATE SET sidebar = EXCLUDED.sidebar, updated_at = now()`,
+      [auth.userId, wid, JSON.stringify(preferences)],
+    );
+    return { preferences };
+  });
+
   app.get("/api/workspaces/:wid/notifications", async (request) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const userId = requireUserId(request);

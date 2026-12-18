@@ -17,3 +17,4 @@ export * from "./importExport";
 export * from "./permissions";
 export * from "./plans";
 export * from "./search";
+export * from "./sidebar";

@@ -7,7 +7,7 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 - URL: **https://lume-workspace.vercel.app**
 - Healthcheck: `GET /readyz` returns `{"status":"ready","database":"postgres"}`.
 - Database: Neon PostgreSQL provisioned by the `neon` integration on Vercel; the `DATABASE_URL` (pooled) variable is injected automatically into Production, Preview and Development environments.
-- Migrations applied in production: `0001_init.sql`, `0002_yjs.sql`, `0003_standalone_mail.sql`, `0004_yjs_revision.sql`, `0005_public_edit_default.sql`, `0006_storage_objects.sql`, `0007_oauth_connections.sql`, `0008_remove_mail_sandbox.sql`, `0009_profile_icon.sql`, `0010_finalize_integrations.sql`, `0011_remove_unconfigured_integrations.sql`, `0012_remove_custom_view.sql`, `0013_mcp_connections.sql`, `0014_oauth_app_connections.sql`, `0015_database_templates.sql`.
+- Migrations applied in production: `0001_init.sql`, `0002_yjs.sql`, `0003_standalone_mail.sql`, `0004_yjs_revision.sql`, `0005_public_edit_default.sql`, `0006_storage_objects.sql`, `0007_oauth_connections.sql`, `0008_remove_mail_sandbox.sql`, `0009_profile_icon.sql`, `0010_finalize_integrations.sql`, `0011_remove_unconfigured_integrations.sql`, `0012_remove_custom_view.sql`, `0013_mcp_connections.sql`, `0014_oauth_app_connections.sql`, `0015_database_templates.sql`, `0016_sidebar_preferences.sql`.
 
 ## How it works
 
@@ -27,6 +27,7 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 9. Comment attachments use the workspace upload endpoint (`POST /api/workspaces/:wid/files`) and `comment_attachments` records; the Comments dialog attaches up to three files to comments and replies and lists signed download links returned by `GET /api/pages/:pageId/comments`.
 10. Inline page mentions store `mention: { type: "page", id }` rich-text spans: typing `@` in a text block opens a workspace page picker, the editor/public renderers show clickable mention pills, Markdown/HTML exports link to `/app/page/:id`, and page-link rebuilds create backlinks.
 11. Database property access rules use `/api/data-sources/:dataSourceId/access-rules` (GET/POST/DELETE) backed by `page_access_rules`; the database toolbar exposes an `Access rules` modal for `people`/`created_by` properties with levels View, Comment, Edit and Full access, and record pages grant the configured level to matching users. Record dependencies use `/api/records/:recordId/dependencies` (GET/POST/DELETE) backed by `record_dependencies`; RecordPeek shows Blocked by and Blocking lists with navigation, add picker, removal and cycle validation, and the dependency payload includes `dataSourceId` and `pageId`.
+12. Sidebar customization uses `/api/workspaces/:wid/sidebar` (GET/PUT) persisted per user and workspace in `user_workspace_preferences.sidebar` (migration `0016_sidebar_preferences.sql`, RLS-isolated). `Customize sidebar` opens an edit mode to reorder/hide apps and links, pin page shortcuts, and add/rename/reorder/hide/delete custom sections with pages; preferences are normalized in `@lume/core` and page references are validated against the workspace.
 
 ## Environment variables
 
