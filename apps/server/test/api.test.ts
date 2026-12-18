@@ -959,4 +959,33 @@ describe("API - databases, relations, rollup, formulas, views and forms (VFY-TC-
       ),
     ).toBe(true);
   });
+  it("validates and persists cover position in page layout", async () => {
+    const owner = await register(`cover-position-${Date.now()}@example.com`, "Cover Owner");
+    const workspace = await createWorkspace(owner, "Cover Position Workspace");
+    const created = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/pages`,
+      headers: authHeaders(owner),
+      payload: { title: "Cover Position", text: "Cover test" },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const pageId = (created.json() as { page: { id: string } }).page.id;
+    const cover = "https://images.unsplash.com/photo-1501785888041-af3ef285b470?auto=format&fit=crop&w=1200&q=80";
+    const updated = await built.app.inject({
+      method: "PATCH",
+      url: `/api/pages/${pageId}`,
+      headers: authHeaders(owner),
+      payload: { cover, layout: { coverPosition: 0.25 } },
+    });
+    expect(updated.statusCode, updated.body).toBe(200);
+    expect((updated.json() as { page: { layout: { coverPosition: number } } }).page.layout.coverPosition).toBe(0.25);
+    const invalid = await built.app.inject({
+      method: "PATCH",
+      url: `/api/pages/${pageId}`,
+      headers: authHeaders(owner),
+      payload: { layout: { coverPosition: 1.5 } },
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.body).toContain("Cover position must be between 0 and 1");
+  });
 });

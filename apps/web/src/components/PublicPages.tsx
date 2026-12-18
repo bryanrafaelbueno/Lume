@@ -3,6 +3,7 @@ import { api } from "../api";
 import { formatDate } from "../i18n";
 import { Link, navigate } from "../navigation";
 import type { Block, RichTextSpan } from "../types";
+import { coverBackgroundStyleFor } from "./coverDisplay";
 import { PublicFormEmbed } from "./DatabasePage";
 import { Icon, LumeLogo, PageIcon } from "./Icon";
 import { imageCropRatio, imageWidthPercent, MAX_IMAGE_WIDTH_PERCENT } from "./imageDisplay";
@@ -227,7 +228,7 @@ export function PublicPage(props: { slug: string }) {
         {data.page.cover ? (
           <div
             className="editor-cover"
-            style={{ backgroundImage: `url("${data.page.cover}")`, marginBottom: 20 }}
+            style={{ ...coverBackgroundStyleFor(data.page.cover, data.page.layout), marginBottom: 20 }}
             role="img"
             aria-label="Cover"
           />

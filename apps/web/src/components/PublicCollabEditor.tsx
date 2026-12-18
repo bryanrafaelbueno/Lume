@@ -3,6 +3,7 @@ import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protoc
 import * as Y from "yjs";
 import { Link } from "../navigation";
 import type { Block, RichTextSpan } from "../types";
+import { coverBackgroundStyleFor } from "./coverDisplay";
 import { Icon, LumeLogo, PageIcon } from "./Icon";
 import { imageCropRatio, imageWidthPercent, MAX_IMAGE_WIDTH_PERCENT } from "./imageDisplay";
 import { Avatar } from "./ui";
@@ -563,7 +564,7 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
         {initial.page.cover ? (
           <div
             className="editor-cover"
-            style={{ backgroundImage: `url("${initial.page.cover}")`, marginBottom: 20 }}
+            style={{ ...coverBackgroundStyleFor(initial.page.cover, initial.page.layout), marginBottom: 20 }}
             role="img"
             aria-label="Cover"
           />

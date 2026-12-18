@@ -413,6 +413,17 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (input.cover !== undefined && input.cover !== null && !isAllowedCoverUrl(input.cover)) {
       throw errors.validation("Cover must be an http(s) image link or an uploaded cover file");
     }
+    if (input.layout?.coverPosition !== undefined) {
+      const coverPosition = input.layout.coverPosition;
+      if (
+        typeof coverPosition !== "number" ||
+        !Number.isFinite(coverPosition) ||
+        coverPosition < 0 ||
+        coverPosition > 1
+      ) {
+        throw errors.validation("Cover position must be between 0 and 1");
+      }
+    }
     const before = await snapshotPage(db, access.page, access.userId, "pre-update");
     const updated = await db.query<PageRow>(
       `UPDATE pages SET title = COALESCE($2, title), icon = CASE WHEN $3::boolean THEN $4 ELSE icon END,

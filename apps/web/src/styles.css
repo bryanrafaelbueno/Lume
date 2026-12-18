@@ -4894,6 +4894,35 @@ input[type="checkbox"]:disabled {
   gap: 6px;
   margin-top: 14px;
 }
+
+.cover-position-preview {
+  width: 100%;
+  aspect-ratio: 5 / 1;
+  min-height: 96px;
+  max-height: 160px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-surface-sunken);
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+
+.cover-position-presets {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.cover-position-presets .btn[aria-pressed="true"] {
+  border-color: var(--color-accent-default);
+  background: var(--color-accent-subtle);
+  color: var(--color-accent-subtle-text);
+}
+
+.cover-position-range {
+  width: 100%;
+  accent-color: var(--color-accent-default);
+}
 .cover-picker-preview {
   width: 100%;
   aspect-ratio: 5 / 1;

@@ -27,6 +27,7 @@ import type { Block, DatabaseBundle, PageSummary, PropertyDef, RecordRow, RichTe
 import { ConnectorCell, isConnectorPropertyType } from "./ConnectorCell";
 import { CoverPicker } from "./CoverPicker";
 import { copyTextToClipboard } from "./clipboard";
+import { coverBackgroundStyleFor, coverPositionFromLayout } from "./coverDisplay";
 import {
   BoardView,
   CalendarView,
@@ -102,10 +103,6 @@ type BlockDropPosition = "before" | "after";
 function isBlockDrag(dataTransfer: DataTransfer | null): boolean {
   if (!dataTransfer) return false;
   return Array.from(dataTransfer.types ?? []).includes(BLOCK_DRAG_MIME);
-}
-
-function coverImageStyle(url: string): { backgroundImage: string } {
-  return { backgroundImage: `url(${JSON.stringify(url)})` };
 }
 
 const TEXT_COLORS = ["default", "gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"] as const;
@@ -752,6 +749,8 @@ export function EditorPage(props: {
   const dragSourceRef = useRef<string | null>(null);
   const blockListRef = useRef<HTMLDivElement | null>(null);
   const [coverPickerOpen, setCoverPickerOpen] = useState(false);
+  const [coverPositionOpen, setCoverPositionOpen] = useState(false);
+  const [coverPositionDraft, setCoverPositionDraft] = useState(0.5);
   const [toolbarBelow, setToolbarBelow] = useState(false);
   const [selectionMenu, setSelectionMenu] = useState<SelectionMenuState | null>(null);
   const [selectionMode, setSelectionMode] = useState<"menu" | "ai">("menu");
@@ -1723,6 +1722,31 @@ export function EditorPage(props: {
       setSaveState(navigator.onLine ? "idle" : "offline");
       notify(errorMessage(caught), "error");
       throw caught;
+    }
+  }
+
+  function openCoverPosition() {
+    if (!detail?.page.cover) return;
+    setCoverPositionDraft(coverPositionFromLayout(detail.page.layout));
+    setCoverPositionOpen(true);
+  }
+
+  async function saveCoverPosition() {
+    if (!detail) return;
+    const coverPosition = Math.round(Math.min(1, Math.max(0, coverPositionDraft)) * 100) / 100;
+    setSaveState("saving");
+    try {
+      const result = await api.patch<{ page: PageSummary }>(`/api/pages/${props.pageId}`, {
+        layout: { ...(detail.page.layout ?? {}), coverPosition },
+      });
+      setDetail((current) => (current ? { ...current, page: { ...current.page, ...result.page } } : current));
+      markSaved();
+      props.onPagesChanged();
+      notify("Cover position updated.");
+      setCoverPositionOpen(false);
+    } catch (caught) {
+      setSaveState(navigator.onLine ? "idle" : "offline");
+      notify(errorMessage(caught), "error");
     }
   }
 
@@ -3246,11 +3270,19 @@ export function EditorPage(props: {
       ) : null}
       {detail.page.cover ? (
         <div className="editor-cover-wrap">
-          <div className="editor-cover" style={coverImageStyle(detail.page.cover)} role="img" aria-label="Page cover" />
+          <div
+            className="editor-cover"
+            style={coverBackgroundStyleFor(detail.page.cover, detail.page.layout)}
+            role="img"
+            aria-label="Page cover"
+          />
           {canEdit ? (
             <div className="editor-cover-actions">
               <button type="button" className="btn btn-sm editor-cover-action" onClick={() => setCoverPickerOpen(true)}>
                 <Icon name="image" size={14} /> Change cover
+              </button>
+              <button type="button" className="btn btn-sm editor-cover-action" onClick={openCoverPosition}>
+                <Icon name="sliders" size={14} /> Reposition
               </button>
               <button
                 type="button"
@@ -4208,6 +4240,67 @@ export function EditorPage(props: {
           onApply={applyPageCover}
           onClose={() => setCoverPickerOpen(false)}
         />
+      ) : null}
+      {coverPositionOpen && detail?.page.cover ? (
+        <Modal
+          title="Reposition cover"
+          onClose={() => setCoverPositionOpen(false)}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setCoverPositionOpen(false)}>
+                Cancel
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => void saveCoverPosition()}>
+                Save position
+              </button>
+            </>
+          }
+        >
+          <div
+            className="cover-position-preview"
+            role="img"
+            aria-label="Cover position preview"
+            style={coverBackgroundStyleFor(detail.page.cover, detail.page.layout, coverPositionDraft)}
+          />
+          <div className="cover-position-presets" role="group" aria-label="Cover position presets">
+            {[
+              { label: "Top", value: 0 },
+              { label: "Center", value: 0.5 },
+              { label: "Bottom", value: 1 },
+            ].map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                className="btn btn-sm"
+                aria-pressed={Math.abs(coverPositionDraft - preset.value) < 0.01}
+                onClick={() => setCoverPositionDraft(preset.value)}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+          <div className="field" style={{ marginTop: 12 }}>
+            <div className="row-between">
+              <label className="label" htmlFor="cover-position-range">
+                Vertical position
+              </label>
+              <span className="small">{Math.round(coverPositionDraft * 100)}%</span>
+            </div>
+            <input
+              id="cover-position-range"
+              className="cover-position-range"
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={Math.round(coverPositionDraft * 100)}
+              onChange={(event) => setCoverPositionDraft(Number(event.target.value) / 100)}
+            />
+          </div>
+          <p className="small" style={{ marginBottom: 0 }}>
+            Choose which vertical part of the image stays visible in the banner. Center is the default.
+          </p>
+        </Modal>
       ) : null}
     </div>
   );
