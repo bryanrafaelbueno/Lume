@@ -400,6 +400,54 @@ function editableFromSelectionNode(node: Node | null): HTMLElement | null {
   return (element?.closest(".block-editable[data-block-id]") as HTMLElement | null) ?? null;
 }
 
+function caretFromPoint(x: number, y: number): { node: Node; offset: number } | null {
+  const doc = document as Document & {
+    caretRangeFromPoint?: (px: number, py: number) => Range | null;
+    caretPositionFromPoint?: (px: number, py: number) => { offsetNode: Node; offset: number } | null;
+  };
+  if (typeof doc.caretRangeFromPoint === "function") {
+    const range = doc.caretRangeFromPoint(x, y);
+    if (range) return { node: range.startContainer, offset: range.startOffset };
+  }
+  if (typeof doc.caretPositionFromPoint === "function") {
+    const position = doc.caretPositionFromPoint(x, y);
+    if (position) return { node: position.offsetNode, offset: position.offset };
+  }
+  return null;
+}
+
+function selectionPointAt(x: number, y: number): { node: Node; offset: number } | null {
+  const direct = caretFromPoint(x, y);
+  if (direct && editableFromSelectionNode(direct.node)) return direct;
+  const editables = Array.from(document.querySelectorAll<HTMLElement>(".block-editable[data-block-id]")).filter(
+    (element) => element.offsetParent !== null,
+  );
+  if (editables.length === 0) return null;
+  let best: HTMLElement | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const element of editables) {
+    const rect = element.getBoundingClientRect();
+    const dx = x < rect.left ? rect.left - x : x > rect.right ? x - rect.right : 0;
+    const dy = y < rect.top ? rect.top - y : y > rect.bottom ? y - rect.bottom : 0;
+    const distance = dy * 10000 + dx;
+    if (distance < bestDistance) {
+      best = element;
+      bestDistance = distance;
+    }
+  }
+  if (!best) return null;
+  const rect = best.getBoundingClientRect();
+  const clampedX = Math.min(Math.max(x, rect.left + 1), Math.max(rect.left + 1, rect.right - 1));
+  const clampedY = Math.min(Math.max(y, rect.top + 2), Math.max(rect.top + 2, rect.bottom - 2));
+  const fallback = caretFromPoint(clampedX, clampedY);
+  if (fallback && editableFromSelectionNode(fallback.node) === best) return fallback;
+  const range = document.createRange();
+  range.selectNodeContents(best);
+  if (y < rect.top + rect.height / 2) range.collapse(true);
+  else range.collapse(false);
+  return { node: range.startContainer, offset: range.startOffset };
+}
+
 function transformRichTextRange(
   spans: RichTextSpan[],
   start: number,
@@ -604,8 +652,18 @@ export function EditorPage(props: {
   const [selectionAiPrompt, setSelectionAiPrompt] = useState("");
   const [selectionAiBusy, setSelectionAiBusy] = useState<string | null>(null);
   const [selectionToolbarHeight, setSelectionToolbarHeight] = useState(0);
+  const [hasTextSelection, setHasTextSelection] = useState(false);
+  const [pointerSelecting, setPointerSelecting] = useState(false);
   const selectionToolbarRef = useRef<HTMLDivElement | null>(null);
   const deleteMultiSelectionRef = useRef<() => boolean>(() => false);
+  const dragSelectionRef = useRef<{
+    anchorNode: Node;
+    anchorOffset: number;
+    anchorEditable: HTMLElement;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  } | null>(null);
   const [slash, setSlash] = useState<{
     blockId: string;
     query: string;
@@ -1081,6 +1139,23 @@ export function EditorPage(props: {
   }, [detail?.blocks]);
   const flatRef = useRef(flat);
   flatRef.current = flat;
+  const numberedMarkers = useMemo(() => {
+    const markers = new Map<string, number>();
+    const walk = (blocks: Block[]) => {
+      let current = 0;
+      for (const block of blocks) {
+        if (block.type === "numbered_list_item") {
+          current += 1;
+          markers.set(block.id, current);
+        } else {
+          current = 0;
+        }
+        if (block.children && block.children.length > 0) walk(block.children);
+      }
+    };
+    walk(detail?.blocks ?? []);
+    return markers;
+  }, [detail?.blocks]);
   const tocHeadings = useMemo(
     () =>
       flat
@@ -1093,6 +1168,102 @@ export function EditorPage(props: {
   );
   const canEdit = Boolean(detail?.capabilities.canEdit);
   const isLocked = Boolean(detail?.page.isLocked);
+
+  const pageLocked = Boolean(detail?.page.isLocked && detail?.page.accessLevel !== "full");
+  useEffect(() => {
+    if (!canEdit || pageLocked) return;
+    const onPointerDown = (event: PointerEvent) => {
+      dragSelectionRef.current = null;
+      if (event.button !== 0 || event.pointerType === "touch" || event.detail > 1) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest(".selection-toolbar, .selection-ai-bar, button, input, textarea, select, a")) return;
+      const editable = target.closest(".block-editable[data-block-id]") as HTMLElement | null;
+      if (!editable || editable.getAttribute("contenteditable") !== "true") return;
+      const point = selectionPointAt(event.clientX, event.clientY);
+      if (!point) return;
+      const anchorEditable = editableFromSelectionNode(point.node) ?? editable;
+      anchorEditable.focus({ preventScroll: true });
+      const selection = window.getSelection();
+      if (selection) {
+        try {
+          selection.setBaseAndExtent(point.node, point.offset, point.node, point.offset);
+        } catch {
+          // Keep the browser caret if the point cannot be selected directly.
+        }
+      }
+      event.preventDefault();
+      dragSelectionRef.current = {
+        anchorNode: point.node,
+        anchorOffset: point.offset,
+        anchorEditable,
+        startX: event.clientX,
+        startY: event.clientY,
+        moved: false,
+      };
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      const drag = dragSelectionRef.current;
+      if (!drag) return;
+      if (event.pointerType === "mouse" && (event.buttons & 1) === 0) {
+        dragSelectionRef.current = null;
+        return;
+      }
+      if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 4) return;
+      drag.moved = true;
+      const point = selectionPointAt(event.clientX, event.clientY);
+      if (!point) return;
+      const selection = window.getSelection();
+      if (!selection) return;
+      try {
+        const anchorRange = document.createRange();
+        anchorRange.setStart(drag.anchorNode, drag.anchorOffset);
+        anchorRange.collapse(true);
+        const pointRange = document.createRange();
+        pointRange.setStart(point.node, point.offset);
+        pointRange.collapse(true);
+        const range = document.createRange();
+        if (anchorRange.compareBoundaryPoints(Range.START_TO_START, pointRange) <= 0) {
+          range.setStart(drag.anchorNode, drag.anchorOffset);
+          range.setEnd(point.node, point.offset);
+        } else {
+          range.setStart(point.node, point.offset);
+          range.setEnd(drag.anchorNode, drag.anchorOffset);
+        }
+        selection.removeAllRanges();
+        selection.addRange(range);
+      } catch {
+        return;
+      }
+      event.preventDefault();
+    };
+    const onMouseDown = (event: MouseEvent) => {
+      if (dragSelectionRef.current) event.preventDefault();
+    };
+    const onSelectStart = (event: Event) => {
+      if (dragSelectionRef.current) event.preventDefault();
+    };
+    const finishDrag = () => {
+      dragSelectionRef.current = null;
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("mousedown", onMouseDown, true);
+    document.addEventListener("selectstart", onSelectStart, true);
+    document.addEventListener("pointermove", onPointerMove, true);
+    window.addEventListener("pointerup", finishDrag, true);
+    window.addEventListener("pointercancel", finishDrag, true);
+    window.addEventListener("blur", finishDrag, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("mousedown", onMouseDown, true);
+      document.removeEventListener("selectstart", onSelectStart, true);
+      document.removeEventListener("pointermove", onPointerMove, true);
+      window.removeEventListener("pointerup", finishDrag, true);
+      window.removeEventListener("pointercancel", finishDrag, true);
+      window.removeEventListener("blur", finishDrag, true);
+      dragSelectionRef.current = null;
+    };
+  }, [canEdit, pageLocked]);
 
   useEffect(() => {
     let frame = 0;
@@ -1219,7 +1390,15 @@ export function EditorPage(props: {
       selectionModeRef.current = "menu";
       setSelectionAiPrompt("");
     };
+    const syncSelectionFlag = () => {
+      const selection = window.getSelection();
+      const has = Boolean(
+        selection && selection.rangeCount > 0 && !selection.isCollapsed && selection.toString().trim().length > 0,
+      );
+      setHasTextSelection((current) => (current === has ? current : has));
+    };
     const onSelectionChange = () => {
+      syncSelectionFlag();
       if (selectingWithPointer || selectingWithKeyboard) return;
       schedule();
     };
@@ -1229,12 +1408,15 @@ export function EditorPage(props: {
       if (selectionModeRef.current === "ai") clear();
       if (event.button === 0 || event.pointerType !== "mouse") {
         selectingWithPointer = true;
+        if (target instanceof Element && target.closest(".block-editable")) setPointerSelecting(true);
         if (selectionMenuRef.current) hideSelectionMenu();
       }
     };
     const onPointerUp = () => {
+      setPointerSelecting(false);
       if (!selectingWithPointer) return;
       selectingWithPointer = false;
+      syncSelectionFlag();
       schedule();
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1264,6 +1446,7 @@ export function EditorPage(props: {
     window.addEventListener("resize", schedule);
     return () => {
       cancelScheduled();
+      setPointerSelecting(false);
       document.removeEventListener("selectionchange", onSelectionChange);
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
@@ -1284,19 +1467,23 @@ export function EditorPage(props: {
 
   useEffect(() => {
     if (!slash) return;
-    const onPointerDown = (event: MouseEvent) => {
+    const onPointerDown = (event: Event) => {
       const target = event.target;
       if (!(target instanceof Element)) return;
       if (target.closest(".slash-menu")) return;
       setSlash(null);
     };
+    document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("mousedown", onPointerDown);
-    return () => document.removeEventListener("mousedown", onPointerDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("mousedown", onPointerDown);
+    };
   }, [slash]);
 
   useEffect(() => {
     if (!blockMenu) return;
-    const onPointerDown = (event: MouseEvent) => {
+    const onPointerDown = (event: Event) => {
       const target = event.target;
       if (!(target instanceof Element)) return;
       if (target.closest(".block-options-menu")) return;
@@ -1306,9 +1493,11 @@ export function EditorPage(props: {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setBlockMenu(null);
     };
+    document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
     return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
@@ -1319,7 +1508,7 @@ export function EditorPage(props: {
       setLayoutOpen(false);
       return;
     }
-    const onPointerDown = (event: MouseEvent) => {
+    const onPointerDown = (event: Event) => {
       const target = event.target;
       if (!(target instanceof Element)) return;
       if (target.closest(".editor-more-menu") || target.closest(".editor-more")) return;
@@ -1332,9 +1521,11 @@ export function EditorPage(props: {
         setLayoutOpen(false);
       }
     };
+    document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
     return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
@@ -2105,6 +2296,17 @@ export function EditorPage(props: {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       if (slash && slash.blockId === block.id) return;
+      if (
+        canEdit &&
+        (block.type === "numbered_list_item" || block.type === "bulleted_list_item" || block.type === "to_do")
+      ) {
+        if (!currentText.trim()) {
+          void updateBlock(block, { type: "paragraph", richText: [], content: {} });
+          return;
+        }
+        void addBlock(block.id, block.type, block.parentId ?? null);
+        return;
+      }
       if (canEdit && block.type === "paragraph") {
         const trimmed = currentText.trim();
         if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
@@ -2621,10 +2823,17 @@ export function EditorPage(props: {
         key={block.id}
         block={block}
         depth={depth}
+        numberedIndex={numberedMarkers.get(block.id) ?? 1}
         editable={canEdit && !locked && !block.syncedFromBlockId}
         selected={activeBlockId === block.id}
         toolbar={
-          activeBlockId === block.id && canEdit && !locked && !isInsideTabContainer(block.id) && !selectionMenu
+          activeBlockId === block.id &&
+          canEdit &&
+          !locked &&
+          !isInsideTabContainer(block.id) &&
+          !selectionMenu &&
+          !hasTextSelection &&
+          !pointerSelecting
             ? formattingToolbar
             : null
         }
@@ -3623,6 +3832,7 @@ export function EditorPage(props: {
 function EditorBlock(props: {
   block: Block;
   depth: number;
+  numberedIndex?: number;
   editable: boolean;
   selected: boolean;
   collapsed: boolean;
@@ -3842,7 +4052,7 @@ function EditorBlock(props: {
                   <span className="block-bullet-dot" aria-hidden="true" />
                 ) : block.type === "numbered_list_item" ? (
                   <span className="block-number-marker" aria-hidden="true">
-                    1.
+                    {props.numberedIndex ?? 1}.
                   </span>
                 ) : null}
               </span>

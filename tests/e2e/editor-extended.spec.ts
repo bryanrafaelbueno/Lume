@@ -284,22 +284,32 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await page.keyboard.press("Enter");
       await expect(editable).toHaveCount(4);
       await expect(editable.nth(3)).toBeFocused();
+      await page.keyboard.press("Enter");
       await page.keyboard.type("1. numbered item");
       await expect(page.locator('[aria-label="Block numbered_list_item"]')).toContainText("numbered item");
+      await expect(page.locator(".block-number-marker").first()).toHaveText("1.");
 
       await page.keyboard.press("Enter");
       await expect(editable).toHaveCount(5);
       await expect(editable.nth(4)).toBeFocused();
+      await expect(page.locator('[aria-label="Block numbered_list_item"]')).toHaveCount(2);
+      await expect(page.locator(".block-number-marker").nth(1)).toHaveText("2.");
+      await page.keyboard.type("second numbered item");
+      await page.keyboard.press("Enter");
+      await expect(editable).toHaveCount(6);
+      await expect(editable.nth(5)).toBeFocused();
+      await expect(page.locator(".block-number-marker").nth(2)).toHaveText("3.");
+      await page.keyboard.press("Enter");
       await page.keyboard.type("> quoted text");
       await expect(page.locator(".block-quote")).toContainText("quoted text");
 
       await page.keyboard.press("Enter");
-      await expect(editable).toHaveCount(6);
-      await expect(editable.nth(5)).toBeFocused();
+      await expect(editable).toHaveCount(7);
+      await expect(editable.nth(6)).toBeFocused();
       await page.keyboard.type(
         "This is **bold** and *italic* and `code` and [link](https://example.com) and ~~strike~~ end",
       );
-      const rich = editable.nth(5);
+      const rich = editable.nth(6);
       await expect(rich.locator("strong")).toHaveText("bold");
       await expect(rich.locator("em")).toHaveText("italic");
       await expect(rich.locator("code")).toHaveText("code");
@@ -308,8 +318,8 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await expect(rich).toContainText("end");
 
       await page.keyboard.press("Enter");
-      await expect(editable).toHaveCount(7);
-      await expect(editable.nth(6)).toBeFocused();
+      await expect(editable).toHaveCount(8);
+      await expect(editable.nth(7)).toBeFocused();
       await page.keyboard.type("---");
       await page.keyboard.press("Enter");
       await expect(page.locator(".block-divider")).toBeVisible();
@@ -328,7 +338,8 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await expect(page.locator(".block-heading-1")).toContainText("Markdown Heading");
       await expect(page.locator('[aria-label="Block bulleted_list_item"]')).toContainText("bullet item");
       await expect(page.locator('[aria-label="Block to_do"]')).toContainText("task item");
-      await expect(page.locator('[aria-label="Block numbered_list_item"]')).toContainText("numbered item");
+      await expect(page.locator('[aria-label="Block numbered_list_item"]')).toHaveCount(2);
+      await expect(page.locator('[aria-label="Block numbered_list_item"]').first()).toContainText("numbered item");
       await expect(page.locator(".block-quote")).toContainText("quoted text");
       const persistedRich = page.locator(".block-editable").filter({ hasText: "This is bold" });
       await expect(persistedRich.locator("strong")).toHaveText("bold");
@@ -1379,18 +1390,39 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await page.mouse.up();
       await expect(page.getByRole("toolbar", { name: "Selection menu" })).toBeVisible();
       await editables.first().click();
-      await page.evaluate(() => {
+      const dragPoints = await page.evaluate(() => {
         const nodes = Array.from(document.querySelectorAll<HTMLElement>(".block-editable"));
-        const startText = nodes[0]!.firstChild!;
-        const endText = nodes[2]!.firstChild!;
-        const range = document.createRange();
-        range.setStart(startText, 6);
-        range.setEnd(endText, 4);
-        const selection = window.getSelection();
-        selection?.removeAllRanges();
-        selection?.addRange(range);
-        document.dispatchEvent(new Event("selectionchange"));
+        const startRange = document.createRange();
+        startRange.setStart(nodes[0]!.firstChild!, 6);
+        startRange.setEnd(nodes[0]!.firstChild!, 7);
+        const endRange = document.createRange();
+        endRange.setStart(nodes[2]!.firstChild!, 4);
+        endRange.setEnd(nodes[2]!.firstChild!, 5);
+        const startRect = startRange.getBoundingClientRect();
+        const endRect = endRange.getBoundingClientRect();
+        return {
+          start: { x: startRect.left + 1, y: startRect.top + startRect.height / 2 },
+          end: { x: endRect.left + 1, y: endRect.top + endRect.height / 2 },
+        };
       });
+      await page.mouse.move(dragPoints.start.x, dragPoints.start.y);
+      await page.mouse.down();
+      await page.mouse.move(dragPoints.end.x, dragPoints.end.y, { steps: 8 });
+      await expect(page.getByRole("toolbar", { name: "Text formatting" })).toBeHidden();
+      await expect(page.getByRole("toolbar", { name: "Selection menu" })).toBeHidden();
+      await page.mouse.up();
+      await expect(page.getByRole("toolbar", { name: "Selection menu" })).toBeHidden();
+      const selectedRange = await page.evaluate(() => {
+        const selection = window.getSelection();
+        const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+        return {
+          text: range?.toString(),
+          startBlock: range?.startContainer.parentElement?.getAttribute("data-block-id"),
+          endBlock: range?.endContainer.parentElement?.getAttribute("data-block-id"),
+        };
+      });
+      expect(selectedRange.text).toBe("worldMiddle blockLast");
+      expect(selectedRange.startBlock).not.toBe(selectedRange.endBlock);
       await page.keyboard.press("Backspace");
       await expect(editables).toHaveCount(1);
       await expect(editables.first()).toHaveText("Hello  paragraph");
