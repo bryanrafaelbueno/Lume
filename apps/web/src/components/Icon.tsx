@@ -379,6 +379,12 @@ const ICONS = {
     <path d="M9 9V6.5A2.5 2.5 0 1 0 6.5 9H9zm0 0h6m-6 0v6m6-6V6.5A2.5 2.5 0 1 1 17.5 9H15zm0 0v6m0 0h2.5a2.5 2.5 0 1 1-2.5 2.5V15zm0 0H9m0 0v2.5A2.5 2.5 0 1 1 6.5 15H9z" />
   ),
   type: <path d="M5 6h14M12 6v13M8.5 19h7" />,
+  pencil: (
+    <>
+      <path d="M4.5 19.5l4.2-1L19.3 7.9a2.1 2.1 0 0 0 0-3l-.2-.2a2.1 2.1 0 0 0-3 0L5.5 15.3l-1 4.2z" />
+      <path d="M13.8 6.4l3.8 3.8" />
+    </>
+  ),
   "align-left": <path d="M4 6h16M4 10h10M4 14h16M4 18h10" />,
   "align-center": <path d="M4 6h16M7 10h10M4 14h16M7 18h10" />,
   "align-right": <path d="M4 6h16M10 10h10M4 14h16M10 18h10" />,

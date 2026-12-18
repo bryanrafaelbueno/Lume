@@ -8794,3 +8794,104 @@ button.verification-pill:focus-visible {
 .mcp-tool-row:focus-visible {
   background: var(--color-surface-hover);
 }
+
+.suggesting-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border: 1px solid var(--color-warning-border, var(--color-border-default));
+  border-radius: var(--radius-lg);
+  background: var(--color-warning-bg, var(--color-surface-raised, var(--color-surface-base)));
+  color: var(--color-text-primary);
+}
+
+.suggesting-banner-copy {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 220px;
+  flex: 1;
+}
+
+.suggesting-banner-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: var(--color-surface-base);
+  color: var(--color-warning-fg, var(--color-text-secondary));
+}
+
+.suggesting-banner-actions {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.suggestion-item {
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-base);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.suggestion-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.suggestion-summary {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.suggestion-diff {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.suggestion-diff-side {
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md, 8px);
+  padding: 8px 10px;
+  min-width: 0;
+}
+
+.suggestion-diff-side p {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.suggestion-before {
+  background: var(--color-danger-bg, var(--color-surface-raised));
+  border-color: var(--color-danger-border, var(--color-border-default));
+}
+
+.suggestion-after {
+  background: var(--color-success-bg, var(--color-surface-raised));
+  border-color: var(--color-success-border, var(--color-border-default));
+}
+
+.suggestion-actions {
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+@media (max-width: 640px) {
+  .suggestion-diff {
+    grid-template-columns: 1fr;
+  }
+}

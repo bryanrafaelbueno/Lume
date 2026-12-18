@@ -119,6 +119,24 @@ interface FlatBlock {
   depth: number;
 }
 
+interface SuggestionPayload {
+  type?: string;
+  content?: Record<string, unknown>;
+  richText?: RichTextSpan[];
+}
+
+interface PageSuggestion {
+  id: string;
+  pageId: string;
+  blockId: string | null;
+  authorId: string | null;
+  authorName: string | null;
+  original: SuggestionPayload;
+  proposed: SuggestionPayload;
+  status: string;
+  createdAt: string;
+}
+
 const BLOCK_DRAG_MIME = "application/x-lume-block";
 type BlockDropPosition = "before" | "after";
 
@@ -804,7 +822,12 @@ export function EditorPage(props: {
   const [moveParentId, setMoveParentId] = useState("");
   const [movePageLoading, setMovePageLoading] = useState(false);
   const [movePageSaving, setMovePageSaving] = useState(false);
-  const [panel, setPanel] = useState<"comments" | "history" | "share" | "ai" | "backlinks" | null>(null);
+  const [panel, setPanel] = useState<"comments" | "history" | "share" | "ai" | "backlinks" | "suggestions" | null>(
+    null,
+  );
+  const [suggesting, setSuggesting] = useState(false);
+  const suggestingRef = useRef(false);
+  const [suggestions, setSuggestions] = useState<PageSuggestion[]>([]);
   const [commentAnchor, setCommentAnchor] = useState<{ blockId: string; quote: string } | null>(null);
   const [aiContext, setAiContext] = useState<{
     blockId: string | null;
@@ -1107,6 +1130,10 @@ export function EditorPage(props: {
             isLocked?: boolean;
             update?: string;
           };
+          if (message.type === "suggestion.created" || message.type === "suggestion.reviewed") {
+            void loadSuggestions();
+            return;
+          }
           const doc = ydocRef.current;
           if ((message.type === "yjs.sync" || message.type === "yjs.update") && message.update && doc) {
             Y.applyUpdate(doc, fromBase64(message.update), "remote");
@@ -1269,6 +1296,41 @@ export function EditorPage(props: {
       // keep local state when transient
     }
   }, [props.pageId, rememberVersions]);
+
+  const loadSuggestions = useCallback(async () => {
+    try {
+      const response = await api.get<{ suggestions: PageSuggestion[] }>(`/api/pages/${props.pageId}/suggestions`);
+      setSuggestions(response.suggestions);
+    } catch {
+      // Keep the last loaded suggestions on transient errors.
+    }
+  }, [props.pageId]);
+
+  useEffect(() => {
+    if (!props.pageId) return;
+    void loadSuggestions();
+  }, [props.pageId, loadSuggestions]);
+
+  useEffect(() => {
+    if (!props.pageId) return;
+    const timer = window.setInterval(() => void loadSuggestions(), 5000);
+    return () => window.clearInterval(timer);
+  }, [props.pageId, loadSuggestions]);
+
+  useEffect(() => {
+    suggestingRef.current = false;
+    setSuggesting(false);
+  }, [props.pageId]);
+
+  function toggleSuggesting(next: boolean) {
+    suggestingRef.current = next;
+    setSuggesting(next);
+    notify(
+      next
+        ? "Suggesting mode on. Text and formatting changes become suggestions."
+        : "Suggesting mode off. Changes are applied directly again.",
+    );
+  }
 
   const flat = useMemo(() => flatten(detail?.blocks ?? []), [detail?.blocks]);
   const documentHeadings = useMemo(() => collectTableOfContents(detail?.blocks ?? []), [detail?.blocks]);
@@ -1906,6 +1968,10 @@ export function EditorPage(props: {
     openSlash = false,
   ): Promise<void> {
     if (!canEdit) return;
+    if (suggestingRef.current) {
+      notify("Turn off Suggesting to add blocks.");
+      return;
+    }
     try {
       const result = await api.post<{ block: Block }>(`/api/pages/${props.pageId}/blocks`, {
         type,
@@ -1967,6 +2033,40 @@ export function EditorPage(props: {
     },
   ): Promise<void> {
     if (!canEdit) return;
+    if (suggestingRef.current) {
+      if (block.id.startsWith("tmp-")) return;
+      const proposed: SuggestionPayload = {};
+      if (patch.type && patch.type !== block.type) proposed.type = patch.type;
+      if (patch.content) {
+        const mergedContent = { ...(block.content ?? {}), ...patch.content };
+        if (JSON.stringify(mergedContent) !== JSON.stringify(block.content ?? {})) proposed.content = mergedContent;
+      }
+      if (patch.richText && JSON.stringify(patch.richText) !== JSON.stringify(block.richText ?? [])) {
+        proposed.richText = patch.richText;
+      }
+      if (Object.keys(proposed).length === 0) return;
+      if (!navigator.onLine) {
+        notify("Suggestions need a connection. Reconnect and try again.", "error");
+        return;
+      }
+      try {
+        await api.post(`/api/pages/${props.pageId}/suggestions`, { blockId: block.id, proposed });
+        notify("Suggestion submitted for review.");
+        const element = editableRefs.current.get(block.id);
+        if (element) {
+          element.innerHTML = richTextToEditableHtml(block.richText ?? [], blockText(block));
+        }
+        await loadSuggestions();
+        await refreshBlocks();
+      } catch (caught) {
+        notify(errorMessage(caught), "error");
+        const element = editableRefs.current.get(block.id);
+        if (element) {
+          element.innerHTML = richTextToEditableHtml(block.richText ?? [], blockText(block));
+        }
+      }
+      return;
+    }
     const seq = (blockPatchSeqRef.current.get(block.id) ?? 0) + 1;
     blockPatchSeqRef.current.set(block.id, seq);
     setDetail((current) =>
@@ -2099,6 +2199,10 @@ export function EditorPage(props: {
   }
 
   async function applyAiResult(text: string, mode: "replace" | "insert", targetBlockId: string | null) {
+    if (suggestingRef.current) {
+      notify("Turn off Suggesting to insert AI blocks.");
+      return;
+    }
     const parsed = markdownToBlocks(text);
     const items = parsed.length > 0 ? parsed : [{ type: "paragraph", richText: text ? [{ text }] : [], content: {} }];
     try {
@@ -2139,6 +2243,10 @@ export function EditorPage(props: {
 
   async function deleteBlock(block: Block): Promise<void> {
     if (!canEdit) return;
+    if (suggestingRef.current) {
+      notify("Turn off Suggesting to delete blocks.");
+      return;
+    }
     setDetail((current) => (current ? { ...current, blocks: removeBlockFromTree(current.blocks, block.id) } : current));
     if (!navigator.onLine || block.id.startsWith("tmp-")) {
       queueOperation({ opId: makeOpId(), kind: "delete", blockId: block.id });
@@ -2154,6 +2262,10 @@ export function EditorPage(props: {
 
   function deleteMultiBlockSelection(): boolean {
     if (!canEdit || locked) return false;
+    if (suggestingRef.current) {
+      notify("Turn off Suggesting to delete blocks.");
+      return true;
+    }
     const selection = window.getSelection();
     if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return false;
     const range = selection.getRangeAt(0);
@@ -2222,6 +2334,10 @@ export function EditorPage(props: {
   }
 
   async function moveBlock(block: Block, direction: -1 | 1): Promise<void> {
+    if (suggestingRef.current) {
+      notify("Turn off Suggesting to move blocks.");
+      return;
+    }
     const siblings = flat.filter((item) => item.block.parentId === block.parentId).map((item) => item.block);
     const index = siblings.findIndex((item) => item.id === block.id);
     const target = siblings[index + direction];
@@ -2306,6 +2422,10 @@ export function EditorPage(props: {
   }
 
   async function moveBlockRelative(draggedId: string, targetId: string, position: BlockDropPosition): Promise<void> {
+    if (suggestingRef.current) {
+      notify("Turn off Suggesting to move blocks.");
+      return;
+    }
     const target = flat.find((item) => item.block.id === targetId)?.block;
     if (!target || !dropTargetFor(draggedId, targetId, position)) return;
     try {
@@ -2320,6 +2440,10 @@ export function EditorPage(props: {
   }
 
   async function duplicateBlock(block: Block): Promise<void> {
+    if (suggestingRef.current) {
+      notify("Turn off Suggesting to duplicate blocks.");
+      return;
+    }
     try {
       await api.post(`/api/blocks/${block.id}/duplicate`, {});
       await refreshBlocks();
@@ -2329,6 +2453,10 @@ export function EditorPage(props: {
   }
 
   async function syncDuplicateBlock(block: Block): Promise<void> {
+    if (suggestingRef.current) {
+      notify("Turn off Suggesting to add a synced copy.");
+      return;
+    }
     const sourceId = block.syncedFromBlockId ?? block.id;
     try {
       await api.post(`/api/pages/${props.pageId}/blocks`, {
@@ -2345,6 +2473,10 @@ export function EditorPage(props: {
   }
 
   async function unsyncBlock(block: Block): Promise<void> {
+    if (suggestingRef.current) {
+      notify("Turn off Suggesting to unsync blocks.");
+      return;
+    }
     try {
       await api.post(`/api/blocks/${block.id}/unsync`, {});
       setBlockMenu(null);
@@ -2357,6 +2489,11 @@ export function EditorPage(props: {
 
   async function selectSlashCommand(command: SlashCommand) {
     if (!slash) return;
+    if (suggestingRef.current) {
+      notify("Turn off Suggesting to add blocks.");
+      setSlash(null);
+      return;
+    }
     const current = flat.find((item) => item.block.id === slash.blockId)?.block;
     const queryLength = slash.query.length;
     setSlash(null);
@@ -2566,6 +2703,31 @@ export function EditorPage(props: {
   function onEditableKeyDown(event: ReactKeyboardEvent<HTMLDivElement>, block: Block) {
     const element = editableRefs.current.get(block.id);
     const currentText = element ? editablePlainText(element) : "";
+    if (suggestingRef.current) {
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        notify("Turn off Suggesting to add blocks.");
+        return;
+      }
+      if (
+        event.key === "Backspace" &&
+        !event.nativeEvent.isComposing &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !currentText &&
+        !block.children?.length
+      ) {
+        event.preventDefault();
+        notify("Turn off Suggesting to delete blocks.");
+        return;
+      }
+      if (event.key === "Escape") {
+        setSlash(null);
+        setActiveBlockId(null);
+      }
+      return;
+    }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       if (slash && slash.blockId === block.id) return;
@@ -2706,6 +2868,10 @@ export function EditorPage(props: {
   function onEditableInput(block: Block) {
     const element = editableRefs.current.get(block.id);
     if (!element) return;
+    if (suggestingRef.current) {
+      setSlash(null);
+      return;
+    }
     const text = editablePlainText(element);
     if (
       canEdit &&
@@ -2775,7 +2941,7 @@ export function EditorPage(props: {
     }
     if (text.startsWith("/") && slash) return;
     if (block.id.startsWith("tmp-")) return;
-    syncLocalBlockText(block.id, text);
+    if (!suggestingRef.current) syncLocalBlockText(block.id, text);
     const nextRichText = text ? spans : [];
     if (blockText(block) === text && JSON.stringify(block.richText ?? []) === JSON.stringify(nextRichText)) return;
     void updateBlock(block, { richText: nextRichText }).then(() => {
@@ -2785,6 +2951,7 @@ export function EditorPage(props: {
 
   function onEditablePaste(event: React.ClipboardEvent<HTMLDivElement>, block: Block) {
     if (!canEdit) return;
+    if (suggestingRef.current) return;
     const pasted = event.clipboardData?.getData("text/plain") ?? "";
     const inlineOrPlain = /\n/.test(pasted)
       ? false
@@ -2928,7 +3095,7 @@ export function EditorPage(props: {
     restore?: { start: number; end: number; focus?: boolean },
   ) {
     element.innerHTML = richTextToEditableHtml(spans);
-    syncLocalBlockText(block.id, spansPlainText(spans));
+    if (!suggestingRef.current) syncLocalBlockText(block.id, spansPlainText(spans));
     void updateBlock(block, { richText: spans });
     if (restore) {
       if (restore.focus !== false) element.focus();
@@ -3085,10 +3252,12 @@ export function EditorPage(props: {
       closeSelectionMenu();
       element.focus();
       element.innerHTML = richTextToEditableHtml(next);
-      syncLocalBlockText(block.id, spansPlainText(next));
+      if (!suggestingRef.current) syncLocalBlockText(block.id, spansPlainText(next));
       void updateBlock(block, { richText: next });
-      placeCaretAtEnd(element);
-      notify("AI edit applied.");
+      if (!suggestingRef.current) {
+        placeCaretAtEnd(element);
+        notify("AI edit applied.");
+      }
     } catch (caught) {
       notify(errorMessage(caught), "error");
     } finally {
@@ -3118,6 +3287,7 @@ export function EditorPage(props: {
   const smallText = Boolean(detail.page.layout?.smallText);
   const fullWidth = Boolean(detail.page.layout?.fullWidth);
   const locked = isLocked;
+  const openSuggestionCount = suggestions.filter((item) => item.status === "open").length;
   const normalizedFont = font === "serif" || font === "mono" ? font : "sans";
   const currentFontLabel = PAGE_FONT_OPTIONS.find((option) => option.value === normalizedFont)?.label ?? "Default";
   function isInsideTabContainer(blockId: string): boolean {
@@ -3465,6 +3635,25 @@ export function EditorPage(props: {
         >
           <Icon name="message-circle" size={14} /> {t("common.comments")}
         </button>
+        {canEdit ? (
+          <button
+            type="button"
+            className={`btn btn-sm ${suggesting ? "btn-primary" : "btn-ghost"}`}
+            aria-pressed={suggesting}
+            title="Suggest edits for review instead of applying them directly"
+            onClick={() => toggleSuggesting(!suggesting)}
+          >
+            <Icon name="pencil" size={14} /> Suggesting
+          </button>
+        ) : null}
+        {suggestions.length > 0 ? (
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPanel("suggestions")}>
+            <Icon name="check-circle" size={14} /> Suggestions{" "}
+            <span className="badge badge-muted">
+              {openSuggestionCount > 0 ? openSuggestionCount : suggestions.length}
+            </span>
+          </button>
+        ) : null}
         <button
           type="button"
           className="btn btn-sm btn-ghost"
@@ -3517,6 +3706,17 @@ export function EditorPage(props: {
               >
                 <Icon name={detail.page.following ? "bell" : "bell-off"} size={14} />{" "}
                 {detail.page.following ? "Following" : "Follow"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                role="menuitem"
+                onClick={() => {
+                  setMoreOpen(false);
+                  setPanel("suggestions");
+                }}
+              >
+                <Icon name="pencil" size={14} /> Suggestions ({openSuggestionCount})
               </button>
               <button
                 type="button"
@@ -3773,6 +3973,31 @@ export function EditorPage(props: {
         </div>
       </div>
 
+      {suggesting ? (
+        <div className="suggesting-banner" role="status">
+          <div className="suggesting-banner-copy">
+            <span className="suggesting-banner-icon" aria-hidden="true">
+              <Icon name="pencil" size={15} />
+            </span>
+            <div>
+              <strong>Suggesting mode</strong>
+              <div className="small">
+                Text, formatting and block setting changes become suggestions for review. Adding, deleting or moving
+                blocks is paused.
+              </div>
+            </div>
+          </div>
+          <div className="row suggesting-banner-actions">
+            <button type="button" className="btn btn-sm" onClick={() => setPanel("suggestions")}>
+              Review suggestions{openSuggestionCount > 0 ? ` (${openSuggestionCount})` : ""}
+            </button>
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => toggleSuggesting(false)}>
+              Stop suggesting
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       <div
         className="block-list"
         role="list"
@@ -3994,6 +4219,28 @@ export function EditorPage(props: {
           onClose={() => {
             setCommentAnchor(null);
             setPanel(null);
+          }}
+        />
+      ) : null}
+      {panel === "suggestions" ? (
+        <SuggestionsPanel
+          suggestions={suggestions}
+          canReview={detail.capabilities.canEdit && !isLocked}
+          onClose={() => setPanel(null)}
+          onReview={async (suggestionId, action) => {
+            try {
+              await api.post(`/api/suggestions/${suggestionId}/${action}`, {});
+              notify(action === "accept" ? "Suggestion accepted." : "Suggestion rejected.");
+              await loadSuggestions();
+              if (action === "accept") {
+                await refreshBlocks();
+                props.onPagesChanged();
+              }
+              return true;
+            } catch (caught) {
+              notify(errorMessage(caught), "error");
+              return false;
+            }
           }}
         />
       ) : null}
@@ -7610,6 +7857,183 @@ function commentBlockQuote(blocks: Block[], blockId: string | null): string {
   const text = blockText(block).replace(/\s+/g, " ").trim();
   if (!text) return "Comment attached to this block";
   return text.length > 110 ? `"${text.slice(0, 107)}..."` : `"${text}"`;
+}
+
+const SUGGESTION_CONTENT_LABELS: Record<string, string> = {
+  checked: "Checkbox state",
+  color: "Block color",
+  icon: "Callout icon",
+  rows: "Table cells",
+  url: "Link or media",
+  caption: "Caption",
+  align: "Alignment",
+  widthPercent: "Width",
+  cropAspect: "Crop",
+  language: "Code language",
+  code: "Code",
+  expression: "Equation expression",
+  text: "Text",
+  tabs: "Tabs",
+  format: "Format",
+  height: "Height",
+  fileId: "File",
+};
+
+function suggestionRichTextPlain(richText: unknown): string {
+  if (!Array.isArray(richText)) return "";
+  return richText
+    .map((span) => {
+      if (!span || typeof span !== "object") return "";
+      const text = (span as { text?: unknown }).text;
+      return typeof text === "string" ? text : "";
+    })
+    .join("");
+}
+
+function suggestionChangedContent(
+  original: Record<string, unknown> | undefined,
+  proposed: Record<string, unknown> | undefined,
+): string[] {
+  const before = original ?? {};
+  const after = proposed ?? {};
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...keys]
+    .filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
+    .map(
+      (key) =>
+        SUGGESTION_CONTENT_LABELS[key] ??
+        key.replace(/([A-Z])/g, " $1").replace(/^./, (letter) => letter.toUpperCase()),
+    );
+}
+
+function SuggestionsPanel(props: {
+  suggestions: PageSuggestion[];
+  canReview: boolean;
+  onClose: () => void;
+  onReview: (suggestionId: string, action: "accept" | "reject") => Promise<boolean>;
+}) {
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const ordered = [...props.suggestions].sort(
+    (left, right) => Number(right.status === "open") - Number(left.status === "open"),
+  );
+  async function review(suggestionId: string, action: "accept" | "reject") {
+    if (busyId) return;
+    setBusyId(suggestionId);
+    try {
+      await props.onReview(suggestionId, action);
+    } finally {
+      setBusyId(null);
+    }
+  }
+  return (
+    <Modal title="Suggestions" onClose={props.onClose} wide>
+      <p className="small" style={{ marginTop: 0 }}>
+        Turn on <strong>Suggesting</strong> to propose text, formatting or block setting changes without editing the
+        page directly. Reviewers can accept or reject each suggestion.
+      </p>
+      {ordered.length === 0 ? (
+        <EmptyState
+          title="No suggestions"
+          hint="Turn on Suggesting in the page header and edit any block to propose a change."
+        />
+      ) : (
+        <div className="stack">
+          {ordered.map((suggestion) => {
+            const original = suggestion.original ?? {};
+            const proposed = suggestion.proposed ?? {};
+            const typeChanged = Boolean(proposed.type && proposed.type !== original.type);
+            const richTextChanged =
+              proposed.richText !== undefined &&
+              JSON.stringify(proposed.richText) !== JSON.stringify(original.richText ?? []);
+            const originalText = suggestionRichTextPlain(original.richText);
+            const proposedText = suggestionRichTextPlain(proposed.richText);
+            const contentChanges = suggestionChangedContent(original.content, proposed.content);
+            const statusLabel =
+              suggestion.status === "open"
+                ? "Open"
+                : suggestion.status === "accepted"
+                  ? "Accepted"
+                  : suggestion.status === "rejected"
+                    ? "Rejected"
+                    : suggestion.status;
+            return (
+              <article
+                key={suggestion.id}
+                className="suggestion-item"
+                aria-label={`Suggestion by ${suggestion.authorName ?? "User"}`}
+              >
+                <div className="suggestion-meta">
+                  <strong>{suggestion.authorName ?? "User"}</strong>
+                  <span className="small">{formatDate(suggestion.createdAt)}</span>
+                  <span
+                    className={`badge ${
+                      suggestion.status === "open"
+                        ? "badge-warning"
+                        : suggestion.status === "accepted"
+                          ? "badge-success"
+                          : suggestion.status === "rejected"
+                            ? "badge-danger"
+                            : "badge-muted"
+                    }`}
+                  >
+                    {statusLabel}
+                  </span>
+                </div>
+                {typeChanged && proposed.type ? (
+                  <p className="small suggestion-summary">
+                    Change block type from <strong>{blockTypeLabel(original.type ?? "paragraph")}</strong> to{" "}
+                    <strong>{blockTypeLabel(proposed.type)}</strong>
+                  </p>
+                ) : null}
+                {richTextChanged ? (
+                  <div className="suggestion-diff">
+                    <div className="suggestion-diff-side suggestion-before">
+                      <span className="label">Before</span>
+                      <p>{originalText || "Empty block"}</p>
+                    </div>
+                    <div className="suggestion-diff-side suggestion-after">
+                      <span className="label">After</span>
+                      <p>{proposedText || "Empty block"}</p>
+                    </div>
+                  </div>
+                ) : null}
+                {contentChanges.length > 0 ? (
+                  <p className="small suggestion-summary">Updated: {contentChanges.join(", ")}</p>
+                ) : null}
+                {!typeChanged && !richTextChanged && contentChanges.length === 0 ? (
+                  <p className="small suggestion-summary">No visible difference from the current block.</p>
+                ) : null}
+                {suggestion.status === "open" ? (
+                  props.canReview ? (
+                    <div className="row suggestion-actions">
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        disabled={busyId === suggestion.id}
+                        onClick={() => void review(suggestion.id, "accept")}
+                      >
+                        Accept
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={busyId === suggestion.id}
+                        onClick={() => void review(suggestion.id, "reject")}
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="small suggestion-summary">An editor can review this suggestion.</p>
+                  )
+                ) : null}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </Modal>
+  );
 }
 
 function CommentsPanel(props: {
