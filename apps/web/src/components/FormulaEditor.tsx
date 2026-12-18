@@ -132,6 +132,7 @@ export function FormulaEditor(props: {
   placeholder?: string;
   rows?: number;
   compact?: boolean;
+  properties?: Array<{ name: string; type?: string }>;
 }) {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -153,7 +154,26 @@ export function FormulaEditor(props: {
     });
   }
 
+  function insertProperty(name: string) {
+    const input = inputRef.current;
+    const start = input?.selectionStart ?? props.value.length;
+    const end = input?.selectionEnd ?? start;
+    const snippet = `prop(${JSON.stringify(name)})`;
+    const next = `${props.value.slice(0, start)}${snippet}${props.value.slice(end)}`;
+    props.onChange(next);
+    window.requestAnimationFrame(() => {
+      const element = inputRef.current;
+      if (!element) return;
+      const position = start + snippet.length;
+      element.focus();
+      element.setSelectionRange(position, position);
+    });
+  }
+
   const normalized = query.trim().toLowerCase();
+  const filteredProperties = (props.properties ?? []).filter(
+    (property) => !normalized || property.name.toLowerCase().includes(normalized),
+  );
   const filteredGroups = FORMULA_GROUPS.map((group) => ({
     label: group.label,
     functions: group.functions.filter((name) => !normalized || name.toLowerCase().includes(normalized)),
@@ -197,10 +217,28 @@ export function FormulaEditor(props: {
               onChange={(event) => setQuery(event.target.value)}
             />
           </div>
-          {filteredGroups.length === 0 ? (
-            <p className="small muted">No formula functions match this search.</p>
+          {filteredGroups.length === 0 && filteredProperties.length === 0 ? (
+            <p className="small muted">No formula functions or properties match this search.</p>
           ) : (
             <div className="formula-reference-groups">
+              {filteredProperties.length > 0 ? (
+                <div className="formula-reference-group">
+                  <span className="formula-reference-label">Properties</span>
+                  <div className="formula-reference-chips">
+                    {filteredProperties.map((property) => (
+                      <button
+                        key={property.name}
+                        type="button"
+                        className="formula-function-chip"
+                        title={`Insert prop("${property.name}")`}
+                        onClick={() => insertProperty(property.name)}
+                      >
+                        {property.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
               {filteredGroups.map((group) => (
                 <div key={group.label} className="formula-reference-group">
                   <span className="formula-reference-label">{group.label}</span>

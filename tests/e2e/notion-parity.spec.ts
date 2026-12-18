@@ -78,6 +78,7 @@ test.describe("Notion dashboard parity - inline views, colored statuses, progres
               color: "green",
             },
           },
+          { name: "Due", type: "date" },
         ],
       });
       databaseId = created.database.id;
@@ -130,6 +131,20 @@ test.describe("Notion dashboard parity - inline views, colored statuses, progres
       const firstRow = inline.locator(".inline-database-table tbody tr").first();
       await expect(firstRow.locator('[role="progressbar"]')).toHaveAttribute("aria-valuenow", "50");
       await expect(firstRow.locator(".cell-progress-value")).toHaveText("50%");
+      const statusTrigger = firstRow.getByRole("combobox", { name: /^Status row / });
+      await statusTrigger.click();
+      await page
+        .getByRole("listbox", { name: /^Status row / })
+        .getByRole("option", { name: "Atingiu a Meta" })
+        .click();
+      await expect(firstRow.locator(".status-pill.status-tone-green", { hasText: "Atingiu a Meta" })).toBeVisible();
+      const dueTrigger = firstRow.getByRole("button", { name: /^Due row / });
+      await dueTrigger.click();
+      const calendar = page.getByRole("dialog", { name: /^Due row .* calendar$/ });
+      await expect(calendar).toBeVisible();
+      await calendar.getByRole("button", { name: "Today", exact: true }).click();
+      await expect(calendar).toBeHidden();
+      await expect(dueTrigger).not.toContainText("Select date");
 
       await firstRow.locator(".cell-action-btn").click();
       await expect(firstRow.locator('[role="progressbar"]')).toHaveAttribute("aria-valuenow", "55");
@@ -146,6 +161,16 @@ test.describe("Notion dashboard parity - inline views, colored statuses, progres
       await inline.getByRole("link", { name: /Open full database/ }).click();
       await expect(page).toHaveURL(/\/app\/db\//);
       await page.getByRole("button", { name: "Filter and sort" }).click();
+      await page.getByRole("button", { name: "View settings" }).click();
+      const viewSettings = page.getByRole("dialog", { name: /View settings - / });
+      await expect(viewSettings).toBeVisible();
+      await chooseSelectMenu(page, viewSettings, "Group by", "Status");
+      await viewSettings.getByRole("button", { name: "Save view" }).click();
+      await expect(viewSettings).toBeHidden();
+      await expect(page.locator(".db-group-row")).toHaveCount(2);
+      await expect(page.locator(".db-group-row", { hasText: "Atingiu a Meta" })).toBeVisible();
+      await expect(page.locator(".db-group-row", { hasText: "Não Iniciou" })).toBeVisible();
+      await page.getByRole("button", { name: "Filter and sort" }).click();
       await page.getByRole("button", { name: "Properties" }).click();
       const properties = page.getByRole("dialog", { name: /Properties - / });
       await expect(properties).toBeVisible();
@@ -154,6 +179,8 @@ test.describe("Notion dashboard parity - inline views, colored statuses, progres
       await expect(properties.getByRole("combobox", { name: "Formula number format for Progress" })).toBeVisible();
       await expect(properties.getByRole("combobox", { name: "Formula precision for Progress" })).toBeVisible();
       await expect(properties.getByRole("combobox", { name: "Progress color for Progress" })).toBeVisible();
+      await properties.getByRole("button", { name: "Functions" }).click();
+      await expect(properties.getByRole("button", { name: "Questions", exact: true })).toBeVisible();
       await properties.getByLabel("Progress maximum for Progress").fill("2");
       await properties.getByRole("button", { name: "Save", exact: true }).click();
       await expect(page.getByText("Formula updated.")).toBeVisible();
@@ -164,9 +191,9 @@ test.describe("Notion dashboard parity - inline views, colored statuses, progres
       await expect(reloadedInline).toBeVisible();
       await reloadedInline.getByRole("tab", { name: tableView.name, exact: true }).click();
       await expect(reloadedInline.locator(".inline-database-table")).toBeVisible();
-      const reloadedRow = reloadedInline.locator(".inline-database-table tbody tr").first();
-      await expect(reloadedRow.locator('[role="progressbar"]')).toHaveAttribute("aria-valuenow", "28");
-      await expect(reloadedRow.locator(".cell-progress-value")).toHaveText("55%");
+      const reloadedProgress = reloadedInline.getByRole("progressbar", { name: /^Progress row / }).first();
+      await expect(reloadedProgress).toHaveAttribute("aria-valuenow", "28");
+      await expect(reloadedInline.locator(".cell-progress-value").first()).toHaveText("55%");
     } finally {
       if (pageId) {
         await page.request.delete(`/api/pages/${pageId}/permanent`, { headers: { "x-csrf-token": session.csrfToken } });
@@ -311,7 +338,7 @@ test.describe("Notion dashboard parity - inline views, colored statuses, progres
       const properties = page.getByRole("dialog", { name: /Properties - / });
       await expect(properties).toBeVisible();
       await properties.getByLabel("New property name").fill("Outra");
-      await properties.getByLabel("Property type").selectOption("rollup");
+      await chooseSelectMenu(page, properties, "Property type", "Rollup");
       await chooseSelectMenu(page, properties, "Relation property", "Prova");
       await chooseSelectMenu(page, properties, "Rollup target property", "CH");
       await chooseSelectMenu(page, properties, "Rollup function", "Show original values");
@@ -320,7 +347,7 @@ test.describe("Notion dashboard parity - inline views, colored statuses, progres
       await expect(properties.getByLabel("Rename Outra")).toBeVisible();
 
       await properties.getByLabel("New property name").fill("Outra Relação");
-      await properties.getByLabel("Property type").selectOption("relation");
+      await chooseSelectMenu(page, properties, "Property type", "Relation");
       await page.waitForTimeout(200);
       await chooseSelectMenu(page, properties, "Target data source", "Provas: Principal");
       await properties.getByRole("button", { name: "Add property" }).click();

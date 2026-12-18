@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Icon } from "./Icon";
+import { SelectMenu } from "./SelectMenu";
 import { Modal } from "./ui";
 
 const SURFACES = ["canvas", "base", "raised", "sunken", "inverse", "sidebar", "topbar", "selected", "disabled"];
@@ -10,6 +11,7 @@ const BLOCK_COLORS = ["gray", "brown", "orange", "yellow", "green", "blue", "pur
 export function StyleguidePage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [selectValue, setSelectValue] = useState("Option A");
   const [checked, setChecked] = useState(true);
   return (
     <div className="page-container">
@@ -140,10 +142,16 @@ export function StyleguidePage() {
             <label className="label" htmlFor="sg-select">
               Select
             </label>
-            <select id="sg-select" className="select">
-              <option>Option A</option>
-              <option>Option B</option>
-            </select>
+            <SelectMenu
+              id="sg-select"
+              value={selectValue}
+              ariaLabel="Select"
+              options={[
+                { value: "Option A", label: "Option A", icon: "check" },
+                { value: "Option B", label: "Option B", icon: "list" },
+              ]}
+              onChange={setSelectValue}
+            />
           </div>
           <div className="field">
             <label className="label" htmlFor="sg-error">

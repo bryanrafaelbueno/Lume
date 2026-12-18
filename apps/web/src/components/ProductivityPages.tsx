@@ -4,7 +4,8 @@ import { formatDate } from "../i18n";
 import { Link, navigate } from "../navigation";
 import type { PageSummary } from "../types";
 import { Icon, PageIcon } from "./Icon";
-import { EmptyState, ErrorBanner, errorMessage, LoadingBlock, Modal, useToast } from "./ui";
+import { SelectMenu } from "./SelectMenu";
+import { EmptyState, ErrorBanner, errorMessage, LoadingBlock, Modal, useConfirm, useToast } from "./ui";
 
 function useLoad<T>(path: string): {
   data: T | null;
@@ -122,30 +123,32 @@ export function SearchPage(props: { workspaceId: string }) {
           onChange={(event) => setQuery(event.target.value)}
         />
         <div className="row" style={{ marginTop: 10 }}>
-          <select
-            className="select"
-            style={{ width: "auto" }}
-            aria-label="Search scope"
-            value={scope}
-            onChange={(event) => setScope(event.target.value)}
-          >
-            <option value="workspace">Entire workspace</option>
-            <option value="recent">Recent</option>
-            <option value="favorites">Favorites</option>
-          </select>
-          <select
-            className="select"
-            style={{ width: "auto" }}
-            aria-label="Filter by type"
-            value={types}
-            onChange={(event) => setTypes(event.target.value)}
-          >
-            <option value="">All types</option>
-            <option value="page">Pages</option>
-            <option value="database">Databases</option>
-            <option value="record">Records</option>
-            <option value="comment">Comments</option>
-          </select>
+          <div style={{ width: 180 }}>
+            <SelectMenu
+              value={scope}
+              ariaLabel="Search scope"
+              options={[
+                { value: "workspace", label: "Entire workspace", icon: "database" },
+                { value: "recent", label: "Recent", icon: "clock" },
+                { value: "favorites", label: "Favorites", icon: "star-filled" },
+              ]}
+              onChange={setScope}
+            />
+          </div>
+          <div style={{ width: 160 }}>
+            <SelectMenu
+              value={types}
+              ariaLabel="Filter by type"
+              options={[
+                { value: "", label: "All types", icon: "list" },
+                { value: "page", label: "Pages", icon: "file-text" },
+                { value: "database", label: "Databases", icon: "database" },
+                { value: "record", label: "Records", icon: "table" },
+                { value: "comment", label: "Comments", icon: "message-circle" },
+              ]}
+              onChange={setTypes}
+            />
+          </div>
           <span className="small">{loading ? "Searching…" : `${total} result(s)`}</span>
         </div>
       </div>
@@ -502,17 +505,19 @@ export function InboxPage(props: { workspaceId: string }) {
                 value={remindAt}
                 onChange={(event) => setRemindAt(event.target.value)}
               />
-              <select
-                className="select"
-                aria-label="Recurrence"
-                value={recurrence}
-                onChange={(event) => setRecurrence(event.target.value)}
-              >
-                <option value="">Once</option>
-                <option value="daily">Daily</option>
-                <option value="weekly">Weekly</option>
-                <option value="monthly">Monthly</option>
-              </select>
+              <div style={{ width: 130 }}>
+                <SelectMenu
+                  value={recurrence}
+                  ariaLabel="Recurrence"
+                  options={[
+                    { value: "", label: "Once", icon: "clock" },
+                    { value: "daily", label: "Daily", icon: "refresh" },
+                    { value: "weekly", label: "Weekly", icon: "refresh" },
+                    { value: "monthly", label: "Monthly", icon: "calendar" },
+                  ]}
+                  onChange={setRecurrence}
+                />
+              </div>
               <button
                 type="button"
                 className="btn btn-primary"
@@ -611,6 +616,7 @@ export function InboxPage(props: { workspaceId: string }) {
 
 export function TrashPage(props: { workspaceId: string; onChanged: () => void }) {
   const { notify } = useToast();
+  const confirm = useConfirm();
   const trash = useLoad<{ pages: PageSummary[] }>(`/api/workspaces/${props.workspaceId}/trash`);
   return (
     <div className="page-container">
@@ -654,7 +660,15 @@ export function TrashPage(props: { workspaceId: string; onChanged: () => void })
                 type="button"
                 className="btn btn-sm btn-danger"
                 onClick={async () => {
-                  if (!window.confirm("Delete permanently? This action cannot be undone.")) return;
+                  if (
+                    !(await confirm({
+                      title: "Delete permanently",
+                      message: "Delete permanently? This action cannot be undone.",
+                      confirmLabel: "Delete permanently",
+                      danger: true,
+                    }))
+                  )
+                    return;
                   try {
                     await api.delete(`/api/pages/${page.id}/permanent`);
                     await trash.reload();
@@ -857,19 +871,20 @@ export function TemplatesPage(props: { workspaceId: string; onChanged: () => voi
             <label className="label" htmlFor="tpl-source">
               Copy blocks from a page (optional)
             </label>
-            <select
+            <SelectMenu
               id="tpl-source"
-              className="select"
               value={sourcePageId}
-              onChange={(event) => setSourcePageId(event.target.value)}
-            >
-              <option value="">Use default structure</option>
-              {(pages.data?.pages ?? []).map((page) => (
-                <option key={page.id} value={page.id}>
-                  {page.title || "Untitled"}
-                </option>
-              ))}
-            </select>
+              ariaLabel="Copy blocks from a page"
+              options={[
+                { value: "", label: "Use default structure", icon: "file-text" },
+                ...(pages.data?.pages ?? []).map((page) => ({
+                  value: page.id,
+                  label: page.title || "Untitled",
+                  icon: "file-text" as const,
+                })),
+              ]}
+              onChange={setSourcePageId}
+            />
           </div>
         </Modal>
       ) : null}
@@ -901,6 +916,7 @@ function emptyAutomationAction(): AutomationActionDraft {
 
 export function AutomationsPage(props: { workspaceId: string }) {
   const { notify } = useToast();
+  const confirm = useConfirm();
   const automations = useLoad<{
     automations: Array<{
       id: string;
@@ -1096,7 +1112,15 @@ export function AutomationsPage(props: { workspaceId: string }) {
                     type="button"
                     className="btn btn-sm btn-danger"
                     onClick={async () => {
-                      if (!window.confirm("Delete automation?")) return;
+                      if (
+                        !(await confirm({
+                          title: "Delete automation",
+                          message: "Delete automation?",
+                          confirmLabel: "Delete",
+                          danger: true,
+                        }))
+                      )
+                        return;
                       await api.delete(`/api/automations/${automation.id}`);
                       await automations.reload();
                     }}
@@ -1163,19 +1187,20 @@ export function AutomationsPage(props: { workspaceId: string }) {
             <label className="label" htmlFor="atm-trigger">
               Trigger
             </label>
-            <select
+            <SelectMenu
               id="atm-trigger"
-              className="select"
               value={triggerType}
-              onChange={(event) => setTriggerType(event.target.value)}
-            >
-              <option value="record.created">Record created</option>
-              <option value="record.property_changed">Property changed</option>
-              <option value="record.entered_date_window">Entered date window</option>
-              <option value="form.submitted">Form submitted</option>
-              <option value="button.clicked">Button clicked</option>
-              <option value="schedule.daily">Scheduled (daily)</option>
-            </select>
+              ariaLabel="Trigger"
+              options={[
+                { value: "record.created", label: "Record created", icon: "plus" },
+                { value: "record.property_changed", label: "Property changed", icon: "type" },
+                { value: "record.entered_date_window", label: "Entered date window", icon: "calendar" },
+                { value: "form.submitted", label: "Form submitted", icon: "form" },
+                { value: "button.clicked", label: "Button clicked", icon: "play" },
+                { value: "schedule.daily", label: "Scheduled (daily)", icon: "clock" },
+              ]}
+              onChange={setTriggerType}
+            />
           </div>
           {triggerType === "record.property_changed" ? (
             <div className="field">
@@ -1209,19 +1234,20 @@ export function AutomationsPage(props: { workspaceId: string }) {
             <label className="label" htmlFor="atm-db">
               Database (optional)
             </label>
-            <select
+            <SelectMenu
               id="atm-db"
-              className="select"
               value={databaseId}
-              onChange={(event) => setDatabaseId(event.target.value)}
-            >
-              <option value="">Any database</option>
-              {(databases.data?.databases ?? []).map((database) => (
-                <option key={database.id} value={database.id}>
-                  {database.name}
-                </option>
-              ))}
-            </select>
+              ariaLabel="Database"
+              options={[
+                { value: "", label: "Any database", icon: "database" },
+                ...(databases.data?.databases ?? []).map((database) => ({
+                  value: database.id,
+                  label: database.name,
+                  icon: "database" as const,
+                })),
+              ]}
+              onChange={setDatabaseId}
+            />
           </div>
           <div className="stack" style={{ gap: 10 }}>
             {actions.map((action, index) => (
@@ -1243,21 +1269,21 @@ export function AutomationsPage(props: { workspaceId: string }) {
                   <label className="label" htmlFor={index === 0 ? "atm-action" : `atm-action-${index}`}>
                     Action
                   </label>
-                  <select
+                  <SelectMenu
                     id={index === 0 ? "atm-action" : `atm-action-${index}`}
-                    className="select"
-                    aria-label={`Action type ${index + 1}`}
+                    ariaLabel={`Action type ${index + 1}`}
                     value={action.type}
-                    onChange={(event) => updateAction(index, { type: event.target.value })}
-                  >
-                    <option value="send_notification">Send notification</option>
-                    <option value="edit_property">Edit property</option>
-                    <option value="send_webhook">Send webhook</option>
-                    <option value="open_url">Open URL</option>
-                    <option value="add_comment">Add comment</option>
-                    <option value="create_record">Create record</option>
-                    <option value="run_ai">Run AI</option>
-                  </select>
+                    options={[
+                      { value: "send_notification", label: "Send notification", icon: "bell" },
+                      { value: "edit_property", label: "Edit property", icon: "type" },
+                      { value: "send_webhook", label: "Send webhook", icon: "link" },
+                      { value: "open_url", label: "Open URL", icon: "globe" },
+                      { value: "add_comment", label: "Add comment", icon: "message-circle" },
+                      { value: "create_record", label: "Create record", icon: "plus" },
+                      { value: "run_ai", label: "Run AI", icon: "sparkles" },
+                    ]}
+                    onChange={(value) => updateAction(index, { type: value })}
+                  />
                 </div>
                 {action.type === "edit_property" ? (
                   <div className="row">
@@ -1283,20 +1309,20 @@ export function AutomationsPage(props: { workspaceId: string }) {
                       <label className="label" htmlFor={index === 0 ? "atm-target-ds" : `atm-target-ds-${index}`}>
                         Target data source
                       </label>
-                      <select
+                      <SelectMenu
                         id={index === 0 ? "atm-target-ds" : `atm-target-ds-${index}`}
-                        className="select"
-                        aria-label={`Target data source ${index + 1}`}
+                        ariaLabel={`Target data source ${index + 1}`}
                         value={action.targetDataSourceId}
-                        onChange={(event) => updateAction(index, { targetDataSourceId: event.target.value })}
-                      >
-                        <option value="">Select a database first</option>
-                        {dataSources.map((source) => (
-                          <option key={source.id} value={source.id}>
-                            {source.name}
-                          </option>
-                        ))}
-                      </select>
+                        options={[
+                          { value: "", label: "Select a database first", icon: "database" },
+                          ...dataSources.map((source) => ({
+                            value: source.id,
+                            label: source.name,
+                            icon: "database" as const,
+                          })),
+                        ]}
+                        onChange={(value) => updateAction(index, { targetDataSourceId: value })}
+                      />
                       {!databaseId ? (
                         <span className="small">Select a database above to choose the target data source.</span>
                       ) : null}
@@ -1364,6 +1390,7 @@ export function AutomationsPage(props: { workspaceId: string }) {
 
 export function CalendarPage(props: { workspaceId: string }) {
   const { notify } = useToast();
+  const confirm = useConfirm();
   const [cursor, setCursor] = useState(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
@@ -1520,9 +1547,16 @@ export function CalendarPage(props: { workspaceId: string }) {
                   type="button"
                   className={`calendar-event${entry.kind === "db" ? " event-db" : ""}`}
                   title={entry.title}
-                  onClick={() => {
+                  onClick={async () => {
                     if (entry.kind === "event") {
-                      if (window.confirm(`Delete event "${entry.title}"?`))
+                      if (
+                        await confirm({
+                          title: "Delete event",
+                          message: `Delete event "${entry.title}"?`,
+                          confirmLabel: "Delete",
+                          danger: true,
+                        })
+                      )
                         void api.delete(`/api/calendar/events/${entry.id}`).then(() => data.reload());
                     } else {
                       void data.reload();

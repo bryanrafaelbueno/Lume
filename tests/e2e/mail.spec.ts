@@ -127,8 +127,10 @@ test.describe("Lume Mail - IMAP/SMTP account (backend + UI + axe)", () => {
     await expect(page.getByText("E2E Draft").first()).toBeVisible();
 
     // Disconnect the account for this user
-    page.once("dialog", (confirm) => void confirm.accept());
     await page.getByRole("button", { name: "Disconnect e2e-mail@example.test" }).click();
+    const disconnectDialog = page.getByRole("dialog", { name: "Disconnect account" });
+    await expect(disconnectDialog).toBeVisible();
+    await disconnectDialog.getByRole("button", { name: "Disconnect", exact: true }).click();
     await expect(page.getByText("IMAP account disconnected.")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Connect an email account" })).toBeVisible();
     await expect(page.getByText("e2e-mail@example.test")).toHaveCount(0);

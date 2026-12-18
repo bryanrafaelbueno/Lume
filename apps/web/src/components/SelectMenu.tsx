@@ -78,6 +78,8 @@ export function SelectMenu(props: {
       if (open) choose(props.options[activeIndex] ?? null);
       else openMenu();
     } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
       setOpen(false);
     }
   }
@@ -101,6 +103,7 @@ export function SelectMenu(props: {
       choose(props.options[activeIndex] ?? null);
     } else if (event.key === "Escape") {
       event.preventDefault();
+      event.stopPropagation();
       setOpen(false);
       triggerRef.current?.focus();
     } else if (event.key === "Tab") {

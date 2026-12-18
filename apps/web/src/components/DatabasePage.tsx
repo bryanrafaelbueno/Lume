@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { Link } from "../navigation";
 import type { DatabaseBundle, PropertyDef, RecordRow, ViewDef } from "../types";
+import { DateField } from "./DateField";
 import { propertyIcon } from "./databaseIcons";
 import { FormulaEditor } from "./FormulaEditor";
 import { FormulaProgressCell, formatFormulaValue, formulaDisplaySettings } from "./formulaDisplay";
@@ -9,8 +10,25 @@ import { Icon, type IconName, PageIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
 import { RelationCell } from "./RelationCell";
 import { SelectMenu, type SelectMenuOption } from "./SelectMenu";
-import { optionColor, parseSelectOptionInput, StatusPill, StatusPillSelect } from "./StatusPillSelect";
-import { ConfirmDialog, EmptyState, ErrorBanner, errorMessage, LoadingBlock, Modal, Spinner, useToast } from "./ui";
+import {
+  normalizeSelectOptions,
+  optionColor,
+  parseSelectOptionInput,
+  StatusPill,
+  StatusPillSelect,
+} from "./StatusPillSelect";
+import {
+  ConfirmDialog,
+  EmptyState,
+  ErrorBanner,
+  errorMessage,
+  LoadingBlock,
+  Modal,
+  Spinner,
+  useConfirm,
+  usePrompt,
+  useToast,
+} from "./ui";
 
 export interface QueryResult {
   records: RecordRow[];
@@ -46,6 +64,41 @@ const PROPERTY_TYPES = [
   "button",
   "verification",
 ];
+export const PROPERTY_TYPE_LABELS: Record<string, string> = {
+  title: "Title",
+  rich_text: "Text",
+  number: "Number",
+  select: "Select",
+  multi_select: "Multi-select",
+  status: "Status",
+  date: "Date",
+  checkbox: "Checkbox",
+  url: "URL",
+  email: "Email",
+  phone: "Phone",
+  people: "People",
+  files: "Files",
+  formula: "Formula",
+  relation: "Relation",
+  rollup: "Rollup",
+  created_time: "Created time",
+  created_by: "Created by",
+  last_edited_time: "Last edited time",
+  last_edited_by: "Last edited by",
+  unique_id: "Unique ID",
+  place: "Place",
+  button: "Button",
+  verification: "Verification",
+};
+
+const BUTTON_ACTION_OPTIONS: SelectMenuOption[] = [
+  { value: "increment", label: "Increment", icon: "plus" },
+  { value: "decrement", label: "Decrement", icon: "minus" },
+  { value: "reset", label: "Reset", icon: "refresh" },
+  { value: "set_value", label: "Set value", icon: "type" },
+  { value: "toggle", label: "Toggle checkbox", icon: "check-circle" },
+];
+
 const VIEW_TYPE_LABELS: Record<string, string> = {
   table: "Table",
   board: "Board",
@@ -1008,19 +1061,20 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
               <label className="label" htmlFor="new-record-template">
                 Use template
               </label>
-              <select
+              <SelectMenu
                 id="new-record-template"
-                className="select"
                 value={selectedTemplate}
-                onChange={(event) => setSelectedTemplate(event.target.value)}
-              >
-                <option value="">None</option>
-                {templates.map((template) => (
-                  <option key={template.id} value={template.id}>
-                    {template.name}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: "", label: "None", icon: "x" },
+                  ...templates.map((template) => ({
+                    value: template.id,
+                    label: template.name,
+                    icon: "layout-template" as const,
+                  })),
+                ]}
+                onChange={setSelectedTemplate}
+                ariaLabel="Use template"
+              />
             </div>
           ) : null}
         </Modal>
@@ -1267,6 +1321,258 @@ function TableView(props: {
   const [runningButton, setRunningButton] = useState<string | null>(null);
   const showAddProperty = Boolean(props.canEditStructure && props.onManageProperties);
   const placeholderRows = props.canEdit ? Math.max(0, 4 - props.records.length) : 0;
+  const groupPropertyName = typeof props.viewConfig?.groupBy === "string" ? props.viewConfig.groupBy : "";
+  const groupProperty = groupPropertyName
+    ? props.properties.find((property) => property.name === groupPropertyName)
+    : undefined;
+  const groupMap = new Map<string, { key: string; label: string; records: RecordRow[] }>();
+  if (groupProperty) {
+    for (const record of props.records) {
+      const raw = record.properties[groupProperty.name];
+      const rawKeys = Array.isArray(raw) ? raw.map((item) => valueToText(item)).filter(Boolean) : [valueToText(raw)];
+      const keys = rawKeys.length > 0 ? rawKeys : ["__empty__"];
+      for (const key of keys) {
+        let group = groupMap.get(key);
+        if (!group) {
+          group = { key, label: key === "__empty__" ? "No value" : key, records: [] };
+          groupMap.set(key, group);
+        }
+        group.records.push(record);
+      }
+    }
+  }
+  const recordGroups = [...groupMap.values()].sort((left, right) => {
+    if (left.key === "__empty__") return 1;
+    if (right.key === "__empty__") return -1;
+    return left.label.localeCompare(right.label, "en-US", { numeric: true, sensitivity: "base" });
+  });
+
+  function renderRecordRow(record: RecordRow) {
+    return (
+      <tr key={record.id}>
+        {props.properties.map((property) => {
+          const value = record.properties[property.name];
+          const key = `${record.id}:${property.id}`;
+          if (property.type === "formula" && formulaDisplaySettings(property).isProgress) {
+            return (
+              <td key={property.id}>
+                <FormulaProgressCell
+                  property={property}
+                  value={value}
+                  ariaLabel={`${property.name} of ${props.titleOf(record)}`}
+                />
+              </td>
+            );
+          }
+          if (property.type === "title") {
+            const titleText = valueToText(value);
+            return (
+              <td key={property.id} className="db-title-cell">
+                <div className="db-title-cell-wrap">
+                  {record.pageIcon ? <PageIcon icon={record.pageIcon} size={16} /> : null}
+                  <input
+                    className="cell-input cell-title-input"
+                    aria-label={`${property.name} of ${props.titleOf(record)}`}
+                    defaultValue={titleText}
+                    key={`${key}:${titleText}`}
+                    disabled={!props.canEdit}
+                    onBlur={(event) => {
+                      const raw = event.target.value;
+                      if (raw === titleText) return;
+                      props.onUpdate(record, property, raw || null);
+                    }}
+                  />
+                </div>
+              </td>
+            );
+          }
+          if (property.type === "button") {
+            return (
+              <td key={property.id}>
+                <button
+                  type="button"
+                  className="btn btn-sm cell-action-btn"
+                  aria-label={`${property.name} of ${props.titleOf(record)}`}
+                  disabled={!props.canEdit || runningButton === key}
+                  onClick={async () => {
+                    setRunningButton(key);
+                    try {
+                      await props.onRunButton(record, property);
+                    } finally {
+                      setRunningButton(null);
+                    }
+                  }}
+                >
+                  {buttonPropertyLabel(property)}
+                </button>
+              </td>
+            );
+          }
+          if (isReadOnlyType(property.type)) {
+            const text = property.type === "formula" ? formatFormulaValue(property, value) : valueToText(value);
+            return (
+              <td key={property.id} title={text}>
+                {text || <span className="muted">-</span>}
+              </td>
+            );
+          }
+          if (property.type === "checkbox") {
+            return (
+              <td key={property.id}>
+                <input
+                  type="checkbox"
+                  aria-label={`${property.name} of ${props.titleOf(record)}`}
+                  checked={Boolean(value)}
+                  disabled={!props.canEdit}
+                  onChange={(event) => props.onUpdate(record, property, event.target.checked)}
+                />
+              </td>
+            );
+          }
+          if (property.type === "select" || property.type === "status") {
+            const current = valueToText(value);
+            return (
+              <td key={property.id}>
+                {props.canEdit ? (
+                  <StatusPillSelect
+                    value={current}
+                    options={property.config.options}
+                    onChange={(next) => props.onUpdate(record, property, next)}
+                    ariaLabel={`${property.name} of ${props.titleOf(record)}`}
+                  />
+                ) : (
+                  <StatusPill value={current} color={optionColor(property.config.options, current)} />
+                )}
+              </td>
+            );
+          }
+          if (property.type === "relation") {
+            return (
+              <td key={property.id}>
+                <RelationCell
+                  property={property}
+                  value={value}
+                  canEdit={props.canEdit}
+                  ariaLabel={`${property.name} of ${props.titleOf(record)}`}
+                  onChange={(next) => props.onUpdate(record, property, next)}
+                />
+              </td>
+            );
+          }
+          if (property.type === "multi_select" || property.type === "people") {
+            const items = Array.isArray(value) ? value : [];
+            return (
+              <td key={property.id}>
+                {items.map((item, index) => (
+                  <span key={index} className="cell-chip">
+                    {valueToText(item)}
+                  </span>
+                ))}
+                {props.canEdit ? (
+                  editing === key ? (
+                    <input
+                      className="cell-input"
+                      autoFocus
+                      aria-label={`Edit ${property.name}`}
+                      value={draft}
+                      onChange={(event) => setDraft(event.target.value)}
+                      onBlur={() => {
+                        setEditing(null);
+                        props.onUpdate(
+                          record,
+                          property,
+                          draft
+                            .split(",")
+                            .map((item) => item.trim())
+                            .filter(Boolean),
+                        );
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") (event.target as HTMLInputElement).blur();
+                        if (event.key === "Escape") setEditing(null);
+                      }}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      aria-label={`Edit ${property.name}`}
+                      onClick={() => {
+                        setEditing(key);
+                        setDraft(items.map((item) => valueToText(item)).join(", "));
+                      }}
+                    >
+                      <Icon name="plus" size={13} />
+                    </button>
+                  )
+                ) : null}
+              </td>
+            );
+          }
+          if (property.type === "date") {
+            const rawDate =
+              typeof value === "string"
+                ? value
+                : typeof value === "object" && value !== null && "start" in value
+                  ? String((value as { start?: unknown }).start ?? "")
+                  : "";
+            return (
+              <td key={property.id}>
+                <DateField
+                  value={rawDate}
+                  onChange={(next) => props.onUpdate(record, property, next)}
+                  ariaLabel={`${property.name} of ${props.titleOf(record)}`}
+                  disabled={!props.canEdit}
+                />
+              </td>
+            );
+          }
+          return (
+            <td key={property.id}>
+              <input
+                className="cell-input"
+                aria-label={`${property.name} of ${props.titleOf(record)}`}
+                type={
+                  property.type === "number"
+                    ? "number"
+                    : property.type === "date"
+                      ? "date"
+                      : property.type === "email"
+                        ? "email"
+                        : "text"
+                }
+                disabled={!props.canEdit}
+                defaultValue={
+                  property.type === "date" && typeof value === "string" ? value.slice(0, 10) : valueToText(value)
+                }
+                key={`${key}:${valueToText(value)}`}
+                onBlur={(event) => {
+                  const raw = event.target.value;
+                  if (raw === valueToText(value)) return;
+                  let next: unknown = raw;
+                  if (property.type === "number") next = raw === "" ? null : Number(raw);
+                  else if (property.type === "date") next = raw === "" ? null : raw;
+                  props.onUpdate(record, property, next);
+                }}
+              />
+            </td>
+          );
+        })}
+        <td className="db-row-actions-cell">
+          <button
+            type="button"
+            className="icon-btn db-open-btn"
+            aria-label="Open"
+            title="Open record"
+            onClick={() => props.onOpen(record.id)}
+          >
+            <Icon name="arrow-right" size={14} />
+          </button>
+        </td>
+      </tr>
+    );
+  }
+
   return (
     <div className="table-scroll db-table-scroll">
       <table className="data-table db-table">
@@ -1321,211 +1627,24 @@ function TableView(props: {
               </td>
             </tr>
           ) : null}
-          {props.records.map((record) => (
-            <tr key={record.id}>
-              {props.properties.map((property) => {
-                const value = record.properties[property.name];
-                const key = `${record.id}:${property.id}`;
-                if (property.type === "formula" && formulaDisplaySettings(property).isProgress) {
-                  return (
-                    <td key={property.id}>
-                      <FormulaProgressCell
-                        property={property}
-                        value={value}
-                        ariaLabel={`${property.name} of ${props.titleOf(record)}`}
-                      />
+          {groupProperty
+            ? recordGroups.map((group) => (
+                <Fragment key={group.key}>
+                  <tr className="db-group-row">
+                    <td
+                      colSpan={Math.max(1, props.properties.length + (showAddProperty ? 1 : 0) + 1)}
+                      className="db-group-cell"
+                    >
+                      <span className="db-group-label">
+                        <Icon name="chevron-down" size={12} /> {group.label}
+                        <span className="badge badge-muted">{group.records.length}</span>
+                      </span>
                     </td>
-                  );
-                }
-                if (property.type === "title") {
-                  const titleText = valueToText(value);
-                  return (
-                    <td key={property.id} className="db-title-cell">
-                      <div className="db-title-cell-wrap">
-                        {record.pageIcon ? <PageIcon icon={record.pageIcon} size={16} /> : null}
-                        <input
-                          className="cell-input cell-title-input"
-                          aria-label={`${property.name} of ${props.titleOf(record)}`}
-                          defaultValue={titleText}
-                          key={`${key}:${titleText}`}
-                          disabled={!props.canEdit}
-                          onBlur={(event) => {
-                            const raw = event.target.value;
-                            if (raw === titleText) return;
-                            props.onUpdate(record, property, raw || null);
-                          }}
-                        />
-                      </div>
-                    </td>
-                  );
-                }
-                if (property.type === "button") {
-                  return (
-                    <td key={property.id}>
-                      <button
-                        type="button"
-                        className="btn btn-sm cell-action-btn"
-                        aria-label={`${property.name} of ${props.titleOf(record)}`}
-                        disabled={!props.canEdit || runningButton === key}
-                        onClick={async () => {
-                          setRunningButton(key);
-                          try {
-                            await props.onRunButton(record, property);
-                          } finally {
-                            setRunningButton(null);
-                          }
-                        }}
-                      >
-                        {buttonPropertyLabel(property)}
-                      </button>
-                    </td>
-                  );
-                }
-                if (isReadOnlyType(property.type)) {
-                  const text = property.type === "formula" ? formatFormulaValue(property, value) : valueToText(value);
-                  return (
-                    <td key={property.id} title={text}>
-                      {text || <span className="muted">-</span>}
-                    </td>
-                  );
-                }
-                if (property.type === "checkbox") {
-                  return (
-                    <td key={property.id}>
-                      <input
-                        type="checkbox"
-                        aria-label={`${property.name} of ${props.titleOf(record)}`}
-                        checked={Boolean(value)}
-                        disabled={!props.canEdit}
-                        onChange={(event) => props.onUpdate(record, property, event.target.checked)}
-                      />
-                    </td>
-                  );
-                }
-                if (property.type === "select" || property.type === "status") {
-                  const current = valueToText(value);
-                  return (
-                    <td key={property.id}>
-                      {props.canEdit ? (
-                        <StatusPillSelect
-                          value={current}
-                          options={property.config.options}
-                          onChange={(next) => props.onUpdate(record, property, next)}
-                          ariaLabel={`${property.name} of ${props.titleOf(record)}`}
-                        />
-                      ) : (
-                        <StatusPill value={current} color={optionColor(property.config.options, current)} />
-                      )}
-                    </td>
-                  );
-                }
-                if (property.type === "relation") {
-                  return (
-                    <td key={property.id}>
-                      <RelationCell
-                        property={property}
-                        value={value}
-                        canEdit={props.canEdit}
-                        ariaLabel={`${property.name} of ${props.titleOf(record)}`}
-                        onChange={(next) => props.onUpdate(record, property, next)}
-                      />
-                    </td>
-                  );
-                }
-                if (property.type === "multi_select" || property.type === "people") {
-                  const items = Array.isArray(value) ? value : [];
-                  return (
-                    <td key={property.id}>
-                      {items.map((item, index) => (
-                        <span key={index} className="cell-chip">
-                          {valueToText(item)}
-                        </span>
-                      ))}
-                      {props.canEdit ? (
-                        editing === key ? (
-                          <input
-                            className="cell-input"
-                            autoFocus
-                            aria-label={`Edit ${property.name}`}
-                            value={draft}
-                            onChange={(event) => setDraft(event.target.value)}
-                            onBlur={() => {
-                              setEditing(null);
-                              props.onUpdate(
-                                record,
-                                property,
-                                draft
-                                  .split(",")
-                                  .map((item) => item.trim())
-                                  .filter(Boolean),
-                              );
-                            }}
-                            onKeyDown={(event) => {
-                              if (event.key === "Enter") (event.target as HTMLInputElement).blur();
-                              if (event.key === "Escape") setEditing(null);
-                            }}
-                          />
-                        ) : (
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-ghost"
-                            aria-label={`Edit ${property.name}`}
-                            onClick={() => {
-                              setEditing(key);
-                              setDraft(items.map((item) => valueToText(item)).join(", "));
-                            }}
-                          >
-                            <Icon name="plus" size={13} />
-                          </button>
-                        )
-                      ) : null}
-                    </td>
-                  );
-                }
-                return (
-                  <td key={property.id}>
-                    <input
-                      className="cell-input"
-                      aria-label={`${property.name} of ${props.titleOf(record)}`}
-                      type={
-                        property.type === "number"
-                          ? "number"
-                          : property.type === "date"
-                            ? "date"
-                            : property.type === "email"
-                              ? "email"
-                              : "text"
-                      }
-                      disabled={!props.canEdit}
-                      defaultValue={
-                        property.type === "date" && typeof value === "string" ? value.slice(0, 10) : valueToText(value)
-                      }
-                      key={`${key}:${valueToText(value)}`}
-                      onBlur={(event) => {
-                        const raw = event.target.value;
-                        if (raw === valueToText(value)) return;
-                        let next: unknown = raw;
-                        if (property.type === "number") next = raw === "" ? null : Number(raw);
-                        else if (property.type === "date") next = raw === "" ? null : raw;
-                        props.onUpdate(record, property, next);
-                      }}
-                    />
-                  </td>
-                );
-              })}
-              <td className="db-row-actions-cell">
-                <button
-                  type="button"
-                  className="icon-btn db-open-btn"
-                  aria-label="Open"
-                  title="Open record"
-                  onClick={() => props.onOpen(record.id)}
-                >
-                  <Icon name="arrow-right" size={14} />
-                </button>
-              </td>
-            </tr>
-          ))}
+                  </tr>
+                  {group.records.map((record) => renderRecordRow(record))}
+                </Fragment>
+              ))
+            : props.records.map((record) => renderRecordRow(record))}
           {Array.from({ length: placeholderRows }, (_, rowIndex) => (
             <tr key={`db-empty-row-${rowIndex}`} className="db-empty-row">
               {props.properties.map((property) => (
@@ -2345,36 +2464,39 @@ export function PublicFormEmbed(props: { viewId: string }) {
             {field.required ? " *" : ""}
           </label>
           {field.type === "checkbox" ? (
-            <select
+            <SelectMenu
               id={`form-field-${field.name}`}
-              className="select"
               value={values[field.name] ?? "false"}
-              onChange={(event) => setValues({ ...values, [field.name]: event.target.value })}
-            >
-              <option value="false">No</option>
-              <option value="true">Yes</option>
-            </select>
+              options={[
+                { value: "false", label: "No", icon: "x" },
+                { value: "true", label: "Yes", icon: "check" },
+              ]}
+              onChange={(value) => setValues({ ...values, [field.name]: value })}
+              ariaLabel={field.name}
+            />
           ) : field.type === "select" || field.type === "status" ? (
-            <select
+            <SelectMenu
               id={`form-field-${field.name}`}
-              className="select"
-              required={field.required}
               value={values[field.name] ?? ""}
-              onChange={(event) => setValues({ ...values, [field.name]: event.target.value })}
-            >
-              <option value="">Select…</option>
-              {(Array.isArray(field.config.options)
-                ? (field.config.options as Array<string | { name?: string }>)
-                : []
-              ).map((option) => {
-                const name = typeof option === "string" ? option : (option.name ?? "");
-                return (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                );
-              })}
-            </select>
+              options={[
+                { value: "", label: "Select...", icon: "circle-dot" },
+                ...normalizeSelectOptions(field.config.options).map((option) => ({
+                  value: option.value,
+                  label: option.value,
+                  icon: "circle-dot" as const,
+                })),
+              ]}
+              onChange={(value) => setValues({ ...values, [field.name]: value })}
+              ariaLabel={field.name}
+            />
+          ) : field.type === "date" ? (
+            <div id={`form-field-${field.name}`}>
+              <DateField
+                value={values[field.name] ?? ""}
+                onChange={(next) => setValues({ ...values, [field.name]: next ?? "" })}
+                ariaLabel={field.name}
+              />
+            </div>
           ) : (
             <input
               id={`form-field-${field.name}`}
@@ -2383,13 +2505,11 @@ export function PublicFormEmbed(props: { viewId: string }) {
               type={
                 field.type === "number"
                   ? "number"
-                  : field.type === "date"
-                    ? "date"
-                    : field.type === "email"
-                      ? "email"
-                      : field.type === "url"
-                        ? "url"
-                        : "text"
+                  : field.type === "email"
+                    ? "email"
+                    : field.type === "url"
+                      ? "url"
+                      : "text"
               }
               value={values[field.name] ?? ""}
               onChange={(event) => setValues({ ...values, [field.name]: event.target.value })}
@@ -2426,6 +2546,7 @@ export function RecordPeek(props: {
   onDelete: (id: string) => void;
 }) {
   const { notify } = useToast();
+  const prompt = usePrompt();
   const [data, setData] = useState<{
     record: RecordRow;
     properties: Record<string, unknown>;
@@ -2542,40 +2663,29 @@ export function RecordPeek(props: {
                 onChange={(event) => setValues({ ...values, [property.name]: event.target.checked ? "true" : "false" })}
               />
             ) : property.type === "select" || property.type === "status" ? (
-              <select
-                id={`peek-${property.id}`}
-                className="select"
-                disabled={!props.canEdit}
-                value={values[property.name] ?? ""}
-                onChange={(event) => setValues({ ...values, [property.name]: event.target.value })}
-              >
-                <option value="">-</option>
-                {(Array.isArray(property.config.options)
-                  ? (property.config.options as Array<string | { name?: string }>)
-                  : []
-                ).map((option) => {
-                  const name = typeof option === "string" ? option : (option.name ?? "");
-                  return (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  );
-                })}
-                {values[property.name] &&
-                !(
-                  Array.isArray(property.config.options) &&
-                  (property.config.options as Array<string | { name?: string }>).some(
-                    (option) => (typeof option === "string" ? option : option.name) === values[property.name],
-                  )
-                ) ? (
-                  <option value={values[property.name]}>{values[property.name]}</option>
-                ) : null}
-              </select>
+              <div id={`peek-${property.id}`}>
+                <StatusPillSelect
+                  value={values[property.name] ?? ""}
+                  options={property.config.options}
+                  onChange={(next) => setValues({ ...values, [property.name]: next ?? "" })}
+                  ariaLabel={property.name}
+                  disabled={!props.canEdit}
+                />
+              </div>
+            ) : property.type === "date" ? (
+              <div id={`peek-${property.id}`}>
+                <DateField
+                  value={values[property.name] ?? ""}
+                  onChange={(next) => setValues({ ...values, [property.name]: next ?? "" })}
+                  ariaLabel={property.name}
+                  disabled={!props.canEdit}
+                />
+              </div>
             ) : (
               <input
                 id={`peek-${property.id}`}
                 className="input"
-                type={property.type === "number" ? "number" : property.type === "date" ? "date" : "text"}
+                type={property.type === "number" ? "number" : "text"}
                 disabled={!props.canEdit}
                 value={values[property.name] ?? ""}
                 onChange={(event) => setValues({ ...values, [property.name]: event.target.value })}
@@ -2623,7 +2733,12 @@ export function RecordPeek(props: {
               className="btn btn-sm"
               onClick={async () => {
                 const suggested = `${values[titleProp?.name ?? ""] || "Record"} template`;
-                const name = window.prompt("Template name", suggested);
+                const name = await prompt({
+                  title: "Template name",
+                  label: "Template name",
+                  defaultValue: suggested,
+                  confirmLabel: "Save",
+                });
                 if (!name?.trim()) return;
                 try {
                   const templateProperties: Record<string, unknown> = {};
@@ -2709,7 +2824,7 @@ export function RecordPeek(props: {
   );
 }
 
-function PropertyManager(props: {
+export function PropertyManager(props: {
   workspaceId: string;
   databaseId: string;
   dataSources: DatabaseBundle["dataSources"];
@@ -2719,6 +2834,7 @@ function PropertyManager(props: {
   onChanged: () => void;
 }) {
   const { notify } = useToast();
+  const confirm = useConfirm();
   const [name, setName] = useState("");
   const [type, setType] = useState("rich_text");
   const [options, setOptions] = useState("");
@@ -2991,6 +3107,7 @@ function PropertyManager(props: {
                     value={formulaDraft}
                     onChange={setFormulaDraft}
                     ariaLabel={`Formula expression for ${property.name}`}
+                    properties={props.activeDs.properties}
                   />
                   <div className="formula-edit-grid">
                     <div className="field">
@@ -3164,35 +3281,31 @@ function PropertyManager(props: {
             {property.type === "button" ? (
               editingButtonId === property.id ? (
                 <div className="row" style={{ gap: 4, flex: 1, justifyContent: "flex-end", flexWrap: "wrap" }}>
-                  <select
-                    className="select input-sm"
-                    style={{ width: "auto" }}
-                    aria-label={`Button action for ${property.name}`}
-                    value={buttonDraft.action}
-                    onChange={(event) => setButtonDraft({ ...buttonDraft, action: event.target.value })}
-                  >
-                    <option value="increment">Increment</option>
-                    <option value="decrement">Decrement</option>
-                    <option value="reset">Reset</option>
-                    <option value="set_value">Set value</option>
-                    <option value="toggle">Toggle checkbox</option>
-                  </select>
-                  <select
-                    className="select input-sm"
-                    style={{ width: "auto" }}
-                    aria-label={`Button target for ${property.name}`}
-                    value={buttonDraft.target}
-                    onChange={(event) => setButtonDraft({ ...buttonDraft, target: event.target.value })}
-                  >
-                    <option value="">Target property…</option>
-                    {props.activeDs.properties
-                      .filter((item) => !["button", "formula", "rollup"].includes(item.type))
-                      .map((item) => (
-                        <option key={item.id} value={item.name}>
-                          {item.name}
-                        </option>
-                      ))}
-                  </select>
+                  <div style={{ width: 150 }}>
+                    <SelectMenu
+                      value={buttonDraft.action}
+                      options={BUTTON_ACTION_OPTIONS}
+                      ariaLabel={`Button action for ${property.name}`}
+                      onChange={(value) => setButtonDraft({ ...buttonDraft, action: value })}
+                    />
+                  </div>
+                  <div style={{ width: 170 }}>
+                    <SelectMenu
+                      value={buttonDraft.target}
+                      options={[
+                        { value: "", label: "Target property...", icon: "type" },
+                        ...props.activeDs.properties
+                          .filter((item) => !["button", "formula", "rollup"].includes(item.type))
+                          .map((item) => ({
+                            value: item.name,
+                            label: item.name,
+                            icon: propertyIcon(item.type),
+                          })),
+                      ]}
+                      ariaLabel={`Button target for ${property.name}`}
+                      onChange={(value) => setButtonDraft({ ...buttonDraft, target: value })}
+                    />
+                  </div>
                   {["increment", "decrement"].includes(buttonDraft.action) ? (
                     <input
                       className="input input-sm"
@@ -3282,7 +3395,15 @@ function PropertyManager(props: {
                 type="button"
                 className="btn btn-sm btn-ghost"
                 onClick={async () => {
-                  if (!window.confirm(`Delete property "${property.name}"?`)) return;
+                  if (
+                    !(await confirm({
+                      title: "Delete property",
+                      message: `Delete property "${property.name}"?`,
+                      confirmLabel: "Delete",
+                      danger: true,
+                    }))
+                  )
+                    return;
                   try {
                     await api.delete(`/api/database-properties/${property.id}`);
                     notify("Property removed.");
@@ -3310,19 +3431,18 @@ function PropertyManager(props: {
               onChange={(event) => setName(event.target.value)}
               style={{ flex: 1 }}
             />
-            <select
-              className="select"
-              style={{ width: "auto" }}
-              aria-label="Property type"
-              value={type}
-              onChange={(event) => setType(event.target.value)}
-            >
-              {PROPERTY_TYPES.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
+            <div style={{ width: 180 }}>
+              <SelectMenu
+                value={type}
+                options={PROPERTY_TYPES.map((item) => ({
+                  value: item,
+                  label: PROPERTY_TYPE_LABELS[item] ?? item,
+                  icon: propertyIcon(item),
+                }))}
+                onChange={setType}
+                ariaLabel="Property type"
+              />
+            </div>
           </div>
           {type === "select" || type === "status" ? (
             <div className="field" style={{ marginTop: 8 }}>
@@ -3359,6 +3479,7 @@ function PropertyManager(props: {
                 onChange={setExpression}
                 ariaLabel="Formula expression"
                 placeholder={'prop("Budget") * 1.1'}
+                properties={props.activeDs.properties}
               />
               <label className="checkbox-row" style={{ marginTop: 6 }}>
                 <input
@@ -3373,35 +3494,31 @@ function PropertyManager(props: {
           {type === "button" ? (
             <div className="stack" style={{ marginTop: 8, gap: 8 }}>
               <div className="row">
-                <select
-                  className="select"
-                  style={{ width: "auto" }}
-                  aria-label="Button action"
-                  value={buttonAction}
-                  onChange={(event) => setButtonAction(event.target.value)}
-                >
-                  <option value="increment">Increment</option>
-                  <option value="decrement">Decrement</option>
-                  <option value="reset">Reset</option>
-                  <option value="set_value">Set value</option>
-                  <option value="toggle">Toggle checkbox</option>
-                </select>
-                <select
-                  className="select"
-                  style={{ width: "auto" }}
-                  aria-label="Button target property"
-                  value={buttonTarget}
-                  onChange={(event) => setButtonTarget(event.target.value)}
-                >
-                  <option value="">Target property…</option>
-                  {props.activeDs.properties
-                    .filter((item) => !["button", "formula", "rollup"].includes(item.type))
-                    .map((item) => (
-                      <option key={item.id} value={item.name}>
-                        {item.name}
-                      </option>
-                    ))}
-                </select>
+                <div style={{ width: 160 }}>
+                  <SelectMenu
+                    value={buttonAction}
+                    options={BUTTON_ACTION_OPTIONS}
+                    ariaLabel="Button action"
+                    onChange={setButtonAction}
+                  />
+                </div>
+                <div style={{ width: 180 }}>
+                  <SelectMenu
+                    value={buttonTarget}
+                    options={[
+                      { value: "", label: "Target property...", icon: "type" },
+                      ...props.activeDs.properties
+                        .filter((item) => !["button", "formula", "rollup"].includes(item.type))
+                        .map((item) => ({
+                          value: item.name,
+                          label: item.name,
+                          icon: propertyIcon(item.type),
+                        })),
+                    ]}
+                    ariaLabel="Button target property"
+                    onChange={setButtonTarget}
+                  />
+                </div>
                 {["increment", "decrement"].includes(buttonAction) ? (
                   <input
                     className="input"
@@ -3703,6 +3820,7 @@ function TemplatesManagerModal(props: {
   onChanged: () => void;
 }) {
   const { notify } = useToast();
+  const confirm = useConfirm();
   const [templates, setTemplates] = useState(props.templates);
   useEffect(() => {
     setTemplates(props.templates);
@@ -3721,7 +3839,15 @@ function TemplatesManagerModal(props: {
                   type="button"
                   className="btn btn-sm btn-danger"
                   onClick={async () => {
-                    if (!window.confirm(`Delete template "${template.name}"?`)) return;
+                    if (
+                      !(await confirm({
+                        title: "Delete template",
+                        message: `Delete template "${template.name}"?`,
+                        confirmLabel: "Delete",
+                        danger: true,
+                      }))
+                    )
+                      return;
                     try {
                       await api.delete(`/api/records/${template.id}/template`);
                       setTemplates((current) => current.filter((item) => item.id !== template.id));
@@ -3793,6 +3919,7 @@ function ViewSettingsModal(props: {
     );
   });
 
+  const [groupBy, setGroupBy] = useState(() => (typeof config.groupBy === "string" ? config.groupBy : ""));
   const groupProperties = props.properties.filter(
     (property) => property.type === "select" || property.type === "status",
   );
@@ -3904,6 +4031,9 @@ function ViewSettingsModal(props: {
         calculations: Object.fromEntries(Object.entries(calculations).filter(([, value]) => value !== "")),
       };
       if (props.canEditStructure) {
+        if (["table", "list", "gallery", "feed"].includes(props.view.type)) {
+          nextConfig.groupBy = groupBy || null;
+        }
         if (props.view.type === "board") nextConfig.boardGroupProperty = boardGroup || null;
         if (props.view.type === "calendar") nextConfig.dateProperty = dateProperty || null;
         if (props.view.type === "timeline") {
@@ -4233,6 +4363,22 @@ function ViewSettingsModal(props: {
                     </div>
                   </div>
                 ) : null}
+              </div>
+            </section>
+          ) : null}
+
+          {["table", "list", "gallery", "feed"].includes(props.view.type) ? (
+            <section>
+              <h3 style={{ fontSize: "var(--text-md)", marginBottom: 6 }}>Grouping</h3>
+              <div className="field">
+                <span className="label">Group by</span>
+                <SelectMenu
+                  value={groupBy}
+                  options={[{ value: "", label: "No grouping", icon: "x" }, ...propertyOptions(props.properties)]}
+                  onChange={setGroupBy}
+                  ariaLabel="Group by"
+                  disabled={!props.canEditStructure}
+                />
               </div>
             </section>
           ) : null}

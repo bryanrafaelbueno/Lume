@@ -1,6 +1,6 @@
 import http from "node:http";
 import { expect, test } from "@playwright/test";
-import { apiPatch, apiPost, openDemoApp, uniqueEmail } from "./helpers";
+import { apiPatch, apiPost, chooseSelectMenu, openDemoApp, uniqueEmail } from "./helpers";
 
 test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace and database UI", () => {
   test("TOC, contextual toolbar, block menu and block duplication", async ({ page }) => {
@@ -76,28 +76,28 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
     await page.goto("/app/settings");
     await page.locator(".settings-nav").getByRole("button", { name: "AI", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Lume AI" })).toBeVisible();
-    await expect(page.locator("#ai-provider")).toHaveValue("none");
-    await page.locator("#ai-provider").selectOption("ollama");
+    await expect(page.getByRole("combobox", { name: "AI provider" })).toContainText("None (disabled)");
+    await chooseSelectMenu(page, page, "AI provider", "Ollama (local)");
     await expect(page.getByLabel(/API base URL/)).toBeVisible();
     await page.locator("#ai-base-url").fill("http://127.0.0.1:11434");
     await page.getByRole("button", { name: "Save settings" }).click();
     await expect(page.getByText("AI configuration saved.")).toBeVisible();
     // reset so it does not interfere with other tests
-    await page.locator("#ai-provider").selectOption("none");
+    await chooseSelectMenu(page, page, "AI provider", "None (disabled)");
     await page.getByRole("button", { name: "Save settings" }).click();
     await expect(page.getByText(/AI is off/).first()).toBeVisible();
 
     // Audio transcription is configured separately from text AI.
     await expect(page.getByRole("heading", { name: "Audio transcription" })).toBeVisible();
-    await expect(page.locator("#transcription-provider")).toHaveValue("none");
-    await page.locator("#transcription-provider").selectOption("openai");
+    await expect(page.getByRole("combobox", { name: "Transcription provider" })).toContainText("None (disabled)");
+    await chooseSelectMenu(page, page, "Transcription provider", "OpenAI-compatible Whisper");
     await page.locator("#transcription-base-url").fill("http://127.0.0.1:11434/v1");
     await page.locator("#transcription-api-key").fill("sk-e2e-transcription");
     await page.locator("#transcription-model").fill("whisper-e2e");
     await page.getByRole("button", { name: "Save transcription" }).click();
     await expect(page.getByText("Transcription configuration saved.")).toBeVisible();
     await expect(page.getByText(/Audio transcription is ready/)).toBeVisible();
-    await page.locator("#transcription-provider").selectOption("none");
+    await chooseSelectMenu(page, page, "Transcription provider", "None (disabled)");
     await page.getByRole("button", { name: "Save transcription" }).click();
     await expect(page.getByText(/Audio transcription is off/)).toBeVisible();
   });
@@ -725,17 +725,19 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       const inlineDb = page.locator(".inline-database");
       await expect(inlineDb).toBeVisible();
 
-      await inlineDb.getByRole("button", { name: /Property/ }).click();
-      await page.getByLabel("Inline property name").fill("Score");
-      await page.getByLabel("Inline property type").selectOption("number");
-      await page.getByRole("button", { name: "Add property" }).click();
+      await inlineDb.getByRole("button", { name: "Properties", exact: true }).click();
+      const inlineProperties = page.getByRole("dialog", { name: /Properties - / });
+      await expect(inlineProperties).toBeVisible();
+      await inlineProperties.getByLabel("New property name").fill("Score");
+      await chooseSelectMenu(page, inlineProperties, "Property type", "Number");
+      await inlineProperties.getByRole("button", { name: "Add property" }).click();
+      await expect(page.getByText("Property created.").first()).toBeVisible();
+      await inlineProperties.getByLabel("New property name").fill("Double");
+      await chooseSelectMenu(page, inlineProperties, "Property type", "Formula");
+      await inlineProperties.getByLabel("Formula expression", { exact: true }).fill('prop("Score") * 2');
+      await inlineProperties.getByRole("button", { name: "Add property" }).click();
+      await inlineProperties.getByRole("button", { name: "Close", exact: true }).click();
       await expect(inlineDb.locator("th", { hasText: "Score" })).toBeVisible();
-
-      await inlineDb.getByRole("button", { name: /Property/ }).click();
-      await page.getByLabel("Inline property name").fill("Double");
-      await page.getByLabel("Inline property type").selectOption("formula");
-      await page.getByLabel("Inline formula expression").fill('prop("Score") * 2');
-      await page.getByRole("button", { name: "Add property" }).click();
       await expect(inlineDb.locator("th", { hasText: "Double" })).toBeVisible();
 
       await inlineDb.getByRole("button", { name: /New row/ }).click();
@@ -859,8 +861,10 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       const historyAgain = page.getByRole("dialog", { name: "Version history" });
       const savedRow = historyAgain.locator(".item-row", { hasText: "before edit" });
       await expect(savedRow).toBeVisible();
-      page.once("dialog", (dialog) => void dialog.accept());
       await savedRow.getByRole("button", { name: "Restore" }).click();
+      const restoreDialog = page.getByRole("dialog", { name: "Restore version" });
+      await expect(restoreDialog).toBeVisible();
+      await restoreDialog.getByRole("button", { name: "Restore", exact: true }).click();
       await expect(page.getByText("Version restored.")).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(historyAgain).toBeHidden();

@@ -1,6 +1,6 @@
 import http from "node:http";
 import { expect, test } from "@playwright/test";
-import { openDemoApp } from "./helpers";
+import { chooseSelectMenu, openDemoApp } from "./helpers";
 
 test.describe("VFY-TC-053/056/057/059/062/065 - Search, AI, templates, calendar, admin and styleguide", () => {
   test("Command Search (Ctrl+K), search and navigation to page", async ({ page }) => {
@@ -109,11 +109,11 @@ test.describe("VFY-TC-053/056/057/059/062/065 - Search, AI, templates, calendar,
       await accessDialog.getByRole("button", { name: /Grant selected \(1\)/ }).click();
       await expect(page.getByText("Page access granted.")).toBeVisible();
       await expect(accessDialog.getByText("Granted pages (1)")).toBeVisible();
-      const permissionSelect = accessDialog.getByLabel("Permission for Welcome to Lume");
-      await expect(permissionSelect).toHaveValue("view");
-      await permissionSelect.selectOption("edit");
+      const permissionSelect = accessDialog.getByRole("combobox", { name: "Permission for Welcome to Lume" });
+      await expect(permissionSelect).toContainText("Can view");
+      await chooseSelectMenu(page, accessDialog, "Permission for Welcome to Lume", "Can edit");
       await expect(page.getByText("Agent permission updated.")).toBeVisible();
-      await expect(permissionSelect).toHaveValue("edit");
+      await expect(permissionSelect).toContainText("Can edit");
       await accessDialog.getByRole("button", { name: "Remove access to Welcome to Lume" }).click();
       await expect(page.getByText("Agent permission removed.")).toBeVisible();
       await expect(accessDialog.getByText("Granted pages (0)")).toBeVisible();
@@ -123,7 +123,7 @@ test.describe("VFY-TC-053/056/057/059/062/065 - Search, AI, templates, calendar,
       await accessDialog.getByRole("button", { name: "Close" }).click();
       await expect(accessDialog).toBeHidden();
       await page.getByRole("tab", { name: "Chat & Q&A" }).click();
-      await page.locator("#ai-agent").selectOption(createdAgentId!);
+      await chooseSelectMenu(page, page, "Agent", "Agent: Page Scoped Agent");
       await expect(page.getByText(/This agent only uses pages granted to it/)).toBeVisible();
       const agentChatInput = page.getByLabel("Message to Lume AI");
       await agentChatInput.fill("What does the Welcome to Lume page say?");
@@ -215,12 +215,12 @@ test.describe("VFY-TC-053/056/057/059/062/065 - Search, AI, templates, calendar,
       await page.getByRole("button", { name: "New automation" }).click();
       const dailyDialog = page.getByRole("dialog", { name: "New automation" });
       await dailyDialog.locator("#atm-name").fill("Daily automation E2E");
-      await dailyDialog.locator("#atm-trigger").selectOption("schedule.daily");
+      await chooseSelectMenu(page, dailyDialog, "Trigger", "Scheduled (daily)");
       await expect(dailyDialog.locator("#atm-time")).toHaveValue("09:00");
-      await dailyDialog.locator("#atm-action").selectOption("add_comment");
+      await chooseSelectMenu(page, dailyDialog, "Action type 1", "Add comment");
       await dailyDialog.locator("#atm-msg").fill("Automated comment");
       await dailyDialog.getByRole("button", { name: "Add action" }).click();
-      await dailyDialog.locator("#atm-action-1").selectOption("send_notification");
+      await chooseSelectMenu(page, dailyDialog, "Action type 2", "Send notification");
       await dailyDialog.locator("#atm-msg-1").fill("Automated notification");
       await dailyDialog.getByRole("button", { name: "Create automation" }).click();
       await expect(dailyDialog).toBeHidden();
@@ -231,10 +231,14 @@ test.describe("VFY-TC-053/056/057/059/062/065 - Search, AI, templates, calendar,
       await page.getByRole("button", { name: "New automation" }).click();
       const recordDialog = page.getByRole("dialog", { name: "New automation" });
       await recordDialog.locator("#atm-name").fill("Create record automation E2E");
-      await recordDialog.locator("#atm-db").selectOption({ label: "Projects" });
-      await recordDialog.locator("#atm-action").selectOption("create_record");
-      await expect(recordDialog.locator("#atm-target-ds")).toBeVisible();
-      await expect(recordDialog.locator("#atm-target-ds option")).toHaveCount(2);
+      await chooseSelectMenu(page, recordDialog, "Database", "Projects");
+      await chooseSelectMenu(page, recordDialog, "Action type 1", "Create record");
+      const targetSource = recordDialog.getByRole("combobox", { name: "Target data source 1" });
+      await expect(targetSource).toBeVisible();
+      await expect(targetSource).toContainText("Projects");
+      await targetSource.click();
+      await expect(page.getByRole("listbox", { name: "Target data source 1" }).getByRole("option")).toHaveCount(2);
+      await page.keyboard.press("Escape");
       await recordDialog.locator("#atm-record-title").fill("Auto record E2E");
       await recordDialog.getByRole("button", { name: "Create automation" }).click();
       await expect(recordDialog).toBeHidden();

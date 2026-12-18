@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { uniqueEmail } from "./helpers";
+import { chooseSelectMenu, uniqueEmail } from "./helpers";
 
 test.describe("VFY-TC-043/044/046/051/071 - Onboarding, workspace, editor, slash, sharing and trash", () => {
   test("free signup, workspace creation, page, slash command, persistence, public link and trash", async ({
@@ -72,7 +72,7 @@ test.describe("VFY-TC-043/044/046/051/071 - Onboarding, workspace, editor, slash
     await page.getByRole("button", { name: /Share/ }).click();
     const dialog = page.getByRole("dialog", { name: "Share page" });
     await expect(dialog).toBeVisible();
-    await dialog.getByLabel("General access").selectOption("public");
+    await chooseSelectMenu(page, dialog, "General access", "Anyone with the link");
     const publicCode = dialog.locator("code").first();
     await expect(publicCode).toContainText("/p/");
     const publicUrl = (await publicCode.textContent())!.trim();
@@ -85,9 +85,11 @@ test.describe("VFY-TC-043/044/046/051/071 - Onboarding, workspace, editor, slash
     await dialog.getByRole("button", { name: "Close" }).click();
 
     // Delete to trash and restore
-    page.once("dialog", (dialogHandler) => void dialogHandler.accept());
     await page.getByRole("button", { name: "More actions" }).click();
     await page.getByRole("menuitem", { name: /Delete/ }).click();
+    const trashConfirm = page.getByRole("dialog", { name: "Move to trash" });
+    await expect(trashConfirm).toBeVisible();
+    await trashConfirm.getByRole("button", { name: "Move to trash", exact: true }).click();
     await expect(page).toHaveURL(/\/app\/trash$/);
     await expect(page.getByRole("heading", { name: "Trash" })).toBeVisible();
     await expect(page.getByText("E2E Page").first()).toBeVisible();

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { formatDate } from "../i18n";
 import { Icon } from "./Icon";
-import { EmptyState, ErrorBanner, errorMessage, LoadingBlock, useToast } from "./ui";
+import { SelectMenu } from "./SelectMenu";
+import { EmptyState, ErrorBanner, errorMessage, LoadingBlock, useConfirm, useToast } from "./ui";
 
 const TABS = [
   ["audit", "Audit log & SIEM"],
@@ -558,6 +559,7 @@ function DomainsTab(props: { workspaceId: string }) {
 
 function LegalHoldTab(props: { workspaceId: string }) {
   const { notify } = useToast();
+  const confirm = useConfirm();
   const data = useAdminLoad<{
     legalHolds: Array<{
       id: string;
@@ -593,17 +595,18 @@ function LegalHoldTab(props: { workspaceId: string }) {
             value={description}
             onChange={(event) => setDescription(event.target.value)}
           />
-          <select
-            className="select"
-            style={{ width: "auto" }}
-            aria-label="Scope"
-            value={resourceType}
-            onChange={(event) => setResourceType(event.target.value)}
-          >
-            <option value="workspace">Entire workspace</option>
-            <option value="page">Specific page</option>
-            <option value="user">User</option>
-          </select>
+          <div style={{ width: 190 }}>
+            <SelectMenu
+              value={resourceType}
+              ariaLabel="Scope"
+              options={[
+                { value: "workspace", label: "Entire workspace", icon: "database" },
+                { value: "page", label: "Specific page", icon: "file-text" },
+                { value: "user", label: "User", icon: "user" },
+              ]}
+              onChange={setResourceType}
+            />
+          </div>
           {resourceType !== "workspace" ? (
             <input
               className="input"
@@ -671,7 +674,15 @@ function LegalHoldTab(props: { workspaceId: string }) {
                     type="button"
                     className="btn btn-sm btn-danger"
                     onClick={async () => {
-                      if (!window.confirm("Release legal hold?")) return;
+                      if (
+                        !(await confirm({
+                          title: "Release legal hold",
+                          message: "Release this legal hold?",
+                          confirmLabel: "Release",
+                          danger: true,
+                        }))
+                      )
+                        return;
                       await api.post(`/api/workspaces/${props.workspaceId}/admin/legal-holds/${hold.id}/release`, {});
                       await data.reload();
                     }}

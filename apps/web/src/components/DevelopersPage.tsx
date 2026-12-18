@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { formatDate } from "../i18n";
-import { EmptyState, errorMessage, useToast } from "./ui";
+import { SelectMenu } from "./SelectMenu";
+import { EmptyState, errorMessage, useConfirm, useToast } from "./ui";
 
 const TABS = [
   ["tokens", "Tokens & API"],
@@ -99,18 +100,19 @@ function TokensTab(props: { workspaceId: string }) {
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
-          <select
-            className="select"
-            style={{ width: "auto" }}
-            aria-label="Token type"
-            value={kind}
-            onChange={(event) => setKind(event.target.value)}
-          >
-            <option value="pat">PAT (acts as the user)</option>
-            <option value="internal">Internal connection (per-connection ACL)</option>
-            <option value="service">Service token</option>
-            <option value="mcp">MCP</option>
-          </select>
+          <div style={{ width: 260 }}>
+            <SelectMenu
+              value={kind}
+              ariaLabel="Token type"
+              options={[
+                { value: "pat", label: "PAT (acts as the user)", icon: "shield" },
+                { value: "internal", label: "Internal connection (per-connection ACL)", icon: "link" },
+                { value: "service", label: "Service token", icon: "shield" },
+                { value: "mcp", label: "MCP", icon: "plug" },
+              ]}
+              onChange={setKind}
+            />
+          </div>
         </div>
         <div className="row" style={{ marginBottom: 8 }}>
           {CAPS.map((cap) => (
@@ -202,6 +204,7 @@ function TokensTab(props: { workspaceId: string }) {
 
 function WebhooksTab(props: { workspaceId: string }) {
   const { notify } = useToast();
+  const confirm = useConfirm();
   const [hooks, setHooks] = useState<
     Array<{
       id: string;
@@ -412,7 +415,15 @@ function WebhooksTab(props: { workspaceId: string }) {
                   type="button"
                   className="btn btn-sm btn-danger"
                   onClick={async () => {
-                    if (!window.confirm("Delete webhook?")) return;
+                    if (
+                      !(await confirm({
+                        title: "Delete webhook",
+                        message: "Delete this webhook?",
+                        confirmLabel: "Delete",
+                        danger: true,
+                      }))
+                    )
+                      return;
                     await api.delete(`/api/workspaces/${props.workspaceId}/webhooks/${hook.id}`);
                     await load();
                   }}

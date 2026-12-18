@@ -4,7 +4,8 @@ import { formatDate } from "../i18n";
 import { Link } from "../navigation";
 import { Icon, PageIcon } from "./Icon";
 import { MarkdownView } from "./MarkdownView";
-import { EmptyState, errorMessage, LoadingBlock, Modal, Spinner, useToast } from "./ui";
+import { SelectMenu } from "./SelectMenu";
+import { EmptyState, errorMessage, LoadingBlock, Modal, Spinner, useConfirm, useToast } from "./ui";
 
 const TABS = [
   ["chat", "Chat & Q&A"],
@@ -86,20 +87,21 @@ function WritingTab(props: { workspaceId: string }) {
   return (
     <section className="card stack">
       <div className="row">
-        <select
-          className="select"
-          style={{ width: "auto" }}
-          aria-label="Writing action"
-          value={action}
-          onChange={(event) => setAction(event.target.value)}
-        >
-          <option value="improve">Improve</option>
-          <option value="fix">Fix</option>
-          <option value="summarize">Summarize</option>
-          <option value="translate">Translate</option>
-          <option value="tone">Adjust tone</option>
-          <option value="continue">Continue</option>
-        </select>
+        <div style={{ width: 170 }}>
+          <SelectMenu
+            value={action}
+            ariaLabel="Writing action"
+            options={[
+              { value: "improve", label: "Improve", icon: "sparkles" },
+              { value: "fix", label: "Fix", icon: "check-circle" },
+              { value: "summarize", label: "Summarize", icon: "file-text" },
+              { value: "translate", label: "Translate", icon: "globe" },
+              { value: "tone", label: "Adjust tone", icon: "type" },
+              { value: "continue", label: "Continue", icon: "arrow-right" },
+            ]}
+            onChange={setAction}
+          />
+        </div>
         <button
           type="button"
           className="btn btn-primary"
@@ -275,20 +277,22 @@ function ChatTab(props: { workspaceId: string }) {
             <label className="label" htmlFor="ai-agent">
               Agent
             </label>
-            <select
-              id="ai-agent"
-              className="select"
-              style={{ width: "auto" }}
-              value={agentId}
-              onChange={(event) => setAgentId(event.target.value)}
-            >
-              <option value="">Personal AI (user permissions)</option>
-              {agents.map((agent) => (
-                <option key={agent.id} value={agent.id}>
-                  Agent: {agent.name}
-                </option>
-              ))}
-            </select>
+            <div style={{ width: 260 }}>
+              <SelectMenu
+                id="ai-agent"
+                value={agentId}
+                ariaLabel="Agent"
+                options={[
+                  { value: "", label: "Personal AI (user permissions)", icon: "user" },
+                  ...agents.map((agent) => ({
+                    value: agent.id,
+                    label: `Agent: ${agent.name}`,
+                    icon: "sparkles" as const,
+                  })),
+                ]}
+                onChange={setAgentId}
+              />
+            </div>
           </div>
           {agentId ? (
             <p className="small" style={{ margin: 0 }}>
@@ -701,19 +705,18 @@ function AgentAccessModal(props: { workspaceId: string; agent: { id: string; nam
                     <PageIcon icon={grant.icon} size={18} />
                     <strong>{grant.title || "Untitled"}</strong>
                   </span>
-                  <select
-                    className="select input-sm"
-                    style={{ width: "auto" }}
-                    aria-label={`Permission for ${grant.title || "Untitled"}`}
-                    value={grant.level}
-                    onChange={(event) => void updateGrant(grant, event.target.value)}
-                  >
-                    {GRANT_LEVELS.map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
+                  <div style={{ width: 160 }}>
+                    <SelectMenu
+                      value={grant.level}
+                      ariaLabel={`Permission for ${grant.title || "Untitled"}`}
+                      options={GRANT_LEVELS.map(([value, label]) => ({
+                        value,
+                        label,
+                        icon: value === "full" ? ("shield" as const) : ("user" as const),
+                      }))}
+                      onChange={(value) => void updateGrant(grant, value)}
+                    />
+                  </div>
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost"
@@ -738,19 +741,18 @@ function AgentAccessModal(props: { workspaceId: string; agent: { id: string; nam
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
-            <select
-              className="select"
-              style={{ width: "auto" }}
-              aria-label="Permission level"
-              value={level}
-              onChange={(event) => setLevel(event.target.value)}
-            >
-              {GRANT_LEVELS.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
+            <div style={{ width: 160 }}>
+              <SelectMenu
+                value={level}
+                ariaLabel="Permission level"
+                options={GRANT_LEVELS.map(([value, label]) => ({
+                  value,
+                  label,
+                  icon: value === "full" ? ("shield" as const) : ("user" as const),
+                }))}
+                onChange={setLevel}
+              />
+            </div>
             <button
               type="button"
               className="btn btn-primary"
@@ -794,6 +796,7 @@ function AgentAccessModal(props: { workspaceId: string; agent: { id: string; nam
 
 function AgentsTab(props: { workspaceId: string }) {
   const { notify } = useToast();
+  const confirm = useConfirm();
   const [agents, setAgents] = useState<
     Array<{
       id: string;
@@ -898,7 +901,15 @@ function AgentsTab(props: { workspaceId: string }) {
                 type="button"
                 className="btn btn-sm btn-danger"
                 onClick={async () => {
-                  if (!window.confirm(`Delete agent ${agent.name}?`)) return;
+                  if (
+                    !(await confirm({
+                      title: "Delete agent",
+                      message: `Delete agent ${agent.name}?`,
+                      confirmLabel: "Delete",
+                      danger: true,
+                    }))
+                  )
+                    return;
                   await api.delete(`/api/ai/agents/${agent.id}`);
                   await load();
                 }}

@@ -40,6 +40,125 @@ export function useToast(): ToastContextValue {
   return useContext(ToastContext);
 }
 
+export interface ConfirmOptions {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+}
+
+export interface PromptOptions {
+  title: string;
+  message?: string;
+  label?: string;
+  defaultValue?: string;
+  placeholder?: string;
+  confirmLabel?: string;
+}
+
+interface DialogContextValue {
+  confirm: (options: ConfirmOptions) => Promise<boolean>;
+  prompt: (options: PromptOptions) => Promise<string | null>;
+}
+
+const DialogContext = createContext<DialogContextValue>({
+  confirm: async () => false,
+  prompt: async () => null,
+});
+
+export function DialogProvider(props: { children: ReactNode }) {
+  const [confirmState, setConfirmState] = useState<{
+    options: ConfirmOptions;
+    resolve: (value: boolean) => void;
+  } | null>(null);
+  const [promptState, setPromptState] = useState<{
+    options: PromptOptions;
+    resolve: (value: string | null) => void;
+    value: string;
+  } | null>(null);
+  const confirm = useCallback(
+    (options: ConfirmOptions) => new Promise<boolean>((resolve) => setConfirmState({ options, resolve })),
+    [],
+  );
+  const prompt = useCallback(
+    (options: PromptOptions) =>
+      new Promise<string | null>((resolve) => setPromptState({ options, resolve, value: options.defaultValue ?? "" })),
+    [],
+  );
+  function finishConfirm(value: boolean) {
+    confirmState?.resolve(value);
+    setConfirmState(null);
+  }
+  function finishPrompt(value: string | null) {
+    promptState?.resolve(value);
+    setPromptState(null);
+  }
+  return (
+    <DialogContext.Provider value={{ confirm, prompt }}>
+      {props.children}
+      {confirmState ? (
+        <ConfirmDialog
+          title={confirmState.options.title}
+          message={confirmState.options.message}
+          confirmLabel={confirmState.options.confirmLabel}
+          danger={confirmState.options.danger}
+          onCancel={() => finishConfirm(false)}
+          onConfirm={() => finishConfirm(true)}
+        />
+      ) : null}
+      {promptState ? (
+        <Modal
+          title={promptState.options.title}
+          onClose={() => finishPrompt(null)}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => finishPrompt(null)}>
+                Cancel
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => finishPrompt(promptState.value.trim())}>
+                {promptState.options.confirmLabel ?? "Save"}
+              </button>
+            </>
+          }
+        >
+          {promptState.options.message ? <p style={{ marginBottom: 10 }}>{promptState.options.message}</p> : null}
+          <div className="field">
+            <label className="label" htmlFor="lume-dialog-prompt-input">
+              {promptState.options.label ?? "Value"}
+            </label>
+            <input
+              id="lume-dialog-prompt-input"
+              className="input"
+              autoFocus
+              aria-label={promptState.options.label ?? promptState.options.title}
+              placeholder={promptState.options.placeholder}
+              value={promptState.value}
+              onChange={(event) =>
+                setPromptState((current) => (current ? { ...current, value: event.target.value } : current))
+              }
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  finishPrompt(promptState.value.trim());
+                }
+              }}
+            />
+          </div>
+        </Modal>
+      ) : null}
+    </DialogContext.Provider>
+  );
+}
+
+export function useConfirm(): (options: ConfirmOptions) => Promise<boolean> {
+  return useContext(DialogContext).confirm;
+}
+
+export function usePrompt(): (options: PromptOptions) => Promise<string | null> {
+  return useContext(DialogContext).prompt;
+}
+
 export function Spinner() {
   return <span className="spinner" role="status" aria-label="Loading" />;
 }
@@ -151,6 +270,7 @@ export function Modal(props: {
   onCloseRef.current = props.onClose;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       if (event.key === "Escape") onCloseRef.current();
       if (event.key === "Tab") {
         const focusable = ref.current?.querySelectorAll<HTMLElement>(

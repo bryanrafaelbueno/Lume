@@ -21,7 +21,7 @@ import { InvitePage, PublicFormPage, PublicPage } from "./components/PublicPages
 import { SettingsPage } from "./components/SettingsPage";
 import { Shell } from "./components/Shell";
 import { StyleguidePage } from "./components/StyleguidePage";
-import { ErrorBanner, errorMessage, LoadingBlock, ToastProvider } from "./components/ui";
+import { DialogProvider, ErrorBanner, errorMessage, LoadingBlock, ToastProvider } from "./components/ui";
 import { navigate, useLocation } from "./navigation";
 import type { PageSummary, Workspace } from "./types";
 
@@ -504,7 +504,9 @@ function AppInner() {
 export function App() {
   return (
     <ToastProvider>
-      <AppInner />
+      <DialogProvider>
+        <AppInner />
+      </DialogProvider>
     </ToastProvider>
   );
 }

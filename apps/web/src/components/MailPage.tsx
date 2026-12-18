@@ -2,7 +2,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from "react"
 import { api } from "../api";
 import { formatDate } from "../i18n";
 import { Icon } from "./Icon";
-import { EmptyState, errorMessage, LoadingBlock, Modal, useToast } from "./ui";
+import { EmptyState, errorMessage, LoadingBlock, Modal, useConfirm, useToast } from "./ui";
 
 interface MailAccount {
   id: string;
@@ -187,6 +187,7 @@ function EmailHtmlFrame(props: { html: string }) {
 
 export function MailPage(props: { workspaceId: string; userEmail?: string }) {
   const { notify } = useToast();
+  const confirm = useConfirm();
   const [accounts, setAccounts] = useState<MailAccount[] | null>(null);
   const [folder, setFolder] = useState("inbox");
   const [query, setQuery] = useState("");
@@ -282,7 +283,15 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
     const name = account.provider === "gmail" ? "Gmail" : "IMAP";
     const note =
       account.provider === "gmail" ? " This also signs out your Google account and disconnects Google Calendar." : "";
-    if (!window.confirm(`Disconnect ${account.email}?${note}`)) return;
+    if (
+      !(await confirm({
+        title: "Disconnect account",
+        message: `Disconnect ${account.email}?${note}`,
+        confirmLabel: "Disconnect",
+        danger: true,
+      }))
+    )
+      return;
     setBusy(true);
     try {
       await api.delete(`/api/workspaces/${props.workspaceId}/mail/accounts/${account.id}`);

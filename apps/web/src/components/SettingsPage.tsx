@@ -5,7 +5,8 @@ import type { PageSummary, UserSummary, Workspace } from "../types";
 import type { CurrentUser } from "./Auth";
 import { Icon, PageIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
-import { Avatar, EmptyState, errorMessage, LoadingBlock, Modal, useToast } from "./ui";
+import { SelectMenu } from "./SelectMenu";
+import { Avatar, EmptyState, errorMessage, LoadingBlock, Modal, useConfirm, useToast } from "./ui";
 
 const TABS = [
   ["profile", "Profile and account"],
@@ -471,6 +472,7 @@ function WorkspaceTab(props: {
   onWorkspaceUpdate: (workspace: Workspace) => void;
 }) {
   const { notify } = useToast();
+  const confirm = useConfirm();
   const [name, setName] = useState(props.workspace.name);
   const [icon, setIcon] = useState(props.workspace.icon);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
@@ -612,7 +614,15 @@ function WorkspaceTab(props: {
           type="button"
           className="btn btn-danger"
           onClick={async () => {
-            if (!window.confirm("Delete the workspace? All data will become inaccessible.")) return;
+            if (
+              !(await confirm({
+                title: "Delete workspace",
+                message: "Delete the workspace? All data will become inaccessible.",
+                confirmLabel: "Delete workspace",
+                danger: true,
+              }))
+            )
+              return;
             try {
               await api.delete(`/api/workspaces/${props.workspaceId}`);
               notify("Workspace deleted. Reloading…");
@@ -632,6 +642,7 @@ function WorkspaceTab(props: {
 
 function MembersTab(props: { workspaceId: string }) {
   const { notify } = useToast();
+  const confirm = useConfirm();
   const { t } = useLocale();
   const [data, setData] = useState<{
     members: UserSummary[];
@@ -681,47 +692,50 @@ function MembersTab(props: { workspaceId: string }) {
             value={email}
             onChange={(event) => setEmail(event.target.value)}
           />
-          <select
-            className="select"
-            style={{ width: "auto" }}
-            aria-label="Role"
-            value={role}
-            onChange={(event) => setRole(event.target.value)}
-          >
-            <option value="member">Member</option>
-            <option value="admin">Admin</option>
-            <option value="restricted">Restricted member</option>
-            <option value="guest">Guest</option>
-            <option value="owner">Owner</option>
-          </select>
+          <div style={{ width: 180 }}>
+            <SelectMenu
+              value={role}
+              ariaLabel="Role"
+              options={[
+                { value: "member", label: "Member", icon: "user" },
+                { value: "admin", label: "Admin", icon: "shield" },
+                { value: "restricted", label: "Restricted member", icon: "lock" },
+                { value: "guest", label: "Guest", icon: "link" },
+                { value: "owner", label: "Owner", icon: "star-filled" },
+              ]}
+              onChange={setRole}
+            />
+          </div>
           {role === "guest" ? (
             <>
-              <select
-                className="select"
-                style={{ maxWidth: 200 }}
-                aria-label="Guest page"
-                value={pageId}
-                onChange={(event) => setPageId(event.target.value)}
-              >
-                <option value="">Page…</option>
-                {pages.map((page) => (
-                  <option key={page.id} value={page.id}>
-                    {page.title || "Untitled"}
-                  </option>
-                ))}
-              </select>
-              <select
-                className="select"
-                style={{ width: "auto" }}
-                aria-label="Guest level"
-                value={level}
-                onChange={(event) => setLevel(event.target.value)}
-              >
-                <option value="view">View</option>
-                <option value="comment">Comment</option>
-                <option value="edit">Edit</option>
-                <option value="full">Full</option>
-              </select>
+              <div style={{ width: 200 }}>
+                <SelectMenu
+                  value={pageId}
+                  ariaLabel="Guest page"
+                  options={[
+                    { value: "", label: "Page...", icon: "file-text" },
+                    ...pages.map((page) => ({
+                      value: page.id,
+                      label: page.title || "Untitled",
+                      icon: "file-text" as const,
+                    })),
+                  ]}
+                  onChange={setPageId}
+                />
+              </div>
+              <div style={{ width: 140 }}>
+                <SelectMenu
+                  value={level}
+                  ariaLabel="Guest level"
+                  options={[
+                    { value: "view", label: "View", icon: "search" },
+                    { value: "comment", label: "Comment", icon: "message-circle" },
+                    { value: "edit", label: "Edit", icon: "type" },
+                    { value: "full", label: "Full", icon: "shield" },
+                  ]}
+                  onChange={setLevel}
+                />
+              </div>
             </>
           ) : null}
           <button
@@ -800,33 +814,42 @@ function MembersTab(props: { workspaceId: string }) {
                 <strong>{member.name}</strong>
                 <div className="small">{member.email}</div>
               </div>
-              <select
-                className="select input-sm"
-                style={{ width: "auto" }}
-                aria-label={`Role for ${member.name}`}
-                value={member.role}
-                onChange={async (event) => {
-                  try {
-                    await api.patch(`/api/workspaces/${props.workspaceId}/members/${member.userId}`, {
-                      role: event.target.value,
-                    });
-                    await load();
-                  } catch (caught) {
-                    notify(errorMessage(caught), "error");
-                  }
-                }}
-              >
-                <option value="owner">Owner</option>
-                <option value="admin">Admin</option>
-                <option value="member">Member</option>
-                <option value="restricted">Restricted</option>
-                <option value="guest">Guest</option>
-              </select>
+              <div style={{ width: 150 }}>
+                <SelectMenu
+                  value={member.role}
+                  ariaLabel={`Role for ${member.name}`}
+                  options={[
+                    { value: "owner", label: "Owner", icon: "star-filled" },
+                    { value: "admin", label: "Admin", icon: "shield" },
+                    { value: "member", label: "Member", icon: "user" },
+                    { value: "restricted", label: "Restricted", icon: "lock" },
+                    { value: "guest", label: "Guest", icon: "link" },
+                  ]}
+                  onChange={async (value) => {
+                    try {
+                      await api.patch(`/api/workspaces/${props.workspaceId}/members/${member.userId}`, {
+                        role: value,
+                      });
+                      await load();
+                    } catch (caught) {
+                      notify(errorMessage(caught), "error");
+                    }
+                  }}
+                />
+              </div>
               <button
                 type="button"
                 className="btn btn-sm btn-danger"
                 onClick={async () => {
-                  if (!window.confirm(`Remove ${member.name}?`)) return;
+                  if (
+                    !(await confirm({
+                      title: "Remove member",
+                      message: `Remove ${member.name}?`,
+                      confirmLabel: "Remove",
+                      danger: true,
+                    }))
+                  )
+                    return;
                   try {
                     await api.delete(`/api/workspaces/${props.workspaceId}/members/${member.userId}`);
                     await load();
@@ -891,17 +914,18 @@ function TeamspacesTab(props: { workspaceId: string }) {
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
-          <select
-            className="select"
-            style={{ width: "auto" }}
-            aria-label="Privacy"
-            value={privacy}
-            onChange={(event) => setPrivacy(event.target.value)}
-          >
-            <option value="open">Open</option>
-            <option value="closed">Closed</option>
-            <option value="private">Private</option>
-          </select>
+          <div style={{ width: 150 }}>
+            <SelectMenu
+              value={privacy}
+              ariaLabel="Privacy"
+              options={[
+                { value: "open", label: "Open", icon: "globe" },
+                { value: "closed", label: "Closed", icon: "lock" },
+                { value: "private", label: "Private", icon: "shield" },
+              ]}
+              onChange={setPrivacy}
+            />
+          </div>
           <button
             type="button"
             className="btn btn-primary"
@@ -980,6 +1004,7 @@ function TeamspacesTab(props: { workspaceId: string }) {
 
 function GroupsTab(props: { workspaceId: string }) {
   const { notify } = useToast();
+  const confirm = useConfirm();
   const [groups, setGroups] = useState<
     Array<{
       id: string;
@@ -1068,7 +1093,15 @@ function GroupsTab(props: { workspaceId: string }) {
                 type="button"
                 className="btn btn-sm btn-danger"
                 onClick={async () => {
-                  if (!window.confirm(`Delete group ${group.name}?`)) return;
+                  if (
+                    !(await confirm({
+                      title: "Delete group",
+                      message: `Delete group ${group.name}?`,
+                      confirmLabel: "Delete",
+                      danger: true,
+                    }))
+                  )
+                    return;
                   await api.delete(`/api/workspaces/${props.workspaceId}/groups/${group.id}`);
                   await load();
                 }}
@@ -1150,18 +1183,19 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
               <label className="label" htmlFor="imp-format">
                 Format
               </label>
-              <select
+              <SelectMenu
                 id="imp-format"
-                className="select"
                 value={format}
-                onChange={(event) => setFormat(event.target.value)}
-              >
-                <option value="markdown">Markdown</option>
-                <option value="html">HTML</option>
-                <option value="csv">CSV</option>
-                <option value="json">Portable JSON (Lume export)</option>
-                <option value="zip">ZIP (Markdown/HTML/CSV archive)</option>
-              </select>
+                ariaLabel="Format"
+                options={[
+                  { value: "markdown", label: "Markdown", icon: "file-text" },
+                  { value: "html", label: "HTML", icon: "code" },
+                  { value: "csv", label: "CSV", icon: "table" },
+                  { value: "json", label: "Portable JSON (Lume export)", icon: "code" },
+                  { value: "zip", label: "ZIP (Markdown/HTML/CSV archive)", icon: "file" },
+                ]}
+                onChange={setFormat}
+              />
             </div>
             <div className="field">
               <label className="label" htmlFor="imp-title">
@@ -1413,17 +1447,18 @@ function AiSettingsTab(props: { workspaceId: string }) {
           <label className="label" htmlFor="ai-provider">
             Provider
           </label>
-          <select
+          <SelectMenu
             id="ai-provider"
-            className="select"
             value={provider}
-            onChange={(event) => setProvider(event.target.value)}
-          >
-            <option value="none">None (disabled)</option>
-            <option value="openai">OpenAI / OpenAI-compatible</option>
-            <option value="anthropic">Anthropic</option>
-            <option value="ollama">Ollama (local)</option>
-          </select>
+            ariaLabel="AI provider"
+            options={[
+              { value: "none", label: "None (disabled)", icon: "x" },
+              { value: "openai", label: "OpenAI / OpenAI-compatible", icon: "sparkles" },
+              { value: "anthropic", label: "Anthropic", icon: "sparkles" },
+              { value: "ollama", label: "Ollama (local)", icon: "sparkles" },
+            ]}
+            onChange={setProvider}
+          />
         </div>
         {provider !== "none" ? (
           <>
@@ -1509,15 +1544,16 @@ function AiSettingsTab(props: { workspaceId: string }) {
           <label className="label" htmlFor="transcription-provider">
             Provider
           </label>
-          <select
+          <SelectMenu
             id="transcription-provider"
-            className="select"
             value={transcriptionProvider}
-            onChange={(event) => setTranscriptionProvider(event.target.value)}
-          >
-            <option value="none">None (disabled)</option>
-            <option value="openai">OpenAI-compatible Whisper</option>
-          </select>
+            ariaLabel="Transcription provider"
+            options={[
+              { value: "none", label: "None (disabled)", icon: "x" },
+              { value: "openai", label: "OpenAI-compatible Whisper", icon: "sparkles" },
+            ]}
+            onChange={setTranscriptionProvider}
+          />
         </div>
         {transcriptionProvider !== "none" ? (
           <>

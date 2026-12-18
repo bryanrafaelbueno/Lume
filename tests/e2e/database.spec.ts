@@ -197,8 +197,11 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
       await row.getByRole("button", { name: "Open" }).click();
       const peek = page.getByRole("complementary", { name: "Record details" });
       await expect(peek).toBeVisible();
-      page.once("dialog", (dialog) => void dialog.accept("Template E2E"));
       await peek.getByRole("button", { name: /Save as template/ }).click();
+      const templateDialog = page.getByRole("dialog", { name: "Template name" });
+      await expect(templateDialog).toBeVisible();
+      await templateDialog.getByLabel("Template name").fill("Template E2E");
+      await templateDialog.getByRole("button", { name: "Save", exact: true }).click();
       await expect(page.getByText("Template saved.")).toBeVisible();
       await peek.getByRole("button", { name: "Close panel" }).click();
       await expect(peek).toBeHidden();
@@ -212,8 +215,7 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
       await page.getByRole("button", { name: /New record/ }).click();
       const dialog = page.getByRole("dialog", { name: "New record" });
       await dialog.locator("#new-record-title").fill("From template E2E");
-      await expect(dialog.locator("#new-record-template option", { hasText: "Template E2E" })).toHaveCount(1);
-      await dialog.locator("#new-record-template").selectOption({ label: "Template E2E" });
+      await chooseSelectMenu(page, dialog, "Use template", "Template E2E");
       await dialog.getByRole("button", { name: "Create record" }).click();
       const createdPeek = page.getByRole("complementary", { name: "Record details" });
       await expect(createdPeek).toContainText("From template E2E");
@@ -228,11 +230,13 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
       await page.getByRole("button", { name: "Templates", exact: true }).click();
       const templatesDialog = page.getByRole("dialog", { name: "Record templates" });
       await expect(templatesDialog).toContainText("Template E2E");
-      page.once("dialog", (dialog) => void dialog.accept());
       await templatesDialog
         .locator(".item-row", { hasText: "Template E2E" })
         .getByRole("button", { name: "Delete" })
         .click();
+      const deleteTemplateDialog = page.getByRole("dialog", { name: "Delete template" });
+      await expect(deleteTemplateDialog).toBeVisible();
+      await deleteTemplateDialog.getByRole("button", { name: "Delete", exact: true }).click();
       await expect(page.getByText("Template deleted.")).toBeVisible();
       await expect(templatesDialog).not.toContainText("Template E2E");
       templateId = null;
@@ -307,15 +311,15 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
       const properties = page.getByRole("dialog", { name: /Properties - / });
       await expect(properties).toBeVisible();
       await properties.getByLabel("New property name").fill("Boost");
-      await properties.getByLabel("Property type").selectOption("button");
-      await properties.getByLabel("Button action").selectOption("increment");
-      await properties.getByLabel("Button target property").selectOption("Questions");
+      await chooseSelectMenu(page, properties, "Property type", "Button");
+      await chooseSelectMenu(page, properties, "Button action", "Increment");
+      await chooseSelectMenu(page, properties, "Button target property", "Questions");
       await properties.getByRole("button", { name: "Add property" }).click();
       await expect(page.getByText("Property created.").first()).toBeVisible();
       await expect(properties.locator(".property-row").last()).toContainText("+1 Questions");
 
       await properties.getByLabel("New property name").fill("Completion");
-      await properties.getByLabel("Property type").selectOption("formula");
+      await chooseSelectMenu(page, properties, "Property type", "Formula");
       await properties.getByRole("button", { name: "Functions" }).click();
       const formulaSearch = properties.getByLabel("Search formula functions");
       await formulaSearch.fill("splice");
