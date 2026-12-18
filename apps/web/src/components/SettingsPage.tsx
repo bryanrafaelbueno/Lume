@@ -13,7 +13,6 @@ const TABS = [
   ["members", "Members and invitations"],
   ["teamspaces", "Teamspaces"],
   ["groups", "Groups"],
-  ["integrations", "Integrations"],
   ["importexport", "Import and export"],
   ["ai", "AI"],
   ["about", "About"],
@@ -44,7 +43,7 @@ export function SettingsPage(props: {
       <div className="page-header">
         <div>
           <h1>{t("settings.title")}</h1>
-          <p className="page-subtitle">Account, workspace, members, integrations, and data.</p>
+          <p className="page-subtitle">Account, workspace, members, and data.</p>
         </div>
       </div>
       <div className="settings-layout">
@@ -69,7 +68,6 @@ export function SettingsPage(props: {
           {tab === "members" ? <MembersTab workspaceId={props.workspaceId} /> : null}
           {tab === "teamspaces" ? <TeamspacesTab workspaceId={props.workspaceId} /> : null}
           {tab === "groups" ? <GroupsTab workspaceId={props.workspaceId} /> : null}
-          {tab === "integrations" ? <IntegrationsTab workspaceId={props.workspaceId} /> : null}
           {tab === "importexport" ? (
             <ImportExportTab workspaceId={props.workspaceId} onChanged={props.onChanged} />
           ) : null}
@@ -966,177 +964,6 @@ function GroupsTab(props: { workspaceId: string }) {
                 }}
               >
                 Delete
-              </button>
-            </div>
-          ))
-        )}
-      </section>
-    </div>
-  );
-}
-
-export function IntegrationsTab(props: { workspaceId: string }) {
-  const { notify } = useToast();
-  const [catalog, setCatalog] = useState<
-    Array<{
-      id: string;
-      name: string;
-      description: string;
-      actions: string[];
-      configured: boolean;
-      envVars: string[];
-    }>
-  >([]);
-  const [connections, setConnections] = useState<Array<{ id: string; provider: string; name: string; status: string }>>(
-    [],
-  );
-  const [oauth, setOauth] = useState<{
-    googleConfigured: boolean;
-    connections: Array<{ id: string; provider: string; email: string; status: string }>;
-  } | null>(null);
-  const load = useCallback(async () => {
-    const [catalogResult, connResult, oauthResult] = await Promise.all([
-      api.get<{ providers: typeof catalog }>("/api/integrations/catalog"),
-      api.get<{ connections: typeof connections }>(`/api/workspaces/${props.workspaceId}/integrations`),
-      api.get<NonNullable<typeof oauth>>(`/api/workspaces/${props.workspaceId}/oauth-connections`),
-    ]);
-    setCatalog(catalogResult.providers);
-    setConnections(connResult.connections);
-    setOauth(oauthResult);
-  }, [props.workspaceId]);
-  useEffect(() => {
-    void load().catch((caught) => notify(errorMessage(caught), "error"));
-  }, [load, notify]);
-  return (
-    <div className="stack">
-      <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Google account</h2>
-        <p className="small" style={{ marginBottom: 10 }}>
-          Connect your Google account to use Gmail and Google Calendar with Lume. You can disconnect it at any time.
-        </p>
-        {oauth && !oauth.googleConfigured ? (
-          <div className="banner" style={{ marginBottom: 10 }}>
-            Google connections are temporarily unavailable. Please try again later.
-          </div>
-        ) : null}
-        <div className="row" style={{ marginBottom: 10 }}>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={oauth ? !oauth.googleConfigured : true}
-            onClick={() => {
-              window.location.href = `/api/oauth/google/start?workspaceId=${encodeURIComponent(props.workspaceId)}&returnTo=${encodeURIComponent("/app/settings")}`;
-            }}
-          >
-            <Icon name="plug" size={14} /> Connect Google account
-          </button>
-        </div>
-        {oauth?.connections.length ? (
-          <div className="stack">
-            {oauth.connections.map((connection) => (
-              <div key={connection.id} className="item-row">
-                <div style={{ flex: 1 }}>
-                  <strong>{connection.email || "Google account"}</strong>
-                  <div className="small">
-                    {connection.provider === "google" ? "Google" : connection.provider} · {connection.status}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-danger"
-                  onClick={async () => {
-                    if (!window.confirm("Disconnect Google account?")) return;
-                    try {
-                      await api.delete(`/api/oauth-connections/${connection.id}`);
-                      notify("Google account disconnected.");
-                      await load();
-                    } catch (caught) {
-                      notify(errorMessage(caught), "error");
-                    }
-                  }}
-                >
-                  Disconnect
-                </button>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="small">No Google account connected.</p>
-        )}
-      </section>
-      <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Integrations</h2>
-        <p className="small" style={{ marginBottom: 10 }}>
-          Connect the tools your team uses every day.
-        </p>
-        <div className="grid-2">
-          {catalog.map((provider) => (
-            <div key={provider.id} className="panel">
-              <div className="row-between">
-                <strong>{provider.name}</strong>
-                <span className={`badge ${provider.configured ? "badge-success" : "badge-muted"}`}>
-                  {provider.configured ? "Ready" : "Not configured"}
-                </span>
-              </div>
-              <p className="small" style={{ margin: "6px 0" }}>
-                {provider.description}
-              </p>
-              {!provider.configured && provider.envVars.length > 0 ? (
-                <p className="small" style={{ margin: "0 0 6px" }}>
-                  Set {provider.envVars.join(", ")} on the server to enable.
-                </p>
-              ) : null}
-              <button
-                type="button"
-                className="btn btn-sm btn-primary"
-                style={{ marginTop: 8 }}
-                disabled={!provider.configured}
-                title={provider.configured ? undefined : "Configure the integration credentials on the server first"}
-                onClick={async () => {
-                  try {
-                    await api.post(`/api/workspaces/${props.workspaceId}/integrations`, {
-                      provider: provider.id,
-                      config: {},
-                    });
-                    await load();
-                    notify(`${provider.name} connected.`);
-                  } catch (caught) {
-                    notify(errorMessage(caught), "error");
-                  }
-                }}
-              >
-                Connect
-              </button>
-            </div>
-          ))}
-        </div>
-      </section>
-      <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Connected apps</h2>
-        {connections.length === 0 ? (
-          <p className="small">No apps connected yet.</p>
-        ) : (
-          connections.map((connection) => (
-            <div key={connection.id} className="item-row">
-              <div style={{ flex: 1 }}>
-                <strong>{connection.name}</strong>
-                <div className="small">
-                  {connection.status === "connected"
-                    ? "Connected"
-                    : connection.status === "error"
-                      ? "Connection error"
-                      : "Disconnected"}
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn btn-sm btn-danger"
-                onClick={async () => {
-                  await api.delete(`/api/workspaces/${props.workspaceId}/integrations/${connection.id}`);
-                  await load();
-                }}
-              >
-                Remove
               </button>
             </div>
           ))

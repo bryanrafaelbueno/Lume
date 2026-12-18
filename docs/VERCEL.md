@@ -7,7 +7,7 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 - URL: **https://lume-workspace.vercel.app**
 - Healthcheck: `GET /readyz` returns `{"status":"ready","database":"postgres"}`.
 - Database: Neon PostgreSQL provisioned by the `neon` integration on Vercel; the `DATABASE_URL` (pooled) variable is injected automatically into Production, Preview and Development environments.
-- Migrations applied in production: `0001_init.sql`, `0002_yjs.sql`, `0003_standalone_mail.sql`, `0004_yjs_revision.sql`, `0005_public_edit_default.sql`, `0006_storage_objects.sql`, `0007_oauth_connections.sql`, `0008_remove_mail_sandbox.sql`, `0009_profile_icon.sql`, `0010_finalize_integrations.sql`.
+- Migrations applied in production: `0001_init.sql`, `0002_yjs.sql`, `0003_standalone_mail.sql`, `0004_yjs_revision.sql`, `0005_public_edit_default.sql`, `0006_storage_objects.sql`, `0007_oauth_connections.sql`, `0008_remove_mail_sandbox.sql`, `0009_profile_icon.sql`, `0010_finalize_integrations.sql`, `0011_remove_unconfigured_integrations.sql`.
 
 ## How it works
 
@@ -53,7 +53,7 @@ Invitations still get created if delivery fails; the API returns `email.sent=fal
 - Create a **Web application** OAuth client in Google Cloud Console and enable the Gmail API, Google Calendar API and Google Drive API.
 - Add the authorized redirect URI `https://lume-workspace.vercel.app/api/oauth/google/callback` (or `<LUME_WEB_ORIGIN>/api/oauth/google/callback`).
 - Set `LUME_GOOGLE_CLIENT_ID` and `LUME_GOOGLE_CLIENT_SECRET` in Vercel Production. Tokens are encrypted at rest with `LUME_SIGNING_SECRET` in the `oauth_connections` table (migration `0007_oauth_connections.sql`).
-- Users connect from **Settings > Integrations**, **Lume Mail** or **Calendar**; the consent screen requests Gmail, Calendar and read-only Drive access. Once connected, Lume Mail can sync the Gmail inbox and send messages as the user, and Calendar can import primary Google Calendar events. The read-only Drive scope is included in the consent for Google Workspace access.
+- Users connect from **Lume Mail** or **Calendar**; the consent screen requests Gmail, Calendar and read-only Drive access. Once connected, Lume Mail can sync the Gmail inbox and send messages as the user, and Calendar can import primary Google Calendar events. The read-only Drive scope is included in the consent for Google Workspace access.
 - To test with a personal account before Google verification, add the account as a Test user on the OAuth consent screen.
 
 ## Serverless parity
@@ -63,7 +63,7 @@ All product features work on Vercel without a separate persistent worker:
 - **Real-time collaboration:** workspace and public-link editing use HTTP Yjs polling (`/api/pages/:id/yjs`, `/api/public/pages/:slug/yjs` and `/yjs/update`) so multiplayer works in serverless Functions; on a persistent host WebSockets are used automatically for lower latency.
 - **Background jobs, webhooks, reminders and automations:** authenticated clients call `POST /api/system/tick` as a heartbeat (every 30 seconds while the app is open). Vercel Cron also calls `GET /api/cron/tick` daily. Ticks are serialized with a PostgreSQL advisory lock and process outbox events, webhook deliveries/retries/DLQ, due reminders (including recurring ones), queued jobs, expired uploads, retention policies and daily scheduled automations.
 - **Uploads:** the Vercel Function uses PostgreSQL object storage (`storage_objects`, migration `0006_storage_objects.sql`) by default, so uploaded files persist across instances and cold starts. External S3/MinIO remains available with `LUME_STORAGE_DRIVER=s3`.
-- **Connectors and integrations:** AI connectors and integrations call live provider APIs using server environment credentials. Providers without credentials stay disabled. Webhook and integration inbound endpoints are available through the same Function.
+- **Connectors and integrations:** external integration endpoints remain available for server-configured credentials, and webhook/inbound endpoints are served by the same Function.
 - **Lume Mail:** Gmail connects with Google OAuth; any other mailbox connects with real IMAP and SMTP servers. Passwords are stored encrypted with `LUME_SIGNING_SECRET` and never returned by the API. Users can disconnect Gmail or IMAP accounts individually from Lume Mail or Settings.
 
 ## Deploy and verification

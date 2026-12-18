@@ -36,7 +36,7 @@ Out of product scope (web-only product): `apps/desktop` (Electron), `apps/mobile
 | Lume Mail                     | `modules/mail.ts`, migration `0003_standalone_mail.sql`, UI `/app/mail` (ADR-0008)                                    |
 | Developer Platform / API      | `modules/publicApi.ts` (`/v1`, OAuth 2.1), `modules/developer.ts`, `api/openapi.yaml`, `packages/sdk`, `packages/cli` |
 | Enterprise Admin / Compliance | `modules/admin.ts` (audit hash chain, analytics, SSO/SAML, SCIM 2.0, domains, legal hold, retention, sessions)        |
-| Integrations                  | `modules/integrations.ts` (catalog, connections, verified Slack/GitHub actions, inbound)                              |
+| Webhooks & automation         | `modules/developer.ts` webhooks; public API for external automation platforms                                         |
 | Web Client / Lume DS          | `apps/web` (React 19, Vite, Lume tokens in `styles.css`, PWA)                                                         |
 | Desktop / Mobile / Clipper    | Out of product scope - web-only product; legacy folders `apps/desktop`, `apps/mobile`, `apps/clipper` are not targets |
 

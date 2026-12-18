@@ -13,7 +13,6 @@ const TABS = [
   ["meetings", "Meeting Notes"],
   ["agents", "Agents"],
   ["skills", "Skills"],
-  ["connectors", "Connectors"],
   ["external", "External Agents"],
   ["usage", "Usage & policies"],
 ] as const;
@@ -72,7 +71,6 @@ export function AiPage(props: { workspaceId: string }) {
       {tab === "meetings" ? <MeetingsTab workspaceId={props.workspaceId} /> : null}
       {tab === "agents" ? <AgentsTab workspaceId={props.workspaceId} /> : null}
       {tab === "skills" ? <SkillsTab workspaceId={props.workspaceId} /> : null}
-      {tab === "connectors" ? <ConnectorsTab workspaceId={props.workspaceId} /> : null}
       {tab === "external" ? <ExternalAgentsTab workspaceId={props.workspaceId} /> : null}
       {tab === "usage" ? <UsageTab workspaceId={props.workspaceId} /> : null}
     </div>
@@ -992,135 +990,6 @@ function SkillsTab(props: { workspaceId: string }) {
             ) : null}
           </div>
         ) : null}
-      </section>
-    </div>
-  );
-}
-
-function ConnectorsTab(props: { workspaceId: string }) {
-  const { notify } = useToast();
-  const [connectors, setConnectors] = useState<
-    Array<{
-      id: string;
-      provider: string;
-      name: string;
-      status: string;
-      config: Record<string, unknown>;
-    }>
-  >([]);
-  const [provider, setProvider] = useState("slack");
-  const [name, setName] = useState("");
-  const load = useCallback(async () => {
-    setConnectors(
-      (await api.get<{ connectors: typeof connectors }>(`/api/workspaces/${props.workspaceId}/ai/connectors`))
-        .connectors,
-    );
-  }, [props.workspaceId]);
-  useEffect(() => {
-    void load().catch(() => undefined);
-  }, [load]);
-  return (
-    <div className="stack">
-      <div className="banner">
-        Bring content from Slack, Google Drive, GitHub, Gmail and Calendar into AI answers and search. Connected apps
-        use credentials configured securely on the server.
-      </div>
-      <section className="card">
-        <div className="row">
-          <select
-            className="select"
-            style={{ width: "auto" }}
-            aria-label="Connector provider"
-            value={provider}
-            onChange={(event) => setProvider(event.target.value)}
-          >
-            {["slack", "google_drive", "github", "gmail", "calendar"].map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-          <input
-            className="input"
-            placeholder="Connector name"
-            aria-label="Connector name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-          />
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={!name.trim()}
-            onClick={async () => {
-              try {
-                await api.post(`/api/workspaces/${props.workspaceId}/ai/connectors`, {
-                  provider,
-                  name,
-                  connect: true,
-                });
-                setName("");
-                await load();
-                notify("Connector added.");
-              } catch (caught) {
-                notify(errorMessage(caught), "error");
-              }
-            }}
-          >
-            Add connector
-          </button>
-        </div>
-      </section>
-      <section className="card">
-        {connectors.length === 0 ? (
-          <EmptyState
-            title="No connectors"
-            hint="Add Slack, Google Drive, GitHub, Gmail or Calendar to enrich AI answers and searches."
-          />
-        ) : (
-          connectors.map((connector) => (
-            <div key={connector.id} className="item-row">
-              <div style={{ flex: 1 }}>
-                <strong>{connector.name}</strong>
-                <div className="small">
-                  {connector.provider} ·{" "}
-                  <span className="badge badge-muted">
-                    {connector.status === "disconnected"
-                      ? "Not connected"
-                      : connector.status === "connected"
-                        ? "Connected"
-                        : "Unavailable"}
-                  </span>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={async () => {
-                  try {
-                    await api.patch(`/api/ai/connectors/${connector.id}`, {
-                      status: connector.status === "disconnected" ? "connected" : "disconnected",
-                    });
-                    await load();
-                  } catch (caught) {
-                    notify(errorMessage(caught), "error");
-                  }
-                }}
-              >
-                {connector.status === "disconnected" ? "Reconnect" : "Disconnect"}
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-danger"
-                onClick={async () => {
-                  await api.delete(`/api/ai/connectors/${connector.id}`);
-                  await load();
-                }}
-              >
-                Delete
-              </button>
-            </div>
-          ))
-        )}
       </section>
     </div>
   );

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { openDemoApp } from "./helpers";
 
 test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platform in the browser", () => {
-  test("settings: tabs, teamspace, group, integration and import/export", async ({ page }) => {
+  test("settings: tabs, teamspace, group and import/export", async ({ page }) => {
     await openDemoApp(page);
     await page.goto("/app/settings");
     await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
@@ -12,7 +12,6 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
       "Members and invitations",
       "Teamspaces",
       "Groups",
-      "Integrations",
       "Import and export",
       "AI",
       "About",
@@ -37,16 +36,6 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
     await page.locator("#grp-name").fill("E2E Group");
     await page.getByRole("button", { name: "Create group" }).click();
     await expect(page.getByText("E2E Group").first()).toBeVisible();
-
-    // Connect an integration
-    await page.locator(".settings-nav").getByRole("button", { name: "Integrations" }).click();
-    await expect(page.getByRole("heading", { name: "Integrations", exact: true })).toBeVisible();
-    await expect(page.getByText("Not configured").first()).toBeVisible();
-    const zapierCard = page.locator(".panel", { hasText: "Zapier" });
-    await zapierCard.getByRole("button", { name: "Connect", exact: true }).click();
-    await expect(page.getByText("Zapier connected.")).toBeVisible();
-    await expect(page.getByText("Connected apps")).toBeVisible();
-    await expect(page.locator(".item-row", { hasText: "Zapier" })).toContainText("Connected");
 
     // Import/export and about
     await page.locator(".settings-nav").getByRole("button", { name: "Import and export" }).click();

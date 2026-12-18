@@ -1212,9 +1212,10 @@ describe("Webhooks, jobs, search, AI, admin, MCP, workers and integrations", () 
       headers: { cookie: owner.cookie },
     });
     expect(catalog.statusCode).toBe(200);
-    expect(
-      (catalog.json() as { providers: Array<{ id: string }> }).providers.some((provider) => provider.id === "slack"),
-    ).toBe(true);
+    const catalogProviders = (catalog.json() as { providers: Array<{ id: string }> }).providers.map(
+      (provider) => provider.id,
+    );
+    expect(catalogProviders).toEqual(["slack", "github"]);
     const unconfiguredSlack = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/integrations`,
@@ -1222,22 +1223,39 @@ describe("Webhooks, jobs, search, AI, admin, MCP, workers and integrations", () 
       payload: { provider: "slack", config: { channel: "#general" } },
     });
     expect(unconfiguredSlack.statusCode).toBe(400);
-    const connection = await built.app.inject({
-      method: "POST",
-      url: `/api/workspaces/${workspace.id}/integrations`,
-      headers: headers(owner),
-      payload: { provider: "zapier", config: {} },
-    });
-    expect(connection.statusCode, connection.body).toBe(201);
-    const connectionId = (connection.json() as { connection: { id: string } }).connection.id;
-    const queuedAction = await built.app.inject({
-      method: "POST",
-      url: `/api/workspaces/${workspace.id}/integrations/${connectionId}/actions/trigger_webhook`,
-      headers: headers(owner),
-      payload: { payload: { text: "Hello Zapier" } },
-    });
-    expect(queuedAction.statusCode, queuedAction.body).toBe(200);
-    expect((queuedAction.json() as { result: { queued: boolean } }).result.queued).toBe(true);
+    const previousSlackToken = process.env.LUME_SLACK_BOT_TOKEN;
+    process.env.LUME_SLACK_BOT_TOKEN = "xoxb-test-token";
+    const previousFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ ok: true, ts: "1700000000.000100" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })) as typeof fetch;
+    try {
+      const connection = await built.app.inject({
+        method: "POST",
+        url: `/api/workspaces/${workspace.id}/integrations`,
+        headers: headers(owner),
+        payload: { provider: "slack", config: { channel: "#general" } },
+      });
+      expect(connection.statusCode, connection.body).toBe(201);
+      const connectionId = (connection.json() as { connection: { id: string } }).connection.id;
+      const slackAction = await built.app.inject({
+        method: "POST",
+        url: `/api/workspaces/${workspace.id}/integrations/${connectionId}/actions/post_message`,
+        headers: headers(owner),
+        payload: { payload: { text: "Hello Slack" } },
+      });
+      expect(slackAction.statusCode, slackAction.body).toBe(200);
+      expect((slackAction.json() as { result: { ok: boolean; ts: string } }).result).toMatchObject({
+        ok: true,
+        ts: "1700000000.000100",
+      });
+    } finally {
+      globalThis.fetch = previousFetch;
+      if (previousSlackToken === undefined) delete process.env.LUME_SLACK_BOT_TOKEN;
+      else process.env.LUME_SLACK_BOT_TOKEN = previousSlackToken;
+    }
     const previousIntegrationSecret = process.env.LUME_INTEGRATION_SECRET;
     process.env.LUME_INTEGRATION_SECRET = "platform-test-integration-secret";
     try {

@@ -1539,7 +1539,7 @@ export function CalendarPage(props: { workspaceId: string }) {
       <p className="small" style={{ marginTop: 10 }}>
         Calendar connections:{" "}
         {(data.data?.connections ?? []).map((connection) => `${connection.name} (${connection.status})`).join(", ") ||
-          "No calendar connected yet. Connect Google Calendar in Settings, Integrations."}{" "}
+          "No calendar connected yet. Use Connect Google above."}{" "}
         Green items come from databases; click for details.
       </p>
       {modal ? (

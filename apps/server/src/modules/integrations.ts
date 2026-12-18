@@ -37,40 +37,13 @@ export const INTEGRATION_CATALOG: IntegrationProvider[] = [
     events: ["issues.opened", "pull_request.opened", "push"],
     envVars: ["LUME_GITHUB_TOKEN", "LUME_GITHUB_WEBHOOK_SECRET"],
   },
-  {
-    id: "zapier",
-    name: "Zapier",
-    category: "automation",
-    description: "Trigger Zaps from Lume webhook events.",
-    actions: ["trigger_webhook"],
-    events: ["zap.triggered"],
-    envVars: [],
-  },
-  {
-    id: "make",
-    name: "Make",
-    category: "automation",
-    description: "Trigger Make scenarios from Lume webhook events.",
-    actions: ["trigger_webhook"],
-    events: ["scenario.triggered"],
-    envVars: [],
-  },
-  {
-    id: "n8n",
-    name: "n8n",
-    category: "automation",
-    description: "Trigger n8n workflows from Lume webhook events.",
-    actions: ["trigger_webhook"],
-    events: ["workflow.triggered"],
-    envVars: [],
-  },
 ];
 
 export function providerConfigured(provider: IntegrationProvider): boolean {
   const env = process.env;
   if (provider.id === "slack") return Boolean(env.LUME_SLACK_BOT_TOKEN);
   if (provider.id === "github") return Boolean(env.LUME_GITHUB_TOKEN);
-  return true;
+  return false;
 }
 
 export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext): void {
@@ -274,7 +247,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
         throw errors.validation(`Slack returned an error: ${String(data.error ?? `HTTP ${response.status}`)}`);
       }
       result = { ok: true, channel, ts: data.ts, message: text };
-    } else if (provider.id === "github") {
+    } else {
       const repo = String(payload.repo ?? connection.config.repo ?? "");
       if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw errors.validation("A GitHub repository (owner/repo) is required");
       const title = String(payload.title ?? "Issue created by Lume");
@@ -293,20 +266,6 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
       if (!response.ok) throw errors.validation(`GitHub returned HTTP ${response.status}`);
       const data = (await response.json()) as { number: number; html_url: string };
       result = { ok: true, repo, number: data.number, url: data.html_url };
-    } else {
-      await publishEvent(db, {
-        workspaceId: wid,
-        type: "webhook.test",
-        aggregateType: "integration",
-        aggregateId: connection.id,
-        payload: { provider: provider.id, payload },
-      });
-      result = {
-        ok: true,
-        queued: true,
-        provider: provider.id,
-        note: "Event queued for workspace webhooks",
-      };
     }
     const eventId = newId("iev");
     await db.query(
