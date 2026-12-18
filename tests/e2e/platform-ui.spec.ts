@@ -412,6 +412,26 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
       await expect(page.getByText("AI connector connected.")).toBeVisible();
       const connectorRow = page.locator(".connection-row", { hasText: "E2E GitHub AI" });
       await expect(connectorRow).toContainText("Live search enabled");
+      const contentSwitch = connectorRow.getByRole("switch", { name: "Read content for E2E GitHub AI" });
+      await expect(contentSwitch).toHaveAttribute("aria-checked", "true");
+      await expect(connectorRow).toContainText("Full content");
+      await contentSwitch.click();
+      await expect(page.getByText("E2E GitHub AI set to metadata only.")).toBeVisible();
+      await expect(contentSwitch).toHaveAttribute("aria-checked", "false");
+      await expect(connectorRow).toContainText("Metadata only");
+      await expect
+        .poll(async () => {
+          const response = await page.request.get(`/api/workspaces/${workspaceId}/ai/connectors`);
+          const body = (await response.json()) as {
+            connectors: Array<{ name: string; config: Record<string, unknown> }>;
+          };
+          return body.connectors.find((connector) => connector.name === "E2E GitHub AI")?.config?.readContent;
+        })
+        .toBe(false);
+      await contentSwitch.click();
+      await expect(page.getByText("Content access enabled for E2E GitHub AI.")).toBeVisible();
+      await expect(contentSwitch).toHaveAttribute("aria-checked", "true");
+      await expect(connectorRow).toContainText("Full content");
       await connectorRow.getByRole("button", { name: "Disconnect", exact: true }).click();
       await expect(page.getByText("E2E GitHub AI disconnected.")).toBeVisible();
       await expect(connectorRow).toContainText("Disconnected");

@@ -3,6 +3,7 @@ import {
   isSafeUrl,
   markdownToBlocks,
   parseInlineMarkdown,
+  parseVerificationValue,
   SLASH_COMMANDS,
   type SlashCommand,
   searchSlashCommands,
@@ -99,6 +100,7 @@ import {
   usePrompt,
   useToast,
 } from "./ui";
+import { VerificationCell } from "./VerificationCell";
 
 interface PageDetail {
   page: PageSummary & {
@@ -5408,6 +5410,10 @@ function inlineDatabaseValueText(value: unknown): string {
       .join(", ");
   if (typeof value === "object") {
     const record = value as Record<string, unknown>;
+    if (record.state === "verified" || record.state === "unverified") {
+      const parsed = parseVerificationValue(value);
+      return parsed.state === "verified" ? "Verified" : "Unverified";
+    }
     if (record.start) return String(record.start) + (record.end ? ` - ${String(record.end)}` : "");
     if (record.name) return String(record.name);
     if (record.title) return String(record.title);
@@ -5430,7 +5436,6 @@ const INLINE_DB_READ_ONLY = new Set([
   "files",
   "place",
   "button",
-  "verification",
 ]);
 
 function inlineButtonLabel(property: PropertyDef): string {
@@ -5847,6 +5852,19 @@ function InlineDatabase(props: InlineDatabaseProps) {
                     canEdit={editableContent}
                     ariaLabel={`${property.name} row ${record.id.slice(-4)}`}
                     onChange={(next) => void updateCell(record, property, next)}
+                  />
+                </td>
+              );
+            }
+            if (property.type === "verification") {
+              return (
+                <td key={property.id}>
+                  <VerificationCell
+                    property={property}
+                    value={value}
+                    canEdit={editableContent}
+                    ariaLabel={`${property.name} row ${record.id.slice(-4)}`}
+                    onChange={(next) => updateCell(record, property, next)}
                   />
                 </td>
               );

@@ -10,6 +10,7 @@ import {
   groupRecords,
   matchesFilter,
   type PropertyDefinition,
+  parseVerificationValue,
   type RecordData,
   validateFilterAst,
   validatePropertyValue,
@@ -614,5 +615,50 @@ describe("Databases - Notion dashboard formulas, rollups and progress display pa
     const des = computeDataSourceRecords("desempenho", datasources);
     expect(des.errors.get("r-red")).toBeUndefined();
     expect(des.rendered.get("r-red")?.["Meu Desempenho"]).toBe(600);
+  });
+
+  it("validates, parses and filters verification properties", () => {
+    const verification: PropertyDefinition = { id: "p-verification", name: "Verification", type: "verification" };
+    expect(validatePropertyValue(verification, { state: "verified" })).toEqual({
+      ok: true,
+      value: { state: "verified" },
+    });
+    expect(validatePropertyValue(verification, { state: "unverified" })).toEqual({
+      ok: true,
+      value: { state: "unverified" },
+    });
+    expect(
+      validatePropertyValue(verification, {
+        state: "verified",
+        date: { start: "2026-12-31" },
+        verified_by: "Bryan",
+      }),
+    ).toEqual({
+      ok: true,
+      value: { state: "verified", date: "2026-12-31", verifiedBy: "Bryan" },
+    });
+    expect(validatePropertyValue(verification, { state: "maybe" }).ok).toBe(false);
+    expect(validatePropertyValue(verification, { state: "verified", date: 42 }).ok).toBe(false);
+    expect(validatePropertyValue(verification, "verified").ok).toBe(false);
+    expect(validatePropertyValue(verification, [])).toMatchObject({ ok: false });
+    expect(parseVerificationValue({ state: "verified", date: { start: "2026-05-01" } })).toEqual({
+      state: "verified",
+      date: "2026-05-01",
+    });
+    expect(parseVerificationValue(null)).toEqual({ state: "unverified" });
+
+    const schema = [
+      { id: "p-name", name: "Name", type: "title" as const },
+      { id: "p-trust", name: "Trust", type: "verification" as const },
+    ];
+    const rows: RecordData[] = [
+      { id: "v1", properties: { Name: "Verified doc", Trust: { state: "verified", date: "2026-12-31" } } },
+      { id: "v2", properties: { Name: "Draft", Trust: { state: "unverified" } } },
+    ];
+    expect(matchesFilter({ property: "Trust", equals: "verified" }, rows[0]!, schema)).toBe(true);
+    expect(matchesFilter({ property: "Trust", equals: "verified" }, rows[1]!, schema)).toBe(false);
+    expect(matchesFilter({ property: "Trust", verification_is: "unverified" }, rows[1]!, schema)).toBe(true);
+    expect(matchesFilter({ property: "Trust", verification_is_not: "verified" }, rows[1]!, schema)).toBe(true);
+    expect(matchesFilter({ property: "Trust", does_not_equal: "verified" }, rows[0]!, schema)).toBe(false);
   });
 });

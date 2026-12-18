@@ -28,6 +28,7 @@ import {
   retrieveAccessibleContext,
   transcribeAudio,
 } from "../services/aiService";
+import { extractEmailBody, extractPlainText, extractTextFromBytes } from "../services/connectorContent";
 import type { RecordRow } from "../services/databaseService";
 import { computeSourceRows, validateRecordInput } from "../services/databaseService";
 import { getOAuthAccessToken, oauthProviderConfigured, workspaceHasOAuthConnection } from "../services/oauthProviders";
@@ -213,6 +214,10 @@ function connectorKeywords(query: string): string[] {
     .slice(0, 6);
 }
 
+interface ConnectorContentOptions {
+  readContent: boolean;
+}
+
 function targetedConnectorProviders(query: string): Set<string> | null {
   const normalized = query
     .toLowerCase()
@@ -258,6 +263,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
   async function githubConnectorDocuments(
     token: string,
     query: string,
+    options: ConnectorContentOptions,
   ): Promise<Array<{ title: string; content: string }>> {
     const base = config.githubApiUrl.replace(/\/+$/, "");
     const headers = {
@@ -349,31 +355,33 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         detail = null;
       }
       let readme = "";
-      try {
-        const readmeResponse = await fetch(`${base}/repos/${segments}/readme`, {
-          headers: { ...headers, accept: "application/vnd.github.raw+json" },
-          signal: AbortSignal.timeout(8000),
-        });
-        if (readmeResponse.ok) {
-          const raw = await readmeResponse.text();
-          if (raw.trim().startsWith("{")) {
-            try {
-              const parsed = JSON.parse(raw) as { content?: string; encoding?: string };
-              if (typeof parsed.content === "string") {
-                readme =
-                  parsed.encoding === "base64"
-                    ? Buffer.from(parsed.content, "base64").toString("utf8")
-                    : parsed.content;
+      if (options.readContent) {
+        try {
+          const readmeResponse = await fetch(`${base}/repos/${segments}/readme`, {
+            headers: { ...headers, accept: "application/vnd.github.raw+json" },
+            signal: AbortSignal.timeout(8000),
+          });
+          if (readmeResponse.ok) {
+            const raw = await readmeResponse.text();
+            if (raw.trim().startsWith("{")) {
+              try {
+                const parsed = JSON.parse(raw) as { content?: string; encoding?: string };
+                if (typeof parsed.content === "string") {
+                  readme =
+                    parsed.encoding === "base64"
+                      ? Buffer.from(parsed.content, "base64").toString("utf8")
+                      : parsed.content;
+                }
+              } catch {
+                readme = raw;
               }
-            } catch {
+            } else {
               readme = raw;
             }
-          } else {
-            readme = raw;
           }
+        } catch {
+          readme = "";
         }
-      } catch {
-        readme = "";
       }
       const info = detail ?? item.repo;
       const content = [
@@ -423,7 +431,10 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
           for (const item of (data.items ?? []).slice(0, 3)) {
             docs.push({
               title: `#${item.number ?? ""} ${item.title ?? "GitHub item"}`.trim(),
-              content: `${item.body ?? ""}\n${item.html_url ?? ""}`.trim(),
+              content: (options.readContent
+                ? `${item.body ?? ""}\n${item.html_url ?? ""}`
+                : (item.html_url ?? "")
+              ).trim(),
             });
           }
         }
@@ -434,20 +445,13 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     return docs.slice(0, 6);
   }
 
-  async function driveConnectorDocuments(token: string, query: string) {
+  async function driveConnectorDocuments(token: string, query: string, options: ConnectorContentOptions) {
     const terms = connectorKeywords(query);
+    const headers = { authorization: `Bearer ${token}` };
+    const base = "https://www.googleapis.com/drive/v3";
     const fields = "files(id,name,mimeType,description,webViewLink,modifiedTime,size)";
-    const fetchFiles = async (q: string | undefined, pageSize: number) => {
-      const url = new URL("https://www.googleapis.com/drive/v3/files");
-      url.searchParams.set("pageSize", String(pageSize));
-      url.searchParams.set("fields", fields);
-      url.searchParams.set("supportsAllDrives", "true");
-      url.searchParams.set("includeItemsFromAllDrives", "true");
-      if (q) url.searchParams.set("q", q);
-      else url.searchParams.set("orderBy", "modifiedTime desc");
-      return fetch(url, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) });
-    };
     type DriveFile = {
+      id?: string;
       name?: string;
       mimeType?: string;
       description?: string;
@@ -455,8 +459,40 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       modifiedTime?: string;
       size?: string;
     };
+    const fetchFiles = async (q: string | undefined, pageSize: number) => {
+      const url = new URL(`${base}/files`);
+      url.searchParams.set("pageSize", String(pageSize));
+      url.searchParams.set("fields", fields);
+      url.searchParams.set("supportsAllDrives", "true");
+      url.searchParams.set("includeItemsFromAllDrives", "true");
+      if (q) url.searchParams.set("q", q);
+      else url.searchParams.set("orderBy", "modifiedTime desc");
+      return fetch(url, { headers, signal: AbortSignal.timeout(8000) });
+    };
+    const explicitId = (() => {
+      const patterns = [
+        /docs\.google\.com\/(?:document|spreadsheets|presentation)\/d\/([A-Za-z0-9_-]{10,})/i,
+        /drive\.google\.com\/(?:file\/d|open\?id=|drive\/folders\/)([A-Za-z0-9_-]{10,})/i,
+      ];
+      for (const pattern of patterns) {
+        const match = pattern.exec(query);
+        if (match?.[1]) return match[1];
+      }
+      return null;
+    })();
     let files: DriveFile[] = [];
-    if (terms.length > 0) {
+    if (explicitId) {
+      try {
+        const url = new URL(`${base}/files/${encodeURIComponent(explicitId)}`);
+        url.searchParams.set("fields", fields);
+        url.searchParams.set("supportsAllDrives", "true");
+        const response = await fetch(url, { headers, signal: AbortSignal.timeout(8000) });
+        if (response.ok) files = [(await response.json()) as DriveFile];
+      } catch {
+        files = [];
+      }
+    }
+    if (files.length === 0 && terms.length > 0) {
       const clauses = terms
         .filter((term) => term.length >= 2)
         .flatMap((term) => {
@@ -478,21 +514,90 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         files = data.files ?? [];
       }
     }
-    return files.slice(0, 10).map((item) => ({
-      title: item.name ?? "Google Drive file",
-      content: [
+    const asksAboutContent =
+      /(resum|summar|conte[uú]do|content|texto|text|ler|read|explic|detalh|traduz|translat|analis|o que (diz|fala|cont[eé]m)|sobre o (arquivo|documento))/i.test(
+        query,
+      );
+    const shouldExtract = options.readContent && (Boolean(explicitId) || terms.length > 0 || asksAboutContent);
+    const selected = files.slice(0, 10);
+
+    async function driveFileContent(file: DriveFile): Promise<{ text?: string; note?: string }> {
+      if (!file.id) return { note: "File content is unavailable." };
+      const mime = file.mimeType ?? "";
+      if (mime.startsWith("application/vnd.google-apps.")) {
+        if (mime === "application/vnd.google-apps.folder") {
+          return {
+            note: "This is a folder; only folder metadata is available. Ask for a file inside it to read content.",
+          };
+        }
+        const exportMime =
+          mime === "application/vnd.google-apps.document"
+            ? "text/plain"
+            : mime === "application/vnd.google-apps.spreadsheet"
+              ? "text/csv"
+              : mime === "application/vnd.google-apps.presentation"
+                ? "text/plain"
+                : null;
+        if (!exportMime) return { note: `Google Workspace file type (${mime}) cannot be exported as plain text.` };
+        try {
+          const exportUrl = new URL(`${base}/files/${encodeURIComponent(file.id)}/export`);
+          exportUrl.searchParams.set("mimeType", exportMime);
+          const response = await fetch(exportUrl, { headers, signal: AbortSignal.timeout(10000) });
+          if (!response.ok) return { note: "Could not export the document content from Google Drive." };
+          const text = (await response.text()).trim();
+          return text ? { text: text.slice(0, 20000) } : { note: "The exported document content was empty." };
+        } catch {
+          return { note: "Could not export the document content from Google Drive." };
+        }
+      }
+      const maxBytes = 10 * 1024 * 1024;
+      if (file.size && Number(file.size) > maxBytes) {
+        return { note: "File is larger than 10 MB and was not downloaded." };
+      }
+      try {
+        const downloadUrl = new URL(`${base}/files/${encodeURIComponent(file.id)}`);
+        downloadUrl.searchParams.set("alt", "media");
+        downloadUrl.searchParams.set("supportsAllDrives", "true");
+        const response = await fetch(downloadUrl, { headers, signal: AbortSignal.timeout(12000) });
+        if (!response.ok) return { note: `Could not download file content (HTTP ${response.status}).` };
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        const extracted = extractTextFromBytes(bytes, mime, file.name ?? "");
+        if (!extracted.supported) {
+          return { note: `Content type ${mime || "unknown"} is not text-readable by AI; only metadata is available.` };
+        }
+        if (!extracted.text.trim()) {
+          return { note: "No readable text could be extracted from this file (it may be scanned or image-only)." };
+        }
+        return { text: extracted.text.slice(0, 20000) };
+      } catch {
+        return { note: "Could not download file content from Google Drive." };
+      }
+    }
+
+    const docs: Array<{ title: string; content: string }> = [];
+    for (let index = 0; index < selected.length; index += 1) {
+      const item = selected[index]!;
+      const lines = [
         item.mimeType ?? "",
         item.description ?? "",
         item.webViewLink ?? "",
         item.modifiedTime ?? "",
         item.size ? `Size: ${item.size} bytes` : "",
-      ]
-        .filter(Boolean)
-        .join("\n"),
-    }));
+      ];
+      if (shouldExtract && index < 3) {
+        const content = await driveFileContent(item);
+        if (content.text) lines.push(`Content:\n${content.text.slice(0, 14000)}`);
+        else if (content.note) lines.push(content.note);
+      }
+      docs.push({
+        title: item.name ?? "Google Drive file",
+        content: lines.filter(Boolean).join("\n"),
+      });
+    }
+    return docs;
   }
 
-  async function gmailConnectorDocuments(token: string, query: string) {
+  async function gmailConnectorDocuments(token: string, query: string, options: ConnectorContentOptions) {
     const gmailBase = config.googleGmailApiUrl.replace(/\/+$/, "");
     const terms = connectorKeywords(query);
     const fetchMessages = async (q?: string) => {
@@ -518,26 +623,34 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     }
     const docs: Array<{ title: string; content: string }> = [];
     for (const item of messages.slice(0, 3)) {
-      const msg = await fetch(
-        `${gmailBase}/users/me/messages/${item.id}?format=metadata&metadataHeaders=Subject&metadataHeaders=From&metadataHeaders=Date`,
-        { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) },
-      );
+      const detailQuery = options.readContent
+        ? "format=full"
+        : "format=metadata&metadataHeaders=Subject&metadataHeaders=From&metadataHeaders=Date";
+      const msg = await fetch(`${gmailBase}/users/me/messages/${item.id}?${detailQuery}`, {
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(8000),
+      });
       if (!msg.ok) continue;
       const detail = (await msg.json()) as {
         snippet?: string;
-        payload?: { headers?: Array<{ name?: string; value?: string }> };
+        payload?: { headers?: Array<{ name?: string; value?: string }>; parts?: unknown[]; mimeType?: string };
       };
       const header = (name: string) =>
         detail.payload?.headers?.find((entry) => entry.name?.toLowerCase() === name.toLowerCase())?.value ?? "";
+      const lines = [header("From"), header("Date")];
+      if (options.readContent) {
+        const body = detail.payload ? extractEmailBody(detail.payload) : "";
+        lines.push(body || detail.snippet || "");
+      }
       docs.push({
         title: header("Subject") || "Email",
-        content: [header("From"), header("Date"), detail.snippet ?? ""].filter(Boolean).join("\n"),
+        content: lines.filter(Boolean).join("\n"),
       });
     }
     return docs;
   }
 
-  async function calendarConnectorDocuments(token: string, query: string) {
+  async function calendarConnectorDocuments(token: string, query: string, options: ConnectorContentOptions) {
     const calendarBase = config.googleCalendarApiUrl.replace(/\/+$/, "");
     const terms = connectorKeywords(query);
     const fetchEvents = async (q?: string) => {
@@ -549,40 +662,66 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       if (q) url.searchParams.set("q", q);
       return fetch(url, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) });
     };
-    let items: Array<{ summary?: string; description?: string; start?: { dateTime?: string; date?: string } }> = [];
+    type CalendarEvent = {
+      summary?: string;
+      description?: string;
+      location?: string;
+      attendees?: Array<{ email?: string; displayName?: string }>;
+      start?: { dateTime?: string; date?: string };
+    };
+    let items: CalendarEvent[] = [];
     if (terms.length > 0) {
       const response = await fetchEvents(terms.join(" "));
       if (response.ok) {
-        const data = (await response.json()) as { items?: typeof items };
+        const data = (await response.json()) as { items?: CalendarEvent[] };
         items = data.items ?? [];
       }
     }
     if (items.length === 0) {
       const response = await fetchEvents();
       if (response.ok) {
-        const data = (await response.json()) as { items?: typeof items };
+        const data = (await response.json()) as { items?: CalendarEvent[] };
         items = data.items ?? [];
       }
     }
     return items.slice(0, 3).map((item) => ({
       title: item.summary ?? "Calendar event",
-      content: `${item.start?.dateTime ?? item.start?.date ?? ""} ${item.description ?? ""}`.trim(),
+      content: [
+        item.start?.dateTime ?? item.start?.date ?? "",
+        item.location ? `Location: ${item.location}` : "",
+        item.attendees?.length
+          ? `Attendees: ${item.attendees
+              .map((attendee) => attendee.displayName || attendee.email || "")
+              .filter(Boolean)
+              .slice(0, 8)
+              .join(", ")}`
+          : "",
+        options.readContent && item.description ? `Content:\n${item.description.slice(0, 4000)}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n"),
     }));
   }
 
-  async function figmaConnectorDocuments(token: string, query: string, accountEmail: string) {
+  async function figmaConnectorDocuments(
+    token: string,
+    query: string,
+    accountEmail: string,
+    options: ConnectorContentOptions,
+  ) {
     const base = config.figmaApiUrl.replace(/\/+$/, "");
     const match = /\/(?:file|design)\/([A-Za-z0-9_-]{5,})/.exec(query);
     if (!match) {
       return [
         {
           title: "Figma account connected",
-          content: `Figma is connected as ${accountEmail || "your Figma account"}. Share a Figma file link (for example https://www.figma.com/design/FILE_KEY) to read the file metadata.`,
+          content: `Figma is connected as ${accountEmail || "your Figma account"}. Share a Figma file link (for example https://www.figma.com/design/FILE_KEY) to read ${options.readContent ? "its text layers and metadata" : "its metadata"}.`,
         },
       ];
     }
     const fileKey = match[1]!;
-    const response = await fetch(`${base}/v1/files/${encodeURIComponent(fileKey)}?depth=1`, {
+    const depth = options.readContent ? 4 : 1;
+    const response = await fetch(`${base}/v1/files/${encodeURIComponent(fileKey)}?depth=${depth}`, {
       headers: { authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(8000),
     });
@@ -591,19 +730,41 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       name?: string;
       lastModified?: string;
       version?: string;
-      thumbnail_url?: string;
+      document?: unknown;
     };
+    const lines = [
+      `Figma file key: ${fileKey}`,
+      data.version ? `Version: ${data.version}` : "",
+      data.lastModified ? `Last modified: ${data.lastModified}` : "",
+      `https://www.figma.com/file/${fileKey}`,
+    ];
+    if (options.readContent && data.document) {
+      const texts: string[] = [];
+      const frames: string[] = [];
+      const walk = (node: unknown, depthLevel = 0) => {
+        if (!node || typeof node !== "object" || depthLevel > 8) return;
+        const record = node as Record<string, unknown>;
+        if (record.type === "TEXT" && typeof record.characters === "string" && record.characters.trim()) {
+          texts.push(record.characters.trim());
+        }
+        if (
+          ["FRAME", "SECTION", "COMPONENT", "COMPONENT_SET"].includes(String(record.type)) &&
+          typeof record.name === "string" &&
+          record.name.trim()
+        ) {
+          frames.push(record.name.trim());
+        }
+        if (Array.isArray(record.children)) for (const child of record.children) walk(child, depthLevel + 1);
+      };
+      walk(data.document);
+      if (frames.length > 0) lines.push(`Frames: ${[...new Set(frames)].slice(0, 20).join(", ")}`);
+      if (texts.length > 0) lines.push(`Text content:\n${texts.slice(0, 200).join("\n").slice(0, 8000)}`);
+      else lines.push("No text layers were found in this Figma file.");
+    }
     return [
       {
         title: data.name ?? "Figma file",
-        content: [
-          `Figma file key: ${fileKey}`,
-          data.version ? `Version: ${data.version}` : "",
-          data.lastModified ? `Last modified: ${data.lastModified}` : "",
-          `https://www.figma.com/file/${fileKey}`,
-        ]
-          .filter(Boolean)
-          .join("\n"),
+        content: lines.filter(Boolean).join("\n"),
       },
     ];
   }
@@ -612,6 +773,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     token: string,
     subdomain: string,
     query: string,
+    options: ConnectorContentOptions,
   ): Promise<Array<{ title: string; content: string }>> {
     const headers = { authorization: `Bearer ${token}`, accept: "application/json" };
     const terms = connectorKeywords(query);
@@ -633,17 +795,42 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         tickets = data.tickets ?? [];
       }
     }
-    return tickets.slice(0, 3).map((ticket) => ({
-      title: ticket.subject ?? `Ticket #${ticket.id ?? ""}`,
-      content: [
+    const docs: Array<{ title: string; content: string }> = [];
+    for (const ticket of tickets.slice(0, 3)) {
+      const lines = [
         `Ticket #${ticket.id ?? ""}`,
         ticket.status ?? "",
         ticket.updated_at ?? "",
         `https://${subdomain}.zendesk.com/agent/tickets/${ticket.id ?? ""}`,
-      ]
-        .filter(Boolean)
-        .join("\n"),
-    }));
+      ];
+      if (options.readContent && ticket.id !== undefined) {
+        try {
+          const commentsResponse = await fetchTickets(
+            `https://${subdomain}.zendesk.com/api/v2/tickets/${ticket.id}/comments.json?per_page=20`,
+          );
+          if (commentsResponse.ok) {
+            const commentData = (await commentsResponse.json()) as {
+              comments?: Array<{ body?: string; public?: boolean; author_id?: number; created_at?: string }>;
+            };
+            const texts = (commentData.comments ?? [])
+              .map((comment) =>
+                comment.body ? extractPlainText(new TextEncoder().encode(comment.body), "text/html") : "",
+              )
+              .filter(Boolean);
+            if (texts.length > 0) {
+              lines.push(`Content:\n${texts.join("\n").slice(0, 6000)}`);
+            }
+          }
+        } catch {
+          // Comments are optional; ticket metadata remains usable.
+        }
+      }
+      docs.push({
+        title: ticket.subject ?? `Ticket #${ticket.id ?? ""}`,
+        content: lines.filter(Boolean).join("\n"),
+      });
+    }
+    return docs;
   }
 
   /** Retrieves connector documents from the live provider using workspace OAuth connections. */
@@ -652,23 +839,24 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     workspaceId: string,
     userId: string,
     query: string,
+    options: ConnectorContentOptions,
   ): Promise<Array<{ title: string; content: string }>> {
     const oauthProvider = aiOAuthProvider(provider);
     if (!oauthProvider) return [];
     try {
       const oauth = await getOAuthAccessToken(db, config, oauthProvider, workspaceId, userId);
       if (!oauth) return [];
-      if (provider === "github") return await githubConnectorDocuments(oauth.accessToken, query);
-      if (provider === "google_drive") return await driveConnectorDocuments(oauth.accessToken, query);
-      if (provider === "gmail") return await gmailConnectorDocuments(oauth.accessToken, query);
-      if (provider === "calendar") return await calendarConnectorDocuments(oauth.accessToken, query);
+      if (provider === "github") return await githubConnectorDocuments(oauth.accessToken, query, options);
+      if (provider === "google_drive") return await driveConnectorDocuments(oauth.accessToken, query, options);
+      if (provider === "gmail") return await gmailConnectorDocuments(oauth.accessToken, query, options);
+      if (provider === "calendar") return await calendarConnectorDocuments(oauth.accessToken, query, options);
       if (provider === "figma") {
-        return await figmaConnectorDocuments(oauth.accessToken, query, oauth.connection.account_email);
+        return await figmaConnectorDocuments(oauth.accessToken, query, oauth.connection.account_email, options);
       }
       if (provider === "zendesk") {
         const subdomain = String(oauth.connection.metadata?.subdomain ?? "").trim();
         if (!/^[a-z0-9][a-z0-9-]{0,62}$/i.test(subdomain)) return [];
-        return await zendeskConnectorDocuments(oauth.accessToken, subdomain, query);
+        return await zendeskConnectorDocuments(oauth.accessToken, subdomain, query, options);
       }
     } catch {
       // Provider errors yield no connector results.
@@ -683,15 +871,17 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
   ): Promise<{
     items: Array<{ id: string; title: string; content: string; snippet: string }>;
     labels: string[];
+    metadataOnly: string[];
   }> {
     await ensureAiConnectorsForConnectedApps(db, workspaceId, userId);
     const targeted = targetedConnectorProviders(query);
-    const connectors = await db.query<{ provider: string }>(
-      "SELECT provider FROM ai_connectors WHERE workspace_id = $1 AND status = 'connected' ORDER BY created_at ASC",
+    const connectors = await db.query<{ provider: string; config: Record<string, unknown> | null }>(
+      "SELECT provider, config FROM ai_connectors WHERE workspace_id = $1 AND status = 'connected' ORDER BY created_at ASC",
       [workspaceId],
     );
     const items: Array<{ id: string; title: string; content: string; snippet: string }> = [];
     const labels: string[] = [];
+    const metadataOnly: string[] = [];
     const seen = new Set<string>();
     for (const connector of connectors.rows) {
       if (seen.has(connector.provider)) continue;
@@ -702,7 +892,9 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       if (!oauthProvider || !info) continue;
       if (!(await connectorConfigured(connector.provider, workspaceId))) continue;
       labels.push(info.label);
-      const docs = await connectorDocuments(connector.provider, workspaceId, userId, query);
+      const readContent = connector.config?.readContent !== false;
+      if (!readContent) metadataOnly.push(info.label);
+      const docs = await connectorDocuments(connector.provider, workspaceId, userId, query, { readContent });
       for (const doc of docs) {
         items.push({
           id: `connector:${connector.provider}`,
@@ -712,7 +904,8 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         });
       }
       if (docs.length === 0) {
-        const content = `${info.label} is connected and enabled for Lume AI search for your account. No matching items were returned for this question.`;
+        const modeNote = readContent ? "" : " Content access is currently set to metadata only for this connector.";
+        const content = `${info.label} is connected and enabled for Lume AI search for your account.${modeNote} No matching items were returned for this question.`;
         items.push({
           id: `connector:${connector.provider}`,
           title: `[${connector.provider}] Connected search source`,
@@ -721,10 +914,10 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         });
       }
     }
-    return { items, labels };
+    return { items, labels, metadataOnly };
   }
 
-  function buildConnectorPrompt(labels: string[], targeted: Set<string> | null): string {
+  function buildConnectorPrompt(labels: string[], targeted: Set<string> | null, metadataOnly: string[] = []): string {
     const targetLabels = targeted
       ? [...targeted].map((provider) => AI_PROVIDER_INFO[provider as keyof typeof AI_PROVIDER_INFO]?.label ?? provider)
       : [];
@@ -732,7 +925,11 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       targeted && targeted.size > 0
         ? ` The user is asking specifically about ${targetLabels.join(" and ")}. Focus the answer on the matching [${[...targeted].join("], [")}] sources, list every item returned by that source instead of only one, and do not cite or discuss unrelated connected apps or workspace pages.`
         : "";
-    return `Connected app search is enabled for: ${labels.join(", ")}. These apps are connected to Lume through the user's own OAuth account. Use the [provider] sources in the context to answer questions about them. GitHub results can include repository descriptions, README excerpts, topics, issues and pull requests; when a repository appears in the context, explain it from its description and README instead of saying you cannot access repositories. Google Drive results list the files returned by the search with names, types, links and dates; present all returned files when the user asks what is in their Drive. If the user asks whether you can access one of these connected apps, say that it is connected and report what was found or that no matching items were returned for that question; never claim that there is no integration, connection or credential for an enabled app.${focus}`;
+    const mode =
+      metadataOnly.length > 0
+        ? ` Metadata-only mode is enabled for: ${metadataOnly.join(", ")}. For these connectors only titles, types, dates, links and short metadata are available; if the user asks to summarize or read document/email/ticket contents, explain that content access is off for that connector and tell them to switch it to Full content in Settings -> Connections.`
+        : "";
+    return `Connected app search is enabled for: ${labels.join(", ")}. These apps are connected to Lume through the user's own OAuth account. Use the [provider] sources in the context to answer questions about them. Content access is enabled for connectors not in metadata-only mode: when a source includes a Content section (Google Drive documents, DOCX/XLSX/PPTX/PDF/text files, Gmail message bodies, Figma text layers, GitHub READMEs and issue bodies, Zendesk ticket comments), read it and answer from the actual content instead of saying only metadata is available. Google Drive results list the files returned by the search with names, types, links and dates; present all returned files when the user asks what is in their Drive. GitHub results can include repository descriptions, README excerpts, topics, issues and pull requests; when a repository appears in the context, explain it from its description and README instead of saying you cannot access repositories. If the user asks whether you can access one of these connected apps, say that it is connected and report what was found or that no matching items were returned for that question; never claim that there is no integration, connection or credential for an enabled app.${mode}${focus}`;
   }
 
   async function requireAiMember(workspaceId: string, userId: string) {
@@ -1163,7 +1360,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       if (chatTargeted) context = [...context, ...connected.items];
       else for (const item of connected.items) context.push(item);
       if (connected.labels.length > 0) {
-        const connectorPrompt = buildConnectorPrompt(connected.labels, chatTargeted);
+        const connectorPrompt = buildConnectorPrompt(connected.labels, chatTargeted, connected.metadataOnly);
         systemExtra = [systemExtra, connectorPrompt].filter(Boolean).join("\n\n");
       }
     }
@@ -1319,7 +1516,9 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     if (connectorsEnabled) {
       const connected = await collectConnectedSources(wid, auth.userId, input.query);
       context = searchTargeted ? [...connected.items, ...workspaceContext] : [...workspaceContext, ...connected.items];
-      if (connected.labels.length > 0) searchSystem = buildConnectorPrompt(connected.labels, searchTargeted);
+      if (connected.labels.length > 0) {
+        searchSystem = buildConnectorPrompt(connected.labels, searchTargeted, connected.metadataOnly);
+      }
     }
     const completion = await generateAiCompletion(db, config, {
       workspaceId: wid,
@@ -2081,8 +2280,8 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.patch("/api/ai/connectors/:connectorId", async (request) => {
     const { connectorId } = z.object({ connectorId: z.string() }).parse(request.params);
     const auth = requireAuth(request);
-    const row = await db.query<{ workspace_id: string; provider: string }>(
-      "SELECT workspace_id, provider FROM ai_connectors WHERE id = $1",
+    const row = await db.query<{ workspace_id: string; provider: string; config: Record<string, unknown> | null }>(
+      "SELECT workspace_id, provider, config FROM ai_connectors WHERE id = $1",
       [connectorId],
     );
     if (!row.rows[0]) throw errors.notFound("Connector not found");
@@ -2092,6 +2291,12 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       .object({
         name: z.string().trim().min(1).max(100).optional(),
         status: z.enum(["connected", "disconnected", "error"]).optional(),
+        config: z
+          .object({
+            readContent: z.boolean().optional(),
+          })
+          .strict()
+          .optional(),
       })
       .parse(request.body);
     if (input.status === "connected" && !(await connectorConfigured(row.rows[0].provider, row.rows[0].workspace_id))) {
@@ -2099,11 +2304,12 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         `Connect ${AI_PROVIDER_INFO[row.rows[0].provider as (typeof AI_PROVIDERS)[number]].label} in Settings -> Connections before enabling this connector.`,
       );
     }
+    const nextConfig = input.config ? { ...(row.rows[0].config ?? {}), ...input.config } : (row.rows[0].config ?? {});
     await db.query(
-      "UPDATE ai_connectors SET name = COALESCE($2, name), status = COALESCE($3, status), updated_at = now() WHERE id = $1",
-      [connectorId, input.name ?? null, input.status ?? null],
+      "UPDATE ai_connectors SET name = COALESCE($2, name), status = COALESCE($3, status), config = $4::jsonb, updated_at = now() WHERE id = $1",
+      [connectorId, input.name ?? null, input.status ?? null, JSON.stringify(nextConfig)],
     );
-    return { ok: true };
+    return { ok: true, config: nextConfig };
   });
 
   app.delete("/api/ai/connectors/:connectorId", async (request) => {

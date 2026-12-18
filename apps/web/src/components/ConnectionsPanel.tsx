@@ -370,6 +370,16 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
     }
   }
 
+  async function setConnectorContentAccess(connector: AiConnector, readContent: boolean) {
+    try {
+      await api.patch(`/api/ai/connectors/${connector.id}`, { config: { readContent } });
+      notify(readContent ? `Content access enabled for ${connector.name}.` : `${connector.name} set to metadata only.`);
+      await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
   async function removeAiConnector(connector: AiConnector) {
     try {
       await api.delete(`/api/ai/connectors/${connector.id}`);
@@ -665,9 +675,10 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
             <h2 style={{ fontSize: "var(--text-lg)", margin: 0 }}>AI search connectors</h2>
             <p className="small" style={{ margin: "4px 0 0" }}>
               Sources Lume AI can search in Chat and Connected search. Connect an app in App integrations above and its
-              source is enabled automatically; disconnect a source here to pause it for AI without disconnecting the
-              app. Figma AI reads shared Figma links and Zendesk searches tickets; Google and GitHub search their
-              connected resources. Custom agents only use pages explicitly granted in the Agents tab.
+              source is enabled automatically; disconnect a source here to pause it without disconnecting the app. For
+              every source you can choose <strong>Full content</strong> to let AI read document text, email bodies,
+              Figma text layers, READMEs and ticket comments, or <strong>Metadata only</strong> to share just titles,
+              types, dates and links. Custom agents only use pages explicitly granted in the Agents tab.
             </p>
           </div>
           {props.canManage && configuredProviders.length > 0 ? (
@@ -731,6 +742,25 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
                           >
                             {statusLabel(connector.status)}
                           </span>
+                          {(() => {
+                            const readContent = connector.config?.readContent !== false;
+                            return (
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={readContent}
+                                aria-label={`Read content for ${connector.name}`}
+                                className="content-access-toggle"
+                                disabled={!props.canManage}
+                                onClick={() => void setConnectorContentAccess(connector, !readContent)}
+                              >
+                                <span className={`page-layout-switch${readContent ? " on" : ""}`} aria-hidden="true">
+                                  <span />
+                                </span>
+                                <span>{readContent ? "Full content" : "Metadata only"}</span>
+                              </button>
+                            );
+                          })()}
                           {props.canManage ? (
                             <div className="connection-row-actions">
                               {connector.status === "connected" ? (

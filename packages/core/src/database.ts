@@ -47,6 +47,40 @@ export const READ_ONLY_PROPERTY_TYPES: readonly PropertyType[] = [
   "unique_id",
 ];
 
+export type VerificationState = "verified" | "unverified";
+
+export interface VerificationValue {
+  state: VerificationState;
+  date?: string;
+  verifiedBy?: string;
+}
+
+/**
+ * Reads a verification property value from Lume records or Notion-shaped
+ * payloads ({ state, date?, verified_by? }) into a predictable shape.
+ */
+export function parseVerificationValue(raw: unknown): VerificationValue {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { state: "unverified" };
+  }
+  const record = raw as Record<string, unknown>;
+  const state: VerificationState = record.state === "verified" ? "verified" : "unverified";
+  let date: string | undefined;
+  if (typeof record.date === "string" && record.date.trim()) {
+    date = record.date.trim();
+  } else if (typeof record.date === "object" && record.date !== null && !Array.isArray(record.date)) {
+    const start = (record.date as Record<string, unknown>).start;
+    if (typeof start === "string" && start.trim()) date = start.trim();
+  }
+  const verifier = record.verifiedBy ?? record.verified_by;
+  const verifiedBy = typeof verifier === "string" && verifier.trim() ? verifier.trim() : undefined;
+  return {
+    state,
+    ...(date ? { date } : {}),
+    ...(verifiedBy ? { verifiedBy } : {}),
+  };
+}
+
 export interface PropertyDefinition {
   id: string;
   name: string;
@@ -251,10 +285,31 @@ export function validatePropertyValue(property: PropertyDefinition, raw: unknown
         value: { lat, lng, ...(typeof record.name === "string" ? { name: record.name } : {}) },
       };
     }
-    case "button":
-    case "verification": {
+    case "button": {
       if (typeof raw !== "object" || raw === null) return { ok: false, error: `${property.type} must be an object` };
       return { ok: true, value: raw };
+    }
+    case "verification": {
+      if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+        return { ok: false, error: "verification must be an object" };
+      }
+      const record = raw as Record<string, unknown>;
+      if (record.state !== undefined && record.state !== "verified" && record.state !== "unverified") {
+        return { ok: false, error: "verification state must be verified or unverified" };
+      }
+      if (record.date !== undefined && record.date !== null) {
+        const validString = typeof record.date === "string" && record.date.trim().length > 0;
+        const validRange =
+          typeof record.date === "object" &&
+          !Array.isArray(record.date) &&
+          typeof (record.date as Record<string, unknown>).start === "string";
+        if (!validString && !validRange) return { ok: false, error: "verification date is invalid" };
+      }
+      const verifier = record.verifiedBy ?? record.verified_by;
+      if (verifier !== undefined && verifier !== null && typeof verifier !== "string") {
+        return { ok: false, error: "verification verifier must be a string" };
+      }
+      return { ok: true, value: parseVerificationValue(record) };
     }
     default:
       return { ok: false, error: `Unsupported property type: ${String(property.type)}` };
@@ -440,6 +495,13 @@ function evaluateOperator(
   expected: unknown,
   definition?: PropertyDefinition,
 ): boolean {
+  if (definition?.type === "verification") {
+    const state = parseVerificationValue(actual).state;
+    const expectedRaw = String(expected ?? "").toLowerCase();
+    const expectedState = ["verified", "true", "1"].includes(expectedRaw) ? "verified" : "unverified";
+    if (operator === "equals" || operator === "verification_is") return state === expectedState;
+    if (operator === "does_not_equal" || operator === "verification_is_not") return state !== expectedState;
+  }
   switch (operator) {
     case "equals":
       if (Array.isArray(actual)) return listValues(actual).includes(String(expected));
@@ -862,6 +924,7 @@ export function computeDataSourceRecords(
         page.properties[property.name] = typeof raw === "number" ? raw : (record.position ?? 0);
       else if (property.type === "formula" || property.type === "rollup" || property.type === "relation")
         page.properties[property.name] = null;
+      else if (property.type === "verification") page.properties[property.name] = parseVerificationValue(raw);
       else page.properties[property.name] = normalizeUnknownValue(raw);
     }
     // Relations first (they only need record IDs).

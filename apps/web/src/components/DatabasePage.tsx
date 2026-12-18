@@ -1,3 +1,4 @@
+import { parseVerificationValue } from "@lume/core";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { Link } from "../navigation";
@@ -34,6 +35,7 @@ import {
   usePrompt,
   useToast,
 } from "./ui";
+import { VerificationCell, verificationValueText } from "./VerificationCell";
 
 export interface QueryResult {
   records: RecordRow[];
@@ -178,6 +180,7 @@ function valueToText(value: unknown): string {
       .join(", ");
   if (typeof value === "object") {
     const record = value as Record<string, unknown>;
+    if (record.state === "verified" || record.state === "unverified") return verificationValueText(value);
     if (record.start) return String(record.start) + (record.end ? ` - ${String(record.end)}` : "");
     if (record.name) return String(record.name);
     if (record.error) return `#${String(record.code ?? "ERROR")}`;
@@ -224,7 +227,6 @@ function isReadOnlyType(type: string): boolean {
     "last_edited_by",
     "unique_id",
     "button",
-    "verification",
     "place",
   ].includes(type);
 }
@@ -1693,6 +1695,19 @@ function TableView(props: {
               </td>
             );
           }
+          if (property.type === "verification") {
+            return (
+              <td key={property.id}>
+                <VerificationCell
+                  property={property}
+                  value={value}
+                  canEdit={props.canEdit}
+                  ariaLabel={`${property.name} of ${props.titleOf(record)}`}
+                  onChange={(next) => props.onUpdate(record, property, next)}
+                />
+              </td>
+            );
+          }
           if (isReadOnlyType(property.type)) {
             const text = property.type === "formula" ? formatFormulaValue(property, value) : valueToText(value);
             return (
@@ -2702,7 +2717,7 @@ export function FormView(props: {
           <fieldset style={{ border: "1px solid var(--color-border-subtle)", borderRadius: 8, padding: 12 }}>
             <legend className="label">Displayed fields</legend>
             {props.properties
-              .filter((property) => !isReadOnlyType(property.type))
+              .filter((property) => !isReadOnlyType(property.type) && property.type !== "verification")
               .map((property) => (
                 <label key={property.id} className="checkbox-row">
                   <input
@@ -3044,7 +3059,26 @@ export function RecordPeek(props: {
                 </button>
               ) : null}
             </div>
-            {isConnectorPropertyType(property.type) ? (
+            {property.type === "verification" ? (
+              <div id={`peek-${property.id}`}>
+                <VerificationCell
+                  property={property}
+                  value={data.properties[property.name] ?? data.record.properties?.[property.name]}
+                  canEdit={props.canEdit}
+                  ariaLabel={property.name}
+                  onChange={async (next) => {
+                    try {
+                      await api.patch(`/api/records/${currentId}`, { properties: { [property.name]: next } });
+                      notify("Verification updated.");
+                      await load();
+                      props.onChanged();
+                    } catch (caught) {
+                      notify(errorMessage(caught), "error");
+                    }
+                  }}
+                />
+              </div>
+            ) : isConnectorPropertyType(property.type) ? (
               <div id={`peek-${property.id}`}>
                 <ConnectorCell
                   property={property}
@@ -3129,7 +3163,12 @@ export function RecordPeek(props: {
                 try {
                   const changed: Record<string, unknown> = {};
                   for (const property of props.properties) {
-                    if (isReadOnlyType(property.type) || isConnectorPropertyType(property.type)) continue;
+                    if (
+                      isReadOnlyType(property.type) ||
+                      isConnectorPropertyType(property.type) ||
+                      property.type === "verification"
+                    )
+                      continue;
                     const raw = values[property.name] ?? "";
                     let next: unknown;
                     if (property.type === "checkbox") next = raw === "true" || raw === "Yes";
@@ -3168,7 +3207,12 @@ export function RecordPeek(props: {
                 try {
                   const templateProperties: Record<string, unknown> = {};
                   for (const property of props.properties) {
-                    if (isReadOnlyType(property.type) || isConnectorPropertyType(property.type)) continue;
+                    if (
+                      isReadOnlyType(property.type) ||
+                      isConnectorPropertyType(property.type) ||
+                      property.type === "verification"
+                    )
+                      continue;
                     const raw = values[property.name] ?? "";
                     if (raw === "") continue;
                     templateProperties[property.name] =
@@ -4272,6 +4316,12 @@ function filterOperatorsFor(property?: PropertyDef): Array<[string, string]> {
       ["does_not_equal", "is not"],
     ];
   }
+  if (type === "verification") {
+    return [
+      ["equals", "is"],
+      ["does_not_equal", "is not"],
+    ];
+  }
   if (["date", "created_time", "last_edited_time"].includes(type)) {
     return [
       ["equals", "is"],
@@ -4385,6 +4435,11 @@ function colorRuleMatches(record: RecordRow, rule: ColorRuleDraft, properties: P
     if (rule.operator === "ends_with") return lowerText.endsWith(lowerNeedle);
     return lowerText.includes(lowerNeedle);
   };
+  if (type === "verification") {
+    const state = parseVerificationValue(record.properties[rule.property]).state;
+    const expected = ["verified", "true", "1"].includes(needle.toLowerCase()) ? "verified" : "unverified";
+    return rule.operator === "does_not_equal" ? state !== expected : state === expected;
+  }
   if (type === "checkbox") {
     const checked = text === "Yes" || text === "true";
     const expected = needle === "true" || needle.toLowerCase() === "checked";
@@ -4582,6 +4637,7 @@ function FilterGroupEditor(props: {
           const property = props.properties.find((item) => item.name === child.property);
           const operators = filterOperatorsFor(property);
           const isCheckbox = property?.type === "checkbox";
+          const isVerification = property?.type === "verification";
           const needsNoValue = child.operator === "is_empty" || child.operator === "is_not_empty";
           const replaceChild = (next: FilterRuleDraft) =>
             updateChildren(props.group.children.map((item, itemIndex) => (itemIndex === index ? next : item)));
@@ -4619,6 +4675,17 @@ function FilterGroupEditor(props: {
                   options={[
                     { value: "true", label: "Checked", icon: "check-circle" },
                     { value: "false", label: "Unchecked", icon: "x" },
+                  ]}
+                  onChange={(value) => replaceChild({ ...child, value })}
+                  ariaLabel={`Filter value ${labelSuffix}`}
+                  disabled={!props.canEdit}
+                />
+              ) : isVerification ? (
+                <SelectMenu
+                  value={child.value === "unverified" ? "unverified" : "verified"}
+                  options={[
+                    { value: "verified", label: "Verified", icon: "check-circle" },
+                    { value: "unverified", label: "Unverified", icon: "shield" },
                   ]}
                   onChange={(value) => replaceChild({ ...child, value })}
                   ariaLabel={`Filter value ${labelSuffix}`}

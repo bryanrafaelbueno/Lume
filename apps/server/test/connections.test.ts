@@ -255,6 +255,9 @@ function memoryFetch() {
         { status: 200 },
       );
     }
+    if (url.includes("googleapis.com/drive/v3/files/drive-file-1/export")) {
+      return new Response("Roadmap planning document content", { status: 200 });
+    }
     if (url.includes("googleapis.com/drive/v3/files/drive-file-1")) {
       return new Response(
         JSON.stringify({
@@ -304,6 +307,33 @@ function memoryFetch() {
           lastModified: "2026-12-18T11:00:00Z",
           version: "42",
           thumbnail_url: "https://figma.example/thumb.png",
+          document: {
+            id: "0:0",
+            type: "DOCUMENT",
+            children: [
+              {
+                id: "0:1",
+                type: "CANVAS",
+                name: "Page 1",
+                children: [
+                  {
+                    id: "1:1",
+                    type: "FRAME",
+                    name: "Dashboard",
+                    children: [{ id: "1:2", type: "TEXT", characters: "Design System components" }],
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.includes("acme.zendesk.com/api/v2/tickets/99/comments.json")) {
+      return new Response(
+        JSON.stringify({
+          comments: [{ id: 1, body: "<p>Customer cannot log in to the portal.</p>", public: true, author_id: 42 }],
         }),
         { status: 200 },
       );
@@ -861,6 +891,69 @@ describe("OAuth app integrations and AI connectors", () => {
     }
   });
 
+  it("reads Google Drive document contents and lets the user switch a connector to metadata only", async () => {
+    const previousFetch = globalThis.fetch;
+    received.length = 0;
+    globalThis.fetch = memoryFetch();
+    try {
+      const { workspaceId, headers } = await registerWorkspace(`ai-drive-content-${Date.now()}@example.com`);
+      const googleStart = await startOAuth(workspaceId, "google", headers);
+      await completeOAuth("google", googleStart.state, "google-code");
+      const connectors = await built.app.inject({
+        method: "GET",
+        url: `/api/workspaces/${workspaceId}/ai/connectors`,
+        headers,
+      });
+      const driveConnector = (
+        connectors.json() as { connectors: Array<{ id: string; provider: string; config: Record<string, unknown> }> }
+      ).connectors.find((connector) => connector.provider === "google_drive")!;
+      expect(driveConnector.config?.readContent).not.toBe(false);
+
+      const fullChat = await built.app.inject({
+        method: "POST",
+        url: `/api/workspaces/${workspaceId}/ai/chat`,
+        headers,
+        payload: { message: "Resuma o arquivo Roadmap.gdoc do Drive" },
+      });
+      expect([200, 201]).toContain(fullChat.statusCode);
+      const fullContent = (fullChat.json() as { message: { content: string } }).message.content;
+      expect(fullContent).toContain("Roadmap planning document content");
+      const exportCall = received.find((entry) =>
+        entry.url.includes("googleapis.com/drive/v3/files/drive-file-1/export"),
+      );
+      expect(exportCall?.headers.authorization).toBe("Bearer google-oauth-access");
+
+      const patched = await built.app.inject({
+        method: "PATCH",
+        url: `/api/ai/connectors/${driveConnector.id}`,
+        headers,
+        payload: { config: { readContent: false } },
+      });
+      expect(patched.statusCode, patched.body).toBe(200);
+      expect((patched.json() as { config: { readContent: boolean } }).config.readContent).toBe(false);
+      const beforeMetadataChat = received.length;
+      const metadataChat = await built.app.inject({
+        method: "POST",
+        url: `/api/workspaces/${workspaceId}/ai/chat`,
+        headers,
+        payload: { message: "Resuma o arquivo Roadmap.gdoc do Drive" },
+      });
+      expect([200, 201]).toContain(metadataChat.statusCode);
+      const metadataContent = (metadataChat.json() as { message: { content: string } }).message.content;
+      expect(metadataContent).not.toContain("Roadmap planning document content");
+      expect(
+        received
+          .slice(beforeMetadataChat)
+          .some((entry) => entry.url.includes("drive-file-1/export") || entry.url.includes("alt=media")),
+      ).toBe(false);
+      expect(
+        received.slice(beforeMetadataChat).some((entry) => entry.url.includes("googleapis.com/drive/v3/files")),
+      ).toBe(true);
+    } finally {
+      globalThis.fetch = previousFetch;
+    }
+  });
+
   it("uses connected Figma links and Zendesk tickets through AI chat", async () => {
     const previousFetch = globalThis.fetch;
     received.length = 0;
@@ -876,7 +969,9 @@ describe("OAuth app integrations and AI connectors", () => {
         payload: { message: "Read this Figma file https://www.figma.com/file/AbC123/Design" },
       });
       expect([200, 201]).toContain(figmaChat.statusCode);
-      expect((figmaChat.json() as { message: { content: string } }).message.content).toContain("Design System");
+      const figmaContent = (figmaChat.json() as { message: { content: string } }).message.content;
+      expect(figmaContent).toContain("Design System");
+      expect(figmaContent).toContain("Design System components");
 
       const zendeskWorkspace = await registerWorkspace(`ai-zendesk-${Date.now()}@example.com`);
       const zendeskStart = await startOAuth(
@@ -893,7 +988,9 @@ describe("OAuth app integrations and AI connectors", () => {
         payload: { message: "Which login tickets exist?" },
       });
       expect([200, 201]).toContain(zendeskChat.statusCode);
-      expect((zendeskChat.json() as { message: { content: string } }).message.content).toContain("Login issue");
+      const zendeskContent = (zendeskChat.json() as { message: { content: string } }).message.content;
+      expect(zendeskContent).toContain("Login issue");
+      expect(zendeskContent).toContain("Customer cannot log in");
     } finally {
       globalThis.fetch = previousFetch;
     }
