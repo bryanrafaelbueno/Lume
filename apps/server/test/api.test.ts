@@ -288,6 +288,13 @@ describe("API - pages, blocks, versions, trash and sharing (VFY-TC-026/027/033/0
       payload: { type: "synced_block", syncedFromBlockId: todoId },
     });
     expect(synced.statusCode, synced.body).toBe(201);
+    const syncedId = (synced.json() as { block: { id: string } }).block.id;
+    const deleteSynced = await built.app.inject({
+      method: "DELETE",
+      url: `/api/blocks/${syncedId}`,
+      headers: authHeaders(session),
+    });
+    expect(deleteSynced.statusCode, deleteSynced.body).toBe(200);
     const deleteBlock = await built.app.inject({
       method: "DELETE",
       url: `/api/blocks/${todoId}`,

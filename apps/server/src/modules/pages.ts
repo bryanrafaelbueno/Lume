@@ -1578,7 +1578,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     const block = blockResult.rows[0];
     if (!block) throw errors.notFound("Block not found");
     const access = await requireEditUnlocked(db, request, block.page_id);
-    if (block.synced_from_block_id) throw errors.forbidden("Synced instances cannot be deleted directly");
+    // Synced instances can be removed from a page without affecting the source block.
     // Archive descendants recursively using a recursive CTE.
     await db.query(
       `WITH RECURSIVE subtree AS (

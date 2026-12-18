@@ -2450,6 +2450,7 @@ export function EditorPage(props: {
         onDuplicate={() => void duplicateBlock(block)}
         onSyncDuplicate={() => void syncDuplicateBlock(block)}
         onDelete={() => setConfirmDelete(block.id)}
+        canDelete={canEdit && !locked}
         onOpenMenu={() => setBlockMenu(blockMenu === block.id ? null : block.id)}
         onAddBelow={() => void addBlock(block.id, "paragraph", block.parentId ?? null, true)}
         menuOpen={blockMenu === block.id}
@@ -3421,6 +3422,7 @@ function EditorBlock(props: {
   onDelete: () => void;
   onOpenMenu: () => void;
   onAddBelow?: () => void;
+  canDelete?: boolean;
   menuOpen: boolean;
   toolbar?: ReactNode;
   onTurnInto: (type: string) => void;
@@ -3563,7 +3565,7 @@ function EditorBlock(props: {
           <span
             className="icon-btn block-drag-handle"
             role="button"
-            tabIndex={props.editable ? 0 : -1}
+            tabIndex={props.canDelete || props.editable ? 0 : -1}
             aria-label="Block options"
             aria-haspopup="menu"
             aria-expanded={props.menuOpen}
@@ -3812,7 +3814,7 @@ function EditorBlock(props: {
                   type="button"
                   className="menu-item menu-item-danger"
                   onClick={props.onDelete}
-                  disabled={!props.editable}
+                  disabled={!(props.canDelete ?? props.editable)}
                 >
                   <Icon name="trash" size={14} /> Delete block
                 </button>

@@ -966,6 +966,17 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await page.keyboard.type(" updated");
       await source.blur();
       await expect(synced.nth(1)).toContainText("Shared text updated");
+
+      const copyRow = page.locator(".block-row").last();
+      await copyRow.hover();
+      await copyRow.getByRole("button", { name: "Block options" }).click();
+      const deleteCopy = page.getByRole("button", { name: /Delete block/ });
+      await expect(deleteCopy).toBeEnabled();
+      await deleteCopy.click();
+      const deleteDialog = page.getByRole("dialog", { name: "Delete block" });
+      await deleteDialog.getByRole("button", { name: "Delete", exact: true }).click();
+      await expect(synced).toHaveCount(1);
+      await expect(synced.first()).toContainText("Shared text updated");
     } finally {
       await page.request.delete(`/api/pages/${pageId}/permanent`, {
         headers: { "x-csrf-token": session.csrfToken },
