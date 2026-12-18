@@ -623,6 +623,34 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       };
       expect(detail.blocks).toHaveLength(1);
       expect(detail.blocks[0]?.richText?.map((span) => span.text).join("")).toBe("Corrected text");
+
+      await editable.first().click();
+      await page.keyboard.press("End");
+      await page.keyboard.press("Enter");
+      await expect(editable).toHaveCount(2);
+      await expect(editable.nth(1)).toBeFocused();
+      await page.keyboard.type("- bullet");
+      await expect(page.locator('[aria-label="Block bulleted_list_item"]')).toHaveCount(1);
+      for (let index = 0; index < 6; index += 1) {
+        await page.keyboard.press("Backspace");
+      }
+      await expect(editable.nth(1)).toHaveText("");
+      await expect(page.locator('[aria-label="Block bulleted_list_item"]')).toHaveCount(1);
+      await page.keyboard.press("Backspace");
+      await expect(page.locator('[aria-label="Block bulleted_list_item"]')).toHaveCount(0);
+      await expect(page.locator('[aria-label="Block paragraph"]')).toHaveCount(2);
+      await expect(editable.nth(1)).toBeFocused();
+
+      await page.keyboard.type("1. step");
+      await expect(page.locator('[aria-label="Block numbered_list_item"]')).toHaveCount(1);
+      for (let index = 0; index < 4; index += 1) {
+        await page.keyboard.press("Backspace");
+      }
+      await expect(page.locator('[aria-label="Block numbered_list_item"]')).toHaveCount(1);
+      await page.keyboard.press("Backspace");
+      await expect(page.locator('[aria-label="Block numbered_list_item"]')).toHaveCount(0);
+      await expect(page.locator('[aria-label="Block paragraph"]')).toHaveCount(2);
+      await expect(editable).toHaveCount(2);
     } finally {
       await page.request.delete(`/api/pages/${pageId}/permanent`, {
         headers: { "x-csrf-token": session.csrfToken },

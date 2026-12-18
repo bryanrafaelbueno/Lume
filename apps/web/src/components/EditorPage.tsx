@@ -2363,6 +2363,10 @@ export function EditorPage(props: {
       !block.children?.length
     ) {
       event.preventDefault();
+      if (block.type === "bulleted_list_item" || block.type === "numbered_list_item" || block.type === "to_do") {
+        void updateBlock(block, { type: "paragraph", richText: [], content: {} });
+        return;
+      }
       const index = flat.findIndex((item) => item.block.id === block.id);
       const previous = index > 0 ? flat[index - 1]?.block : null;
       void deleteBlock(block).then(() => {
