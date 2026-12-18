@@ -7,7 +7,7 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 - URL: **https://lume-workspace.vercel.app**
 - Healthcheck: `GET /readyz` returns `{"status":"ready","database":"postgres"}`.
 - Database: Neon PostgreSQL provisioned by the `neon` integration on Vercel; the `DATABASE_URL` (pooled) variable is injected automatically into Production, Preview and Development environments.
-- Migrations applied in production: `0001_init.sql`, `0002_yjs.sql`, `0003_standalone_mail.sql`, `0004_yjs_revision.sql`, `0005_public_edit_default.sql`, `0006_storage_objects.sql`, `0007_oauth_connections.sql`, `0008_remove_mail_sandbox.sql`, `0009_profile_icon.sql`, `0010_finalize_integrations.sql`, `0011_remove_unconfigured_integrations.sql`, `0012_remove_custom_view.sql`.
+- Migrations applied in production: `0001_init.sql`, `0002_yjs.sql`, `0003_standalone_mail.sql`, `0004_yjs_revision.sql`, `0005_public_edit_default.sql`, `0006_storage_objects.sql`, `0007_oauth_connections.sql`, `0008_remove_mail_sandbox.sql`, `0009_profile_icon.sql`, `0010_finalize_integrations.sql`, `0011_remove_unconfigured_integrations.sql`, `0012_remove_custom_view.sql`, `0013_mcp_connections.sql`.
 
 ## How it works
 
@@ -55,7 +55,8 @@ Invitations still get created if delivery fails; the API returns `email.sent=fal
 - Supported app integration providers: GitHub (`LUME_GITHUB_TOKEN`, optional `LUME_GITHUB_WEBHOOK_SECRET`), Google Drive (`LUME_GOOGLE_CLIENT_ID`, `LUME_GOOGLE_CLIENT_SECRET`, `LUME_GOOGLE_REFRESH_TOKEN`), Figma (`LUME_FIGMA_TOKEN`) and Zendesk (`LUME_ZENDESK_SUBDOMAIN`, `LUME_ZENDESK_EMAIL`, `LUME_ZENDESK_API_TOKEN`).
 - Credentials stay in server environment variables; connections store only non-secret configuration (repository, file key, subdomain or folder).
 - The same Google/GitHub credentials enable AI search connectors (Google Drive, GitHub, Gmail, Google Calendar) listed in the Connections tab.
-- Connector property types (`Google Drive file`, `Figma file`, `GitHub pull request`, `Zendesk ticket`) store validated HTTP(S) links in records.
+- Connector property types (`Google Drive file`, `Figma file`, `GitHub pull request`, `Zendesk ticket`) store validated HTTP(S) links or selected external item references in records, with picker and sync flows using connected integrations in Settings -> Connections.
+- Outbound MCP connections (`Settings -> Connections -> MCP connections`) can store an external Streamable HTTP MCP server URL plus an encrypted bearer token, connect to list tools, and run tools through `/api/workspaces/:wid/mcp/connections/:id/tools/:toolName/call`. Migration `0013_mcp_connections.sql` creates the table.
 
 ## Google OAuth (Gmail, Calendar and Drive)
 

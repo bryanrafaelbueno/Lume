@@ -1,3 +1,5 @@
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { expect, test } from "@playwright/test";
 import { apiPost, chooseSelectMenu, openDemoApp } from "./helpers";
 
@@ -210,10 +212,52 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
     await expect(page.getByRole("heading", { name: "Web Clipper" })).toBeVisible();
   });
 
-  test("connections settings manages integrations and AI search connectors", async ({ page }) => {
+  test("connections settings manages integrations, AI search connectors and outbound MCP", async ({ page }) => {
     const session = await openDemoApp(page);
     const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
     const workspaceId = ws.workspaces[0]!.id;
+    let mcpAuthHeader = "";
+    const mcpServer = http.createServer((req, res) => {
+      let body = "";
+      req.on("data", (chunk) => (body += String(chunk)));
+      req.on("end", () => {
+        mcpAuthHeader = req.headers.authorization ?? "";
+        const payload = JSON.parse(body || "{}") as {
+          id?: unknown;
+          method?: string;
+          params?: { arguments?: Record<string, unknown> };
+        };
+        if (payload.method === "notifications/initialized") {
+          res.writeHead(202, { "mcp-session-id": "e2e-session" });
+          res.end();
+          return;
+        }
+        let result: unknown = {};
+        if (payload.method === "initialize") {
+          result = {
+            protocolVersion: "2025-03-26",
+            serverInfo: { name: "e2e-mcp", version: "1.0.0" },
+            capabilities: {},
+          };
+        } else if (payload.method === "tools/list") {
+          result = {
+            tools: [
+              {
+                name: "echo",
+                description: "Echo a message",
+                inputSchema: { type: "object", properties: { message: { type: "string" } } },
+              },
+            ],
+          };
+        } else if (payload.method === "tools/call") {
+          result = { content: [{ type: "text", text: `Echo: ${String(payload.params?.arguments?.message ?? "")}` }] };
+        }
+        res.writeHead(200, { "content-type": "application/json", "mcp-session-id": "e2e-session" });
+        res.end(JSON.stringify({ jsonrpc: "2.0", id: payload.id ?? null, result }));
+      });
+    });
+    await new Promise<void>((resolve) => mcpServer.listen(0, "127.0.0.1", () => resolve()));
+    const mcpPort = (mcpServer.address() as AddressInfo).port;
     await page.goto("/app/settings");
     await page.locator(".settings-nav").getByRole("button", { name: "Connections" }).click();
     await expect(page.getByRole("heading", { name: "Connections", exact: true })).toBeVisible();
@@ -261,7 +305,35 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
       await connectorRow.getByRole("button", { name: "Remove E2E GitHub AI", exact: true }).click();
       await expect(page.getByText("E2E GitHub AI removed.")).toBeVisible();
       await expect(page.locator(".connection-row", { hasText: "E2E GitHub AI" })).toHaveCount(0);
+
+      await page.getByRole("button", { name: "Add MCP connection", exact: true }).click();
+      const mcpDialog = page.getByRole("dialog", { name: "Add MCP connection" });
+      await expect(mcpDialog).toBeVisible();
+      await mcpDialog.getByLabel("Connection name").fill("E2E MCP");
+      await mcpDialog.getByLabel("Server URL").fill(`http://127.0.0.1:${mcpPort}/mcp`);
+      await mcpDialog.getByLabel("Bearer token (optional)").fill("mcp-e2e-token");
+      await mcpDialog.getByRole("button", { name: "Add connection" }).click();
+      await expect(mcpDialog).toBeHidden();
+      await expect(page.getByText("MCP connection added.")).toBeVisible();
+      const mcpCard = page.locator(".connection-card", { hasText: "E2E MCP" });
+      await expect(mcpCard).toContainText("Bearer token stored");
+      await expect(mcpCard).toContainText("0 tool(s)");
+      await mcpCard.getByRole("button", { name: "Connect", exact: true }).click();
+      await expect(page.getByText("MCP connection connected.")).toBeVisible();
+      await expect(mcpCard).toContainText("1 tool(s)");
+      await expect.poll(() => mcpAuthHeader).toBe("Bearer mcp-e2e-token");
+      await mcpCard.getByRole("button", { name: "Run echo", exact: true }).click();
+      const toolDialog = page.getByRole("dialog", { name: "Run echo" });
+      await expect(toolDialog).toBeVisible();
+      await toolDialog.getByLabel("Arguments (JSON)").fill('{"message":"hello MCP"}');
+      await toolDialog.getByRole("button", { name: "Run tool" }).click();
+      await expect(toolDialog.locator("pre")).toContainText("Echo: hello MCP");
+      await toolDialog.getByRole("button", { name: "Close", exact: true }).last().click();
+      await mcpCard.getByRole("button", { name: "Remove MCP E2E MCP", exact: true }).click();
+      await expect(page.getByText("E2E MCP removed.")).toBeVisible();
+      await expect(page.locator(".connection-card", { hasText: "E2E MCP" })).toHaveCount(0);
     } finally {
+      await new Promise<void>((resolve) => mcpServer.close(() => resolve()));
       const connections = await page.request.get(`/api/workspaces/${workspaceId}/integrations`);
       const connectionBody = (await connections.json()) as { connections: Array<{ id: string }> };
       for (const connection of connectionBody.connections) {
@@ -273,6 +345,13 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
       const connectorBody = (await connectors.json()) as { connectors: Array<{ id: string }> };
       for (const connector of connectorBody.connectors) {
         await page.request.delete(`/api/ai/connectors/${connector.id}`, {
+          headers: { "x-csrf-token": session.csrfToken },
+        });
+      }
+      const mcpConnections = await page.request.get(`/api/workspaces/${workspaceId}/mcp/connections`);
+      const mcpBody = (await mcpConnections.json()) as { connections: Array<{ id: string }> };
+      for (const connection of mcpBody.connections) {
+        await page.request.delete(`/api/workspaces/${workspaceId}/mcp/connections/${connection.id}`, {
           headers: { "x-csrf-token": session.csrfToken },
         });
       }
@@ -320,11 +399,15 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
       await expect(properties.getByLabel("Rename Drive Link")).toBeVisible();
       await properties.getByRole("button", { name: "Close", exact: true }).click();
       await expect(page.locator(".db-table thead")).toContainText("Drive Link");
-      const linkInput = page.getByLabel("Drive Link of Spec");
-      await expect(linkInput).toHaveAttribute("type", "url");
+      await page.getByRole("button", { name: "Drive Link of Spec", exact: true }).click();
+      const picker = page.getByRole("dialog", { name: "Select Google Drive file" });
+      await expect(picker).toBeVisible();
+      await expect(picker.getByRole("button", { name: "Sync now" })).toHaveCount(0);
       const externalUrl = "https://drive.google.com/file/d/abc123/view";
-      await linkInput.fill(externalUrl);
-      await linkInput.blur();
+      await picker.getByLabel("Direct link").fill(externalUrl);
+      await picker.getByRole("button", { name: "Use direct link", exact: true }).click();
+      await expect(picker).toBeHidden();
+      await expect(page.locator(".connector-link")).toHaveAttribute("href", externalUrl);
       await expect
         .poll(async () => {
           const response = await page.request.get(`/api/data-sources/${sourceId}/records?limit=100`);
@@ -333,7 +416,11 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
         })
         .toBe(externalUrl);
       await page.reload();
-      await expect(page.getByLabel("Drive Link of Spec")).toHaveValue(externalUrl);
+      await expect(page.locator(".connector-link")).toHaveAttribute("href", externalUrl);
+      await page.getByRole("button", { name: "Drive Link of Spec", exact: true }).click();
+      const reloadedPicker = page.getByRole("dialog", { name: "Select Google Drive file" });
+      await expect(reloadedPicker.getByRole("button", { name: "Sync now" })).toBeVisible();
+      await reloadedPicker.getByRole("button", { name: "Cancel" }).click();
     } finally {
       if (pageId) {
         await page.request.delete(`/api/pages/${pageId}/permanent`, {

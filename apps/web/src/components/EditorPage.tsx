@@ -24,6 +24,7 @@ import { api } from "../api";
 import { formatDate, useLocale } from "../i18n";
 import { Link, navigate } from "../navigation";
 import type { Block, DatabaseBundle, PageSummary, PropertyDef, RecordRow, RichTextSpan, ViewDef } from "../types";
+import { ConnectorCell, isConnectorPropertyType } from "./ConnectorCell";
 import { CoverPicker } from "./CoverPicker";
 import { copyTextToClipboard } from "./clipboard";
 import {
@@ -5599,6 +5600,20 @@ function InlineDatabase(props: InlineDatabaseProps) {
                       )
                     ? "url"
                     : "text";
+            if (isConnectorPropertyType(property.type)) {
+              return (
+                <td key={property.id}>
+                  <ConnectorCell
+                    property={property}
+                    value={value}
+                    canEdit={editableContent}
+                    workspaceId={props.workspaceId}
+                    ariaLabel={`${property.name} row ${record.id.slice(-4)}`}
+                    onChange={(next) => void updateCell(record, property, next)}
+                  />
+                </td>
+              );
+            }
             if (inlineLayout.wrapText && property.type === "rich_text") {
               return (
                 <td key={property.id}>

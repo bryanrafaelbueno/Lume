@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { api } from "../api";
 import { Link } from "../navigation";
 import type { DatabaseBundle, PropertyDef, RecordRow, ViewDef } from "../types";
+import { ConnectorCell, isConnectorPropertyType } from "./ConnectorCell";
 import { copyTextToClipboard } from "./clipboard";
 import { DateField } from "./DateField";
 import { propertyIcon } from "./databaseIcons";
@@ -1747,6 +1748,20 @@ function TableView(props: {
               </td>
             );
           }
+          if (isConnectorPropertyType(property.type)) {
+            return (
+              <td key={property.id}>
+                <ConnectorCell
+                  property={property}
+                  value={value}
+                  canEdit={props.canEdit}
+                  workspaceId={props.workspaceId}
+                  ariaLabel={`${property.name} of ${props.titleOf(record)}`}
+                  onChange={(next) => props.onUpdate(record, property, next)}
+                />
+              </td>
+            );
+          }
           if (layout.wrapText && property.type === "rich_text") {
             return (
               <td key={property.id}>
@@ -2972,7 +2987,27 @@ export function RecordPeek(props: {
                 </button>
               ) : null}
             </div>
-            {isReadOnlyType(property.type) ? (
+            {isConnectorPropertyType(property.type) ? (
+              <div id={`peek-${property.id}`}>
+                <ConnectorCell
+                  property={property}
+                  value={data.properties[property.name]}
+                  canEdit={props.canEdit}
+                  workspaceId={props.workspaceId}
+                  ariaLabel={`Select ${property.name}`}
+                  onChange={async (next) => {
+                    try {
+                      await api.patch(`/api/records/${props.recordId}`, { properties: { [property.name]: next } });
+                      notify("Linked item updated.");
+                      await load();
+                      props.onChanged();
+                    } catch (caught) {
+                      notify(errorMessage(caught), "error");
+                    }
+                  }}
+                />
+              </div>
+            ) : isReadOnlyType(property.type) ? (
               <div className="panel" style={{ padding: "6px 10px" }}>
                 {valueToText(data.properties[property.name]) || <span className="muted">-</span>}
               </div>
@@ -3037,7 +3072,7 @@ export function RecordPeek(props: {
                 try {
                   const changed: Record<string, unknown> = {};
                   for (const property of props.properties) {
-                    if (isReadOnlyType(property.type)) continue;
+                    if (isReadOnlyType(property.type) || isConnectorPropertyType(property.type)) continue;
                     const raw = values[property.name] ?? "";
                     let next: unknown;
                     if (property.type === "checkbox") next = raw === "true" || raw === "Yes";
@@ -3076,7 +3111,7 @@ export function RecordPeek(props: {
                 try {
                   const templateProperties: Record<string, unknown> = {};
                   for (const property of props.properties) {
-                    if (isReadOnlyType(property.type)) continue;
+                    if (isReadOnlyType(property.type) || isConnectorPropertyType(property.type)) continue;
                     const raw = values[property.name] ?? "";
                     if (raw === "") continue;
                     templateProperties[property.name] =

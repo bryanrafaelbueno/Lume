@@ -27,6 +27,7 @@ import { registerFileRoutes } from "./modules/files";
 import { registerIconRoutes } from "./modules/icons";
 import { registerIntegrationRoutes } from "./modules/integrations";
 import { registerMailRoutes } from "./modules/mail";
+import { registerMcpConnectionRoutes } from "./modules/mcpConnections";
 import { registerOAuthRoutes } from "./modules/oauth";
 import { registerPageRoutes } from "./modules/pages";
 import { registerProductivityRoutes } from "./modules/productivity";
@@ -214,6 +215,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   registerPublicApiRoutes(app, ctx);
   registerIntegrationRoutes(app, ctx);
   registerMailRoutes(app, ctx);
+  registerMcpConnectionRoutes(app, ctx);
   registerOAuthRoutes(app, ctx);
   registerSystemRoutes(app, ctx);
 

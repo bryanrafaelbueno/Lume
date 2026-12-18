@@ -95,6 +95,112 @@ async function googleDriveAccessToken(): Promise<string | null> {
   }
 }
 
+interface ConnectorItem {
+  id: string;
+  title: string;
+  url: string;
+  subtitle: string;
+  updatedAt?: string;
+  provider: string;
+}
+
+const CONNECTOR_PROVIDERS = ["google_drive", "figma", "github_pull_request", "zendesk_ticket"] as const;
+type ConnectorProvider = (typeof CONNECTOR_PROVIDERS)[number];
+
+const CONNECTOR_PROVIDER_META: Record<ConnectorProvider, { integration: string; label: string }> = {
+  google_drive: { integration: "google_drive", label: "Google Drive" },
+  figma: { integration: "figma", label: "Figma" },
+  github_pull_request: { integration: "github", label: "GitHub" },
+  zendesk_ticket: { integration: "zendesk", label: "Zendesk" },
+};
+
+function extractProviderId(provider: ConnectorProvider, externalId: string, url: string): string {
+  const candidates = [externalId.trim(), url.trim()];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    if (provider === "google_drive") {
+      if (/^[A-Za-z0-9_-]{5,}$/.test(candidate)) return candidate;
+      const match = /\/d\/([A-Za-z0-9_-]+)/.exec(candidate);
+      if (match) return match[1]!;
+    } else if (provider === "figma") {
+      if (/^[A-Za-z0-9_-]{5,}$/.test(candidate)) return candidate;
+      const match = /\/(?:file|design)\/([A-Za-z0-9_-]+)/.exec(candidate);
+      if (match) return match[1]!;
+    } else if (provider === "github_pull_request") {
+      if (/^\d+$/.test(candidate)) return candidate;
+      const match = /\/(?:pull|issues)\/(\d+)/.exec(candidate);
+      if (match) return match[1]!;
+    } else {
+      if (/^\d+$/.test(candidate)) return candidate;
+      const match = /\/tickets\/(\d+)/.exec(candidate);
+      if (match) return match[1]!;
+    }
+  }
+  throw errors.validation(`Could not determine the external item ID for ${provider}. Paste its link or search again.`);
+}
+
+function mapDriveFile(file: {
+  id?: string;
+  name?: string;
+  mimeType?: string;
+  webViewLink?: string;
+  modifiedTime?: string;
+}): ConnectorItem {
+  const id = file.id ?? "";
+  return {
+    id,
+    title: file.name ?? "Untitled Drive file",
+    url: file.webViewLink ?? `https://drive.google.com/file/d/${encodeURIComponent(id)}/view`,
+    subtitle: file.mimeType ?? "Google Drive file",
+    ...(file.modifiedTime ? { updatedAt: file.modifiedTime } : {}),
+    provider: "google_drive",
+  };
+}
+
+function mapFigmaFile(
+  fileKey: string,
+  file: { name?: string; lastModified?: string; version?: string },
+): ConnectorItem {
+  return {
+    id: fileKey,
+    title: file.name ?? "Untitled Figma file",
+    url: `https://www.figma.com/file/${fileKey}`,
+    subtitle: `Figma file${file.version ? ` · version ${file.version}` : ""}`,
+    ...(file.lastModified ? { updatedAt: file.lastModified } : {}),
+    provider: "figma",
+  };
+}
+
+function mapGithubPull(
+  repo: string,
+  issue: { number?: number; title?: string; html_url?: string; state?: string; updated_at?: string },
+): ConnectorItem {
+  const number = Number(issue.number ?? 0);
+  return {
+    id: String(number),
+    title: `#${number} ${issue.title ?? "Pull request"}`,
+    url: issue.html_url ?? `https://github.com/${repo}/pull/${number}`,
+    subtitle: `${issue.state ?? "open"} · ${repo}`,
+    ...(issue.updated_at ? { updatedAt: issue.updated_at } : {}),
+    provider: "github_pull_request",
+  };
+}
+
+function mapZendeskTicket(
+  subdomain: string,
+  ticket: { id?: number; subject?: string; status?: string; updated_at?: string },
+): ConnectorItem {
+  const id = String(ticket.id ?? "");
+  return {
+    id,
+    title: ticket.subject ?? `Ticket #${id}`,
+    url: `https://${subdomain}.zendesk.com/agent/tickets/${id}`,
+    subtitle: `${ticket.status ?? "open"} · Zendesk ticket`,
+    ...(ticket.updated_at ? { updatedAt: ticket.updated_at } : {}),
+    provider: "zendesk_ticket",
+  };
+}
+
 export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db } = ctx;
 
@@ -392,6 +498,207 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
       metadata: { provider: provider.id, action },
     });
     return { ok: true, action, result, eventId };
+  });
+
+  async function requireConnectorContext(workspaceId: string, provider: ConnectorProvider) {
+    const meta = CONNECTOR_PROVIDER_META[provider];
+    const catalogProvider = INTEGRATION_CATALOG.find((item) => item.id === meta.integration);
+    if (!catalogProvider || !providerConfigured(catalogProvider)) {
+      throw errors.validation(
+        `Configure server credentials for ${meta.label} (${catalogProvider?.envVars.join(", ") ?? meta.integration}) before selecting items.`,
+      );
+    }
+    const row = await db.query<{ id: string; provider: string; config: Record<string, unknown> }>(
+      "SELECT id, provider, config FROM integration_connections WHERE workspace_id = $1 AND provider = $2 AND status = 'connected' ORDER BY created_at DESC LIMIT 1",
+      [workspaceId, meta.integration],
+    );
+    const connection = row.rows[0];
+    if (!connection) {
+      throw errors.validation(
+        `No connected ${meta.label} integration. Open Settings -> Connections to connect ${meta.label} first.`,
+      );
+    }
+    return { meta, catalogProvider, connection };
+  }
+
+  async function googleDriveSearch(query: string): Promise<ConnectorItem[]> {
+    const safeQuery = query.replace(/'/g, "");
+    const token = await googleDriveAccessToken();
+    if (!token) throw errors.validation("Google Drive access token is unavailable; reconnect Google credentials.");
+    const q = safeQuery ? `name contains '${safeQuery}' and trashed = false` : "trashed = false";
+    const response = await fetch(
+      `https://www.googleapis.com/drive/v3/files?pageSize=10&orderBy=modifiedTime desc&fields=files(id,name,mimeType,webViewLink,modifiedTime)&q=${encodeURIComponent(q)}`,
+      { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) },
+    );
+    if (!response.ok) throw errors.validation(`Google Drive returned HTTP ${response.status}`);
+    const data = (await response.json()) as {
+      files?: Array<{ id?: string; name?: string; mimeType?: string; webViewLink?: string; modifiedTime?: string }>;
+    };
+    return (data.files ?? []).map(mapDriveFile);
+  }
+
+  async function figmaGetFile(fileKey: string): Promise<ConnectorItem> {
+    const response = await fetch(`https://api.figma.com/v1/files/${encodeURIComponent(fileKey)}?depth=1`, {
+      headers: { "X-Figma-Token": process.env.LUME_FIGMA_TOKEN ?? "" },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw errors.validation(`Figma returned HTTP ${response.status}`);
+    const data = (await response.json()) as { name?: string; lastModified?: string; version?: string };
+    return mapFigmaFile(fileKey, data);
+  }
+
+  async function githubSearchPullRequests(repo: string, query: string): Promise<ConnectorItem[]> {
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw errors.validation("A GitHub repository (owner/repo) is required");
+    const q = `repo:${repo} is:pr ${query}`.trim();
+    const response = await fetch(`https://api.github.com/search/issues?q=${encodeURIComponent(q)}&per_page=10`, {
+      headers: {
+        authorization: `Bearer ${process.env.LUME_GITHUB_TOKEN ?? ""}`,
+        accept: "application/vnd.github+json",
+        "user-agent": "Lume-Workspace",
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw errors.validation(`GitHub returned HTTP ${response.status}`);
+    const data = (await response.json()) as {
+      items?: Array<{ number?: number; title?: string; html_url?: string; state?: string; updated_at?: string }>;
+    };
+    return (data.items ?? []).map((item) => mapGithubPull(repo, item));
+  }
+
+  async function zendeskSearchTickets(subdomain: string, query: string): Promise<ConnectorItem[]> {
+    if (!/^[A-Za-z0-9-]+$/.test(subdomain)) throw errors.validation("A Zendesk subdomain is required");
+    const email = process.env.LUME_ZENDESK_EMAIL ?? "";
+    const token = process.env.LUME_ZENDESK_API_TOKEN ?? "";
+    const response = await fetch(
+      `https://${subdomain}.zendesk.com/api/v2/search.json?query=${encodeURIComponent(`type:ticket ${query}`.trim())}`,
+      {
+        headers: {
+          authorization: `Basic ${Buffer.from(`${email}/token:${token}`).toString("base64")}`,
+          accept: "application/json",
+        },
+        signal: AbortSignal.timeout(8000),
+      },
+    );
+    if (!response.ok) throw errors.validation(`Zendesk returned HTTP ${response.status}`);
+    const data = (await response.json()) as {
+      results?: Array<{ id?: number; subject?: string; status?: string; updated_at?: string }>;
+    };
+    return (data.results ?? []).slice(0, 10).map((ticket) => mapZendeskTicket(subdomain, ticket));
+  }
+
+  app.get("/api/workspaces/:wid/connector-items", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    await requireWorkspaceMember(db, wid, auth.userId);
+    const query = z
+      .object({
+        provider: z.enum(CONNECTOR_PROVIDERS),
+        query: z.string().max(300).default(""),
+      })
+      .parse(request.query);
+    const { connection } = await requireConnectorContext(wid, query.provider);
+    const search = query.query.trim();
+    let items: ConnectorItem[] = [];
+    if (query.provider === "google_drive") {
+      items = await googleDriveSearch(search);
+    } else if (query.provider === "figma") {
+      let key = "";
+      try {
+        key = extractProviderId("figma", "", search);
+      } catch {
+        key = "";
+      }
+      if (!key) key = typeof connection.config.fileKey === "string" ? connection.config.fileKey.trim() : "";
+      if (!key) {
+        throw errors.validation("Enter a Figma file URL or key (or set a default file key on the connection).");
+      }
+      items = [await figmaGetFile(key)];
+    } else if (query.provider === "github_pull_request") {
+      items = await githubSearchPullRequests(String(connection.config.repo ?? ""), search);
+    } else {
+      const subdomain = String(connection.config.subdomain ?? process.env.LUME_ZENDESK_SUBDOMAIN ?? "").trim();
+      items = await zendeskSearchTickets(subdomain, search);
+    }
+    return { items };
+  });
+
+  app.post("/api/workspaces/:wid/connector-items/sync", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    await requireWorkspaceMember(db, wid, auth.userId);
+    const input = z
+      .object({
+        provider: z.enum(CONNECTOR_PROVIDERS),
+        externalId: z.string().max(500).default(""),
+        url: z.string().max(2000).default(""),
+      })
+      .parse(request.body);
+    const { connection } = await requireConnectorContext(wid, input.provider);
+    const externalId = extractProviderId(input.provider, input.externalId, input.url);
+    let item: ConnectorItem;
+    if (input.provider === "google_drive") {
+      const token = await googleDriveAccessToken();
+      if (!token) throw errors.validation("Google Drive access token is unavailable; reconnect Google credentials.");
+      const response = await fetch(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(externalId)}?fields=id,name,mimeType,webViewLink,modifiedTime`,
+        { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) },
+      );
+      if (!response.ok) throw errors.validation(`Google Drive returned HTTP ${response.status}`);
+      item = mapDriveFile(
+        (await response.json()) as {
+          id?: string;
+          name?: string;
+          mimeType?: string;
+          webViewLink?: string;
+          modifiedTime?: string;
+        },
+      );
+    } else if (input.provider === "figma") {
+      item = await figmaGetFile(externalId);
+    } else if (input.provider === "github_pull_request") {
+      const repo = String(connection.config.repo ?? "");
+      if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw errors.validation("A GitHub repository (owner/repo) is required");
+      const response = await fetch(`https://api.github.com/repos/${repo}/issues/${encodeURIComponent(externalId)}`, {
+        headers: {
+          authorization: `Bearer ${process.env.LUME_GITHUB_TOKEN ?? ""}`,
+          accept: "application/vnd.github+json",
+          "user-agent": "Lume-Workspace",
+        },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) throw errors.validation(`GitHub returned HTTP ${response.status}`);
+      item = mapGithubPull(
+        repo,
+        (await response.json()) as {
+          number?: number;
+          title?: string;
+          html_url?: string;
+          state?: string;
+          updated_at?: string;
+        },
+      );
+    } else {
+      const subdomain = String(connection.config.subdomain ?? process.env.LUME_ZENDESK_SUBDOMAIN ?? "").trim();
+      if (!/^[A-Za-z0-9-]+$/.test(subdomain)) throw errors.validation("A Zendesk subdomain is required");
+      const email = process.env.LUME_ZENDESK_EMAIL ?? "";
+      const token = process.env.LUME_ZENDESK_API_TOKEN ?? "";
+      const response = await fetch(
+        `https://${subdomain}.zendesk.com/api/v2/tickets/${encodeURIComponent(externalId)}.json`,
+        {
+          headers: {
+            authorization: `Basic ${Buffer.from(`${email}/token:${token}`).toString("base64")}`,
+            accept: "application/json",
+          },
+          signal: AbortSignal.timeout(8000),
+        },
+      );
+      if (!response.ok) throw errors.validation(`Zendesk returned HTTP ${response.status}`);
+      const data = (await response.json()) as {
+        ticket?: { id?: number; subject?: string; status?: string; updated_at?: string };
+      };
+      item = mapZendeskTicket(subdomain, data.ticket ?? {});
+    }
+    return { item };
   });
 
   app.post("/api/integrations/inbound/:provider", async (request, reply) => {

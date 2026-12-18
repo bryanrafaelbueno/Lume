@@ -87,6 +87,18 @@ describe("External integrations and AI connectors", () => {
       if (url.includes("oauth2.googleapis.com/token")) {
         return new Response(JSON.stringify({ access_token: "drive-access-token" }), { status: 200 });
       }
+      if (url.includes("googleapis.com/drive/v3/files/drive-file-1")) {
+        return new Response(
+          JSON.stringify({
+            id: "drive-file-1",
+            name: "Roadmap.gdoc",
+            mimeType: "application/vnd.google-apps.document",
+            webViewLink: "https://docs.google.com/document/d/drive-file-1",
+            modifiedTime: "2026-12-18T12:00:00Z",
+          }),
+          { status: 200 },
+        );
+      }
       if (url.includes("googleapis.com/drive/v3/files")) {
         return new Response(
           JSON.stringify({
@@ -114,6 +126,14 @@ describe("External integrations and AI connectors", () => {
           { status: 200 },
         );
       }
+      if (url.includes("acme.zendesk.com/api/v2/tickets/99.json")) {
+        return new Response(
+          JSON.stringify({
+            ticket: { id: 99, subject: "Login issue", status: "open", updated_at: "2026-12-18T13:00:00Z" },
+          }),
+          { status: 200 },
+        );
+      }
       if (url.includes("acme.zendesk.com/api/v2/search.json")) {
         return new Response(
           JSON.stringify({
@@ -129,10 +149,33 @@ describe("External integrations and AI connectors", () => {
           { status: 200 },
         );
       }
+      if (url.includes("api.github.com/search/issues")) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                number: 17,
+                title: "Fix roadmap flow",
+                html_url: "https://github.com/team/repo/pull/17",
+                state: "open",
+                updated_at: "2026-12-18T14:00:00Z",
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
       if (url.includes("api.github.com/repos/team/repo/issues")) {
-        return new Response(JSON.stringify({ number: 17, html_url: "https://github.com/team/repo/issues/17" }), {
-          status: 200,
-        });
+        return new Response(
+          JSON.stringify({
+            number: 17,
+            title: "Fix roadmap flow",
+            html_url: "https://github.com/team/repo/pull/17",
+            state: "open",
+            updated_at: "2026-12-18T14:00:00Z",
+          }),
+          { status: 200 },
+        );
       }
       return new Response("not found", { status: 404 });
     }) as typeof fetch;
@@ -210,6 +253,70 @@ describe("External integrations and AI connectors", () => {
       expect(received.find((entry) => entry.url.includes("acme.zendesk.com"))?.headers.authorization).toMatch(
         /^Basic /,
       );
+
+      const listItems = async (provider: string, query: string) => {
+        const response = await built.app.inject({
+          method: "GET",
+          url: `/api/workspaces/${workspaceId}/connector-items?provider=${provider}&query=${encodeURIComponent(query)}`,
+          headers,
+        });
+        expect(response.statusCode, response.body).toBe(200);
+        return (response.json() as { items: Array<{ id: string; title: string; url: string; subtitle: string }> })
+          .items;
+      };
+      const driveItems = await listItems("google_drive", "Roadmap");
+      expect(driveItems[0]).toMatchObject({
+        id: "drive-file-1",
+        title: "Roadmap.gdoc",
+        url: "https://docs.google.com/document/d/drive-file-1",
+      });
+      const figmaItems = await listItems("figma", "https://www.figma.com/file/AbC123/Design");
+      expect(figmaItems[0]).toMatchObject({
+        id: "AbC123",
+        title: "Design System",
+        url: "https://www.figma.com/file/AbC123",
+      });
+      const githubItems = await listItems("github_pull_request", "roadmap");
+      expect(githubItems[0]).toMatchObject({
+        id: "17",
+        title: "#17 Fix roadmap flow",
+        url: "https://github.com/team/repo/pull/17",
+      });
+      const zendeskItems = await listItems("zendesk_ticket", "login");
+      expect(zendeskItems[0]).toMatchObject({
+        id: "99",
+        title: "Login issue",
+        url: "https://acme.zendesk.com/agent/tickets/99",
+      });
+
+      const syncItem = async (payload: Record<string, unknown>) => {
+        const response = await built.app.inject({
+          method: "POST",
+          url: `/api/workspaces/${workspaceId}/connector-items/sync`,
+          headers,
+          payload,
+        });
+        expect(response.statusCode, response.body).toBe(200);
+        return (response.json() as { item: { id: string; title: string; url: string } }).item;
+      };
+      expect(
+        await syncItem({
+          provider: "google_drive",
+          externalId: "",
+          url: "https://drive.google.com/file/d/drive-file-1/view",
+        }),
+      ).toMatchObject({ id: "drive-file-1", title: "Roadmap.gdoc" });
+      expect(
+        await syncItem({ provider: "figma", externalId: "", url: "https://www.figma.com/file/AbC123/Design" }),
+      ).toMatchObject({ id: "AbC123", title: "Design System" });
+      expect(await syncItem({ provider: "github_pull_request", externalId: "17", url: "" })).toMatchObject({
+        id: "17",
+        title: "#17 Fix roadmap flow",
+      });
+      expect(await syncItem({ provider: "zendesk_ticket", externalId: "99", url: "" })).toMatchObject({
+        id: "99",
+        title: "Login issue",
+      });
 
       const connectors = await built.app.inject({
         method: "GET",

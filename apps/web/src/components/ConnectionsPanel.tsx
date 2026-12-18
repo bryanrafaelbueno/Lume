@@ -43,6 +43,24 @@ interface AiProviderInfo {
   envVars: string[];
 }
 
+interface McpTool {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+interface McpConnection {
+  id: string;
+  name: string;
+  url: string;
+  status: string;
+  hasAuthToken: boolean;
+  tools: McpTool[];
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 const PROVIDER_CONFIG_FIELDS: Record<string, { key: string; label: string; placeholder: string }> = {
   github: { key: "repo", label: "Repository (owner/repo)", placeholder: "team/repo" },
   figma: { key: "fileKey", label: "Default Figma file key", placeholder: "AbCdEf123456" },
@@ -70,20 +88,35 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [aiProvider, setAiProvider] = useState("");
   const [aiName, setAiName] = useState("");
+  const [mcpConnections, setMcpConnections] = useState<McpConnection[]>([]);
+  const [mcpModalOpen, setMcpModalOpen] = useState(false);
+  const [mcpName, setMcpName] = useState("");
+  const [mcpUrl, setMcpUrl] = useState("");
+  const [mcpToken, setMcpToken] = useState("");
+  const [mcpToolSession, setMcpToolSession] = useState<{
+    connection: McpConnection;
+    tool: McpTool;
+  } | null>(null);
+  const [mcpToolArgs, setMcpToolArgs] = useState("{}");
+  const [mcpToolResult, setMcpToolResult] = useState<string | null>(null);
+  const [mcpToolError, setMcpToolError] = useState<string | null>(null);
+  const [mcpToolBusy, setMcpToolBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const [catalogResult, connectionResult, aiResult] = await Promise.all([
+      const [catalogResult, connectionResult, aiResult, mcpResult] = await Promise.all([
         api.get<{ providers: IntegrationProvider[] }>("/api/integrations/catalog"),
         api.get<{ connections: IntegrationConnection[] }>(`/api/workspaces/${props.workspaceId}/integrations`),
         api.get<{ connectors: AiConnector[]; providers?: AiProviderInfo[] }>(
           `/api/workspaces/${props.workspaceId}/ai/connectors`,
         ),
+        api.get<{ connections: McpConnection[] }>(`/api/workspaces/${props.workspaceId}/mcp/connections`),
       ]);
       setCatalog(catalogResult.providers);
       setConnections(connectionResult.connections);
       setAiConnectors(aiResult.connectors);
       setAiProviders(aiResult.providers ?? []);
+      setMcpConnections(mcpResult.connections);
     } catch (caught) {
       notify(errorMessage(caught), "error");
     } finally {
@@ -188,6 +221,89 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
       await load();
     } catch (caught) {
       notify(errorMessage(caught), "error");
+    }
+  }
+
+  function openMcpModal() {
+    setMcpName("");
+    setMcpUrl("");
+    setMcpToken("");
+    setMcpModalOpen(true);
+  }
+
+  async function createMcpConnection() {
+    if (!mcpName.trim() || !mcpUrl.trim() || saving) return;
+    setSaving(true);
+    try {
+      const token = mcpToken.trim();
+      await api.post(`/api/workspaces/${props.workspaceId}/mcp/connections`, {
+        name: mcpName.trim(),
+        url: mcpUrl.trim(),
+        ...(token ? { authToken: token } : {}),
+      });
+      notify("MCP connection added.");
+      setMcpModalOpen(false);
+      await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function connectMcpConnection(connection: McpConnection) {
+    try {
+      await api.post(`/api/workspaces/${props.workspaceId}/mcp/connections/${connection.id}/connect`, {});
+      notify("MCP connection connected.");
+      await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+      await load();
+    }
+  }
+
+  async function removeMcpConnection(connection: McpConnection) {
+    try {
+      await api.delete(`/api/workspaces/${props.workspaceId}/mcp/connections/${connection.id}`);
+      notify(`${connection.name} removed.`);
+      await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
+  function openMcpTool(connection: McpConnection, tool: McpTool) {
+    setMcpToolSession({ connection, tool });
+    setMcpToolArgs("{}");
+    setMcpToolResult(null);
+    setMcpToolError(null);
+  }
+
+  async function runMcpTool() {
+    if (!mcpToolSession || mcpToolBusy) return;
+    let parsed: Record<string, unknown>;
+    try {
+      const value = JSON.parse(mcpToolArgs || "{}") as unknown;
+      if (!value || typeof value !== "object" || Array.isArray(value))
+        throw new Error("Arguments must be a JSON object");
+      parsed = value as Record<string, unknown>;
+    } catch (caught) {
+      setMcpToolError(caught instanceof Error ? caught.message : "Arguments must be valid JSON");
+      return;
+    }
+    setMcpToolBusy(true);
+    setMcpToolError(null);
+    setMcpToolResult(null);
+    try {
+      const response = await api.post<{ ok: boolean; result: unknown }>(
+        `/api/workspaces/${props.workspaceId}/mcp/connections/${mcpToolSession.connection.id}/tools/${encodeURIComponent(mcpToolSession.tool.name)}/call`,
+        { arguments: parsed },
+      );
+      setMcpToolResult(JSON.stringify(response.result ?? null, null, 2));
+    } catch (caught) {
+      setMcpToolError(errorMessage(caught));
+    } finally {
+      setMcpToolBusy(false);
     }
   }
 
@@ -412,6 +528,207 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
           })}
         </div>
       </section>
+
+      <section className="card">
+        <div className="row-between" style={{ marginBottom: 8 }}>
+          <div>
+            <h2 style={{ fontSize: "var(--text-lg)", margin: 0 }}>MCP connections</h2>
+            <p className="small" style={{ margin: "4px 0 0" }}>
+              Connect external Streamable HTTP MCP servers to discover tools and run them from Lume.
+            </p>
+          </div>
+          {props.canManage ? (
+            <button type="button" className="btn btn-sm" onClick={openMcpModal}>
+              <Icon name="plus" size={13} /> Add MCP connection
+            </button>
+          ) : null}
+        </div>
+        {mcpConnections.length === 0 ? (
+          <EmptyState title="No MCP connections" hint="Add an external MCP server URL to discover and run its tools." />
+        ) : (
+          <div className="connections-grid">
+            {mcpConnections.map((connection) => (
+              <article key={connection.id} className="connection-card">
+                <div className="row-between">
+                  <strong>{connection.name}</strong>
+                  <span className={`badge ${connection.status === "connected" ? "badge-success" : "badge-muted"}`}>
+                    {connection.status === "connected"
+                      ? "Connected"
+                      : connection.status === "error"
+                        ? "Connection failed"
+                        : "Disconnected"}
+                  </span>
+                </div>
+                <div className="small muted" style={{ overflowWrap: "anywhere" }}>
+                  {connection.url}
+                </div>
+                <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                  {connection.hasAuthToken ? <span className="badge badge-muted">Bearer token stored</span> : null}
+                  <span className="badge badge-muted">{connection.tools.length} tool(s)</span>
+                </div>
+                {connection.lastError ? (
+                  <div className="banner" role="alert" style={{ marginTop: 6, marginBottom: 0 }}>
+                    {connection.lastError}
+                  </div>
+                ) : null}
+                {connection.tools.length > 0 ? (
+                  <div className="mcp-tools">
+                    {connection.tools.map((tool) => (
+                      <button
+                        key={tool.name}
+                        type="button"
+                        className="mcp-tool-row"
+                        aria-label={`Run ${tool.name}`}
+                        onClick={() => openMcpTool(connection, tool)}
+                      >
+                        <span className="connector-item-main">
+                          <strong>{tool.name}</strong>
+                          <span className="small muted">{tool.description || "MCP tool"}</span>
+                        </span>
+                        <Icon name="play" size={14} />
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                {props.canManage ? (
+                  <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+                    <button type="button" className="btn btn-sm" onClick={() => void connectMcpConnection(connection)}>
+                      <Icon name="refresh" size={13} />{" "}
+                      {connection.status === "connected" ? "Refresh tools" : "Connect"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      aria-label={`Remove MCP ${connection.name}`}
+                      onClick={() => void removeMcpConnection(connection)}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ) : null}
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {mcpModalOpen ? (
+        <Modal
+          title="Add MCP connection"
+          onClose={() => setMcpModalOpen(false)}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setMcpModalOpen(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!mcpName.trim() || !mcpUrl.trim() || saving}
+                onClick={() => void createMcpConnection()}
+              >
+                {saving ? "Adding..." : "Add connection"}
+              </button>
+            </>
+          }
+        >
+          <div className="field">
+            <label className="label" htmlFor="mcp-name">
+              Connection name
+            </label>
+            <input
+              id="mcp-name"
+              className="input"
+              placeholder="Team MCP server"
+              value={mcpName}
+              onChange={(event) => setMcpName(event.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="mcp-url">
+              Server URL
+            </label>
+            <input
+              id="mcp-url"
+              className="input"
+              type="url"
+              placeholder="https://mcp.example.com/mcp"
+              value={mcpUrl}
+              onChange={(event) => setMcpUrl(event.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="mcp-token">
+              Bearer token (optional)
+            </label>
+            <input
+              id="mcp-token"
+              className="input"
+              type="password"
+              autoComplete="off"
+              placeholder="Stored encrypted and never shown again"
+              value={mcpToken}
+              onChange={(event) => setMcpToken(event.target.value)}
+            />
+          </div>
+          <p className="small" style={{ marginBottom: 0 }}>
+            The server must support MCP Streamable HTTP JSON-RPC methods initialize and tools/list.
+          </p>
+        </Modal>
+      ) : null}
+
+      {mcpToolSession ? (
+        <Modal
+          title={`Run ${mcpToolSession.tool.name}`}
+          onClose={() => setMcpToolSession(null)}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setMcpToolSession(null)}>
+                Close
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={mcpToolBusy}
+                onClick={() => void runMcpTool()}
+              >
+                {mcpToolBusy ? "Running..." : "Run tool"}
+              </button>
+            </>
+          }
+        >
+          <p className="small" style={{ marginTop: 0 }}>
+            {mcpToolSession.tool.description ||
+              `Call ${mcpToolSession.tool.name} on ${mcpToolSession.connection.name}.`}
+          </p>
+          <div className="field">
+            <label className="label" htmlFor="mcp-tool-args">
+              Arguments (JSON)
+            </label>
+            <textarea
+              id="mcp-tool-args"
+              className="textarea"
+              rows={5}
+              value={mcpToolArgs}
+              onChange={(event) => setMcpToolArgs(event.target.value)}
+              spellCheck={false}
+            />
+          </div>
+          {mcpToolError ? (
+            <div className="banner" role="alert">
+              {mcpToolError}
+            </div>
+          ) : null}
+          {mcpToolResult !== null ? (
+            <div className="field" style={{ marginBottom: 0 }}>
+              <span className="label">Result</span>
+              <pre className="code-block" style={{ maxHeight: 280, overflow: "auto", whiteSpace: "pre-wrap" }}>
+                {mcpToolResult}
+              </pre>
+            </div>
+          ) : null}
+        </Modal>
+      ) : null}
 
       {integrationModal ? (
         <Modal
