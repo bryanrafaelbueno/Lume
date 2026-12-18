@@ -5,7 +5,7 @@ import type { PageSummary, UserSummary, Workspace } from "../types";
 import type { CurrentUser } from "./Auth";
 import { Icon, PageIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
-import { Avatar, EmptyState, errorMessage, LoadingBlock, useToast } from "./ui";
+import { Avatar, EmptyState, errorMessage, LoadingBlock, Modal, useToast } from "./ui";
 
 const TABS = [
   ["profile", "Profile and account"],
@@ -85,8 +85,11 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
   const [timezone, setTimezone] = useState(props.user.timezone || "UTC");
   const [avatarIcon, setAvatarIcon] = useState<string | null>(props.user.avatarIcon ?? null);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
-  const [mfaSetup, setMfaSetup] = useState<{ secret: string; otpauthUrl: string } | null>(null);
+  const [mfaSetup, setMfaSetup] = useState<{ secret: string; otpauthUrl: string; qrDataUrl?: string | null } | null>(
+    null,
+  );
   const [mfaCode, setMfaCode] = useState("");
+  const [mfaBusy, setMfaBusy] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [sessions, setSessions] = useState<
@@ -187,55 +190,28 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
             Status: {props.user.mfaEnabled ? "enabled" : "disabled"}.
           </p>
           {!props.user.mfaEnabled ? (
-            !mfaSetup ? (
-              <button
-                type="button"
-                className="btn"
-                onClick={async () => {
-                  try {
-                    setMfaSetup(await api.post<{ secret: string; otpauthUrl: string }>("/api/auth/mfa/setup", {}));
-                  } catch (caught) {
-                    notify(errorMessage(caught), "error");
-                  }
-                }}
-              >
-                Set up MFA
-              </button>
-            ) : (
-              <div className="stack">
-                <p className="small">
-                  Add this to your authenticator app: <code className="code-block">{mfaSetup.otpauthUrl}</code>
-                </p>
-                <div className="row">
-                  <input
-                    className="input"
-                    style={{ maxWidth: 160 }}
-                    inputMode="numeric"
-                    maxLength={6}
-                    placeholder="6-digit code"
-                    aria-label="MFA code"
-                    value={mfaCode}
-                    onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, ""))}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={async () => {
-                      try {
-                        await api.post("/api/auth/mfa/verify", { code: mfaCode });
-                        props.onUserUpdate({ ...props.user, mfaEnabled: true });
-                        setMfaSetup(null);
-                        notify("MFA enabled.");
-                      } catch (caught) {
-                        notify(errorMessage(caught), "error");
-                      }
-                    }}
-                  >
-                    Enable MFA
-                  </button>
-                </div>
-              </div>
-            )
+            <button
+              type="button"
+              className="btn"
+              disabled={mfaBusy}
+              onClick={async () => {
+                setMfaBusy(true);
+                try {
+                  const setup = await api.post<{ secret: string; otpauthUrl: string; qrDataUrl?: string | null }>(
+                    "/api/auth/mfa/setup",
+                    {},
+                  );
+                  setMfaSetup(setup);
+                  setMfaCode("");
+                } catch (caught) {
+                  notify(errorMessage(caught), "error");
+                } finally {
+                  setMfaBusy(false);
+                }
+              }}
+            >
+              {mfaBusy ? "Preparing…" : "Set up MFA"}
+            </button>
           ) : (
             <div className="row">
               <input
@@ -350,6 +326,140 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
           onSelect={applyProfileIcon}
           onClose={() => setIconPickerOpen(false)}
         />
+      ) : null}
+      {mfaSetup ? (
+        <Modal
+          title="Set up two-factor authentication"
+          className="mfa-setup-modal"
+          onClose={() => {
+            setMfaSetup(null);
+            setMfaCode("");
+          }}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setMfaSetup(null);
+                  setMfaCode("");
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={mfaCode.length !== 6 || mfaBusy}
+                onClick={async () => {
+                  setMfaBusy(true);
+                  try {
+                    await api.post("/api/auth/mfa/verify", { code: mfaCode });
+                    props.onUserUpdate({ ...props.user, mfaEnabled: true });
+                    setMfaSetup(null);
+                    setMfaCode("");
+                    notify("MFA enabled.");
+                  } catch (caught) {
+                    notify(errorMessage(caught), "error");
+                  } finally {
+                    setMfaBusy(false);
+                  }
+                }}
+              >
+                {mfaBusy ? "Enabling…" : "Enable MFA"}
+              </button>
+            </>
+          }
+        >
+          <div className="mfa-setup">
+            {mfaSetup.qrDataUrl ? (
+              <div className="mfa-qr">
+                <img
+                  src={mfaSetup.qrDataUrl}
+                  alt="QR code for two-factor authentication setup"
+                  width={200}
+                  height={200}
+                />
+                <span className="small">Scan with your authenticator app</span>
+              </div>
+            ) : (
+              <div className="mfa-qr mfa-qr-fallback">
+                <span className="small">Add the secret key or setup URL below to your authenticator app.</span>
+              </div>
+            )}
+            <div className="mfa-setup-details stack">
+              <p className="small" style={{ margin: 0 }}>
+                Scan the QR code with your authenticator app (Google Authenticator, 1Password, Authy, and similar), or
+                add the key manually. Then enter the 6-digit code to enable two-factor authentication.
+              </p>
+              <div>
+                <div className="row-between" style={{ marginBottom: 6 }}>
+                  <label className="label" htmlFor="mfa-secret-code">
+                    Secret key
+                  </label>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(mfaSetup.secret);
+                        notify("Secret key copied.");
+                      } catch (caught) {
+                        notify(errorMessage(caught), "error");
+                      }
+                    }}
+                  >
+                    Copy key
+                  </button>
+                </div>
+                <code id="mfa-secret-code" className="code-block mfa-secret-code">
+                  {mfaSetup.secret}
+                </code>
+              </div>
+              <div>
+                <div className="row-between" style={{ marginBottom: 6 }}>
+                  <label className="label" htmlFor="mfa-setup-url">
+                    Setup URL
+                  </label>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(mfaSetup.otpauthUrl);
+                        notify("Setup URL copied.");
+                      } catch (caught) {
+                        notify(errorMessage(caught), "error");
+                      }
+                    }}
+                  >
+                    Copy URL
+                  </button>
+                </div>
+                <code id="mfa-setup-url" className="code-block mfa-setup-url">
+                  {mfaSetup.otpauthUrl}
+                </code>
+              </div>
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label className="label" htmlFor="mfa-setup-code">
+                  6-digit code
+                </label>
+                <input
+                  id="mfa-setup-code"
+                  className="input"
+                  style={{ maxWidth: 200 }}
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  placeholder="000000"
+                  value={mfaCode}
+                  data-autofocus
+                  onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, ""))}
+                />
+              </div>
+            </div>
+          </div>
+        </Modal>
       ) : null}
     </>
   );

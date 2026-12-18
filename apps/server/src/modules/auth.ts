@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import QRCode from "qrcode";
 import { z } from "zod";
 import type { AppContext } from "../context";
 import {
@@ -386,10 +387,21 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (!user.rows[0]) throw errors.unauthorized();
     const secret = generateBase32Secret();
     await db.query("UPDATE users SET mfa_secret = $2 WHERE id = $1", [userId, secret]);
-    return {
-      secret,
-      otpauthUrl: `otpauth://totp/Lume:${encodeURIComponent(user.rows[0].email)}?secret=${secret}&issuer=Lume`,
-    };
+    const otpauthUrl = `otpauth://totp/Lume:${encodeURIComponent(user.rows[0].email)}?secret=${secret}&issuer=Lume`;
+    let qrDataUrl: string | null = null;
+    try {
+      const svg = await QRCode.toString(otpauthUrl, {
+        type: "svg",
+        margin: 1,
+        width: 240,
+        errorCorrectionLevel: "M",
+        color: { dark: "#000000", light: "#ffffff" },
+      });
+      qrDataUrl = `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+    } catch {
+      qrDataUrl = null;
+    }
+    return { secret, otpauthUrl, qrDataUrl };
   });
 
   app.post("/api/auth/mfa/verify", async (request) => {

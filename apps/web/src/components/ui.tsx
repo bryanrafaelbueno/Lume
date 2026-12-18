@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { Icon, PageIcon } from "./Icon";
+import { brandIconProxyUrl, Icon, PageIcon, parsePageIcon } from "./Icon";
 
 export interface ToastMessage {
   id: number;
@@ -86,6 +86,41 @@ export function Avatar(props: {
       .join("") || "?";
   const size = props.size ?? 26;
   const hasIcon = Boolean(props.icon);
+  const parsed = hasIcon ? parsePageIcon(props.icon) : null;
+  let iconContent: ReactNode = initials;
+  if (parsed?.kind === "custom" && parsed.customFileId) {
+    iconContent = (
+      <img
+        className="page-icon page-custom-icon avatar-image-icon"
+        src={`/api/icons/file/${encodeURIComponent(parsed.customFileId)}`}
+        width={size}
+        height={size}
+        style={{ width: "100%", height: "100%", objectFit: "cover" }}
+        alt=""
+        aria-hidden="true"
+        loading="lazy"
+        decoding="async"
+        draggable={false}
+      />
+    );
+  } else if (parsed?.kind === "brand" && parsed.brandUrl) {
+    iconContent = (
+      <img
+        className="page-icon page-brand-icon avatar-image-icon"
+        src={brandIconProxyUrl(parsed.brandUrl, parsed.tint)}
+        width={size}
+        height={size}
+        style={{ width: "100%", height: "100%", objectFit: "cover" }}
+        alt=""
+        aria-hidden="true"
+        loading="lazy"
+        decoding="async"
+        draggable={false}
+      />
+    );
+  } else if (hasIcon) {
+    iconContent = <PageIcon icon={props.icon} size={Math.max(12, Math.round(size * 0.62))} />;
+  }
   return (
     <span
       className={`avatar${hasIcon ? " avatar-with-icon" : ""}${props.className ? ` ${props.className}` : ""}`}
@@ -98,7 +133,7 @@ export function Avatar(props: {
       title={props.title ?? props.name}
       aria-hidden="true"
     >
-      {hasIcon ? <PageIcon icon={props.icon} size={Math.max(12, Math.round(size * 0.62))} /> : initials}
+      {iconContent}
     </span>
   );
 }

@@ -25,6 +25,31 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
     await page.locator(".settings-save-bar").getByRole("button", { name: "Save settings" }).click();
     await expect(page.getByText("Profile updated.")).toBeVisible();
 
+    // MFA setup opens an in-app popup with a QR code, readable blocks and a 6-digit code input.
+    await page.getByRole("button", { name: "Set up MFA" }).click();
+    const mfaDialog = page.getByRole("dialog", { name: "Set up two-factor authentication" });
+    await expect(mfaDialog).toBeVisible();
+    const mfaQr = mfaDialog.getByRole("img", { name: "QR code for two-factor authentication setup" });
+    await expect(mfaQr).toBeVisible();
+    await expect(mfaQr).toHaveAttribute("src", /^data:image\/svg\+xml;base64,/);
+    await expect.poll(() => mfaQr.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
+    const mfaIntro = mfaDialog.locator(".mfa-setup-details > p").first();
+    const mfaSecret = mfaDialog.locator("#mfa-secret-code");
+    const mfaUrl = mfaDialog.locator("#mfa-setup-url");
+    await expect(mfaSecret).toBeVisible();
+    await expect(mfaUrl).toContainText("otpauth://");
+    const introBox = await mfaIntro.boundingBox();
+    const secretBox = await mfaSecret.boundingBox();
+    const urlBox = await mfaUrl.boundingBox();
+    expect(introBox && secretBox && urlBox).toBeTruthy();
+    expect(secretBox!.y).toBeGreaterThanOrEqual(introBox!.y + introBox!.height - 1);
+    expect(urlBox!.y).toBeGreaterThanOrEqual(secretBox!.y + secretBox!.height - 1);
+    await expect(mfaUrl).toHaveCSS("display", "block");
+    await expect(mfaUrl).toHaveCSS("white-space", "pre-wrap");
+    await expect(mfaDialog.getByLabel("6-digit code")).toBeFocused();
+    await mfaDialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(mfaDialog).toBeHidden();
+
     // Teamspace
     await page.locator(".settings-nav").getByRole("button", { name: "Teamspaces" }).click();
     await page.getByLabel("Teamspace name").fill("E2E Team");
@@ -117,6 +142,12 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
       await expect
         .poll(() => sidebarImage.evaluate((element: HTMLImageElement) => element.naturalWidth))
         .toBeGreaterThan(0);
+      await expect.poll(() => sidebarImage.evaluate((element) => getComputedStyle(element).objectFit)).toBe("cover");
+      const avatarBox = await sidebarAvatar.boundingBox();
+      const imageBox = await sidebarImage.boundingBox();
+      expect(avatarBox && imageBox).toBeTruthy();
+      expect(Math.abs((imageBox?.width ?? 0) - (avatarBox?.width ?? 0))).toBeLessThanOrEqual(1);
+      expect(Math.abs((imageBox?.height ?? 0) - (avatarBox?.height ?? 0))).toBeLessThanOrEqual(1);
       await page.reload();
       const persisted = page.locator(".sidebar-footer .avatar img.page-custom-icon");
       await expect(persisted).toBeVisible();

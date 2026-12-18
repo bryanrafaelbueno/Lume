@@ -71,7 +71,13 @@ describe("Security - authentication, session, MFA, password and enumeration (VFY
       payload: {},
     });
     expect(setup.statusCode).toBe(200);
-    const secret = (setup.json() as { secret: string }).secret;
+    const setupBody = setup.json() as { secret: string; otpauthUrl: string; qrDataUrl: string | null };
+    const secret = setupBody.secret;
+    expect(setupBody.otpauthUrl).toContain(`secret=${secret}`);
+    expect(setupBody.qrDataUrl?.startsWith("data:image/svg+xml;base64,")).toBe(true);
+    const qrSvg = Buffer.from(setupBody.qrDataUrl!.split(",")[1]!, "base64").toString("utf8");
+    expect(qrSvg).toContain("<svg");
+    expect(qrSvg).toContain("<path");
     const wrongCode = await built.app.inject({
       method: "POST",
       url: "/api/auth/mfa/verify",
