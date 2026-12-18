@@ -382,7 +382,10 @@ function richTextToEditableHtml(spans: RichTextSpan[] | undefined, fallbackText 
         const color = span.annotations.color;
         html = `<span data-color="${color}" style="color: var(--color-block-text-${color})">${html}</span>`;
       }
-      if (span.link?.url && isSafeUrl(span.link.url)) {
+      if (span.mention?.type === "page" && span.mention.id) {
+        const pageId = escapeHtmlText(span.mention.id);
+        html = `<span class="inline-page-mention" data-mention-page-id="${pageId}" contenteditable="false">${html}</span>`;
+      } else if (span.link?.url && isSafeUrl(span.link.url)) {
         const url = escapeHtmlText(span.link.url);
         html = `<a href="${url}" data-url="${url}" target="_blank" rel="noopener noreferrer">${html}</a>`;
       }
@@ -393,13 +396,19 @@ function richTextToEditableHtml(spans: RichTextSpan[] | undefined, fallbackText 
 
 function domToRichText(root: HTMLElement): RichTextSpan[] {
   const spans: RichTextSpan[] = [];
-  const push = (text: string, annotations: NonNullable<RichTextSpan["annotations"]>, link?: RichTextSpan["link"]) => {
+  const push = (
+    text: string,
+    annotations: NonNullable<RichTextSpan["annotations"]>,
+    link?: RichTextSpan["link"],
+    mention?: RichTextSpan["mention"],
+  ) => {
     if (!text) return;
     const last = spans[spans.length - 1];
     if (
       last &&
       JSON.stringify(last.annotations ?? {}) === JSON.stringify(annotations) &&
-      (last.link?.url ?? "") === (link?.url ?? "")
+      (last.link?.url ?? "") === (link?.url ?? "") &&
+      JSON.stringify(last.mention ?? null) === JSON.stringify(mention ?? null)
     ) {
       last.text += text;
       return;
@@ -407,22 +416,29 @@ function domToRichText(root: HTMLElement): RichTextSpan[] {
     const span: RichTextSpan = { text };
     if (Object.keys(annotations).length > 0) span.annotations = annotations;
     if (link?.url) span.link = link;
+    if (mention) span.mention = { ...mention };
     spans.push(span);
   };
-  const walk = (node: Node, annotations: NonNullable<RichTextSpan["annotations"]>, link?: RichTextSpan["link"]) => {
+  const walk = (
+    node: Node,
+    annotations: NonNullable<RichTextSpan["annotations"]>,
+    link?: RichTextSpan["link"],
+    mention?: RichTextSpan["mention"],
+  ) => {
     if (node.nodeType === Node.TEXT_NODE) {
-      push((node.textContent ?? "").replace(/\u200B/g, ""), annotations, link);
+      push((node.textContent ?? "").replace(/\u200B/g, ""), annotations, link, mention);
       return;
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return;
     const element = node as HTMLElement;
     const tag = element.tagName.toLowerCase();
     if (tag === "br") {
-      push("\n", annotations, link);
+      push("\n", annotations, link, mention);
       return;
     }
     const nextAnnotations = { ...annotations };
     let nextLink = link;
+    let nextMention = mention;
     if (tag === "strong" || tag === "b") nextAnnotations.bold = true;
     else if (tag === "em" || tag === "i") nextAnnotations.italic = true;
     else if (tag === "u") nextAnnotations.underline = true;
@@ -431,13 +447,16 @@ function domToRichText(root: HTMLElement): RichTextSpan[] {
     else if (tag === "span") {
       if (isTextColor(element.dataset.color)) nextAnnotations.color = element.dataset.color;
       if (isTextColor(element.dataset.bg)) nextAnnotations.backgroundColor = element.dataset.bg;
+      if (element.dataset.mentionPageId) {
+        nextMention = { type: "page", id: element.dataset.mentionPageId };
+      }
     } else if (tag === "a") {
       const href = element.getAttribute("data-url") ?? element.getAttribute("href") ?? "";
       if (href && isSafeUrl(href)) nextLink = { url: href };
     }
-    for (const child of Array.from(element.childNodes)) walk(child, nextAnnotations, nextLink);
+    for (const child of Array.from(element.childNodes)) walk(child, nextAnnotations, nextLink, nextMention);
   };
-  for (const child of Array.from(root.childNodes)) walk(child, {}, undefined);
+  for (const child of Array.from(root.childNodes)) walk(child, {}, undefined, undefined);
   return spans;
 }
 
@@ -831,6 +850,15 @@ export function EditorPage(props: {
   const [suggesting, setSuggesting] = useState(false);
   const suggestingRef = useRef(false);
   const [suggestions, setSuggestions] = useState<PageSuggestion[]>([]);
+  const [pageMention, setPageMention] = useState<{
+    blockId: string;
+    query: string;
+    start: number;
+    end: number;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [mentionPages, setMentionPages] = useState<PageSummary[]>([]);
   const [commentAnchor, setCommentAnchor] = useState<{ blockId: string; quote: string } | null>(null);
   const [aiContext, setAiContext] = useState<{
     blockId: string | null;
@@ -1323,9 +1351,24 @@ export function EditorPage(props: {
   useEffect(() => {
     suggestingRef.current = false;
     setSuggesting(false);
+    setPageMention(null);
   }, [props.pageId]);
 
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<{ pages: PageSummary[] }>(`/api/workspaces/${props.workspaceId}/pages`)
+      .then((response) => {
+        if (!cancelled) setMentionPages(response.pages.filter((item) => !item.inTrash));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [props.workspaceId, props.pageId]);
+
   function toggleSuggesting(next: boolean) {
+    if (next) setPageMention(null);
     suggestingRef.current = next;
     setSuggesting(next);
     notify(
@@ -1336,6 +1379,14 @@ export function EditorPage(props: {
   }
 
   const flat = useMemo(() => flatten(detail?.blocks ?? []), [detail?.blocks]);
+  const mentionCandidates = useMemo(() => {
+    if (!pageMention) return [];
+    const query = pageMention.query.trim().toLowerCase();
+    return mentionPages
+      .filter((item) => item.id !== props.pageId && !item.inTrash)
+      .filter((item) => !query || (item.title || "Untitled").toLowerCase().includes(query))
+      .slice(0, 6);
+  }, [pageMention, mentionPages, props.pageId]);
   const documentHeadings = useMemo(() => collectTableOfContents(detail?.blocks ?? []), [detail?.blocks]);
   const breadcrumbTrail = useMemo(() => {
     const trail = detail?.page.breadcrumbs ?? [];
@@ -1743,6 +1794,22 @@ export function EditorPage(props: {
       document.removeEventListener("mousedown", onPointerDown);
     };
   }, [slash]);
+
+  useEffect(() => {
+    if (!pageMention) return;
+    const onPointerDown = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest(".page-mention-menu")) return;
+      setPageMention(null);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("mousedown", onPointerDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("mousedown", onPointerDown);
+    };
+  }, [pageMention]);
 
   useEffect(() => {
     if (!blockMenu) return;
@@ -2706,6 +2773,11 @@ export function EditorPage(props: {
   function onEditableKeyDown(event: ReactKeyboardEvent<HTMLDivElement>, block: Block) {
     const element = editableRefs.current.get(block.id);
     const currentText = element ? editablePlainText(element) : "";
+    if (event.key === "Escape" && pageMention?.blockId === block.id) {
+      event.preventDefault();
+      setPageMention(null);
+      return;
+    }
     if (suggestingRef.current) {
       if (event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
@@ -2868,6 +2940,10 @@ export function EditorPage(props: {
     return true;
   }
 
+  function pageMentionEnabled(): boolean {
+    return !suggestingRef.current;
+  }
+
   function onEditableInput(block: Block) {
     const element = editableRefs.current.get(block.id);
     if (!element) return;
@@ -2901,6 +2977,7 @@ export function EditorPage(props: {
     if (text.startsWith("/")) {
       const query = text.slice(1);
       if (!query.includes("\n")) {
+        setPageMention(null);
         const rect = element.getBoundingClientRect();
         setSlash({
           blockId: block.id,
@@ -2912,6 +2989,38 @@ export function EditorPage(props: {
       }
     }
     setSlash(null);
+    if (block.type !== "code" && block.type !== "equation" && pageMentionEnabled()) {
+      const selection = window.getSelection();
+      let caretOffset = text.length;
+      if (selection && selection.rangeCount > 0) {
+        const range = selection.getRangeAt(0);
+        if (element.contains(range.startContainer)) {
+          const beforeRange = document.createRange();
+          beforeRange.selectNodeContents(element);
+          beforeRange.setEnd(range.startContainer, range.startOffset);
+          caretOffset = beforeRange.toString().replace(/\u200B/g, "").length;
+        }
+      }
+      const before = text.slice(0, caretOffset);
+      const mentionMatch = /(^|\s)@([^@\n]{0,60})$/.exec(before);
+      if (mentionMatch) {
+        const query = mentionMatch[2] ?? "";
+        const start = caretOffset - query.length - 1;
+        const rect = element.getBoundingClientRect();
+        setPageMention({
+          blockId: block.id,
+          query,
+          start,
+          end: caretOffset,
+          x: Math.min(rect.left, window.innerWidth - 340),
+          y: Math.min(rect.bottom + 4, window.innerHeight - 300),
+        });
+      } else {
+        setPageMention(null);
+      }
+    } else {
+      setPageMention(null);
+    }
     // Sync the block text to Y.Text (CRDT) in real time; relational persistence
     // is still confirmed on blur/offline queue.
     syncLocalBlockText(block.id, text);
@@ -2919,6 +3028,7 @@ export function EditorPage(props: {
 
   function onEditableBlur(block: Block) {
     setActiveBlockId((current) => (current === block.id ? null : current));
+    if (pageMention?.blockId === block.id) setPageMention(null);
     const element = editableRefs.current.get(block.id);
     if (!element || !canEdit) return;
     let spans = domToRichText(element);
@@ -3016,6 +3126,26 @@ export function EditorPage(props: {
         notify(errorMessage(caught), "error");
       }
     })();
+  }
+
+  async function insertPageMention(page: PageSummary) {
+    const active = pageMention;
+    if (!active) return;
+    const element = editableRefs.current.get(active.blockId);
+    const block = flat.find((item) => item.block.id === active.blockId)?.block;
+    if (!element || !block) return;
+    const spans = domToRichText(element);
+    const title = page.title?.trim() || "Untitled";
+    const mentionText = `@${title}`;
+    const mentionSpan: RichTextSpan = { text: mentionText, mention: { type: "page", id: page.id } };
+    const next = replaceRichTextRange(spans, active.start, active.end, [mentionSpan]);
+    setPageMention(null);
+    setSlash(null);
+    element.innerHTML = richTextToEditableHtml(next);
+    syncLocalBlockText(block.id, spansPlainText(next));
+    element.focus();
+    setSelectionOffsets(element, active.start + mentionText.length, active.start + mentionText.length);
+    void updateBlock(block, { richText: next });
   }
 
   function closeSelectionMenu() {
@@ -4143,6 +4273,32 @@ export function EditorPage(props: {
         </div>
       ) : null}
 
+      {pageMention && mentionCandidates.length > 0 ? (
+        <div
+          className="slash-menu page-mention-menu"
+          style={{ left: pageMention.x, top: pageMention.y }}
+          role="listbox"
+          aria-label="Page mentions"
+        >
+          <div className="slash-group">Pages</div>
+          {mentionCandidates.map((page) => (
+            <button
+              key={page.id}
+              type="button"
+              className="menu-item"
+              role="option"
+              aria-selected={false}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => void insertPageMention(page)}
+            >
+              <PageIcon icon={page.icon ?? "file-text"} size={16} />
+              <span style={{ flex: 1, minWidth: 0, textAlign: "left" }}>{page.title || "Untitled"}</span>
+              <span className="small muted">{page.parentType === "page" ? "Inside a page" : "Top-level"}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+
       {movePageOpen && detail ? (
         <Modal
           title="Move page"
@@ -4768,6 +4924,12 @@ function EditorBlock(props: {
     onBlur: props.onBlur,
     onMouseUp: props.onFocus,
     onClick: (event: React.MouseEvent<HTMLDivElement>) => {
+      const mention = (event.target as HTMLElement).closest<HTMLElement>("[data-mention-page-id]");
+      if (mention?.dataset.mentionPageId) {
+        event.preventDefault();
+        navigate(`/app/page/${mention.dataset.mentionPageId}`);
+        return;
+      }
       const anchor = (event.target as HTMLElement).closest("a");
       if (anchor && !event.metaKey && !event.ctrlKey) event.preventDefault();
     },

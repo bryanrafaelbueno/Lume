@@ -282,7 +282,11 @@ export function spansToMarkdown(spans: readonly RichTextSpan[] | undefined): str
       if (span.annotations?.bold) text = `**${text}**`;
       if (span.annotations?.italic) text = `*${text}*`;
       if (span.annotations?.strikethrough) text = `~~${text}~~`;
-      if (span.link?.url) text = `[${text}](${span.link.url})`;
+      if (span.mention?.type === "page" && span.mention.id) {
+        text = `[${text}](/app/page/${span.mention.id})`;
+      } else if (span.link?.url) {
+        text = `[${text}](${span.link.url})`;
+      }
       return text;
     })
     .join("");
@@ -502,8 +506,11 @@ export function spansToHtml(spans: readonly RichTextSpan[] | undefined): string 
       if (color && color !== "default" && (RICH_TEXT_COLORS as readonly string[]).includes(color)) {
         html = `<span style="color: var(--color-block-text-${color})">${html}</span>`;
       }
-      if (span.link?.url && isSafeUrl(span.link.url))
+      if (span.mention?.type === "page" && span.mention.id && /^[A-Za-z0-9_-]+$/.test(span.mention.id)) {
+        html = `<a href="/app/page/${span.mention.id}" class="inline-page-mention">${html}</a>`;
+      } else if (span.link?.url && isSafeUrl(span.link.url)) {
         html = `<a href="${escapeHtml(span.link.url)}" rel="noopener noreferrer">${html}</a>`;
+      }
       return html;
     })
     .join("");

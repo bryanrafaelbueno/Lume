@@ -8976,3 +8976,31 @@ button.verification-pill:focus-visible {
     gap: 8px;
   }
 }
+
+.inline-page-mention {
+  display: inline;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--color-accent-subtle);
+  color: var(--color-accent-subtle-text);
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.inline-page-mention:hover {
+  text-decoration: underline;
+}
+
+a.inline-page-mention:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
+}
+
+.page-mention-menu {
+  width: min(340px, calc(100vw - 24px));
+  max-height: 300px;
+  overflow-y: auto;
+}

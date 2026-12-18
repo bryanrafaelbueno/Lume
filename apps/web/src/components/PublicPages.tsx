@@ -46,6 +46,13 @@ function PublicRichText(props: { spans: RichTextSpan[] }) {
           ) : (
             span.text
           );
+        if (span.mention?.type === "page" && span.mention.id) {
+          return (
+            <Link key={index} to={`/app/page/${span.mention.id}`} className="inline-page-mention">
+              {content}
+            </Link>
+          );
+        }
         return span.link?.url ? (
           <a key={index} href={span.link.url} target="_blank" rel="noopener noreferrer">
             {content}

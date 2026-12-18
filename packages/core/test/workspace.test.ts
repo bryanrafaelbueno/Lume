@@ -218,6 +218,17 @@ describe("Import/Export - VFY-TC-017 mapping and validation", () => {
     expect(out).toContain("![Alt](https://example.com/pic.png)");
     expect(out).toContain("$$a^2 + b^2$$");
     expect(blocksToHtml(blocks)).toContain("<h1>Title</h1>");
+    const mentionBlocks = [
+      {
+        type: "paragraph",
+        content: {},
+        richText: [{ text: "@Mention Target", mention: { type: "page" as const, id: "pg_target" } }],
+      },
+    ];
+    expect(blocksToMarkdown(mentionBlocks)).toContain("[@Mention Target](/app/page/pg_target)");
+    const mentionHtml = blocksToHtml(mentionBlocks);
+    expect(mentionHtml).toContain('href="/app/page/pg_target"');
+    expect(mentionHtml).toContain("inline-page-mention");
   });
 
   it("converts HTML and validates portable export payloads", () => {

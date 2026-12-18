@@ -25,6 +25,7 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 7. Database record templates snapshot a record's properties and nested page blocks; applying one clones the blocks with `{{today}}`, `{{date}}`, `{{now}}`, `{{time}}` and `{{title}}` substitution, the single default template per data source is preselected/applied to new records and inline rows, and duplicating a record copies its page content. The default flag lives in `records.is_default_template` (migration `0015_database_templates.sql`).
 8. Suggesting mode lets editors propose text, formatting, block type and block setting changes for review: proposals use `/api/pages/:pageId/suggestions` and `/api/suggestions/:id/accept|reject`, the Suggestions panel shows before/after context and statuses, and structural changes (add, delete, move, multi-block paste) are paused while suggesting.
 9. Comment attachments use the workspace upload endpoint (`POST /api/workspaces/:wid/files`) and `comment_attachments` records; the Comments dialog attaches up to three files to comments and replies and lists signed download links returned by `GET /api/pages/:pageId/comments`.
+10. Inline page mentions store `mention: { type: "page", id }` rich-text spans: typing `@` in a text block opens a workspace page picker, the editor/public renderers show clickable mention pills, Markdown/HTML exports link to `/app/page/:id`, and page-link rebuilds create backlinks.
 
 ## Environment variables
 
