@@ -2366,7 +2366,7 @@ export function FormView(props: {
               type="button"
               className="btn btn-sm"
               onClick={() => {
-                void navigator.clipboard?.writeText(formUrl);
+                void navigator.clipboard?.writeText(formUrl).catch(() => undefined);
                 notify("Link copied.");
               }}
             >

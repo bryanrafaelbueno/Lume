@@ -25,6 +25,7 @@ import { formatDate, useLocale } from "../i18n";
 import { Link, navigate } from "../navigation";
 import type { Block, DatabaseBundle, PageSummary, PropertyDef, RecordRow, RichTextSpan, ViewDef } from "../types";
 import { CoverPicker } from "./CoverPicker";
+import { copyTextToClipboard } from "./clipboard";
 import {
   BoardView,
   CalendarView,
@@ -3371,8 +3372,10 @@ export function EditorPage(props: {
           className="btn btn-sm btn-ghost"
           aria-label="Copy link"
           onClick={() => {
-            void navigator.clipboard?.writeText(`${window.location.origin}/app/page/${props.pageId}`);
-            notify("Link copied.");
+            void copyTextToClipboard(`${window.location.origin}/app/page/${props.pageId}`).then((copied) => {
+              if (copied) notify("Link copied.");
+              else notify("Could not copy link. Copy it from the address bar instead.", "error");
+            });
           }}
         >
           <Icon name="link" size={14} /> Copy link
@@ -4471,7 +4474,9 @@ function EditorBlock(props: {
                 <button
                   type="button"
                   className="btn btn-sm btn-ghost"
-                  onClick={() => void navigator.clipboard?.writeText(String(block.content.code ?? text))}
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(String(block.content.code ?? text)).catch(() => undefined);
+                  }}
                 >
                   Copy
                 </button>
@@ -7811,8 +7816,10 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
               type="button"
               className="btn btn-sm"
               onClick={() => {
-                void navigator.clipboard?.writeText(publicUrl);
-                notify("Link copied.");
+                void copyTextToClipboard(publicUrl).then((copied) => {
+                  if (copied) notify("Link copied.");
+                  else notify("Could not copy link. Select the link above to copy it manually.", "error");
+                });
               }}
             >
               Copy
@@ -8031,8 +8038,12 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
                   type="button"
                   className="btn btn-sm"
                   onClick={() => {
-                    void navigator.clipboard?.writeText(`${window.location.origin}/invite/${inviteResult.token}`);
-                    notify("Invitation link copied.");
+                    void copyTextToClipboard(`${window.location.origin}/invite/${inviteResult.token}`).then(
+                      (copied) => {
+                        if (copied) notify("Invitation link copied.");
+                        else notify("Could not copy link. Select it above to copy manually.", "error");
+                      },
+                    );
                   }}
                 >
                   Copy link
@@ -8346,8 +8357,10 @@ function AiPanel(props: {
                   type="button"
                   className="btn btn-sm"
                   onClick={() => {
-                    void navigator.clipboard?.writeText(result);
-                    notify("Copied.");
+                    void copyTextToClipboard(result).then((copied) => {
+                      if (copied) notify("Copied.");
+                      else notify("Could not copy result.", "error");
+                    });
                   }}
                 >
                   Copy

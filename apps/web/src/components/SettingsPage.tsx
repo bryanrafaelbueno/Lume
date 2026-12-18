@@ -403,7 +403,7 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
                     className="btn btn-sm"
                     onClick={async () => {
                       try {
-                        await navigator.clipboard.writeText(mfaSetup.secret);
+                        await navigator.clipboard.writeText(mfaSetup.secret).catch(() => undefined);
                         notify("Secret key copied.");
                       } catch (caught) {
                         notify(errorMessage(caught), "error");
@@ -427,7 +427,7 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
                     className="btn btn-sm"
                     onClick={async () => {
                       try {
-                        await navigator.clipboard.writeText(mfaSetup.otpauthUrl);
+                        await navigator.clipboard.writeText(mfaSetup.otpauthUrl).catch(() => undefined);
                         notify("Setup URL copied.");
                       } catch (caught) {
                         notify(errorMessage(caught), "error");
@@ -795,7 +795,9 @@ function MembersTab(props: { workspaceId: string }) {
                 type="button"
                 className="btn btn-sm"
                 onClick={() => {
-                  void navigator.clipboard?.writeText(`${window.location.origin}/invite/${inviteToken}`);
+                  void navigator.clipboard
+                    ?.writeText(`${window.location.origin}/invite/${inviteToken}`)
+                    .catch(() => undefined);
                   notify("Invitation link copied.");
                 }}
               >

@@ -151,7 +151,7 @@ function WritingTab(props: { workspaceId: string }) {
               type="button"
               className="btn btn-sm"
               onClick={() => {
-                void navigator.clipboard?.writeText(result);
+                void navigator.clipboard?.writeText(result).catch(() => undefined);
                 notify("Copied.");
               }}
             >
