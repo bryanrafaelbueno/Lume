@@ -90,20 +90,18 @@ describe("Collaboration - comments, threads, reactions, mentions, suggestions an
     });
     expect(grant.statusCode, grant.body).toBe(200);
 
-    // Real attachment sent via direct upload.
+    // Real attachment sent via multipart upload.
+    const boundary = "----lumeCommentAttachmentBoundary";
     const upload = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/files?parentType=page&parentId=${pageId}`,
-      headers: { ...headers(member), "content-type": "application/json" },
-      payload: {
-        name: "attachment.txt",
-        contentType: "text/plain",
-        dataBase64: Buffer.from("attachment").toString("base64"),
-      },
+      headers: { ...headers(member), "content-type": `multipart/form-data; boundary=${boundary}` },
+      payload: Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="attachment.txt"\r\nContent-Type: text/plain\r\n\r\nattachment body\r\n--${boundary}--\r\n`,
+      ),
     });
-    // If the route uses multipart, the comment without attachment still validates threads/reactions.
-    const attachmentId =
-      upload.statusCode < 300 ? ((upload.json() as { file?: { id: string } }).file?.id ?? undefined) : undefined;
+    expect(upload.statusCode, upload.body).toBe(201);
+    const attachmentId = (upload.json() as { file: { id: string } }).file.id;
 
     const commentResponse = await built.app.inject({
       method: "POST",
@@ -113,7 +111,7 @@ describe("Collaboration - comments, threads, reactions, mentions, suggestions an
         content: "Initial comment mentioning @third",
         blockId: block.id,
         mentions: [third.email],
-        ...(attachmentId ? { attachments: [attachmentId] } : {}),
+        attachments: [attachmentId],
       },
     });
     expect(commentResponse.statusCode, commentResponse.body).toBe(201);
@@ -179,12 +177,34 @@ describe("Collaboration - comments, threads, reactions, mentions, suggestions an
     expect(list.statusCode, list.body).toBe(200);
     const comments = (
       list.json() as {
-        comments: Array<{ id: string; replies?: unknown[]; reactions?: Array<{ emoji: string; count: number }> }>;
+        comments: Array<{
+          id: string;
+          replies?: unknown[];
+          reactions?: Array<{ emoji: string; count: number }>;
+          attachments?: Array<{
+            fileId: string;
+            name: string;
+            mimeType: string;
+            sizeBytes: number;
+            downloadUrl: string;
+          }>;
+        }>;
       }
     ).comments;
     const parent = comments.find((item) => item.id === commentId);
     expect(parent).toBeTruthy();
     expect(JSON.stringify(parent)).toContain("👍");
+    const attachment = parent?.attachments?.[0];
+    expect(attachment).toMatchObject({
+      fileId: attachmentId,
+      name: "attachment.txt",
+      mimeType: "text/plain",
+      sizeBytes: 15,
+    });
+    expect(attachment?.downloadUrl).toContain(`/api/files/${attachmentId}/content?expires=`);
+    const download = await built.app.inject({ method: "GET", url: attachment!.downloadUrl });
+    expect(download.statusCode, download.body).toBe(200);
+    expect(download.body).toContain("attachment body");
 
     // Resolving removes from the default listing and reopening restores it.
     const resolve = await built.app.inject({

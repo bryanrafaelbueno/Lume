@@ -9,10 +9,12 @@ import {
   searchSlashCommands,
 } from "@lume/core";
 import {
+  type Dispatch,
   Fragment,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
+  type SetStateAction,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -93,6 +95,7 @@ import {
   EmptyState,
   ErrorBanner,
   errorMessage,
+  formatBytes,
   LoadingBlock,
   Modal,
   Spinner,
@@ -8064,10 +8067,24 @@ function CommentsPanel(props: {
       createdAt: string;
       reactions: Record<string, string[]>;
       blockId: string | null;
+      attachments?: Array<{
+        fileId: string;
+        name: string;
+        mimeType: string;
+        sizeBytes: number;
+        downloadUrl?: string;
+      }>;
     }>
   >([]);
   const [text, setText] = useState("");
   const [includeResolved, setIncludeResolved] = useState(false);
+  const [pendingAttachments, setPendingAttachments] = useState<
+    Array<{ fileId: string; name: string; mimeType: string; sizeBytes: number }>
+  >([]);
+  const [replyAttachments, setReplyAttachments] = useState<
+    Array<{ fileId: string; name: string; mimeType: string; sizeBytes: number }>
+  >([]);
+  const [uploadingFor, setUploadingFor] = useState<"new" | "reply" | null>(null);
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
   const [replyBusy, setReplyBusy] = useState(false);
@@ -8103,17 +8120,110 @@ function CommentsPanel(props: {
     setMentionQuery(null);
     window.setTimeout(() => composerRef.current?.focus(), 0);
   }
+  async function uploadAttachments(
+    files: File[],
+    existing: Array<{ fileId: string; name: string; mimeType: string; sizeBytes: number }>,
+    setItems: Dispatch<SetStateAction<Array<{ fileId: string; name: string; mimeType: string; sizeBytes: number }>>>,
+    target: "new" | "reply",
+  ) {
+    if (files.length === 0) return;
+    const slots = 3 - existing.length;
+    if (slots <= 0) {
+      notify("You can attach up to 3 files per comment.", "error");
+      return;
+    }
+    if (files.length > slots) notify("You can attach up to 3 files per comment.", "error");
+    setUploadingFor(target);
+    let uploaded = 0;
+    try {
+      for (const file of files.slice(0, slots)) {
+        try {
+          const result = await api.upload<{
+            file: { id: string; name?: string; mimeType?: string; sizeBytes?: number };
+          }>(`/api/workspaces/${props.workspaceId}/files`, file);
+          const attachment = {
+            fileId: result.file.id,
+            name: result.file.name ?? file.name,
+            mimeType: result.file.mimeType ?? file.type,
+            sizeBytes: result.file.sizeBytes ?? file.size,
+          };
+          setItems((current) => [...current, attachment]);
+          uploaded += 1;
+        } catch (caught) {
+          notify(errorMessage(caught), "error");
+        }
+      }
+      if (uploaded > 0) notify(uploaded === 1 ? "File attached." : `${uploaded} files attached.`);
+    } finally {
+      setUploadingFor(null);
+    }
+  }
+  function attachmentComposer(
+    items: Array<{ fileId: string; name: string; mimeType: string; sizeBytes: number }>,
+    setItems: Dispatch<SetStateAction<Array<{ fileId: string; name: string; mimeType: string; sizeBytes: number }>>>,
+    target: "new" | "reply",
+    inputLabel: string,
+  ) {
+    const uploading = uploadingFor === target;
+    return (
+      <div className="comment-attachment-composer">
+        {items.length > 0 ? (
+          <div className="comment-attachment-chips">
+            {items.map((item) => (
+              <span key={item.fileId} className="comment-attachment-chip">
+                <Icon name="paperclip" size={12} />
+                <span>{item.name}</span>
+                <button
+                  type="button"
+                  className="comment-attachment-remove"
+                  aria-label={`Remove attachment ${item.name}`}
+                  onClick={() => setItems((current) => current.filter((entry) => entry.fileId !== item.fileId))}
+                >
+                  <Icon name="x" size={12} />
+                </button>
+              </span>
+            ))}
+          </div>
+        ) : null}
+        <label
+          className="btn btn-sm"
+          style={{
+            cursor: uploading || items.length >= 3 ? "default" : "pointer",
+            opacity: uploading || items.length >= 3 ? 0.6 : 1,
+          }}
+        >
+          <Icon name="paperclip" size={14} /> {uploading ? "Uploading..." : "Attach files"}
+          <input
+            type="file"
+            multiple
+            className="sr-only"
+            aria-label={inputLabel}
+            disabled={uploading || items.length >= 3}
+            onChange={async (event) => {
+              const input = event.currentTarget;
+              const files = Array.from(input.files ?? []);
+              input.value = "";
+              await uploadAttachments(files, items, setItems, target);
+            }}
+          />
+        </label>
+      </div>
+    );
+  }
   async function submit() {
     if (!text.trim()) return;
     try {
+      const attachmentIds = pendingAttachments.map((item) => item.fileId);
       await api.post(`/api/pages/${props.pageId}/comments`, {
         content: text.trim(),
         ...(props.anchor ? { blockId: props.anchor.blockId } : {}),
         ...(mentionIds.length > 0 ? { mentions: mentionIds } : {}),
+        ...(attachmentIds.length > 0 ? { attachments: attachmentIds } : {}),
       });
       setText("");
       setMentionIds([]);
       setMentionQuery(null);
+      setPendingAttachments([]);
       await load();
     } catch (caught) {
       notify(errorMessage(caught), "error");
@@ -8124,12 +8234,15 @@ function CommentsPanel(props: {
     if (!parent || !replyText.trim() || replyBusy) return;
     setReplyBusy(true);
     try {
+      const attachmentIds = replyAttachments.map((item) => item.fileId);
       await api.post(`/api/pages/${props.pageId}/comments`, {
         content: replyText.trim(),
         parentId,
         ...(parent.blockId ? { blockId: parent.blockId } : props.anchor ? { blockId: props.anchor.blockId } : {}),
+        ...(attachmentIds.length > 0 ? { attachments: attachmentIds } : {}),
       });
       setReplyText("");
+      setReplyAttachments([]);
       setReplyTo(null);
       await load();
     } catch (caught) {
@@ -8159,6 +8272,27 @@ function CommentsPanel(props: {
             </div>
           ) : null}
           <p style={{ whiteSpace: "pre-wrap" }}>{comment.content}</p>
+          {comment.attachments && comment.attachments.length > 0 ? (
+            <ul className="comment-attachment-list" aria-label="Comment attachments">
+              {comment.attachments.map((attachment) => (
+                <li key={attachment.fileId}>
+                  <a
+                    className="comment-attachment-link"
+                    href={attachment.downloadUrl ?? "#"}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(event) => {
+                      if (!attachment.downloadUrl) event.preventDefault();
+                    }}
+                  >
+                    <Icon name="paperclip" size={13} />
+                    <span>{attachment.name}</span>
+                    <span className="small muted">{formatBytes(attachment.sizeBytes)}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           <div className="comment-actions">
             {Object.entries(comment.reactions).map(([emoji, users]) => (
               <button
@@ -8195,6 +8329,7 @@ function CommentsPanel(props: {
                 onClick={() => {
                   setReplyTo((current) => (current === comment.id ? null : comment.id));
                   setReplyText("");
+                  setReplyAttachments([]);
                 }}
               >
                 {replyTo === comment.id ? "Cancel reply" : "Reply"}
@@ -8237,7 +8372,8 @@ function CommentsPanel(props: {
                 value={replyText}
                 onChange={(event) => setReplyText(event.target.value)}
               />
-              <div className="row" style={{ justifyContent: "flex-end", marginTop: 6 }}>
+              <div className="row" style={{ justifyContent: "space-between", marginTop: 6, alignItems: "flex-end" }}>
+                {attachmentComposer(replyAttachments, setReplyAttachments, "reply", "Attach files to reply")}
                 <button
                   type="button"
                   className="btn btn-sm btn-primary"
@@ -8325,7 +8461,8 @@ function CommentsPanel(props: {
               setMentionQuery(match ? match[1]!.toLowerCase() : null);
             }}
           />
-          <div className="row" style={{ justifyContent: "flex-end" }}>
+          <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-end" }}>
+            {attachmentComposer(pendingAttachments, setPendingAttachments, "new", "Attach files")}
             <button type="button" className="btn btn-primary" onClick={() => void submit()} disabled={!text.trim()}>
               Comment
             </button>

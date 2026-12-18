@@ -1,3 +1,4 @@
+import { UPLOAD_LIMITS } from "@lume/core";
 import type { FastifyInstance } from "fastify";
 import type { WebSocket } from "ws";
 import * as Y from "yjs";
@@ -9,6 +10,7 @@ import { errors } from "../lib/errors";
 import { createNotification, publishEvent, recordAudit } from "../lib/events";
 import { newId } from "../lib/ids";
 import type { RealtimeClient } from "../lib/realtime";
+import { signFileAccess } from "../lib/storage";
 import { getPageRow, listBlocksFlat, rebuildPageDerivedData, updateBlockRow } from "../services/pageService";
 
 export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): void {
@@ -162,6 +164,11 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
             name: attachment.name,
             mimeType: attachment.mime_type,
             sizeBytes: Number(attachment.size_bytes),
+            downloadUrl: (() => {
+              const expiresAt = Date.now() + UPLOAD_LIMITS.signedUrlTtlMs;
+              const signature = signFileAccess(ctx.config.signingSecret, attachment.file_id, expiresAt);
+              return `/api/files/${encodeURIComponent(attachment.file_id)}/content?expires=${expiresAt}&signature=${signature}`;
+            })(),
           })),
       })),
     };
