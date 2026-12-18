@@ -5939,9 +5939,16 @@ function InlineDatabase(props: InlineDatabaseProps) {
           properties={visibleProperties}
           titleOf={titleOf}
           onOpen={setPeekRecordId}
+          viewConfig={activeView.config}
         />
       ) : activeView.type === "list" ? (
-        <ListView records={visibleRecords} properties={visibleProperties} titleOf={titleOf} onOpen={setPeekRecordId} />
+        <ListView
+          records={visibleRecords}
+          properties={visibleProperties}
+          titleOf={titleOf}
+          onOpen={setPeekRecordId}
+          viewConfig={activeView.config}
+        />
       ) : activeView.type === "feed" ? (
         <FeedView records={visibleRecords} properties={visibleProperties} titleOf={titleOf} onOpen={setPeekRecordId} />
       ) : activeView.type === "dashboard" ? (

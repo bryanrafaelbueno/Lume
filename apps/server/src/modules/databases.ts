@@ -1824,11 +1824,11 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
         throw errors.forbidden("Insufficient permission to change the view structure");
       nextConfig = validateViewOrThrow(merged as Partial<ViewConfig>, ds.properties);
     }
-    await db.query("UPDATE views SET name = COALESCE($2, name), config = $3::jsonb, updated_at = now() WHERE id = $1", [
-      viewId,
-      input.name ?? null,
-      JSON.stringify(nextConfig),
-    ]);
+    const nextType = (input.config?.type as ViewConfig["type"] | undefined) ?? view.type;
+    await db.query(
+      "UPDATE views SET name = COALESCE($2, name), type = $4, config = $3::jsonb, updated_at = now() WHERE id = $1",
+      [viewId, input.name ?? null, JSON.stringify(nextConfig), nextType],
+    );
     await publishEvent(db, {
       workspaceId: database.workspace_id,
       type: "view.updated",
@@ -1836,7 +1836,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       aggregateId: viewId,
       payload: { id: viewId },
     });
-    return { view: viewJson({ ...view, name: input.name ?? view.name, config: nextConfig }) };
+    return { view: viewJson({ ...view, name: input.name ?? view.name, type: nextType, config: nextConfig }) };
   });
 
   app.post("/api/views/:viewId/duplicate", async (request, reply) => {

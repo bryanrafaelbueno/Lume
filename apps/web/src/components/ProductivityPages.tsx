@@ -950,6 +950,17 @@ export function AutomationsPage(props: { workspaceId: string }) {
   >([]);
   const [runsFor, setRunsFor] = useState<string | null>(null);
   useEffect(() => {
+    const databaseParam = new URLSearchParams(window.location.search).get("databaseId");
+    if (!databaseParam || !(databases.data?.databases ?? []).some((database) => database.id === databaseParam)) return;
+    setName("");
+    setTriggerType("record.created");
+    setDatabaseId(databaseParam);
+    setChangedProperty("");
+    setScheduleTime("09:00");
+    setActions([emptyAutomationAction()]);
+    setModal(true);
+  }, [databases.data]);
+  useEffect(() => {
     if (!databaseId) {
       setDataSources([]);
       return;

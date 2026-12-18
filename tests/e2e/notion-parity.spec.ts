@@ -794,4 +794,123 @@ test.describe("Notion dashboard parity - inline views, colored statuses, progres
       }
     }
   });
+  test("applies conditional row colors and opens batch AI autofill", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
+    const workspaceId = ws.workspaces[0]!.id;
+    let databaseId = "";
+    try {
+      const created = await createDatabase(page, workspaceId, session.csrfToken, {
+        name: "Color and AI Lab",
+        properties: [
+          { name: "Name", type: "title" },
+          { name: "Score", type: "number" },
+          { name: "Status", type: "status", config: { options: ["Done", "Doing"] } },
+        ],
+      });
+      databaseId = created.database.id;
+      const sourceId = created.dataSources[0]!.id;
+      const tableView = created.views.find((view) => view.type === "table") ?? created.views[0]!;
+      for (const properties of [
+        { Name: "Alpha", Score: 8, Status: "Done" },
+        { Name: "Beta", Score: 4, Status: "Doing" },
+      ]) {
+        await apiPost(page.request, `/api/data-sources/${sourceId}/records`, { properties }, session.csrfToken);
+      }
+      await apiPost(
+        page.request,
+        `/api/databases/${databaseId}/views`,
+        {
+          name: "Status Board",
+          type: "board",
+          config: {
+            boardGroupProperty: "Status",
+            colorRules: [{ property: "Score", operator: "greater_than_or_equal_to", value: "8", color: "green" }],
+          },
+        },
+        session.csrfToken,
+      );
+
+      await page.goto(`/app/db/${databaseId}`);
+      await expect(page.locator(".db-table")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Lock database", exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "AI autofill", exact: true }).click();
+      const aiDialog = page.getByRole("dialog", { name: "AI autofill" });
+      await expect(aiDialog).toBeVisible();
+      await chooseSelectMenu(page, aiDialog, "AI autofill property", "Score");
+      await aiDialog.getByLabel("Instruction (optional)").fill("Round the score to the nearest integer");
+      await aiDialog.getByRole("button", { name: "Fill 2 record(s)" }).click();
+      await expect(aiDialog.getByRole("alert")).toContainText(/AI is not configured|not configured/i);
+      await aiDialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(aiDialog).toBeHidden();
+
+      await page.getByRole("button", { name: "Filter and sort", exact: true }).click();
+      await page.getByRole("button", { name: "View settings" }).click();
+      const settings = page.getByRole("dialog", { name: /View settings - / });
+      await settings.getByRole("button", { name: "Copy view link", exact: true }).click();
+      await expect(page.getByText("View link copied.")).toBeVisible();
+      await settings.getByRole("button", { name: "Add color rule" }).click();
+      await chooseSelectMenu(page, settings, "Color rule property 1", "Score");
+      await chooseSelectMenu(page, settings, "Color rule operator 1", ">=");
+      await settings.getByLabel("Color rule value 1").fill("8");
+      await chooseSelectMenu(page, settings, "Color rule color 1", "Green");
+      await settings.getByRole("button", { name: "Save view" }).click();
+      await expect(settings).toBeHidden();
+
+      const recordRows = page.locator(".db-table tbody tr:not(.db-new-page-row):not(.db-empty-row):not(.db-group-row)");
+      await expect(recordRows).toHaveCount(2);
+      const alphaRow = recordRows.filter({ has: page.locator('input[aria-label="Name of Alpha"]') });
+      const betaRow = recordRows.filter({ has: page.locator('input[aria-label="Name of Beta"]') });
+      await expect(alphaRow).toHaveClass(/db-row-color/);
+      await expect(alphaRow).toHaveClass(/status-tone-green/);
+      await expect(betaRow).not.toHaveClass(/db-row-color/);
+      await expect
+        .poll(async () => {
+          const response = await page.request.get(`/api/databases/${databaseId}`);
+          const body = (await response.json()) as {
+            database: {
+              views: Array<{ id: string; config: { colorRules?: Array<{ property: string; color: string }> } }>;
+            };
+          };
+          const view = body.database.views.find((item) => item.id === tableView.id);
+          return `${view?.config.colorRules?.[0]?.property}:${view?.config.colorRules?.[0]?.color}`;
+        })
+        .toBe("Score:green");
+
+      await page.reload();
+      await expect(
+        page
+          .locator(".db-table tbody tr:not(.db-new-page-row):not(.db-empty-row):not(.db-group-row)")
+          .filter({ has: page.locator('input[aria-label="Name of Alpha"]') }),
+      ).toHaveClass(/status-tone-green/);
+
+      await page.goto(`/app/db/${databaseId}?view=${tableView.id}`);
+      await expect(page.getByRole("tab", { name: "Table", exact: true })).toHaveAttribute("aria-selected", "true");
+      await page.getByRole("tab", { name: "Status Board", exact: true }).click();
+      await expect(page.locator(".kanban-card", { hasText: "Alpha" })).toHaveClass(/status-tone-green/);
+      await expect(page.locator(".kanban-card", { hasText: "Beta" })).not.toHaveClass(/db-row-color/);
+
+      await page.getByRole("button", { name: "Filter and sort", exact: true }).click();
+      await page.getByRole("button", { name: "View settings" }).click();
+      const transformDialog = page.getByRole("dialog", { name: /View settings - / });
+      await chooseSelectMenu(page, transformDialog, "View type", "Gallery");
+      await transformDialog.getByRole("button", { name: "Save view" }).click();
+      await expect(transformDialog).toBeHidden();
+      await expect(page.locator(".gallery-card").first()).toBeVisible();
+
+      await page.locator(".db-view-actions").getByRole("link", { name: "Automations", exact: true }).click();
+      await expect(page).toHaveURL(/\/app\/automations\?databaseId=/);
+      const automationDialog = page.getByRole("dialog", { name: "New automation" });
+      await expect(automationDialog).toBeVisible();
+      await expect(automationDialog.getByRole("combobox", { name: "Database", exact: true })).toContainText(
+        "Color and AI Lab",
+      );
+    } finally {
+      if (databaseId) {
+        await page.request.delete(`/api/databases/${databaseId}`, {
+          headers: { "x-csrf-token": session.csrfToken },
+        });
+      }
+    }
+  });
 });

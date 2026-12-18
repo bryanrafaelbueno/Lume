@@ -8141,3 +8141,20 @@ body.is-resizing-image * {
     margin-left: 12px;
   }
 }
+
+/* Conditional color rules */
+.color-rule-color-menu {
+  width: 128px;
+  flex-shrink: 0;
+}
+
+.db-table tbody tr.db-row-color > td {
+  background: color-mix(in srgb, var(--status-color) 12%, var(--color-surface-base));
+}
+
+.kanban-card.db-row-color,
+.gallery-card.db-row-color,
+.list-view .item-row.db-row-color {
+  background: color-mix(in srgb, var(--status-color) 12%, var(--color-surface-base));
+  border-color: color-mix(in srgb, var(--status-color) 38%, var(--color-border-subtle));
+}

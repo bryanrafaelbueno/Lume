@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { api } from "../api";
 import { Link } from "../navigation";
 import type { DatabaseBundle, PropertyDef, RecordRow, ViewDef } from "../types";
+import { copyTextToClipboard } from "./clipboard";
 import { DateField } from "./DateField";
 import { propertyIcon } from "./databaseIcons";
 import { FormulaEditor } from "./FormulaEditor";
@@ -277,6 +278,12 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
   const [peekRecordId, setPeekRecordId] = useState<string | null>(null);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [newRecordOpen, setNewRecordOpen] = useState(false);
+  const [aiAutofillOpen, setAiAutofillOpen] = useState(false);
+  const [aiAutofillProperty, setAiAutofillProperty] = useState("");
+  const [aiAutofillInstruction, setAiAutofillInstruction] = useState("");
+  const [aiAutofillBusy, setAiAutofillBusy] = useState(false);
+  const [aiAutofillProgress, setAiAutofillProgress] = useState<{ done: number; total: number } | null>(null);
+  const [aiAutofillError, setAiAutofillError] = useState<string | null>(null);
   const [propertyModal, setPropertyModal] = useState(false);
   const [viewSettingsOpen, setViewSettingsOpen] = useState(false);
   const [templatesModalOpen, setTemplatesModalOpen] = useState(false);
@@ -315,8 +322,9 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
       setPageInfo(response.page);
       const dsId = activeDsId || response.database.dataSources[0]?.id || "";
       setActiveDsId(dsId);
+      const requestedViewId = new URLSearchParams(window.location.search).get("view") ?? "";
       const view =
-        response.database.views.find((item) => item.id === activeViewId) ??
+        response.database.views.find((item) => item.id === (activeViewId || requestedViewId)) ??
         response.database.views.find((item) => item.dataSourceId === dsId) ??
         response.database.views[0];
       setActiveViewId(view?.id ?? "");
@@ -518,6 +526,43 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
     }
   }
 
+  async function runAiAutofill() {
+    if (!aiAutofillProperty || aiAutofillBusy || records.length === 0) return;
+    setAiAutofillBusy(true);
+    setAiAutofillError(null);
+    setAiAutofillProgress({ done: 0, total: records.length });
+    const instruction = aiAutofillInstruction.trim();
+    let success = 0;
+    let failed = 0;
+    let firstError = "";
+    for (let index = 0; index < records.length; index += 1) {
+      const record = records[index]!;
+      try {
+        await api.post(`/api/records/${record.id}/ai/autofill`, {
+          property: aiAutofillProperty,
+          ...(instruction ? { instruction } : {}),
+        });
+        success += 1;
+      } catch (caught) {
+        failed += 1;
+        if (!firstError) firstError = errorMessage(caught);
+        if (index === 0 && success === 0 && /not configured|provider|API key/i.test(firstError)) break;
+      }
+      setAiAutofillProgress({ done: index + 1, total: records.length });
+    }
+    setAiAutofillBusy(false);
+    if (success > 0) {
+      await loadView();
+      notify(`AI filled ${success} record(s).${failed > 0 ? ` ${failed} failed.` : ""}`);
+    }
+    if (failed > 0) {
+      setAiAutofillError(`${firstError}${success > 0 ? ` (${success} succeeded, ${failed} failed)` : ""}`);
+    } else {
+      setAiAutofillOpen(false);
+      setAiAutofillProgress(null);
+    }
+  }
+
   if (error)
     return (
       <div className="page-container">
@@ -563,6 +608,25 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
               }
             }}
           />
+          {pageInfo?.id && capabilities.canShare ? (
+            <button
+              type="button"
+              className="icon-btn db-icon-action"
+              aria-label={pageInfo.isLocked ? "Unlock database" : "Lock database"}
+              title={pageInfo.isLocked ? "Unlock database" : "Lock database"}
+              onClick={async () => {
+                try {
+                  await api.post(`/api/pages/${pageInfo.id}/${pageInfo.isLocked ? "unlock" : "lock"}`, {});
+                  notify(pageInfo.isLocked ? "Database unlocked." : "Database locked.");
+                  await load();
+                } catch (caught) {
+                  notify(errorMessage(caught), "error");
+                }
+              }}
+            >
+              <Icon name={pageInfo.isLocked ? "unlock" : "lock"} size={16} />
+            </button>
+          ) : null}
         </div>
         <div className="db-view-bar">
           <div className="db-views-bar">
@@ -851,13 +915,34 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
               ) : null}
             </div>
             <Link
-              to="/app/automations"
+              to={`/app/automations?databaseId=${encodeURIComponent(bundle.database.id)}`}
               className="icon-btn db-icon-action"
               aria-label="Automations"
               title="Automations"
             >
               <Icon name="play" size={16} />
             </Link>
+            <button
+              type="button"
+              className="icon-btn db-icon-action"
+              aria-label="AI autofill"
+              title="AI autofill"
+              disabled={!capabilities.canEditContent || records.length === 0}
+              onClick={() => {
+                const first = properties.find((property) =>
+                  ["title", "rich_text", "number", "select", "status", "checkbox", "url", "email", "phone"].includes(
+                    property.type,
+                  ),
+                );
+                setAiAutofillProperty(first?.name ?? "");
+                setAiAutofillInstruction("");
+                setAiAutofillError(null);
+                setAiAutofillProgress(null);
+                setAiAutofillOpen(true);
+              }}
+            >
+              <Icon name="sparkles" size={16} />
+            </button>
             {capabilities.canEditContent ? (
               <div className="db-new-split" ref={newMenuRef}>
                 <button
@@ -979,10 +1064,22 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
         />
       ) : null}
       {activeView?.type === "gallery" ? (
-        <GalleryView records={records} properties={visibleProperties} titleOf={titleOf} onOpen={setPeekRecordId} />
+        <GalleryView
+          records={records}
+          properties={visibleProperties}
+          titleOf={titleOf}
+          onOpen={setPeekRecordId}
+          viewConfig={activeView.config}
+        />
       ) : null}
       {activeView?.type === "list" ? (
-        <ListView records={records} properties={visibleProperties} titleOf={titleOf} onOpen={setPeekRecordId} />
+        <ListView
+          records={records}
+          properties={visibleProperties}
+          titleOf={titleOf}
+          onOpen={setPeekRecordId}
+          viewConfig={activeView.config}
+        />
       ) : null}
       {activeView?.type === "calendar" ? (
         <CalendarView
@@ -1126,6 +1223,80 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           ) : null}
         </Modal>
       ) : null}
+      {aiAutofillOpen ? (
+        <Modal
+          title="AI autofill"
+          onClose={() => {
+            if (!aiAutofillBusy) setAiAutofillOpen(false);
+          }}
+          footer={
+            <>
+              <button type="button" className="btn" disabled={aiAutofillBusy} onClick={() => setAiAutofillOpen(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!aiAutofillProperty || aiAutofillBusy || records.length === 0}
+                onClick={() => void runAiAutofill()}
+              >
+                {aiAutofillBusy && aiAutofillProgress
+                  ? `Filling ${aiAutofillProgress.done} of ${aiAutofillProgress.total}...`
+                  : `Fill ${records.length} record(s)`}
+              </button>
+            </>
+          }
+        >
+          <p className="small" style={{ marginTop: 0 }}>
+            Fill one property across the {records.length} record(s) currently shown using your workspace AI provider.
+            Configure AI in Settings if it is not enabled yet.
+          </p>
+          <div className="field">
+            <span className="label">Property to fill</span>
+            <SelectMenu
+              value={aiAutofillProperty}
+              options={properties
+                .filter((property) =>
+                  ["title", "rich_text", "number", "select", "status", "checkbox", "url", "email", "phone"].includes(
+                    property.type,
+                  ),
+                )
+                .map((property) => ({
+                  value: property.name,
+                  label: property.name,
+                  icon: propertyIcon(property.type),
+                  description: PROPERTY_TYPE_LABELS[property.type] ?? property.type,
+                }))}
+              onChange={setAiAutofillProperty}
+              ariaLabel="AI autofill property"
+              disabled={aiAutofillBusy}
+            />
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="ai-autofill-instruction">
+              Instruction (optional)
+            </label>
+            <input
+              id="ai-autofill-instruction"
+              className="input"
+              placeholder="For example: summarize the record in one sentence"
+              value={aiAutofillInstruction}
+              disabled={aiAutofillBusy}
+              onChange={(event) => setAiAutofillInstruction(event.target.value)}
+            />
+          </div>
+          {aiAutofillProgress ? (
+            <p className="small" style={{ marginBottom: 8 }}>
+              Processed {aiAutofillProgress.done} of {aiAutofillProgress.total} record(s).
+            </p>
+          ) : null}
+          {aiAutofillError ? (
+            <div className="banner" role="alert" style={{ marginBottom: 0 }}>
+              {aiAutofillError}
+            </div>
+          ) : null}
+        </Modal>
+      ) : null}
       {newSourceOpen ? (
         <Modal
           title="New data source"
@@ -1245,35 +1416,40 @@ export function ListView(props: {
   properties: PropertyDef[];
   titleOf: (record: RecordRow) => string;
   onOpen: (id: string) => void;
+  viewConfig?: Record<string, unknown>;
 }) {
+  const colorRules = readColorRules(props.viewConfig?.colorRules);
   return (
     <div className="list-view">
       {props.records.length === 0 ? <EmptyState title="No records" /> : null}
-      {props.records.map((record) => (
-        <button
-          key={record.id}
-          type="button"
-          className="item-row"
-          style={{
-            width: "100%",
-            border: 0,
-            background: "transparent",
-            textAlign: "left",
-            cursor: "pointer",
-          }}
-          onClick={() => props.onOpen(record.id)}
-        >
-          {record.pageIcon ? <PageIcon icon={record.pageIcon} size={16} /> : null}
-          <strong>{props.titleOf(record)}</strong>
-          <span className="small" style={{ marginLeft: "auto" }}>
-            {props.properties
-              .filter((prop) => prop.type !== "title")
-              .slice(0, 2)
-              .map((prop) => `${prop.name}: ${valueToText(record.properties[prop.name]) || "-"}`)
-              .join(" · ")}
-          </span>
-        </button>
-      ))}
+      {props.records.map((record) => {
+        const tone = recordColorTone(record, colorRules, props.properties);
+        return (
+          <button
+            key={record.id}
+            type="button"
+            className={`item-row${tone ? ` db-row-color status-tone-${tone}` : ""}`}
+            style={{
+              width: "100%",
+              border: 0,
+              background: tone ? undefined : "transparent",
+              textAlign: "left",
+              cursor: "pointer",
+            }}
+            onClick={() => props.onOpen(record.id)}
+          >
+            {record.pageIcon ? <PageIcon icon={record.pageIcon} size={16} /> : null}
+            <strong>{props.titleOf(record)}</strong>
+            <span className="small" style={{ marginLeft: "auto" }}>
+              {props.properties
+                .filter((prop) => prop.type !== "title")
+                .slice(0, 2)
+                .map((prop) => `${prop.name}: ${valueToText(record.properties[prop.name]) || "-"}`)
+                .join(" · ")}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -1374,6 +1550,7 @@ function TableView(props: {
     onUpdate: props.onUpdateViewConfig,
     extraColumnsWidth: (showAddProperty ? 140 : 0) + 36,
   });
+  const colorRules = readColorRules(props.viewConfig?.colorRules);
   const placeholderRows = props.canEdit ? Math.max(0, 4 - props.records.length) : 0;
   const groupPropertyName = typeof props.viewConfig?.groupBy === "string" ? props.viewConfig.groupBy : "";
   const groupProperty = groupPropertyName
@@ -1402,8 +1579,9 @@ function TableView(props: {
   });
 
   function renderRecordRow(record: RecordRow) {
+    const rowTone = recordColorTone(record, colorRules, props.properties);
     return (
-      <tr key={record.id}>
+      <tr key={record.id} className={rowTone ? `db-row-color status-tone-${rowTone}` : undefined}>
         {props.properties.map((property) => {
           const value = record.properties[property.name];
           const key = `${record.id}:${property.id}`;
@@ -1838,6 +2016,7 @@ export function BoardView(props: {
   }
   const groups = [...values];
   if (props.records.some((record) => !valueToText(record.properties[groupName]))) groups.push("__empty__");
+  const colorRules = readColorRules(props.view.config?.colorRules);
   return (
     <div className="kanban">
       {groups.map((groupValue) => {
@@ -1862,27 +2041,30 @@ export function BoardView(props: {
               <span>{groupValue === "__empty__" ? "No value" : groupValue}</span>
               <span className="badge badge-muted">{groupRecords.length}</span>
             </h3>
-            {groupRecords.map((record) => (
-              <article
-                key={record.id}
-                className="kanban-card"
-                draggable={props.canEdit}
-                onDragStart={() => setDragId(record.id)}
-                onClick={() => props.onOpen(record.id)}
-              >
-                <strong>{props.titleOf(record)}</strong>
-                <div style={{ marginTop: 6 }}>
-                  {props.properties
-                    .filter((property) => property.type !== "title" && property.name !== groupName)
-                    .slice(0, 3)
-                    .map((property) => (
-                      <div key={property.id} className="small">
-                        {property.name}: {valueToText(record.properties[property.name]) || "-"}
-                      </div>
-                    ))}
-                </div>
-              </article>
-            ))}
+            {groupRecords.map((record) => {
+              const tone = recordColorTone(record, colorRules, props.properties);
+              return (
+                <article
+                  key={record.id}
+                  className={`kanban-card${tone ? ` db-row-color status-tone-${tone}` : ""}`}
+                  draggable={props.canEdit}
+                  onDragStart={() => setDragId(record.id)}
+                  onClick={() => props.onOpen(record.id)}
+                >
+                  <strong>{props.titleOf(record)}</strong>
+                  <div style={{ marginTop: 6 }}>
+                    {props.properties
+                      .filter((property) => property.type !== "title" && property.name !== groupName)
+                      .slice(0, 3)
+                      .map((property) => (
+                        <div key={property.id} className="small">
+                          {property.name}: {valueToText(record.properties[property.name]) || "-"}
+                        </div>
+                      ))}
+                  </div>
+                </article>
+              );
+            })}
             {props.canEdit ? (
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => props.onAdd(groupValue)}>
                 <Icon name="plus" size={13} /> Add
@@ -1900,14 +2082,20 @@ export function GalleryView(props: {
   properties: PropertyDef[];
   titleOf: (record: RecordRow) => string;
   onOpen: (id: string) => void;
+  viewConfig?: Record<string, unknown>;
 }) {
   if (props.records.length === 0) return <EmptyState title="Empty gallery" />;
+  const colorRules = readColorRules(props.viewConfig?.colorRules);
   return (
     <div className="gallery-grid">
       {props.records.map((record) => (
         <article
           key={record.id}
-          className="gallery-card"
+          className={`gallery-card${
+            recordColorTone(record, colorRules, props.properties)
+              ? ` db-row-color status-tone-${recordColorTone(record, colorRules, props.properties)}`
+              : ""
+          }`}
           onClick={() => props.onOpen(record.id)}
           onKeyDown={(event) => {
             if (event.key === "Enter") props.onOpen(record.id);
@@ -4006,6 +4194,133 @@ function filterOperatorsFor(property?: PropertyDef): Array<[string, string]> {
   ];
 }
 
+const COLOR_RULE_COLOR_OPTIONS: SelectMenuOption[] = [
+  { value: "blue", label: "Blue", icon: "palette" },
+  { value: "green", label: "Green", icon: "palette" },
+  { value: "yellow", label: "Yellow", icon: "palette" },
+  { value: "orange", label: "Orange", icon: "palette" },
+  { value: "red", label: "Red", icon: "palette" },
+  { value: "purple", label: "Purple", icon: "palette" },
+  { value: "pink", label: "Pink", icon: "palette" },
+  { value: "gray", label: "Gray", icon: "palette" },
+];
+
+interface ColorRuleDraft {
+  id: string;
+  property: string;
+  operator: string;
+  value: string;
+  color: string;
+}
+
+let colorRuleSequence = 0;
+
+function newColorRuleId(): string {
+  colorRuleSequence += 1;
+  return `color-rule-${colorRuleSequence}`;
+}
+
+function newColorRule(properties: PropertyDef[]): ColorRuleDraft {
+  const first = properties[0];
+  return {
+    id: newColorRuleId(),
+    property: first?.name ?? "",
+    operator: filterOperatorsFor(first)[0]?.[0] ?? "contains",
+    value: "",
+    color: "blue",
+  };
+}
+
+function readColorRules(raw: unknown): ColorRuleDraft[] {
+  if (!Array.isArray(raw)) return [];
+  const colors = new Set(COLOR_RULE_COLOR_OPTIONS.map((option) => option.value));
+  const rules: ColorRuleDraft[] = [];
+  raw.forEach((item, index) => {
+    if (!item || typeof item !== "object") return;
+    const record = item as Record<string, unknown>;
+    const property = typeof record.property === "string" ? record.property : "";
+    if (!property) return;
+    const operator = typeof record.operator === "string" ? record.operator : "contains";
+    const color = typeof record.color === "string" && colors.has(record.color) ? record.color : "blue";
+    const id = typeof record.id === "string" ? record.id : `saved-color-rule-${index}`;
+    rules.push({
+      id,
+      property,
+      operator,
+      value: record.value === null || record.value === undefined ? "" : String(record.value),
+      color,
+    });
+  });
+  return rules;
+}
+
+function serializeColorRules(rules: ColorRuleDraft[]): Array<Record<string, unknown>> {
+  return rules
+    .filter((rule) => rule.property && rule.operator)
+    .map((rule) => ({
+      property: rule.property,
+      operator: rule.operator,
+      value: rule.value,
+      color: rule.color,
+    }));
+}
+
+function colorRuleMatches(record: RecordRow, rule: ColorRuleDraft, properties: PropertyDef[]): boolean {
+  const property = properties.find((item) => item.name === rule.property);
+  const text = valueToText(record.properties[rule.property]).trim();
+  const needle = rule.value.trim();
+  const empty = text === "";
+  if (rule.operator === "is_empty") return empty;
+  if (rule.operator === "is_not_empty") return !empty;
+  if (empty) return false;
+  const type = property?.type ?? "rich_text";
+  const lowerText = text.toLowerCase();
+  const lowerNeedle = needle.toLowerCase();
+  const stringCompare = () => {
+    if (rule.operator === "equals") return lowerText === lowerNeedle;
+    if (rule.operator === "does_not_equal") return lowerText !== lowerNeedle;
+    if (rule.operator === "does_not_contain") return !lowerText.includes(lowerNeedle);
+    if (rule.operator === "starts_with") return lowerText.startsWith(lowerNeedle);
+    if (rule.operator === "ends_with") return lowerText.endsWith(lowerNeedle);
+    return lowerText.includes(lowerNeedle);
+  };
+  if (type === "checkbox") {
+    const checked = text === "Yes" || text === "true";
+    const expected = needle === "true" || needle.toLowerCase() === "checked";
+    return rule.operator === "does_not_equal" ? checked !== expected : checked === expected;
+  }
+  if (["number", "formula", "rollup"].includes(type) && rule.operator !== "contains") {
+    const left = Number(text);
+    const right = Number(needle);
+    if (!Number.isFinite(left) || !Number.isFinite(right)) return stringCompare();
+    if (rule.operator === "equals") return left === right;
+    if (rule.operator === "does_not_equal") return left !== right;
+    if (rule.operator === "greater_than") return left > right;
+    if (rule.operator === "greater_than_or_equal_to") return left >= right;
+    if (rule.operator === "less_than") return left < right;
+    if (rule.operator === "less_than_or_equal_to") return left <= right;
+  }
+  if (
+    ["date", "created_time", "last_edited_time"].includes(type) &&
+    ["before", "after", "on_or_before", "on_or_after"].includes(rule.operator)
+  ) {
+    const left = text.slice(0, 10);
+    const right = needle.slice(0, 10);
+    if (rule.operator === "before") return left < right;
+    if (rule.operator === "after") return left > right;
+    if (rule.operator === "on_or_before") return left <= right;
+    if (rule.operator === "on_or_after") return left >= right;
+  }
+  return stringCompare();
+}
+
+function recordColorTone(record: RecordRow, rules: ColorRuleDraft[], properties: PropertyDef[]): string | null {
+  for (const rule of rules) {
+    if (colorRuleMatches(record, rule, properties)) return rule.color;
+  }
+  return null;
+}
+
 function parseFilterNode(node: unknown, depth: number): FilterNodeDraft | null {
   if (!node || typeof node !== "object" || depth > 3) return null;
   const record = node as Record<string, unknown>;
@@ -4374,7 +4689,9 @@ export function ViewSettingsModal(props: {
   const { notify } = useToast();
   const config = props.view.config ?? {};
   const [filterGroup, setFilterGroup] = useState<FilterGroupDraft>(() => readFilterGroup(config.filters));
+  const [colorRules, setColorRules] = useState<ColorRuleDraft[]>(() => readColorRules(config.colorRules));
   const [name, setName] = useState(props.view.name);
+  const [viewType, setViewType] = useState(props.view.type);
   const [visible, setVisible] = useState<string[]>(() => {
     const configured = config.visibleProperties;
     if (Array.isArray(configured) && configured.length > 0) return configured.map(String);
@@ -4503,12 +4820,14 @@ export function ViewSettingsModal(props: {
       const nextConfig: Record<string, unknown> = {
         visibleProperties: visible.length > 0 ? visible : props.properties.map((property) => property.name),
         filters: buildFilterGroup(filterGroup, props.properties),
+        colorRules: serializeColorRules(colorRules),
         sorts: sorts
           .filter((sort) => sort.property)
           .map((sort) => ({ property: sort.property, direction: sort.direction })),
         calculations: Object.fromEntries(Object.entries(calculations).filter(([, value]) => value !== "")),
       };
       if (props.canEditStructure) {
+        if (viewType !== props.view.type) nextConfig.type = viewType;
         if (["table", "list", "gallery", "feed"].includes(props.view.type)) {
           nextConfig.groupBy = groupBy || null;
         }
@@ -4567,6 +4886,20 @@ export function ViewSettingsModal(props: {
         wide
         footer={
           <>
+            <button
+              type="button"
+              className="btn"
+              style={{ marginRight: props.canEditStructure && props.canDelete ? undefined : "auto" }}
+              onClick={() => {
+                const url = `${window.location.origin}/app/db/${props.view.databaseId}?view=${props.view.id}`;
+                void copyTextToClipboard(url).then((copied) => {
+                  if (copied) notify("View link copied.");
+                  else notify("Could not copy view link.", "error");
+                });
+              }}
+            >
+              <Icon name="link" size={14} /> Copy view link
+            </button>
             {props.canEditStructure && props.canDelete ? (
               <button
                 type="button"
@@ -4606,6 +4939,21 @@ export function ViewSettingsModal(props: {
               onChange={(event) => setName(event.target.value)}
             />
           </div>
+          {props.canEditStructure ? (
+            <div className="field">
+              <span className="label">View type</span>
+              <SelectMenu
+                value={viewType}
+                options={VIEW_PICKER_OPTIONS.map((option) => ({
+                  value: option.type,
+                  label: option.label,
+                  icon: option.icon,
+                }))}
+                onChange={setViewType}
+                ariaLabel="View type"
+              />
+            </div>
+          ) : null}
 
           {["board", "calendar", "timeline", "map", "chart", "dashboard"].includes(props.view.type) ? (
             <section>
@@ -4895,6 +5243,106 @@ export function ViewSettingsModal(props: {
               canEdit={props.canEditContent}
               onChange={setFilterGroup}
             />
+          </section>
+
+          <section>
+            <div className="row-between" style={{ marginBottom: 6 }}>
+              <h3 style={{ fontSize: "var(--text-md)" }}>Conditional color</h3>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={!props.canEditContent || props.properties.length === 0}
+                onClick={() => setColorRules((current) => [...current, newColorRule(props.properties)])}
+              >
+                <Icon name="plus" size={13} /> Add color rule
+              </button>
+            </div>
+            {colorRules.length === 0 ? (
+              <p className="small muted">No color rules. Rows that match a rule are tinted in the selected color.</p>
+            ) : null}
+            <div className="stack" style={{ gap: 6 }}>
+              {colorRules.map((rule, index) => {
+                const property = props.properties.find((item) => item.name === rule.property);
+                const operators = filterOperatorsFor(property);
+                const needsNoValue = rule.operator === "is_empty" || rule.operator === "is_not_empty";
+                const updateRule = (patch: Partial<ColorRuleDraft>) =>
+                  setColorRules((current) =>
+                    current.map((item, itemIndex) => (itemIndex === index ? { ...item, ...patch } : item)),
+                  );
+                return (
+                  <div key={rule.id} className="db-settings-row">
+                    <SelectMenu
+                      value={rule.property}
+                      options={props.properties.map((item) => ({
+                        value: item.name,
+                        label: item.name,
+                        icon: propertyIcon(item.type),
+                      }))}
+                      onChange={(value) => {
+                        const nextProperty = props.properties.find((item) => item.name === value);
+                        const nextOperators = filterOperatorsFor(nextProperty);
+                        const operator = nextOperators.some(([operatorValue]) => operatorValue === rule.operator)
+                          ? rule.operator
+                          : (nextOperators[0]?.[0] ?? "contains");
+                        updateRule({ property: value, operator });
+                      }}
+                      ariaLabel={`Color rule property ${index + 1}`}
+                      disabled={!props.canEditContent}
+                    />
+                    <SelectMenu
+                      value={rule.operator}
+                      options={operators.map(([value, label]) => ({
+                        value,
+                        label,
+                        icon: "sliders" as const,
+                      }))}
+                      onChange={(value) => updateRule({ operator: value })}
+                      ariaLabel={`Color rule operator ${index + 1}`}
+                      disabled={!props.canEditContent}
+                    />
+                    {needsNoValue ? null : property?.type === "checkbox" ? (
+                      <SelectMenu
+                        value={rule.value === "true" ? "true" : "false"}
+                        options={[
+                          { value: "true", label: "Checked", icon: "check-circle" },
+                          { value: "false", label: "Unchecked", icon: "x" },
+                        ]}
+                        onChange={(value) => updateRule({ value })}
+                        ariaLabel={`Color rule value ${index + 1}`}
+                        disabled={!props.canEditContent}
+                      />
+                    ) : (
+                      <input
+                        className="input input-sm"
+                        aria-label={`Color rule value ${index + 1}`}
+                        placeholder="Value"
+                        value={rule.value}
+                        disabled={!props.canEditContent}
+                        onChange={(event) => updateRule({ value: event.target.value })}
+                      />
+                    )}
+                    <div className="color-rule-color-menu">
+                      <SelectMenu
+                        value={rule.color}
+                        options={COLOR_RULE_COLOR_OPTIONS}
+                        onChange={(value) => updateRule({ color: value })}
+                        ariaLabel={`Color rule color ${index + 1}`}
+                        disabled={!props.canEditContent}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      aria-label={`Remove color rule ${index + 1}`}
+                      disabled={!props.canEditContent}
+                      onClick={() => setColorRules((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           </section>
 
           <section>
