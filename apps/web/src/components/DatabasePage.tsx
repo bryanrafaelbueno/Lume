@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { Link } from "../navigation";
 import type { DatabaseBundle, PropertyDef, RecordRow, ViewDef } from "../types";
+import { FormulaEditor } from "./FormulaEditor";
 import { Icon, type IconName, PageIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
 import { ConfirmDialog, EmptyState, ErrorBanner, errorMessage, LoadingBlock, Modal, Spinner, useToast } from "./ui";
@@ -2392,14 +2393,16 @@ function PropertyManager(props: {
             <span className="badge badge-muted">{property.type}</span>
             {property.type === "formula" ? (
               editingFormulaId === property.id ? (
-                <div className="row" style={{ gap: 4, flex: 1, justifyContent: "flex-end" }}>
-                  <input
-                    className="input input-sm"
-                    style={{ maxWidth: 260 }}
-                    aria-label={`Formula expression for ${property.name}`}
-                    value={formulaDraft}
-                    onChange={(event) => setFormulaDraft(event.target.value)}
-                  />
+                <div className="row" style={{ gap: 6, flex: 1, justifyContent: "flex-end", alignItems: "flex-start" }}>
+                  <div style={{ flex: 1, minWidth: 220 }}>
+                    <FormulaEditor
+                      compact
+                      rows={1}
+                      value={formulaDraft}
+                      onChange={setFormulaDraft}
+                      ariaLabel={`Formula expression for ${property.name}`}
+                    />
+                  </div>
                   <select
                     className="select input-sm"
                     style={{ width: "auto" }}
@@ -2645,19 +2648,15 @@ function PropertyManager(props: {
           {type === "formula" ? (
             <div className="field" style={{ marginTop: 8 }}>
               <label className="label" htmlFor="prop-formula">
-                Formula expression (e.g. prop(&quot;Budget&quot;) * 1.1)
+                Formula expression
               </label>
-              <input
+              <FormulaEditor
                 id="prop-formula"
-                className="input"
                 value={expression}
-                onChange={(event) => setExpression(event.target.value)}
+                onChange={setExpression}
+                ariaLabel="Formula expression"
                 placeholder={'prop("Budget") * 1.1'}
               />
-              <p className="small" style={{ marginTop: 4 }}>
-                Reference properties with prop(&quot;Name&quot;) and use functions like if, and, or, sum, round, format,
-                concat, length, dateAdd and toNumber.
-              </p>
               <label className="checkbox-row" style={{ marginTop: 6 }}>
                 <input
                   type="checkbox"

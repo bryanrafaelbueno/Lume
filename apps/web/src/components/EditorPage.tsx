@@ -23,6 +23,7 @@ import { formatDate, useLocale } from "../i18n";
 import { Link, navigate } from "../navigation";
 import type { Block, DatabaseBundle, PageSummary, PropertyDef, RecordRow, RichTextSpan } from "../types";
 import { CoverPicker } from "./CoverPicker";
+import { FormulaEditor } from "./FormulaEditor";
 import { Icon, type IconName, PageIcon, REACTION_EMOJIS, ReactionIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
 import { MarkdownView } from "./MarkdownView";
@@ -4894,12 +4895,13 @@ function InlineDatabase(props: { block: Block; editable: boolean }) {
             </button>
           </div>
           {propType === "formula" ? (
-            <input
-              className="input input-sm"
-              placeholder={'Formula, e.g. prop("Status") == "Done"'}
-              aria-label="Inline formula expression"
+            <FormulaEditor
+              compact
+              rows={1}
               value={formulaExpression}
-              onChange={(event) => setFormulaExpression(event.target.value)}
+              onChange={setFormulaExpression}
+              ariaLabel="Inline formula expression"
+              placeholder={'Formula, e.g. prop("Status") == "Done"'}
             />
           ) : null}
           {propType === "select" || propType === "multi_select" || propType === "status" ? (
@@ -5193,27 +5195,84 @@ function ButtonBlock(props: {
 }) {
   const { notify } = useToast();
   const [editing, setEditing] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [pendingConfirmation, setPendingConfirmation] = useState<string | null>(null);
   const [databases, setDatabases] = useState<Array<{ id: string; name: string }>>([]);
+  const [members, setMembers] = useState<Array<{ userId: string; name: string; email: string }>>([]);
+  const [automations, setAutomations] = useState<Array<{ id: string; name: string }>>([]);
+  const [databaseProperties, setDatabaseProperties] = useState<Record<string, Array<{ name: string; type: string }>>>(
+    {},
+  );
   useEffect(() => {
     if (!editing) return;
+    let cancelled = false;
     api
       .get<{ databases: Array<{ id: string; name: string }> }>(`/api/workspaces/${props.workspaceId}/databases`)
-      .then((result) => setDatabases(result.databases))
+      .then(async (result) => {
+        if (cancelled) return;
+        setDatabases(result.databases);
+        const entries = await Promise.all(
+          result.databases.map(async (database) => {
+            try {
+              const detail = await api.get<{
+                database: { dataSources: Array<{ properties: Array<{ name: string; type: string }> }> };
+              }>(`/api/databases/${database.id}`);
+              return [
+                database.id,
+                (detail.database.dataSources[0]?.properties ?? []).map((property) => ({
+                  name: property.name,
+                  type: property.type,
+                })),
+              ] as const;
+            } catch {
+              return [database.id, []] as const;
+            }
+          }),
+        );
+        if (!cancelled) setDatabaseProperties(Object.fromEntries(entries));
+      })
       .catch(() => undefined);
+    api
+      .get<{ members: Array<{ userId: string; name: string; email: string }> }>(
+        `/api/workspaces/${props.workspaceId}/members`,
+      )
+      .then((result) => {
+        if (!cancelled)
+          setMembers(
+            result.members.map((member) => ({ userId: member.userId, name: member.name, email: member.email })),
+          );
+      })
+      .catch(() => undefined);
+    api
+      .get<{ automations: Array<{ id: string; name: string }> }>(`/api/workspaces/${props.workspaceId}/automations`)
+      .then((result) => {
+        if (!cancelled) setAutomations(result.automations.map((item) => ({ id: item.id, name: item.name })));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, [editing, props.workspaceId]);
   const actions = Array.isArray(props.block.content.actions)
     ? (props.block.content.actions as Array<{ type: string; config?: Record<string, unknown> }>)
     : [];
   const label = blockText(props.block) || "Run button";
-  const actionTypes = [
-    ["insert_blocks", "Insert text"],
-    ["open_url", "Open URL"],
-    ["open_page", "Open page"],
-    ["add_page", "Create page"],
+  const actionTypes: ReadonlyArray<readonly [string, string]> = [
+    ["insert_blocks", "Insert blocks"],
+    ["add_page", "Add page to"],
+    ["edit_pages", "Edit pages in"],
+    ["send_notification", "Send notification to"],
+    ["send_mail", "Send mail to"],
+    ["send_webhook", "Send webhook"],
+    ["send_slack", "Send Slack notification to"],
     ["show_confirmation", "Show confirmation"],
+    ["open_page", "Open page"],
+    ["open_url", "Open URL"],
+    ["define_variables", "Define variables"],
     ["duplicate_page", "Duplicate page"],
     ["add_record", "Add database record"],
-  ] as const;
+    ["run_automation", "Run automation"],
+  ];
   const valueKey: Record<string, string> = {
     insert_blocks: "text",
     open_url: "url",
@@ -5222,6 +5281,9 @@ function ButtonBlock(props: {
     show_confirmation: "message",
     add_record: "title",
     run_automation: "automationId",
+    send_notification: "message",
+    send_webhook: "url",
+    send_slack: "message",
   };
   const valuePlaceholder: Record<string, string> = {
     insert_blocks: "Text inserted by the button",
@@ -5231,6 +5293,9 @@ function ButtonBlock(props: {
     show_confirmation: "Confirmation message",
     add_record: "New record title",
     run_automation: "Automation ID",
+    send_notification: "Notification message",
+    send_webhook: "https://example.com/webhook",
+    send_slack: "Slack message",
   };
   const valueLabel: Record<string, string> = {
     insert_blocks: "Text",
@@ -5239,20 +5304,698 @@ function ButtonBlock(props: {
     add_page: "Page title",
     show_confirmation: "Message",
     add_record: "Record title",
-    run_automation: "Automation ID",
+    run_automation: "Automation",
+    send_notification: "Message",
+    send_webhook: "URL",
+    send_slack: "Message",
   };
   function defaultConfig(type: string): Record<string, unknown> {
-    if (type === "insert_blocks") return { text: "Text inserted by button" };
+    if (type === "insert_blocks") return { text: "Text inserted by button", placement: "below" };
     if (type === "open_url") return { url: "https://example.com" };
-    if (type === "open_page") return { pageId: props.pageId };
-    if (type === "add_page") return { title: "New page" };
-    if (type === "add_record") return { databaseId: "", title: "New record" };
-    if (type === "show_confirmation") return { message: "Done" };
+    if (type === "open_page") return { pageId: props.pageId, useCreatedPage: false };
+    if (type === "add_page")
+      return { databaseId: databases[0]?.id ?? "", title: "New page", content: "", propertyEdits: [] };
+    if (type === "edit_pages")
+      return {
+        databaseId: databases[0]?.id ?? "",
+        filters: [{ property: "", operator: "equals", value: "" }],
+        propertyEdits: [{ property: "", value: "" }],
+      };
+    if (type === "add_record") return { databaseId: databases[0]?.id ?? "", title: "New record", propertyEdits: [] };
+    if (type === "show_confirmation") return { message: "Are you sure you want to continue?" };
     if (type === "run_automation") return { automationId: "" };
+    if (type === "send_notification")
+      return {
+        recipientIds: [],
+        title: "Button: {{button.label}}",
+        message: "Notification from {{button.label}}",
+      };
+    if (type === "send_mail")
+      return {
+        to: "",
+        cc: "",
+        bcc: "",
+        subject: "Message from {{button.label}}",
+        message: "",
+        displayName: "",
+        replyTo: "",
+      };
+    if (type === "send_webhook") return { url: "https://example.com/webhook", payload: "{}" };
+    if (type === "send_slack") return { channel: "#general", message: "Message from {{button.label}}" };
+    if (type === "define_variables") return { variables: [{ name: "variable_1", value: "", formula: false }] };
     return {};
   }
   function updateActions(next: Array<{ type: string; config?: Record<string, unknown> }>) {
     props.onUpdate({ content: { actions: next } });
+  }
+  function setActionConfig(index: number, patch: Record<string, unknown>) {
+    updateActions(
+      actions.map((item, itemIndex) =>
+        itemIndex === index ? { ...item, config: { ...(item.config ?? {}), ...patch } } : item,
+      ),
+    );
+  }
+  function updateActionList(key: string, index: number, next: unknown[]) {
+    setActionConfig(index, { [key]: next });
+  }
+  function actionInput(
+    action: { type: string; config?: Record<string, unknown> },
+    index: number,
+    key: string,
+    fieldLabel: string,
+    placeholder: string,
+    options?: { multiline?: boolean; primary?: boolean; inputType?: string },
+  ) {
+    const value = String(action.config?.[key] ?? "");
+    const id = `button-action-${props.block.id}-${index}-${key}`;
+    const ariaLabel = options?.primary
+      ? `Button action value ${index + 1}`
+      : `Button action ${fieldLabel} ${index + 1}`;
+    const inputKey = `${index}:${action.type}:${key}:${value}`;
+    return (
+      <div className="button-action-field">
+        <label className="label" htmlFor={id}>
+          {fieldLabel}
+        </label>
+        {options?.multiline ? (
+          <textarea
+            id={id}
+            className="textarea textarea-sm"
+            rows={2}
+            aria-label={ariaLabel}
+            placeholder={placeholder}
+            defaultValue={value}
+            key={inputKey}
+            onBlur={(event) => {
+              if (event.target.value === String(action.config?.[key] ?? "")) return;
+              setActionConfig(index, { [key]: event.target.value });
+            }}
+          />
+        ) : (
+          <input
+            id={id}
+            className="input input-sm"
+            type={options?.inputType ?? "text"}
+            aria-label={ariaLabel}
+            placeholder={placeholder}
+            defaultValue={value}
+            key={inputKey}
+            onBlur={(event) => {
+              if (event.target.value === String(action.config?.[key] ?? "")) return;
+              setActionConfig(index, { [key]: event.target.value });
+            }}
+          />
+        )}
+      </div>
+    );
+  }
+  function databaseSelect(action: { type: string; config?: Record<string, unknown> }, index: number) {
+    const databaseId = String(action.config?.databaseId ?? "");
+    return (
+      <div className="button-action-field">
+        <label className="label" htmlFor={`button-db-${props.block.id}-${index}`}>
+          Database
+        </label>
+        <select
+          id={`button-db-${props.block.id}-${index}`}
+          className="select input-sm"
+          aria-label={`Button action database ${index + 1}`}
+          value={databaseId}
+          onChange={(event) => setActionConfig(index, { databaseId: event.target.value })}
+        >
+          <option value="">Select database…</option>
+          {databases.map((database) => (
+            <option key={database.id} value={database.id}>
+              {database.name}
+            </option>
+          ))}
+          {databaseId && !databases.some((database) => database.id === databaseId) ? (
+            <option value={databaseId}>Current database</option>
+          ) : null}
+        </select>
+      </div>
+    );
+  }
+  function propertyEditsFor(action: { config?: Record<string, unknown> }): Array<{ property: string; value: string }> {
+    if (Array.isArray(action.config?.propertyEdits)) {
+      return (action.config.propertyEdits as unknown[])
+        .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+        .map((item) => ({ property: String(item.property ?? ""), value: String(item.value ?? "") }));
+    }
+    const legacy = action.config?.properties;
+    if (legacy && typeof legacy === "object" && !Array.isArray(legacy)) {
+      return Object.entries(legacy as Record<string, unknown>).map(([property, value]) => ({
+        property,
+        value: value === null || value === undefined ? "" : String(value),
+      }));
+    }
+    return [];
+  }
+  function renderPropertyEdits(action: { config?: Record<string, unknown> }, index: number, databaseId: string) {
+    const properties = databaseProperties[databaseId] ?? [];
+    const edits = propertyEditsFor(action);
+    return (
+      <div className="button-action-subsection">
+        <span className="button-config-section-label">Properties</span>
+        {edits.map((edit, editIndex) => (
+          <div key={`${editIndex}:${edit.property}`} className="button-property-row">
+            <select
+              className="select input-sm"
+              aria-label={`Button property name ${index + 1}.${editIndex + 1}`}
+              value={edit.property}
+              onChange={(event) =>
+                updateActionList(
+                  "propertyEdits",
+                  index,
+                  edits.map((item, itemIndex) =>
+                    itemIndex === editIndex ? { ...item, property: event.target.value } : item,
+                  ),
+                )
+              }
+            >
+              <option value="">Property…</option>
+              {properties
+                .filter((property) => !["formula", "rollup", "button"].includes(property.type))
+                .map((property) => (
+                  <option key={property.name} value={property.name}>
+                    {property.name}
+                  </option>
+                ))}
+              {edit.property && !properties.some((property) => property.name === edit.property) ? (
+                <option value={edit.property}>{edit.property}</option>
+              ) : null}
+            </select>
+            <input
+              className="input input-sm"
+              aria-label={`Button property value ${index + 1}.${editIndex + 1}`}
+              placeholder="Value"
+              defaultValue={edit.value}
+              key={`${editIndex}:${edit.property}:${edit.value}`}
+              onBlur={(event) => {
+                if (event.target.value === edit.value) return;
+                updateActionList(
+                  "propertyEdits",
+                  index,
+                  edits.map((item, itemIndex) =>
+                    itemIndex === editIndex ? { ...item, value: event.target.value } : item,
+                  ),
+                );
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost button-action-remove"
+              aria-label={`Remove button property ${index + 1}.${editIndex + 1}`}
+              title="Remove property"
+              onClick={() =>
+                updateActionList(
+                  "propertyEdits",
+                  index,
+                  edits.filter((_, itemIndex) => itemIndex !== editIndex),
+                )
+              }
+            >
+              <Icon name="x" size={14} />
+            </button>
+          </div>
+        ))}
+        <button
+          type="button"
+          className="button-add-action button-add-field"
+          onClick={() => updateActionList("propertyEdits", index, [...edits, { property: "", value: "" }])}
+        >
+          <Icon name="plus" size={13} /> Add property
+        </button>
+      </div>
+    );
+  }
+  function filtersFor(action: {
+    config?: Record<string, unknown>;
+  }): Array<{ property: string; operator: string; value: string }> {
+    const raw = Array.isArray(action.config?.filters)
+      ? action.config.filters
+      : action.config?.filter && typeof action.config.filter === "object"
+        ? [action.config.filter]
+        : [];
+    return (raw as unknown[])
+      .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+      .map((item) => ({
+        property: String(item.property ?? ""),
+        operator: String(item.operator ?? "equals"),
+        value: String(item.value ?? ""),
+      }));
+  }
+  function renderFilters(action: { config?: Record<string, unknown> }, index: number, databaseId: string) {
+    const properties = databaseProperties[databaseId] ?? [];
+    const filters = filtersFor(action);
+    const operators: ReadonlyArray<readonly [string, string]> = [
+      ["equals", "Equals"],
+      ["not_equals", "Does not equal"],
+      ["contains", "Contains"],
+      ["not_contains", "Does not contain"],
+      ["greater_than", "Greater than"],
+      ["greater_or_equal", "Greater than or equal"],
+      ["less_than", "Less than"],
+      ["less_or_equal", "Less than or equal"],
+      ["is_empty", "Is empty"],
+      ["is_not_empty", "Is not empty"],
+      ["is_checked", "Is checked"],
+      ["is_not_checked", "Is not checked"],
+    ];
+    return (
+      <div className="button-action-subsection">
+        <span className="button-config-section-label">Only pages matching</span>
+        {filters.map((filter, filterIndex) => (
+          <div key={filterIndex} className="button-property-row">
+            <select
+              className="select input-sm"
+              aria-label={`Button filter property ${index + 1}.${filterIndex + 1}`}
+              value={filter.property}
+              onChange={(event) =>
+                updateActionList(
+                  "filters",
+                  index,
+                  filters.map((item, itemIndex) =>
+                    itemIndex === filterIndex ? { ...item, property: event.target.value } : item,
+                  ),
+                )
+              }
+            >
+              <option value="">Property…</option>
+              {properties.map((property) => (
+                <option key={property.name} value={property.name}>
+                  {property.name}
+                </option>
+              ))}
+              {filter.property && !properties.some((property) => property.name === filter.property) ? (
+                <option value={filter.property}>{filter.property}</option>
+              ) : null}
+            </select>
+            <select
+              className="select input-sm"
+              aria-label={`Button filter operator ${index + 1}.${filterIndex + 1}`}
+              value={filter.operator}
+              onChange={(event) =>
+                updateActionList(
+                  "filters",
+                  index,
+                  filters.map((item, itemIndex) =>
+                    itemIndex === filterIndex ? { ...item, operator: event.target.value } : item,
+                  ),
+                )
+              }
+            >
+              {operators.map(([value, text]) => (
+                <option key={value} value={value}>
+                  {text}
+                </option>
+              ))}
+            </select>
+            <input
+              className="input input-sm"
+              aria-label={`Button filter value ${index + 1}.${filterIndex + 1}`}
+              placeholder="Value"
+              defaultValue={filter.value}
+              key={`${filterIndex}:${filter.property}:${filter.operator}:${filter.value}`}
+              onBlur={(event) => {
+                if (event.target.value === filter.value) return;
+                updateActionList(
+                  "filters",
+                  index,
+                  filters.map((item, itemIndex) =>
+                    itemIndex === filterIndex ? { ...item, value: event.target.value } : item,
+                  ),
+                );
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost button-action-remove"
+              aria-label={`Remove button filter ${index + 1}.${filterIndex + 1}`}
+              title="Remove filter"
+              onClick={() =>
+                updateActionList(
+                  "filters",
+                  index,
+                  filters.filter((_, itemIndex) => itemIndex !== filterIndex),
+                )
+              }
+            >
+              <Icon name="x" size={14} />
+            </button>
+          </div>
+        ))}
+        <button
+          type="button"
+          className="button-add-action button-add-field"
+          onClick={() =>
+            updateActionList("filters", index, [...filters, { property: "", operator: "equals", value: "" }])
+          }
+        >
+          <Icon name="plus" size={13} /> Add filter
+        </button>
+      </div>
+    );
+  }
+  function renderVariables(action: { config?: Record<string, unknown> }, index: number) {
+    const variables = (Array.isArray(action.config?.variables) ? action.config.variables : [])
+      .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+      .map((item) => ({
+        name: String(item.name ?? ""),
+        value: String(item.value ?? ""),
+        formula: item.formula === true,
+      }));
+    return (
+      <div className="button-action-subsection">
+        <span className="button-config-section-label">Variables</span>
+        {variables.map((variable, variableIndex) => (
+          <div key={variableIndex} className="button-variable-row">
+            <input
+              className="input input-sm"
+              aria-label={`Button variable name ${index + 1}.${variableIndex + 1}`}
+              placeholder="Name"
+              defaultValue={variable.name}
+              key={`${variableIndex}:name:${variable.name}`}
+              onBlur={(event) => {
+                if (event.target.value === variable.name) return;
+                updateActionList(
+                  "variables",
+                  index,
+                  variables.map((item, itemIndex) =>
+                    itemIndex === variableIndex ? { ...item, name: event.target.value } : item,
+                  ),
+                );
+              }}
+            />
+            <input
+              className="input input-sm"
+              aria-label={`Button variable value ${index + 1}.${variableIndex + 1}`}
+              placeholder={variable.formula ? "Formula, e.g. date + 1" : "Value, e.g. {{page.title}}"}
+              defaultValue={variable.value}
+              key={`${variableIndex}:value:${variable.value}:${variable.formula}`}
+              onBlur={(event) => {
+                if (event.target.value === variable.value) return;
+                updateActionList(
+                  "variables",
+                  index,
+                  variables.map((item, itemIndex) =>
+                    itemIndex === variableIndex ? { ...item, value: event.target.value } : item,
+                  ),
+                );
+              }}
+            />
+            <label className="checkbox-row small button-variable-formula">
+              <input
+                type="checkbox"
+                checked={variable.formula}
+                onChange={(event) =>
+                  updateActionList(
+                    "variables",
+                    index,
+                    variables.map((item, itemIndex) =>
+                      itemIndex === variableIndex ? { ...item, formula: event.target.checked } : item,
+                    ),
+                  )
+                }
+              />
+              Formula
+            </label>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost button-action-remove"
+              aria-label={`Remove button variable ${index + 1}.${variableIndex + 1}`}
+              title="Remove variable"
+              onClick={() =>
+                updateActionList(
+                  "variables",
+                  index,
+                  variables.filter((_, itemIndex) => itemIndex !== variableIndex),
+                )
+              }
+            >
+              <Icon name="x" size={14} />
+            </button>
+          </div>
+        ))}
+        <button
+          type="button"
+          className="button-add-action button-add-field"
+          onClick={() =>
+            updateActionList("variables", index, [
+              ...variables,
+              { name: `variable_${variables.length + 1}`, value: "", formula: false },
+            ])
+          }
+        >
+          <Icon name="plus" size={13} /> Add variable
+        </button>
+      </div>
+    );
+  }
+  function renderActionFields(action: { type: string; config?: Record<string, unknown> }, index: number) {
+    const databaseId = String(action.config?.databaseId ?? "");
+    if (action.type === "insert_blocks") {
+      return (
+        <>
+          {actionInput(action, index, "text", "Blocks", "Text or Markdown blocks inserted by the button", {
+            multiline: true,
+            primary: true,
+          })}
+          <div className="button-action-field">
+            <label className="label" htmlFor={`button-placement-${props.block.id}-${index}`}>
+              Placement
+            </label>
+            <select
+              id={`button-placement-${props.block.id}-${index}`}
+              className="select input-sm"
+              aria-label={`Button block placement ${index + 1}`}
+              value={String(action.config?.placement ?? "below")}
+              onChange={(event) => setActionConfig(index, { placement: event.target.value })}
+            >
+              <option value="below">Below button</option>
+              <option value="above">Above button</option>
+              <option value="top">At top of page</option>
+              <option value="bottom">At bottom of page</option>
+            </select>
+          </div>
+        </>
+      );
+    }
+    if (action.type === "open_url") {
+      return actionInput(action, index, "url", "URL", "https://example.com", { primary: true });
+    }
+    if (action.type === "open_page") {
+      return (
+        <>
+          {actionInput(action, index, "pageId", "Page ID", "Page ID", { primary: true })}
+          <label className="checkbox-row small button-action-check">
+            <input
+              type="checkbox"
+              checked={action.config?.useCreatedPage === true}
+              onChange={(event) => setActionConfig(index, { useCreatedPage: event.target.checked })}
+            />
+            Open the page created by this button
+          </label>
+        </>
+      );
+    }
+    if (action.type === "add_page") {
+      return (
+        <>
+          {databaseSelect(action, index)}
+          {actionInput(action, index, "title", "Page title", "New page", { primary: true })}
+          {actionInput(action, index, "content", "Page content", "Markdown content (optional)", {
+            multiline: true,
+          })}
+          {renderPropertyEdits(action, index, databaseId)}
+          <p className="small button-config-hint">
+            Supports {"{{page.title}}"}, {"{{user.name}}"}, {"{{date}}"} and defined variables.
+          </p>
+        </>
+      );
+    }
+    if (action.type === "edit_pages") {
+      return (
+        <>
+          {databaseSelect(action, index)}
+          {renderFilters(action, index, databaseId)}
+          {renderPropertyEdits(action, index, databaseId)}
+        </>
+      );
+    }
+    if (action.type === "add_record") {
+      return (
+        <>
+          {databaseSelect(action, index)}
+          <div className="button-action-field">
+            <label className="label" htmlFor={`button-action-title-${props.block.id}-${index}`}>
+              Record title
+            </label>
+            <input
+              id={`button-action-title-${props.block.id}-${index}`}
+              className="input input-sm"
+              aria-label={`Button record title ${index + 1}`}
+              placeholder="New record title"
+              defaultValue={String(action.config?.title ?? "New record")}
+              key={`${index}:add_record:${String(action.config?.title ?? "")}`}
+              onBlur={(event) => {
+                const next = event.target.value;
+                if (next === String(action.config?.title ?? "")) return;
+                setActionConfig(index, { title: next });
+              }}
+            />
+          </div>
+          {renderPropertyEdits(action, index, databaseId)}
+        </>
+      );
+    }
+    if (action.type === "send_notification") {
+      const recipientIds = Array.isArray(action.config?.recipientIds) ? action.config.recipientIds.map(String) : [];
+      return (
+        <>
+          {actionInput(action, index, "title", "Title", "Notification title", {})}
+          {actionInput(action, index, "message", "Message", "Notification message", {
+            multiline: true,
+            primary: true,
+          })}
+          <div className="button-action-subsection">
+            <span className="button-config-section-label">Recipients</span>
+            <div className="button-member-list">
+              {members.length === 0 ? <span className="small muted">No workspace members found.</span> : null}
+              {members.map((member) => (
+                <label key={member.userId} className="checkbox-row small button-member-option">
+                  <input
+                    type="checkbox"
+                    checked={recipientIds.includes(member.userId)}
+                    onChange={(event) => {
+                      const next = event.target.checked
+                        ? [...new Set([...recipientIds, member.userId])]
+                        : recipientIds.filter((id) => id !== member.userId);
+                      setActionConfig(index, { recipientIds: next });
+                    }}
+                  />
+                  <span>
+                    <strong>{member.name}</strong> <span className="muted">{member.email}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+        </>
+      );
+    }
+    if (action.type === "send_mail") {
+      return (
+        <>
+          {actionInput(action, index, "to", "To", "recipient@example.com", { primary: true })}
+          {actionInput(action, index, "cc", "CC", "cc@example.com (optional)", {})}
+          {actionInput(action, index, "bcc", "BCC", "bcc@example.com (optional)", {})}
+          {actionInput(action, index, "subject", "Subject", "Email subject", {})}
+          {actionInput(action, index, "message", "Message", "Email message", { multiline: true })}
+          {actionInput(action, index, "displayName", "Display name", "Sender display name (optional)", {})}
+          {actionInput(action, index, "replyTo", "Reply-to", "Reply-to email (optional)", {})}
+        </>
+      );
+    }
+    if (action.type === "send_webhook") {
+      return (
+        <>
+          {actionInput(action, index, "url", "URL", "https://example.com/webhook", { primary: true })}
+          {actionInput(action, index, "payload", "Payload (JSON)", '{"key": "value"}', { multiline: true })}
+        </>
+      );
+    }
+    if (action.type === "send_slack") {
+      return (
+        <>
+          {actionInput(action, index, "channel", "Channel", "#general", { primary: true })}
+          {actionInput(action, index, "message", "Message", "Slack message", { multiline: true })}
+        </>
+      );
+    }
+    if (action.type === "show_confirmation") {
+      return actionInput(action, index, "message", "Confirmation message", "Are you sure you want to continue?", {
+        multiline: true,
+        primary: true,
+      });
+    }
+    if (action.type === "define_variables") {
+      return renderVariables(action, index);
+    }
+    if (action.type === "run_automation") {
+      return (
+        <div className="button-action-field">
+          <label className="label" htmlFor={`button-automation-${props.block.id}-${index}`}>
+            Automation
+          </label>
+          <select
+            id={`button-automation-${props.block.id}-${index}`}
+            className="select input-sm"
+            aria-label={`Button action value ${index + 1}`}
+            value={String(action.config?.automationId ?? "")}
+            onChange={(event) => setActionConfig(index, { automationId: event.target.value })}
+          >
+            <option value="">Select automation…</option>
+            {automations.map((automation) => (
+              <option key={automation.id} value={automation.id}>
+                {automation.name}
+              </option>
+            ))}
+            {String(action.config?.automationId ?? "") &&
+            !automations.some((automation) => automation.id === String(action.config?.automationId ?? "")) ? (
+              <option value={String(action.config?.automationId ?? "")}>Configured automation</option>
+            ) : null}
+          </select>
+        </div>
+      );
+    }
+    if (action.type === "duplicate_page" || action.type === "archive_page" || action.type === "delete_page") {
+      return <p className="small button-config-hint">No extra configuration needed.</p>;
+    }
+    const configKey = valueKey[action.type];
+    if (configKey) {
+      return actionInput(
+        action,
+        index,
+        configKey,
+        valueLabel[action.type] ?? "Value",
+        valuePlaceholder[action.type] ?? "Value",
+        {
+          primary: true,
+        },
+      );
+    }
+    return null;
+  }
+  async function executeButton(confirmed = false) {
+    if (running) return;
+    setRunning(true);
+    try {
+      const result = await api.post<{
+        notice?: string;
+        requiresConfirmation?: boolean;
+        confirmationMessage?: string;
+        results?: unknown[];
+      }>(`/api/pages/${props.pageId}/buttons/${props.block.id}/execute`, confirmed ? { confirmed: true } : {});
+      if (result.requiresConfirmation) {
+        setPendingConfirmation(result.confirmationMessage ?? "Are you sure you want to continue?");
+        return;
+      }
+      notify(result.notice ?? "Button executed.");
+      for (const item of result.results ?? []) {
+        const r = item as {
+          type?: string;
+          result?: { openUrl?: string; navigateTo?: string };
+        };
+        if (r.type === "open_url" && r.result?.openUrl) window.open(r.result.openUrl, "_blank", "noopener");
+        if (r.result?.navigateTo) navigate(r.result.navigateTo);
+      }
+      await props.onRefresh?.();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setRunning(false);
+    }
   }
   return (
     <div className="button-block stack">
@@ -5260,27 +6003,8 @@ function ButtonBlock(props: {
         <button
           type="button"
           className="btn btn-primary btn-sm"
-          onClick={async () => {
-            try {
-              const result = await api.post<{ notice?: string; results?: unknown[] }>(
-                `/api/pages/${props.pageId}/buttons/${props.block.id}/execute`,
-                {},
-              );
-              notify(result.notice ?? "Button executed.");
-              for (const item of result.results ?? []) {
-                const r = item as {
-                  type?: string;
-                  result?: { openUrl?: string; navigateTo?: string };
-                };
-                if (r.type === "open_url" && r.result?.openUrl) window.open(r.result.openUrl, "_blank", "noopener");
-                if (r.result?.navigateTo) navigate(r.result.navigateTo);
-              }
-              await props.onRefresh?.();
-            } catch (caught) {
-              notify(errorMessage(caught), "error");
-            }
-          }}
-          disabled={!props.editable || actions.length === 0}
+          onClick={() => void executeButton()}
+          disabled={!props.editable || actions.length === 0 || running}
         >
           <Icon name="play" size={14} /> {label}
         </button>
@@ -5326,125 +6050,45 @@ function ButtonBlock(props: {
           </div>
           <div className="button-config-section">
             <span className="button-config-section-label">Do</span>
-            {actions.map((action, index) => {
-              const configKey = valueKey[action.type];
-              const value = configKey ? String(action.config?.[configKey] ?? "") : "";
-              return (
-                <div key={index} className="button-action-card">
-                  <div className="button-action-head">
-                    <select
-                      className="select input-sm"
-                      aria-label={`Button action type ${index + 1}`}
-                      value={action.type}
-                      onChange={(event) =>
-                        updateActions(
-                          actions.map((item, itemIndex) =>
-                            itemIndex === index
-                              ? { type: event.target.value, config: defaultConfig(event.target.value) }
-                              : item,
-                          ),
-                        )
-                      }
-                    >
-                      {actionTypes.map(([value, text]) => (
-                        <option key={value} value={value}>
-                          {text}
-                        </option>
-                      ))}
-                      {action.type === "run_automation" ? <option value="run_automation">Run automation</option> : null}
-                    </select>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-ghost button-action-remove"
-                      aria-label={`Remove button action ${index + 1}`}
-                      title="Remove action"
-                      onClick={() => updateActions(actions.filter((_, itemIndex) => itemIndex !== index))}
-                    >
-                      <Icon name="x" size={14} />
-                    </button>
-                  </div>
-                  {action.type === "add_record" ? (
-                    <>
-                      <div className="button-action-field">
-                        <label className="label" htmlFor={`button-action-database-${props.block.id}-${index}`}>
-                          Database
-                        </label>
-                        <select
-                          id={`button-action-database-${props.block.id}-${index}`}
-                          className="select input-sm"
-                          aria-label={`Button target database ${index + 1}`}
-                          value={String(action.config?.databaseId ?? "")}
-                          onChange={(event) =>
-                            updateActions(
-                              actions.map((item, itemIndex) =>
-                                itemIndex === index
-                                  ? { ...item, config: { ...(item.config ?? {}), databaseId: event.target.value } }
-                                  : item,
-                              ),
-                            )
-                          }
-                        >
-                          <option value="">Select database…</option>
-                          {databases.map((database) => (
-                            <option key={database.id} value={database.id}>
-                              {database.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="button-action-field">
-                        <label className="label" htmlFor={`button-action-title-${props.block.id}-${index}`}>
-                          Record title
-                        </label>
-                        <input
-                          id={`button-action-title-${props.block.id}-${index}`}
-                          className="input input-sm"
-                          aria-label={`Button record title ${index + 1}`}
-                          placeholder="New record title"
-                          defaultValue={String(action.config?.title ?? "New record")}
-                          key={`${index}:add_record:${String(action.config?.title ?? "")}`}
-                          onBlur={(event) => {
-                            const next = event.target.value;
-                            if (next === String(action.config?.title ?? "")) return;
-                            updateActions(
-                              actions.map((item, itemIndex) =>
-                                itemIndex === index
-                                  ? { ...item, config: { ...(item.config ?? {}), title: next } }
-                                  : item,
-                              ),
-                            );
-                          }}
-                        />
-                      </div>
-                    </>
-                  ) : configKey ? (
-                    <div className="button-action-field">
-                      <label className="label" htmlFor={`button-action-value-${props.block.id}-${index}`}>
-                        {valueLabel[action.type] ?? "Value"}
-                      </label>
-                      <input
-                        id={`button-action-value-${props.block.id}-${index}`}
-                        className="input input-sm"
-                        aria-label={`Button action value ${index + 1}`}
-                        placeholder={valuePlaceholder[action.type] ?? "Value"}
-                        defaultValue={value}
-                        key={`${index}:${action.type}:${value}`}
-                        onBlur={(event) => {
-                          if (event.target.value === value) return;
-                          updateActions(
-                            actions.map((item, itemIndex) =>
-                              itemIndex === index
-                                ? { ...item, config: { ...(item.config ?? {}), [configKey]: event.target.value } }
-                                : item,
-                            ),
-                          );
-                        }}
-                      />
-                    </div>
-                  ) : null}
+            {actions.map((action, index) => (
+              <div key={index} className="button-action-card">
+                <div className="button-action-head">
+                  <select
+                    className="select input-sm"
+                    aria-label={`Button action type ${index + 1}`}
+                    value={action.type}
+                    onChange={(event) =>
+                      updateActions(
+                        actions.map((item, itemIndex) =>
+                          itemIndex === index
+                            ? { type: event.target.value, config: defaultConfig(event.target.value) }
+                            : item,
+                        ),
+                      )
+                    }
+                  >
+                    {actionTypes.map(([value, text]) => (
+                      <option key={value} value={value}>
+                        {text}
+                      </option>
+                    ))}
+                    {!actionTypes.some(([value]) => value === action.type) ? (
+                      <option value={action.type}>{action.type}</option>
+                    ) : null}
+                  </select>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost button-action-remove"
+                    aria-label={`Remove button action ${index + 1}`}
+                    title="Remove action"
+                    onClick={() => updateActions(actions.filter((_, itemIndex) => itemIndex !== index))}
+                  >
+                    <Icon name="x" size={14} />
+                  </button>
                 </div>
-              );
-            })}
+                {renderActionFields(action, index)}
+              </div>
+            ))}
             <button
               type="button"
               className="button-add-action"
@@ -5459,6 +6103,18 @@ function ButtonBlock(props: {
             Done
           </button>
         </div>
+      ) : null}
+      {pendingConfirmation ? (
+        <ConfirmDialog
+          title="Confirm button action"
+          message={pendingConfirmation}
+          confirmLabel="Continue"
+          onCancel={() => setPendingConfirmation(null)}
+          onConfirm={() => {
+            setPendingConfirmation(null);
+            void executeButton(true);
+          }}
+        />
       ) : null}
     </div>
   );

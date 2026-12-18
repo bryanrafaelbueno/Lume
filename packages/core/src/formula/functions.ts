@@ -39,6 +39,8 @@ export const OFFICIAL_FUNCTION_NAMES = [
   "lower",
   "upper",
   "repeat",
+  "padStart",
+  "padEnd",
   "link",
   "style",
   "unstyle",
@@ -102,6 +104,7 @@ export const OFFICIAL_FUNCTION_NAMES = [
   "join",
   "split",
   "unique",
+  "count",
   "includes",
   "find",
   "findIndex",
@@ -110,6 +113,7 @@ export const OFFICIAL_FUNCTION_NAMES = [
   "every",
   "map",
   "flat",
+  "splice",
 ] as const;
 
 /** Proposed extensions (§8), gated by engineVersion or exposed as extension flag. */
@@ -120,12 +124,10 @@ export const PROPOSED_FUNCTION_NAMES = [
   "startsWith",
   "endsWith",
   "indexOf",
-  "padStart",
   "dateFormat",
   "inTimeZone",
   "regexTest",
   "average",
-  "count",
 ] as const;
 
 export const ALL_FUNCTION_NAMES: readonly string[] = [...OFFICIAL_FUNCTION_NAMES, ...PROPOSED_FUNCTION_NAMES];
@@ -166,6 +168,7 @@ export const LAZY_FUNCTIONS = new Set([
   "find",
   "findIndex",
   "map",
+  "count",
 ]);
 
 export function expectNumber(value: FormulaValue, label = "value"): number {
@@ -564,6 +567,94 @@ function roundTo(value: number, decimals: number): number {
   return rounded / factor;
 }
 
+const CURRENCY_PREFIXES: Record<string, string> = {
+  usd: "$",
+  dollar: "$",
+  aud: "A$",
+  cad: "CA$",
+  sgd: "SGD ",
+  eur: "€",
+  euro: "€",
+  gbp: "£",
+  jpy: "¥",
+  yen: "¥",
+  rub: "RUB ",
+  inr: "₹",
+  krw: "₩",
+  cny: "CN¥",
+  brl: "R$",
+  try: "TRY ",
+  idr: "IDR ",
+  chf: "CHF ",
+  hkd: "HK$",
+  nzd: "NZ$",
+  sek: "SEK ",
+  nok: "NOK ",
+  mxn: "MX$",
+  zar: "ZAR ",
+  twd: "NT$",
+  dkk: "DKK ",
+  pln: "PLN ",
+  thb: "THB ",
+  huf: "HUF ",
+  czk: "CZK ",
+  ils: "₪",
+  clp: "CLP ",
+  php: "₱",
+  aed: "AED ",
+  cop: "COP ",
+  sar: "SAR ",
+  myr: "MYR ",
+  ron: "RON ",
+  ars: "ARS ",
+  uyu: "UYU ",
+  pen: "PEN ",
+};
+
+const ZERO_DECIMAL_CURRENCIES = new Set(["jpy", "krw", "clp"]);
+const DECIMAL_BYTE_UNITS = ["B", "KB", "MB", "GB", "TB", "PB", "EB"];
+const BINARY_BYTE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];
+
+function formatNumberValue(value: number, formatRaw: string, precision?: number): string {
+  const format = formatRaw === "number" ? "commas" : formatRaw;
+  const formatPlain = (amount: number, min: number, max: number) =>
+    numberFormatter("en-US", { minimumFractionDigits: min, maximumFractionDigits: max }).format(amount);
+
+  if (format === "commas" || format === "number") {
+    return formatPlain(value, precision ?? 0, precision ?? 12);
+  }
+  if (format === "percent" || format === "percentage") {
+    return `${formatPlain(value * 100, precision ?? 0, precision ?? 12)}%`;
+  }
+  if (format === "humanize" || format === "compact") {
+    return new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(value);
+  }
+  if (format === "bytes_binary" || format === "bytes" || format === "bytes_decimal") {
+    const binary = format !== "bytes_decimal";
+    const base = binary ? 1024 : 1000;
+    const units = binary ? BINARY_BYTE_UNITS : DECIMAL_BYTE_UNITS;
+    const sign = value < 0 ? "-" : "";
+    let scaled = Math.abs(value);
+    let unitIndex = 0;
+    while (scaled >= base && unitIndex < units.length - 1) {
+      scaled /= base;
+      unitIndex += 1;
+    }
+    const maxDecimals = precision === undefined ? 2 : precision;
+    return `${sign}${formatPlain(scaled, 0, maxDecimals)} ${units[unitIndex]}`;
+  }
+  const prefix = CURRENCY_PREFIXES[format];
+  if (prefix) {
+    if (ZERO_DECIMAL_CURRENCIES.has(format)) {
+      const sign = value < 0 ? "-" : "";
+      return `${sign}${prefix}${formatPlain(Math.abs(value), 0, 0)}`;
+    }
+    const sign = value < 0 ? "-" : "";
+    return `${sign}${prefix}${formatPlain(Math.abs(value), precision ?? 0, precision ?? 12)}`;
+  }
+  throw new FormulaError("E_TYPE", `Unsupported number format: "${formatRaw}"`);
+}
+
 function compareValues(a: FormulaValue, b: FormulaValue): number {
   if (a instanceof Date && b instanceof Date) return a.getTime() - b.getTime();
   if (typeof a === "number" && typeof b === "number") return a - b;
@@ -674,7 +765,22 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
     return label;
   },
   style: (args) => expectString(args[0] ?? null, "text"),
-  unstyle: (args) => expectString(args[0] ?? null, "text"),
+  unstyle: (args) => {
+    let text = expectString(args[0] ?? null, "text");
+    const styles = args
+      .slice(1)
+      .flatMap((item) =>
+        Array.isArray(item)
+          ? item.map((part) => expectString(part, "style").toLowerCase())
+          : [expectString(item, "style").toLowerCase()],
+      );
+    const stripAll = styles.length === 0;
+    if (stripAll || styles.includes("c")) text = text.replace(/`/g, "");
+    if (stripAll || styles.includes("b")) text = text.replace(/\*\*|__/g, "");
+    if (stripAll || styles.includes("s")) text = text.replace(/~~/g, "");
+    if (stripAll || styles.includes("i")) text = text.replace(/\*|_/g, "");
+    return text;
+  },
   format: (args, runtime) => formatValue(args[0] ?? null, runtime.timezone),
   trim: (args) => expectString(args[0] ?? null).trim(),
   toText: (args, runtime) => formatValue(args[0] ?? null, runtime.timezone),
@@ -703,8 +809,16 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
   padStart: (args) => {
     const text = expectString(args[0] ?? null);
     const size = Math.trunc(expectNumber(args[1] ?? null, "size"));
+    if (size < 0) throw new FormulaError("E_RANGE", "Invalid pad size");
     const fill = args[2] === undefined || args[2] === null ? " " : expectString(args[2], "fill");
     return text.padStart(size, fill);
+  },
+  padEnd: (args) => {
+    const text = expectString(args[0] ?? null);
+    const size = Math.trunc(expectNumber(args[1] ?? null, "size"));
+    if (size < 0) throw new FormulaError("E_RANGE", "Invalid pad size");
+    const fill = args[2] === undefined || args[2] === null ? " " : expectString(args[2], "fill");
+    return text.padEnd(size, fill);
   },
 
   // ---------- Numbers ----------
@@ -806,35 +920,15 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
   toNumber: (args, runtime) => toNumberValue(args[0] ?? null, runtime.timezone),
   formatNumber: (args) => {
     const value = expectNumber(args[0] ?? null);
-    const format = args[1] === undefined || args[1] === null ? "number" : expectString(args[1], "format").toLowerCase();
-    const decimals =
+    const formatRaw =
+      args[1] === undefined || args[1] === null ? "commas" : expectString(args[1], "format").trim().toLowerCase();
+    const format = formatRaw || "commas";
+    const precision =
       args[2] === undefined || args[2] === null ? undefined : Math.trunc(expectNumber(args[2], "places"));
-    if (format === "percent" || format === "percentage") {
-      return numberFormatter("en-US", {
-        style: "percent",
-        minimumFractionDigits: decimals,
-        maximumFractionDigits: decimals,
-      }).format(value);
+    if (precision !== undefined && (precision < 0 || precision > 12)) {
+      throw new FormulaError("E_RANGE", "formatNumber precision must be between 0 and 12");
     }
-    const currency =
-      /^[a-z]{3}$/.test(format) && format !== "usd" ? format.toUpperCase() : format === "usd" ? "USD" : "";
-    if (currency) {
-      return numberFormatter("en-US", {
-        style: "currency",
-        currency,
-        minimumFractionDigits: decimals ?? 2,
-        maximumFractionDigits: decimals ?? 2,
-      }).format(value);
-    }
-    return numberFormatter("en-US", {
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-    }).format(value);
-  },
-  count: (args) => {
-    const input = args[0] ?? null;
-    if (!Array.isArray(input)) throw new FormulaError("E_TYPE", "count expects a list");
-    return input.length;
+    return formatNumberValue(value, format, precision);
   },
   isError: () => false,
 
@@ -941,7 +1035,9 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
     if (value === null) return "";
     throw new FormulaError("E_TYPE", "email expects a person or page");
   },
-  id: (args) => {
+  id: (args, runtime) => {
+    if (args.length === 0) return runtime.context.pageId ?? "";
+    if (args.length !== 1) throw new FormulaError("E_ARITY", "id expects 0 or 1 argument");
     const value = args[0] ?? null;
     if (isPersonValue(value) || isPageValue(value)) return value.id;
     if (value === null) return "";
@@ -952,8 +1048,8 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
   at: (args) => {
     const list = expectList(args[0] ?? null);
     const index = Math.trunc(expectNumber(args[1] ?? null, "index"));
-    if (index < 0) throw new FormulaError("E_RANGE", "Negative index not supported");
-    return list[index] ?? null;
+    const resolved = index < 0 ? list.length + index : index;
+    return list[resolved] ?? null;
   },
   first: (args) => {
     const list = expectList(args[0] ?? null);
@@ -966,8 +1062,7 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
   slice: (args) => {
     const list = expectList(args[0] ?? null);
     const start = Math.trunc(expectNumber(args[1] ?? null, "start"));
-    const end = args[2] === undefined || args[2] === null ? list.length : Math.trunc(expectNumber(args[2], "end"));
-    if (start < 0 || end < 0) throw new FormulaError("E_RANGE", "Negative index not supported in slice");
+    const end = args[2] === undefined || args[2] === null ? undefined : Math.trunc(expectNumber(args[2], "end"));
     return list.slice(start, end);
   },
   concat: (args) => {
@@ -1027,6 +1122,18 @@ export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
       result = next;
       remaining -= 1;
     }
+    return result;
+  },
+  splice: (args) => {
+    if (args.length < 2) throw new FormulaError("E_ARITY", "splice expects a list and a start index");
+    const list = expectList(args[0] ?? null);
+    const startIndex = Math.trunc(expectNumber(args[1] ?? null, "start index"));
+    const deleteCount =
+      args[2] === undefined || args[2] === null ? 0 : Math.trunc(expectNumber(args[2], "delete count"));
+    if (deleteCount < 0) throw new FormulaError("E_RANGE", "splice delete count cannot be negative");
+    const items = args.slice(3);
+    const result = [...list];
+    result.splice(startIndex, deleteCount, ...items);
     return result;
   },
 };

@@ -339,6 +339,89 @@ describe("Lume Mail - IMAP/SMTP accounts, sync, folders, send, draft and trash",
     expect((afterDisconnect.json() as { messages: unknown[] }).messages).toHaveLength(0);
   });
 
+  it("sends email from a button action through the connected IMAP/SMTP account", async () => {
+    const owner = await register(`mail-button-${Date.now()}@example.com`);
+    const ws = await built.app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      headers: headers(owner),
+      payload: { name: "WS Mail Button" },
+    });
+    const workspace = (ws.json() as { workspace: { id: string } }).workspace;
+    const connect = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/mail/accounts`,
+      headers: headers(owner),
+      payload: {
+        provider: "imap",
+        email: "sender@example.test",
+        displayName: "Sender Name",
+        imapHost: "imap.example.test",
+        imapPort: 993,
+        imapSecure: true,
+        smtpHost: "smtp.example.test",
+        smtpPort: 465,
+        smtpSecure: true,
+        username: "sender@example.test",
+        password: IMAP_PASSWORD,
+      },
+    });
+    expect(connect.statusCode, connect.body).toBe(201);
+    const page = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/pages`,
+      headers: headers(owner),
+      payload: { title: "Mail button page" },
+    });
+    const pageId = (page.json() as { page: { id: string } }).page.id;
+    const block = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/blocks`,
+      headers: headers(owner),
+      payload: {
+        type: "button",
+        richText: [{ text: "Send proposal" }],
+        content: {
+          actions: [
+            {
+              type: "define_variables",
+              config: { variables: [{ name: "greeting", value: "Hi {{user.name}}" }] },
+            },
+            {
+              type: "send_mail",
+              config: {
+                to: "client@example.com",
+                cc: "copy@example.com",
+                subject: "Proposal for {{page.title}}",
+                message: "{{greeting}}, please review the proposal.",
+                displayName: "Lume Team",
+              },
+            },
+          ],
+        },
+      },
+    });
+    const blockId = (block.json() as { block: { id: string } }).block.id;
+    const execute = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/buttons/${blockId}/execute`,
+      headers: headers(owner),
+      payload: {},
+    });
+    expect(execute.statusCode, execute.body).toBe(200);
+    expect(transport.sendImapMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ host: "smtp.example.test", username: "sender@example.test" }),
+      expect.objectContaining({
+        fromName: "Lume Team",
+        fromEmail: "sender@example.test",
+        to: ["client@example.com"],
+        cc: ["copy@example.com"],
+        subject: "Proposal for Mail button page",
+        body: "Hi Mail User, please review the proposal.",
+      }),
+    );
+  });
+
   it("rejects invalid credentials without leaking the password and requires real server details", async () => {
     const owner = await register(`mail-invalid-${Date.now()}@example.com`);
     const ws = await built.app.inject({

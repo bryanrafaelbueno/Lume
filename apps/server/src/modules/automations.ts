@@ -1,19 +1,24 @@
 import {
   type AutomationDefinition,
   type ButtonAction,
+  evaluateFormula,
+  generateFractionalIndex,
+  markdownToBlocks,
   validateAutomation,
   validateButtonActions,
   validateReminder,
 } from "@lume/core";
+import { validateWebhookUrl } from "@lume/core/webhooks";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../context";
 import { requirePageAccess, requireWorkspaceMember } from "../lib/access";
 import { requireAuth, requireUserId } from "../lib/auth";
 import { errors } from "../lib/errors";
-import { recordAudit } from "../lib/events";
+import { createNotification, recordAudit } from "../lib/events";
 import { newId } from "../lib/ids";
 import { runAutomationsForEvent } from "../services/automationRunner";
+import { sendMailFromUserAccount } from "../services/mailSender";
 import { getPageRow, rebuildPageDerivedData, updateBlockRow } from "../services/pageService";
 import { createRecordInternal } from "./databases";
 
@@ -44,6 +49,202 @@ const actionSchema = z.object({
   ]),
   config: z.record(z.string(), z.unknown()),
 });
+
+function resolveTemplateString(value: string, variables: Record<string, string>): string {
+  return value.replace(/\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g, (match, key: string) =>
+    key in variables ? (variables[key] ?? "") : match,
+  );
+}
+
+function resolveTemplateValue(value: unknown, variables: Record<string, string>): unknown {
+  if (typeof value === "string") return resolveTemplateString(value, variables);
+  if (Array.isArray(value)) return value.map((item) => resolveTemplateValue(item, variables));
+  if (value && typeof value === "object") {
+    const output: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      output[key] = resolveTemplateValue(item, variables);
+    }
+    return output;
+  }
+  return value;
+}
+
+function formulaValueToText(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if (Array.isArray(value)) return value.map((item) => formulaValueToText(item)).join(", ");
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    if (typeof record.title === "string") return record.title;
+    if (typeof record.name === "string") return record.name;
+    if (typeof record.email === "string") return record.email;
+    if (typeof record.id === "string") return record.id;
+    if (record.start instanceof Date && record.end instanceof Date) {
+      return `${record.start.toISOString().slice(0, 10)} - ${record.end.toISOString().slice(0, 10)}`;
+    }
+  }
+  return "";
+}
+
+function stringList(value: unknown): string[] {
+  if (Array.isArray(value)) return value.map((item) => String(item ?? "").trim()).filter(Boolean);
+  if (typeof value === "string") {
+    return value
+      .split(/[,\n;]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+interface ButtonFilter {
+  property: string;
+  operator: string;
+  value?: unknown;
+}
+
+function parseButtonFilters(config: Record<string, unknown>): ButtonFilter[] {
+  const rawFilters = Array.isArray(config.filters)
+    ? config.filters
+    : config.filter && typeof config.filter === "object"
+      ? [config.filter]
+      : config.filterProperty
+        ? [{ property: config.filterProperty, operator: config.filterOperator, value: config.filterValue }]
+        : [];
+  const filters: ButtonFilter[] = [];
+  for (const item of rawFilters) {
+    if (!item || typeof item !== "object") continue;
+    const record = item as Record<string, unknown>;
+    const property = String(record.property ?? "").trim();
+    if (!property) continue;
+    const operator = String(record.operator ?? "equals")
+      .trim()
+      .toLowerCase();
+    filters.push({
+      property,
+      operator,
+      ...(record.value !== undefined ? { value: record.value } : {}),
+    });
+  }
+  return filters;
+}
+
+function filterString(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (Array.isArray(value)) return value.map((item) => filterString(item)).join(",");
+  return String(value);
+}
+
+function matchesButtonFilter(properties: Record<string, unknown>, filter: ButtonFilter): boolean {
+  const actual = properties[filter.property];
+  const expected = filter.value;
+  const actualText = filterString(actual);
+  const expectedText = filterString(expected);
+  switch (filter.operator) {
+    case "equals":
+    case "is":
+    case "is_equal":
+      if (Array.isArray(actual)) return actual.some((item) => filterString(item) === expectedText);
+      if (typeof actual === "boolean" || typeof expected === "boolean") {
+        const actualBool = actual === true || actualText === "true";
+        const expectedBool = expected === true || expectedText === "true";
+        return actualBool === expectedBool;
+      }
+      return actualText === expectedText;
+    case "not_equals":
+    case "is_not":
+    case "not_equal":
+      return !matchesButtonFilter(properties, { ...filter, operator: "equals" });
+    case "contains":
+      if (Array.isArray(actual))
+        return actual.some((item) => filterString(item).toLowerCase().includes(expectedText.toLowerCase()));
+      return actualText.toLowerCase().includes(expectedText.toLowerCase());
+    case "not_contains":
+      return !matchesButtonFilter(properties, { ...filter, operator: "contains" });
+    case "starts_with":
+      return actualText.toLowerCase().startsWith(expectedText.toLowerCase());
+    case "ends_with":
+      return actualText.toLowerCase().endsWith(expectedText.toLowerCase());
+    case "greater_than":
+      return Number(actual) > Number(expected);
+    case "greater_or_equal":
+    case "greater_than_or_equal":
+      return Number(actual) >= Number(expected);
+    case "less_than":
+      return Number(actual) < Number(expected);
+    case "less_or_equal":
+    case "less_than_or_equal":
+      return Number(actual) <= Number(expected);
+    case "is_empty":
+      return actual === null || actual === undefined || actual === "" || (Array.isArray(actual) && actual.length === 0);
+    case "is_not_empty":
+      return !matchesButtonFilter(properties, { ...filter, operator: "is_empty" });
+    case "is_checked":
+      return actual === true || actualText === "true";
+    case "is_not_checked":
+      return !(actual === true || actualText === "true");
+    default:
+      return actualText === expectedText;
+  }
+}
+
+function parseButtonProperties(
+  config: Record<string, unknown>,
+  propertyTypes: Map<string, string>,
+): Record<string, unknown> {
+  const raw: Record<string, unknown> = {};
+  if (config.properties && typeof config.properties === "object" && !Array.isArray(config.properties)) {
+    for (const [key, value] of Object.entries(config.properties as Record<string, unknown>)) {
+      raw[key] = value;
+    }
+  } else if (typeof config.properties === "string" && config.properties.trim()) {
+    try {
+      const parsed = JSON.parse(config.properties) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) raw[key] = value;
+      }
+    } catch {
+      throw errors.validation("Button properties must be valid JSON");
+    }
+  }
+  if (Array.isArray(config.propertyEdits)) {
+    for (const item of config.propertyEdits) {
+      if (!item || typeof item !== "object") continue;
+      const entry = item as Record<string, unknown>;
+      const name = String(entry.property ?? entry.name ?? "").trim();
+      if (!name) continue;
+      raw[name] = entry.value;
+    }
+  }
+  const result: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(raw)) {
+    const type = propertyTypes.get(name);
+    if (type === "checkbox") {
+      if (typeof value === "boolean") result[name] = value;
+      else {
+        const normalized = String(value ?? "")
+          .trim()
+          .toLowerCase();
+        result[name] = ["true", "1", "yes", "on", "checked"].includes(normalized);
+      }
+    } else if (type === "number") {
+      const numeric = typeof value === "number" ? value : Number(String(value ?? "").trim());
+      if (!Number.isFinite(numeric)) throw errors.validation(`Property "${name}" requires a number`);
+      result[name] = numeric;
+    } else if (type === "multi_select") {
+      result[name] = Array.isArray(value) ? value.map(String) : stringList(value);
+    } else if (value === null || value === undefined) {
+      result[name] = null;
+    } else {
+      result[name] = value;
+    }
+  }
+  return result;
+}
 
 export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, realtime } = ctx;
@@ -395,189 +596,570 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext):
       pageId,
       action: "edit_content",
     });
-    const input = z.object({ recordId: z.string().nullable().optional() }).parse(request.body ?? {});
+    const input = z
+      .object({ recordId: z.string().nullable().optional(), confirmed: z.boolean().optional() })
+      .parse(request.body ?? {});
     const blockRow = await db.query<{
       id: string;
       type: string;
       content: Record<string, unknown>;
+      rich_text: unknown[];
       page_id: string;
-    }>("SELECT id, type, content, page_id FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false", [
-      blockId,
-      pageId,
-    ]);
+      parent_id: string | null;
+      position: string;
+    }>(
+      "SELECT id, type, content, rich_text, page_id, parent_id, position FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false",
+      [blockId, pageId],
+    );
     const block = blockRow.rows[0];
     if (block?.type !== "button") throw errors.notFound("Button not found");
     const actions = (Array.isArray(block.content.actions) ? block.content.actions : []) as ButtonAction[];
     const validation = validateButtonActions(actions);
     if (validation.length > 0) throw errors.validation("Invalid button", validation);
+    const buttonLabel =
+      (Array.isArray(block.rich_text) ? block.rich_text : [])
+        .map((span) => (span && typeof span === "object" ? String((span as { text?: unknown }).text ?? "") : ""))
+        .join("")
+        .trim() || "Button";
+    const userRow = await db.query<{ name: string; email: string }>("SELECT name, email FROM users WHERE id = $1", [
+      auth.userId,
+    ]);
+    const actor = userRow.rows[0];
+    const now = new Date();
+    const variableStrings: Record<string, string> = {
+      "page.title": page.title ?? "",
+      "page.id": page.id,
+      "page.url": `${ctx.config.publicUrl.replace(/\/+$/, "")}/app/page/${pageId}`,
+      "button.label": buttonLabel,
+      "user.name": actor?.name ?? "",
+      "user.email": actor?.email ?? "",
+      clicked_by: actor?.name ?? "",
+      clicked_by_name: actor?.name ?? "",
+      clicked_by_email: actor?.email ?? "",
+      today: now.toISOString().slice(0, 10),
+      date: now.toISOString().slice(0, 10),
+      now: now.toISOString(),
+      time: now.toISOString().slice(11, 16),
+    };
+    const applyDefineVariables = (rawConfig: Record<string, unknown>): string[] => {
+      const definitions = Array.isArray(rawConfig.variables) ? rawConfig.variables : [];
+      const names: string[] = [];
+      for (const definition of definitions) {
+        if (!definition || typeof definition !== "object") continue;
+        const entry = definition as Record<string, unknown>;
+        const name = String(entry.name ?? "").trim();
+        if (!name) continue;
+        const rawValue = entry.value ?? "";
+        const formulaSource =
+          entry.formula === true || (typeof rawValue === "string" && rawValue.trim().startsWith("="));
+        let resolved = "";
+        if (formulaSource) {
+          const expression = String(rawValue ?? "")
+            .trim()
+            .replace(/^=/, "");
+          const evaluation = evaluateFormula(expression, {
+            props: { ...variableStrings },
+            pageId,
+            variables: { ...variableStrings },
+          });
+          if (!evaluation.ok) {
+            throw errors.validation(`Variable "${name}" formula error: ${evaluation.error.message}`);
+          }
+          resolved = formulaValueToText(evaluation.value);
+        } else {
+          resolved = resolveTemplateString(String(rawValue ?? ""), variableStrings);
+        }
+        variableStrings[name] = resolved;
+        names.push(name);
+      }
+      return names;
+    };
+    const confirmationIndex = actions.findIndex((action) => action.type === "show_confirmation");
+    if (confirmationIndex >= 0 && input.confirmed !== true) {
+      for (const action of actions.slice(0, confirmationIndex)) {
+        if (action.type === "define_variables") applyDefineVariables(action.config ?? {});
+      }
+      const pendingConfirmation = actions[confirmationIndex]!;
+      return {
+        ok: false,
+        requiresConfirmation: true,
+        confirmationMessage: resolveTemplateString(
+          String(pendingConfirmation.config?.message ?? "Are you sure you want to continue?"),
+          variableStrings,
+        ),
+        results: [],
+      };
+    }
+
+    const propertyTypesFor = async (dataSourceId: string): Promise<Map<string, string>> => {
+      const rows = await db.query<{ name: string; type: string }>(
+        "SELECT name, type FROM database_properties WHERE data_source_id = $1 AND workspace_id = $2",
+        [dataSourceId, page.workspace_id],
+      );
+      return new Map(rows.rows.map((row) => [row.name, row.type]));
+    };
+
+    const insertMarkdownBlocks = async (
+      targetPageId: string,
+      markdown: string,
+      placement: string,
+      parentId: string | null,
+      buttonPosition: string,
+    ): Promise<string[]> => {
+      const parsedBlocks = markdownToBlocks(markdown).filter((item) => item && typeof item.type === "string");
+      if (parsedBlocks.length === 0) return [];
+      const topLevel = placement === "top" || placement === "bottom";
+      const siblings = await db.query<{ id: string; position: string }>(
+        `SELECT id, position FROM blocks
+         WHERE page_id = $1 AND archived = false AND parent_id IS NOT DISTINCT FROM $2
+         ORDER BY position ASC, created_at ASC`,
+        [targetPageId, topLevel ? null : parentId],
+      );
+      let before: string | null = null;
+      let after: string | null = null;
+      if (placement === "top") {
+        after = siblings.rows[0]?.position ?? null;
+      } else if (placement === "bottom") {
+        before = siblings.rows[siblings.rows.length - 1]?.position ?? null;
+      } else {
+        const index = siblings.rows.findIndex((row) => row.position === buttonPosition);
+        if (index >= 0) {
+          before = index > 0 ? (siblings.rows[index - 1]?.position ?? null) : null;
+          after = placement === "above" ? buttonPosition : (siblings.rows[index + 1]?.position ?? null);
+        } else {
+          before = siblings.rows[siblings.rows.length - 1]?.position ?? null;
+        }
+      }
+      const createdIds: string[] = [];
+      for (const parsed of parsedBlocks) {
+        const id = newId("blk");
+        const position: string = generateFractionalIndex(before, after);
+        await db.query(
+          `INSERT INTO blocks (id, workspace_id, page_id, parent_id, type, content, rich_text, position, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9)`,
+          [
+            id,
+            page.workspace_id,
+            targetPageId,
+            topLevel ? null : parentId,
+            parsed.type,
+            JSON.stringify(parsed.content ?? {}),
+            JSON.stringify(parsed.richText ?? []),
+            position,
+            auth.userId,
+          ],
+        );
+        before = position;
+        createdIds.push(id);
+      }
+      return createdIds;
+    };
+
+    const replacePageContent = async (targetPageId: string, markdown: string): Promise<void> => {
+      if (!markdown.trim()) return;
+      await db.query("DELETE FROM blocks WHERE page_id = $1", [targetPageId]);
+      const parsedBlocks = markdownToBlocks(markdown);
+      let previous: string | null = null;
+      for (const parsed of parsedBlocks) {
+        const position: string = previous === null ? "V" : generateFractionalIndex(previous, null);
+        await db.query(
+          `INSERT INTO blocks (id, workspace_id, page_id, parent_id, type, content, rich_text, position, created_by)
+           VALUES ($1, $2, $3, NULL, $4, $5::jsonb, $6::jsonb, $7, $8)`,
+          [
+            newId("blk"),
+            page.workspace_id,
+            targetPageId,
+            parsed.type,
+            JSON.stringify(parsed.content ?? {}),
+            JSON.stringify(parsed.richText ?? []),
+            position,
+            auth.userId,
+          ],
+        );
+        previous = position;
+      }
+    };
+
     const results: Array<{ type: string; result?: unknown }> = [];
     let notice: string | null = null;
+    let createdPageId: string | null = null;
     for (const action of actions) {
-      const config = action.config ?? {};
-      switch (action.type) {
-        case "insert_blocks": {
-          const template = String(config.text ?? "Content inserted by the button");
-          const newBlockId = newId("blk");
-          await db.query(
-            "INSERT INTO blocks (id, workspace_id, page_id, type, content, rich_text, position, created_by) VALUES ($1, $2, $3, 'paragraph', '{}'::jsonb, $4::jsonb, $5, $6)",
-            [
-              newBlockId,
-              page.workspace_id,
-              pageId,
-              JSON.stringify([{ text: template }]),
-              `z${Date.now()}${Math.random().toString(36).slice(2, 5)}`,
-              auth.userId,
-            ],
-          );
-          results.push({ type: action.type, result: { blockId: newBlockId } });
-          break;
-        }
-        case "open_page":
-          results.push({
-            type: action.type,
-            result: { navigateTo: `/app/page/${String(config.pageId ?? pageId)}` },
-          });
-          break;
-        case "open_url":
-          results.push({ type: action.type, result: { openUrl: String(config.url ?? "") } });
-          break;
-        case "edit_properties": {
-          const recordId = input.recordId ?? (typeof config.recordId === "string" ? config.recordId : null);
-          if (!recordId) throw errors.validation("edit_properties requires recordId");
-          const record = await db.query<{ properties: Record<string, unknown> }>(
-            "SELECT properties FROM records WHERE id = $1 AND workspace_id = $2",
-            [recordId, page.workspace_id],
-          );
-          if (!record.rows[0]) throw errors.notFound("Record not found");
-          const updates =
-            typeof config.properties === "object" && config.properties !== null
-              ? (config.properties as Record<string, unknown>)
-              : {};
-          await db.query("UPDATE records SET properties = properties || $2::jsonb, updated_at = now() WHERE id = $1", [
-            recordId,
-            JSON.stringify(updates),
-          ]);
-          results.push({ type: action.type, result: { recordId } });
-          break;
-        }
-        case "add_page": {
-          const title = String(config.title ?? "New page");
-          const newPageId = newId("pg");
-          await db.query(
-            "INSERT INTO pages (id, workspace_id, parent_type, parent_id, title, created_by, updated_by, teamspace_id) VALUES ($1, $2, 'page', $3, $4, $5, $5, $6)",
-            [newPageId, page.workspace_id, pageId, title, auth.userId, page.teamspace_id],
-          );
-          await db.query(
-            "INSERT INTO blocks (id, workspace_id, page_id, type, content, rich_text, position) VALUES ($1, $2, $3, 'paragraph', '{}'::jsonb, '[]'::jsonb, 'V')",
-            [newId("blk"), page.workspace_id, newPageId],
-          );
-          results.push({ type: action.type, result: { pageId: newPageId } });
-          break;
-        }
-        case "show_confirmation":
-          notice = String(config.message ?? "Action completed");
-          results.push({ type: action.type, result: { message: notice } });
-          break;
-        case "run_automation": {
-          const automation = await db.query<{ id: string }>(
-            "SELECT id FROM automations WHERE id = $1 AND workspace_id = $2 AND enabled = true",
-            [String(config.automationId ?? ""), page.workspace_id],
-          );
-          if (!automation.rows[0]) throw errors.notFound("Automation not found");
-          const runs = await runAutomationsForEvent(db, ctx.config, {
-            workspaceId: page.workspace_id,
-            triggerType: "button.clicked",
-            pageId,
-            recordId: input.recordId ?? null,
-            actorId: auth.userId,
-          });
-          results.push({ type: action.type, result: runs });
-          break;
-        }
-        case "add_record": {
-          const databaseId = String(config.databaseId ?? "").trim();
-          if (!databaseId) throw errors.validation("add_record requires a database");
-          const databaseRow = await db.query<{ id: string }>(
-            "SELECT id FROM databases WHERE id = $1 AND workspace_id = $2 AND archived_at IS NULL",
-            [databaseId, page.workspace_id],
-          );
-          if (!databaseRow.rows[0]) throw errors.notFound("Database not found");
-          const sourceRow = await db.query<{ id: string }>(
-            "SELECT id FROM data_sources WHERE database_id = $1 AND workspace_id = $2 ORDER BY position LIMIT 1",
-            [databaseId, page.workspace_id],
-          );
-          const sourceId = sourceRow.rows[0]?.id;
-          if (!sourceId) throw errors.notFound("Database data source not found");
-          const titleColumn = await db.query<{ name: string }>(
-            `SELECT dp.name FROM database_properties dp
-             WHERE dp.data_source_id = $1 AND dp.type = 'title' LIMIT 1`,
-            [sourceId],
-          );
-          const titleName = titleColumn.rows[0]?.name ?? "Name";
-          const title = String(config.title ?? "New record");
-          const created = await createRecordInternal(ctx, {
-            workspaceId: page.workspace_id,
-            dataSourceId: sourceId,
-            properties: { [titleName]: title },
-            createdBy: auth.userId,
-            actorId: auth.userId,
-          });
-          results.push({ type: action.type, result: { recordId: created.record.id, pageId: created.page.id } });
-          break;
-        }
-        case "duplicate_page": {
-          const copyId = newId("pg");
-          await db.query(
-            "INSERT INTO pages (id, workspace_id, parent_type, parent_id, title, icon, cover, layout, created_by, updated_by, teamspace_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $9, $10)",
-            [
-              copyId,
-              page.workspace_id,
-              page.parent_type,
-              page.parent_id,
-              `${page.title} (copy)`,
-              page.icon,
-              page.cover,
-              JSON.stringify(page.layout ?? {}),
-              auth.userId,
-              page.teamspace_id,
-            ],
-          );
-          const sourceBlocks = await db.query<{
-            type: string;
-            content: Record<string, unknown>;
-            rich_text: unknown[];
-            position: string;
-          }>(
-            "SELECT type, content, rich_text, position FROM blocks WHERE page_id = $1 AND archived = false ORDER BY position",
-            [pageId],
-          );
-          for (const source of sourceBlocks.rows) {
+      const rawConfig = action.config ?? {};
+      if (action.type === "define_variables") {
+        const names = applyDefineVariables(rawConfig);
+        results.push({ type: action.type, result: { variables: names } });
+        continue;
+      }
+      const config = resolveTemplateValue(rawConfig, variableStrings) as Record<string, unknown>;
+      try {
+        switch (action.type) {
+          case "insert_blocks": {
+            const template = String(config.template ?? config.text ?? "Content inserted by the button");
+            const placement = String(config.placement ?? "below").toLowerCase();
+            const blockIds = await insertMarkdownBlocks(pageId, template, placement, block.parent_id, block.position);
+            results.push({ type: action.type, result: { blockIds, blockId: blockIds[0] ?? null, placement } });
+            break;
+          }
+          case "open_page": {
+            const targetPageId =
+              config.useCreatedPage === true && createdPageId ? createdPageId : String(config.pageId ?? pageId);
+            results.push({ type: action.type, result: { navigateTo: `/app/page/${targetPageId}` } });
+            break;
+          }
+          case "open_url": {
+            const url = String(config.url ?? "").trim();
+            if (!url) throw errors.validation("Open URL requires a URL");
+            if (!/^https?:\/\//i.test(url) && !url.startsWith("/")) {
+              throw errors.validation("Open URL requires an http(s) URL or an app path");
+            }
+            results.push({ type: action.type, result: { openUrl: url } });
+            break;
+          }
+          case "edit_properties": {
+            const recordId = input.recordId ?? (typeof config.recordId === "string" ? config.recordId : null);
+            if (!recordId) throw errors.validation("edit_properties requires a record");
+            const record = await db.query<{ properties: Record<string, unknown>; data_source_id: string }>(
+              "SELECT properties, data_source_id FROM records WHERE id = $1 AND workspace_id = $2",
+              [recordId, page.workspace_id],
+            );
+            if (!record.rows[0]) throw errors.notFound("Record not found");
+            const types = await propertyTypesFor(record.rows[0].data_source_id);
+            const updates = parseButtonProperties(config, types);
+            if (Object.keys(updates).length === 0) throw errors.validation("Choose at least one property to update");
             await db.query(
-              "INSERT INTO blocks (id, workspace_id, page_id, type, content, rich_text, position) VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7)",
+              "UPDATE records SET properties = properties || $2::jsonb, updated_by = $3, updated_at = now() WHERE id = $1",
+              [recordId, JSON.stringify(updates), auth.userId],
+            );
+            results.push({ type: action.type, result: { recordId, properties: Object.keys(updates) } });
+            break;
+          }
+          case "edit_pages": {
+            const databaseId = String(config.databaseId ?? "").trim();
+            if (!databaseId) throw errors.validation("Edit pages requires a database");
+            const databaseRow = await db.query<{ id: string }>(
+              "SELECT id FROM databases WHERE id = $1 AND workspace_id = $2 AND archived_at IS NULL",
+              [databaseId, page.workspace_id],
+            );
+            if (!databaseRow.rows[0]) throw errors.notFound("Database not found");
+            const sourceRow = await db.query<{ id: string }>(
+              "SELECT id FROM data_sources WHERE database_id = $1 AND workspace_id = $2 ORDER BY position LIMIT 1",
+              [databaseId, page.workspace_id],
+            );
+            const sourceId = sourceRow.rows[0]?.id;
+            if (!sourceId) throw errors.notFound("Database data source not found");
+            const types = await propertyTypesFor(sourceId);
+            const updates = parseButtonProperties(config, types);
+            if (Object.keys(updates).length === 0) throw errors.validation("Choose at least one property to update");
+            const filters = parseButtonFilters(config);
+            const rows = await db.query<{ id: string; properties: Record<string, unknown> }>(
+              `SELECT id, properties FROM records
+               WHERE data_source_id = $1 AND workspace_id = $2 AND deleted_at IS NULL AND archived_at IS NULL AND is_template = false`,
+              [sourceId, page.workspace_id],
+            );
+            const updatedIds: string[] = [];
+            for (const row of rows.rows) {
+              if (!filters.every((filter) => matchesButtonFilter(row.properties ?? {}, filter))) continue;
+              await db.query(
+                "UPDATE records SET properties = properties || $2::jsonb, updated_by = $3, updated_at = now() WHERE id = $1",
+                [row.id, JSON.stringify(updates), auth.userId],
+              );
+              updatedIds.push(row.id);
+            }
+            realtime.broadcastWorkspace(page.workspace_id, {
+              type: "database.records_changed",
+              databaseId,
+              dataSourceId: sourceId,
+            });
+            results.push({
+              type: action.type,
+              result: { updated: updatedIds.length, recordIds: updatedIds, databaseId },
+            });
+            break;
+          }
+          case "add_page": {
+            const databaseId = String(config.databaseId ?? "").trim();
+            const title = String(config.title ?? "New page").trim() || "New page";
+            const content = String(config.content ?? config.template ?? "");
+            if (databaseId) {
+              const databaseRow = await db.query<{ id: string }>(
+                "SELECT id FROM databases WHERE id = $1 AND workspace_id = $2 AND archived_at IS NULL",
+                [databaseId, page.workspace_id],
+              );
+              if (!databaseRow.rows[0]) throw errors.notFound("Database not found");
+              const sourceRow = await db.query<{ id: string }>(
+                "SELECT id FROM data_sources WHERE database_id = $1 AND workspace_id = $2 ORDER BY position LIMIT 1",
+                [databaseId, page.workspace_id],
+              );
+              const sourceId = sourceRow.rows[0]?.id;
+              if (!sourceId) throw errors.notFound("Database data source not found");
+              const types = await propertyTypesFor(sourceId);
+              const properties = parseButtonProperties(config, types);
+              const titleName = [...types.entries()].find(([, type]) => type === "title")?.[0] ?? "Name";
+              if (types.has(titleName) && (properties[titleName] === undefined || properties[titleName] === "")) {
+                properties[titleName] = title;
+              }
+              const created = await createRecordInternal(ctx, {
+                workspaceId: page.workspace_id,
+                dataSourceId: sourceId,
+                properties,
+                createdBy: auth.userId,
+                actorId: auth.userId,
+                ...(typeof config.templateId === "string" && config.templateId.trim()
+                  ? { templateId: config.templateId.trim() }
+                  : {}),
+              });
+              if (content.trim()) await replacePageContent(created.page.id, content);
+              createdPageId = created.page.id;
+              await rebuildPageDerivedData(db, await getPageRow(db, created.page.id));
+              results.push({
+                type: action.type,
+                result: { pageId: created.page.id, recordId: created.record.id, databaseId },
+              });
+            } else {
+              const newPageId = newId("pg");
+              await db.query(
+                "INSERT INTO pages (id, workspace_id, parent_type, parent_id, title, created_by, updated_by, teamspace_id) VALUES ($1, $2, 'page', $3, $4, $5, $5, $6)",
+                [newPageId, page.workspace_id, pageId, title, auth.userId, page.teamspace_id],
+              );
+              if (content.trim()) {
+                await replacePageContent(newPageId, content);
+              } else {
+                await db.query(
+                  "INSERT INTO blocks (id, workspace_id, page_id, type, content, rich_text, position) VALUES ($1, $2, $3, 'paragraph', '{}'::jsonb, '[]'::jsonb, 'V')",
+                  [newId("blk"), page.workspace_id, newPageId],
+                );
+              }
+              createdPageId = newPageId;
+              await rebuildPageDerivedData(db, await getPageRow(db, newPageId));
+              results.push({ type: action.type, result: { pageId: newPageId } });
+            }
+            break;
+          }
+          case "show_confirmation": {
+            notice = String(config.message ?? "Action completed");
+            results.push({ type: action.type, result: { message: notice } });
+            break;
+          }
+          case "run_automation": {
+            const automation = await db.query<{ id: string }>(
+              "SELECT id FROM automations WHERE id = $1 AND workspace_id = $2 AND enabled = true",
+              [String(config.automationId ?? ""), page.workspace_id],
+            );
+            if (!automation.rows[0]) throw errors.notFound("Automation not found");
+            const runs = await runAutomationsForEvent(db, ctx.config, {
+              workspaceId: page.workspace_id,
+              triggerType: "button.clicked",
+              pageId,
+              recordId: input.recordId ?? null,
+              actorId: auth.userId,
+            });
+            results.push({ type: action.type, result: runs });
+            break;
+          }
+          case "add_record": {
+            const databaseId = String(config.databaseId ?? "").trim();
+            if (!databaseId) throw errors.validation("add_record requires a database");
+            const databaseRow = await db.query<{ id: string }>(
+              "SELECT id FROM databases WHERE id = $1 AND workspace_id = $2 AND archived_at IS NULL",
+              [databaseId, page.workspace_id],
+            );
+            if (!databaseRow.rows[0]) throw errors.notFound("Database not found");
+            const sourceRow = await db.query<{ id: string }>(
+              "SELECT id FROM data_sources WHERE database_id = $1 AND workspace_id = $2 ORDER BY position LIMIT 1",
+              [databaseId, page.workspace_id],
+            );
+            const sourceId = sourceRow.rows[0]?.id;
+            if (!sourceId) throw errors.notFound("Database data source not found");
+            const titleColumn = await db.query<{ name: string }>(
+              `SELECT dp.name FROM database_properties dp
+               WHERE dp.data_source_id = $1 AND dp.type = 'title' LIMIT 1`,
+              [sourceId],
+            );
+            const titleName = titleColumn.rows[0]?.name ?? "Name";
+            const title = String(config.title ?? "New record");
+            const types = await propertyTypesFor(sourceId);
+            const properties = parseButtonProperties(config, types);
+            if (properties[titleName] === undefined || properties[titleName] === "") properties[titleName] = title;
+            const created = await createRecordInternal(ctx, {
+              workspaceId: page.workspace_id,
+              dataSourceId: sourceId,
+              properties,
+              createdBy: auth.userId,
+              actorId: auth.userId,
+            });
+            createdPageId = created.page.id;
+            results.push({ type: action.type, result: { recordId: created.record.id, pageId: created.page.id } });
+            break;
+          }
+          case "send_notification": {
+            const message = String(config.message ?? "").trim();
+            if (!message) throw errors.validation("Notification message is required");
+            const members = await db.query<{ user_id: string; email: string }>(
+              `SELECT wm.user_id, u.email FROM workspace_members wm JOIN users u ON u.id = wm.user_id WHERE wm.workspace_id = $1`,
+              [page.workspace_id],
+            );
+            const requestedIds = new Set(stringList(config.recipientIds ?? config.recipients));
+            const requestedEmails = new Set(stringList(config.recipientEmails).map((email) => email.toLowerCase()));
+            const recipients = members.rows
+              .filter((member) => requestedIds.has(member.user_id) || requestedEmails.has(member.email.toLowerCase()))
+              .map((member) => member.user_id);
+            if (recipients.length === 0) {
+              throw errors.validation("Select at least one recipient for Send notification");
+            }
+            const uniqueRecipients = [...new Set(recipients)];
+            if (uniqueRecipients.length > 20) throw errors.validation("Send notification supports up to 20 recipients");
+            const title = config.title ? String(config.title) : `Button: ${buttonLabel}`;
+            for (const userId of uniqueRecipients) {
+              await createNotification(db, {
+                workspaceId: page.workspace_id,
+                userId,
+                type: "button",
+                title,
+                body: message,
+                pageId,
+              });
+            }
+            results.push({ type: action.type, result: { recipients: uniqueRecipients.length } });
+            break;
+          }
+          case "send_mail": {
+            const to = stringList(config.to);
+            const cc = stringList(config.cc);
+            const bcc = stringList(config.bcc);
+            const subject = String(config.subject ?? "").trim() || `Message from ${buttonLabel}`;
+            const body = String(config.message ?? config.body ?? "");
+            const sent = await sendMailFromUserAccount(db, ctx.config, {
+              workspaceId: page.workspace_id,
+              userId: auth.userId,
+              accountId: typeof config.accountId === "string" ? config.accountId : null,
+              to,
+              cc,
+              bcc,
+              subject,
+              body,
+              displayName: config.displayName ? String(config.displayName) : null,
+              replyTo: config.replyTo ? String(config.replyTo) : null,
+            });
+            results.push({ type: action.type, result: sent });
+            break;
+          }
+          case "send_webhook": {
+            const url = String(config.url ?? "").trim();
+            if (!url) throw errors.validation("Send webhook requires a URL");
+            const urlError = validateWebhookUrl(url);
+            if (urlError && !ctx.config.allowPrivateWebhooks) throw errors.validation(urlError);
+            let customPayload: unknown = {};
+            if (typeof config.payload === "string" && config.payload.trim()) {
+              try {
+                customPayload = JSON.parse(config.payload) as unknown;
+              } catch {
+                throw errors.validation("Webhook payload must be valid JSON");
+              }
+            } else if (config.payload && typeof config.payload === "object") {
+              customPayload = config.payload;
+            }
+            const response = await fetch(url, {
+              method: "POST",
+              headers: { "content-type": "application/json", "user-agent": "Lume-Workspace/1.0" },
+              body: JSON.stringify({
+                event: "button.clicked",
+                page: { id: pageId, title: page.title ?? "" },
+                button: { id: blockId, label: buttonLabel },
+                user: { id: auth.userId, name: actor?.name ?? "", email: actor?.email ?? "" },
+                variables: variableStrings,
+                payload: customPayload,
+                timestamp: now.toISOString(),
+              }),
+              signal: AbortSignal.timeout(15_000),
+            });
+            const responseText = (await response.text().catch(() => "")).slice(0, 500);
+            if (!response.ok) {
+              throw errors.validation(`Webhook returned HTTP ${response.status}`);
+            }
+            results.push({ type: action.type, result: { ok: true, status: response.status, body: responseText } });
+            break;
+          }
+          case "send_slack": {
+            const token = process.env.LUME_SLACK_BOT_TOKEN?.trim();
+            if (!token) {
+              throw errors.validation("Slack is not configured on the server (LUME_SLACK_BOT_TOKEN)");
+            }
+            const channel = String(config.channel ?? "").trim() || "#general";
+            const text = String(config.message ?? "").trim();
+            if (!text) throw errors.validation("Slack notification message is required");
+            const response = await fetch("https://slack.com/api/chat.postMessage", {
+              method: "POST",
+              headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+              body: JSON.stringify({ channel, text }),
+              signal: AbortSignal.timeout(15_000),
+            });
+            const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+            if (!response.ok || data.ok !== true) {
+              throw errors.validation(`Slack returned an error: ${String(data.error ?? `HTTP ${response.status}`)}`);
+            }
+            results.push({ type: action.type, result: { ok: true, channel, ts: data.ts ?? null } });
+            break;
+          }
+          case "duplicate_page": {
+            const copyId = newId("pg");
+            await db.query(
+              "INSERT INTO pages (id, workspace_id, parent_type, parent_id, title, icon, cover, layout, created_by, updated_by, teamspace_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $9, $10)",
               [
-                newId("blk"),
-                page.workspace_id,
                 copyId,
-                source.type,
-                JSON.stringify(source.content),
-                JSON.stringify(source.rich_text),
-                source.position,
+                page.workspace_id,
+                page.parent_type,
+                page.parent_id,
+                `${page.title} (copy)`,
+                page.icon,
+                page.cover,
+                JSON.stringify(page.layout ?? {}),
+                auth.userId,
+                page.teamspace_id,
               ],
             );
+            const sourceBlocks = await db.query<{
+              type: string;
+              content: Record<string, unknown>;
+              rich_text: unknown[];
+              position: string;
+            }>(
+              "SELECT type, content, rich_text, position FROM blocks WHERE page_id = $1 AND archived = false ORDER BY position",
+              [pageId],
+            );
+            for (const source of sourceBlocks.rows) {
+              await db.query(
+                "INSERT INTO blocks (id, workspace_id, page_id, type, content, rich_text, position) VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7)",
+                [
+                  newId("blk"),
+                  page.workspace_id,
+                  copyId,
+                  source.type,
+                  JSON.stringify(source.content),
+                  JSON.stringify(source.rich_text),
+                  source.position,
+                ],
+              );
+            }
+            createdPageId = copyId;
+            results.push({ type: action.type, result: { pageId: copyId } });
+            break;
           }
-          results.push({ type: action.type, result: { pageId: copyId } });
-          break;
+          case "archive_page":
+            await db.query("UPDATE pages SET is_archived = true, archived_at = now() WHERE id = $1", [pageId]);
+            results.push({ type: action.type });
+            break;
+          case "delete_page":
+            await db.query("UPDATE pages SET in_trash = true, trashed_at = now() WHERE id = $1", [pageId]);
+            results.push({ type: action.type });
+            break;
+          default:
+            results.push({ type: action.type, result: { skipped: true } });
         }
-        case "archive_page":
-          await db.query("UPDATE pages SET is_archived = true, archived_at = now() WHERE id = $1", [pageId]);
-          results.push({ type: action.type });
-          break;
-        case "delete_page":
-          await db.query("UPDATE pages SET in_trash = true, trashed_at = now() WHERE id = $1", [pageId]);
-          results.push({ type: action.type });
-          break;
-        default:
-          results.push({ type: action.type, result: { skipped: true } });
+      } catch (caught) {
+        if (caught instanceof Error && caught.name === "AppError") throw caught;
+        throw errors.validation(
+          `Button action ${action.type} failed: ${caught instanceof Error ? caught.message : String(caught)}`,
+        );
       }
     }
     await rebuildPageDerivedData(db, await getPageRow(db, pageId));

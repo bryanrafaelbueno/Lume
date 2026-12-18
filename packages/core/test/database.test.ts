@@ -357,6 +357,7 @@ describe("Databases - VFY-TC-012 bidirectional relations, self-relation and roll
           properties: [
             { id: "p1", name: "Good", type: "formula", config: { expression: "1 + 1" } },
             { id: "p2", name: "Bad", type: "formula", config: { expression: "1 / 0" } },
+            { id: "p3", name: "Self", type: "formula", config: { expression: "id()" } },
           ],
           records: [{ id: "r1", properties: {} }],
         },
@@ -364,6 +365,7 @@ describe("Databases - VFY-TC-012 bidirectional relations, self-relation and roll
     ]);
     const brokenResult = computeDataSourceRecords("ds", broken);
     expect(brokenResult.rendered.get("r1")?.Good).toBe(2);
+    expect(brokenResult.rendered.get("r1")?.Self).toBe("r1");
     expect(brokenResult.errors.get("r1")?.some((error) => error.code === "E_MATH")).toBe(true);
   });
 });

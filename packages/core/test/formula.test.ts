@@ -286,6 +286,41 @@ describe("Formula - VFY-TC-004 function catalogue, aliases and extensions", () =
     expect(evalValue("flat([[1, 2], [3, [4]]])")).toEqual([1, 2, 3, [4]]);
     expect(evalValue("count([1, 2, 3])")).toBe(3);
   });
+
+  it("implements Notion 2025/2026 formula updates (splice, padEnd, count predicates, formatNumber, id)", () => {
+    expect(evalValue('padEnd("hi", 5, ".")')).toBe("hi...");
+    expect(evalValue('splice([1, 2, 3, 4, 5], 1, 2, "A", "B")')).toEqual([1, "A", "B", 4, 5]);
+    expect(evalValue("splice([1, 2, 3, 4, 5], -1, 1)")).toEqual([1, 2, 3, 4]);
+    expect(evalValue("splice([1, 2, 3], 5, 0, 4)")).toEqual([1, 2, 3, 4]);
+    expect(evalValue("count([1, 2, 3], current > 1)")).toBe(2);
+    expect(evalValue('["a", "b", "a"].count(current == "a")')).toBe(2);
+    expect(evalValue('["a", "b", "a"].count(index > 0)')).toBe(2);
+    expect(evalValue("formatNumber(12345)")).toBe("12,345");
+    expect(evalValue('formatNumber(12345, "commas", 2)')).toBe("12,345.00");
+    expect(evalValue('formatNumber(0.856, "percent")')).toBe("85.6%");
+    expect(evalValue('formatNumber(0.856, "percent", 0)')).toBe("86%");
+    expect(evalValue('formatNumber(1234567, "humanize")')).toBe("1.2M");
+    expect(evalValue('formatNumber(1234567, "compact")')).toBe("1.2M");
+    expect(evalValue('formatNumber(12345678, "bytes_decimal")')).toBe("12.35 MB");
+    expect(evalValue('formatNumber(12345678, "bytes_binary")')).toBe("11.77 MiB");
+    expect(evalValue('formatNumber(1.2345, "bytes_decimal", 4)')).toBe("1.2345 B");
+    expect(evalValue('formatNumber(1, "bytes_decimal", 4)')).toBe("1 B");
+    expect(evalValue('formatNumber(1234.56, "usd")')).toBe("$1,234.56");
+    expect(evalValue('formatNumber(1234.56, "eur")')).toBe("€1,234.56");
+    expect(evalValue('formatNumber(1234.56, "jpy")')).toBe("¥1,235");
+    expect(evalValue('formatNumber(1234.56, "sgd")')).toBe("SGD 1,234.56");
+    expect(evalValue('formatNumber(-1234.56, "usd")')).toBe("-$1,234.56");
+    expect(evalValue('formatNumber(1234, "usd", 0)')).toBe("$1,234");
+    expect(evalValue("id()", { pageId: "pg_record_1" })).toBe("pg_record_1");
+    expect(evalValue('id(prop("Person").first())')).toBe("u1");
+    expect(evalValue('unstyle("***Thomas Frank***")')).toBe("Thomas Frank");
+    expect(evalValue('unstyle("**bold** text", "b")')).toBe("bold text");
+    expect(evalValue("at([1, 2, 3], -1)")).toBe(3);
+    expect(evalValue("slice([1, 2, 3, 4], -2)")).toEqual([3, 4]);
+    expect(OFFICIAL_FUNCTION_NAMES).toEqual(
+      expect.arrayContaining(["padStart", "padEnd", "splice", "count", "formatNumber", "id"]),
+    );
+  });
 });
 
 describe("Formula - VFY-TC-005 empty, null, coercion and error handling", () => {

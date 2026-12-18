@@ -67,6 +67,7 @@ export class FormulaError extends Error {
 
 export interface EvaluationContext {
   props: Record<string, unknown>;
+  pageId?: string;
   now?: Date;
   timezone?: string;
   strictProps?: boolean;

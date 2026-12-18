@@ -236,13 +236,19 @@ export interface ButtonAction {
     | "open_page"
     | "open_url"
     | "edit_properties"
+    | "edit_pages"
     | "add_page"
     | "show_confirmation"
     | "run_automation"
     | "duplicate_page"
     | "archive_page"
     | "delete_page"
-    | "add_record";
+    | "add_record"
+    | "send_notification"
+    | "send_mail"
+    | "send_webhook"
+    | "send_slack"
+    | "define_variables";
   config: Record<string, unknown>;
 }
 

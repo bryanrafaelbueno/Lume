@@ -928,6 +928,7 @@ export function computeDataSourceRecords(
       }
       const result = evaluateFormula(expression, {
         props: page.properties,
+        pageId: record.id,
         ...(options.now ? { now: options.now } : {}),
         ...(options.timezone ? { timezone: options.timezone } : {}),
         strictProps: options.strictProps ?? false,

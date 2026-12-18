@@ -407,7 +407,7 @@ function evaluateCall(
     }
     return evaluateNode(argNodes[argNodes.length - 1]!, runtime);
   }
-  if (["filter", "some", "every", "find", "findIndex", "map"].includes(name)) {
+  if (["filter", "some", "every", "find", "findIndex", "map", "count"].includes(name)) {
     let listValue: FormulaValue;
     let predicateNodes: AstNode[];
     if (receiver !== undefined) {
@@ -418,6 +418,9 @@ function evaluateCall(
       listValue = evaluateNode(argNodes[0]!, runtime);
       predicateNodes = argNodes.slice(1);
     }
+    if (name === "count" && predicateNodes.length === 0) {
+      return expectList(listValue).length;
+    }
     if (predicateNodes.length !== 1) {
       throw new FormulaError("E_ARITY", `${name} expects a predicate expression`, position);
     }
@@ -426,6 +429,7 @@ function evaluateCall(
     const results: FormulaValue[] = [];
     let found: FormulaValue | null = null;
     let foundIndex = -1;
+    let matchedCount = 0;
     for (let index = 0; index < list.length; index += 1) {
       const item = list[index] ?? null;
       const child = runtime.childWithBindings({ current: item, index });
@@ -436,6 +440,7 @@ function evaluateCall(
       }
       const matches = expectBoolean(evaluation, "predicate");
       if (name === "filter" && matches) results.push(item);
+      if (name === "count" && matches) matchedCount += 1;
       if (name === "some" && matches) return true;
       if (name === "every" && !matches) return false;
       if (name === "find" && matches && foundIndex === -1) {
@@ -447,6 +452,7 @@ function evaluateCall(
       }
     }
     if (name === "filter" || name === "map") return results;
+    if (name === "count") return matchedCount;
     if (name === "some") return false;
     if (name === "every") return true;
     if (name === "find") return found;

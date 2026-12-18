@@ -301,6 +301,13 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
 
       await properties.getByLabel("New property name").fill("Completion");
       await properties.getByLabel("Property type").selectOption("formula");
+      await properties.getByRole("button", { name: "Functions" }).click();
+      const formulaSearch = properties.getByLabel("Search formula functions");
+      await formulaSearch.fill("splice");
+      await expect(properties.getByRole("button", { name: "splice", exact: true })).toBeVisible();
+      await formulaSearch.fill("formatNumber");
+      await expect(properties.getByRole("button", { name: "formatNumber", exact: true })).toBeVisible();
+      await properties.getByRole("button", { name: "Functions" }).click();
       await properties.getByLabel("Formula expression").fill('prop("Questions") / prop("Goal") * 100');
       await properties.getByLabel(/Show as progress bar/).check();
       await properties.getByRole("button", { name: "Add property" }).click();
