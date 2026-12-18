@@ -19,6 +19,10 @@
       "destination": "/api/proxy?path=mcp"
     },
     {
+      "source": "/openapi.yaml",
+      "destination": "/api/proxy?path=openapi.yaml"
+    },
+    {
       "source": "/scim/(.*)",
       "destination": "/api/proxy?path=scim/$1"
     },
