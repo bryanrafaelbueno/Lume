@@ -536,6 +536,7 @@ describe("API - pages, blocks, versions, trash and sharing (VFY-TC-026/027/033/0
     });
     expect(publicRead.statusCode, publicRead.body).toBe(200);
     expect((publicRead.json() as { page: { title: string } }).page.title).toBe("My page");
+    expect((publicRead.json() as { breadcrumbs: unknown[] }).breadcrumbs).toEqual([]);
     const publicWrite = await built.app.inject({
       method: "PATCH",
       url: `/api/pages/${pageId}`,

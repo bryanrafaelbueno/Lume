@@ -278,6 +278,20 @@ function memoryFetch() {
               webViewLink: "https://docs.google.com/document/d/drive-file-1",
               modifiedTime: "2026-12-18T10:00:00Z",
             },
+            {
+              id: "drive-file-2",
+              name: "1000 Questões de Matemática.pdf",
+              mimeType: "application/pdf",
+              webViewLink: "https://drive.google.com/file/d/drive-file-2/view",
+              modifiedTime: "2026-04-19T10:00:00Z",
+            },
+            {
+              id: "drive-file-3",
+              name: "Study Folder",
+              mimeType: "application/vnd.google-apps.folder",
+              webViewLink: "https://drive.google.com/drive/folders/drive-file-3",
+              modifiedTime: "2026-03-01T10:00:00Z",
+            },
           ],
         }),
         { status: 200 },
@@ -795,6 +809,53 @@ describe("OAuth app integrations and AI connectors", () => {
         [workspaceId],
       );
       expect(afterDisconnect.rows[0]?.status).toBe("disconnected");
+    } finally {
+      globalThis.fetch = previousFetch;
+    }
+  });
+
+  it("focuses Google Drive questions on Drive, lists multiple files and skips unrelated apps", async () => {
+    const previousFetch = globalThis.fetch;
+    received.length = 0;
+    globalThis.fetch = memoryFetch();
+    try {
+      const { workspaceId, headers } = await registerWorkspace(`ai-drive-${Date.now()}@example.com`);
+      const googleStart = await startOAuth(workspaceId, "google", headers);
+      await completeOAuth("google", googleStart.state, "google-code");
+      const githubStart = await startOAuth(workspaceId, "github", headers);
+      await completeOAuth("github", githubStart.state, "github-code");
+      const callsBeforeChat = received.length;
+      const chat = await built.app.inject({
+        method: "POST",
+        url: `/api/workspaces/${workspaceId}/ai/chat`,
+        headers,
+        payload: { message: "O que vc tem acesso do meu google drive?" },
+      });
+      expect([200, 201]).toContain(chat.statusCode);
+      const body = chat.json() as {
+        message: { content: string; citations: Array<{ pageId: string; title: string }> };
+      };
+      expect(body.message.content).toContain("Roadmap.gdoc");
+      const driveCitations = body.message.citations.filter((citation) => citation.pageId === "connector:google_drive");
+      expect(driveCitations.map((citation) => citation.title)).toEqual(
+        expect.arrayContaining([
+          expect.stringContaining("Roadmap.gdoc"),
+          expect.stringContaining("1000 Questões de Matemática.pdf"),
+          expect.stringContaining("Study Folder"),
+        ]),
+      );
+      expect(body.message.citations.some((citation) => citation.pageId === "connector:github")).toBe(false);
+      expect(body.message.citations.some((citation) => citation.pageId === "connector:gmail")).toBe(false);
+      expect(body.message.citations.some((citation) => citation.pageId === "connector:calendar")).toBe(false);
+      const chatCalls = received.slice(callsBeforeChat);
+      expect(chatCalls.some((entry) => entry.url.includes("api.github.com/user/repos"))).toBe(false);
+      expect(chatCalls.some((entry) => entry.url.includes("api.github.com/search/issues"))).toBe(false);
+      expect(chatCalls.some((entry) => entry.url.includes("gmail.googleapis.com"))).toBe(false);
+      expect(chatCalls.some((entry) => entry.url.includes("googleapis.com/calendar"))).toBe(false);
+      const driveCall = chatCalls.find((entry) => entry.url.includes("googleapis.com/drive/v3/files"));
+      expect(driveCall?.url).toContain("pageSize=10");
+      expect(driveCall?.url).toContain("supportsAllDrives=true");
+      expect(driveCall?.headers.authorization).toBe("Bearer google-oauth-access");
     } finally {
       globalThis.fetch = previousFetch;
     }

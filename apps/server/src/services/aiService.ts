@@ -569,7 +569,7 @@ export async function generateAiCompletion(
     );
   }
   const _cost = AI_ACTION_COST[input.action];
-  const context = (input.context ?? []).slice(0, 8);
+  const context = (input.context ?? []).slice(0, 16);
   let remainingContextChars = 300_000;
   const rawContext = context
     .map((item) => {

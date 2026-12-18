@@ -359,6 +359,35 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
       await expect(page.getByText("GitHub settings saved.")).toBeVisible();
       await expect(integrationRow).toContainText("team/repo");
 
+      const previousViewport = page.viewportSize();
+      await page.setViewportSize({ width: 720, height: 900 });
+      const narrowLayout = await integrationRow.evaluate((row) => {
+        const main = row.querySelector(".connection-row-main")?.getBoundingClientRect();
+        const footer = row.querySelector(".connection-row-footer")?.getBoundingClientRect();
+        const rowRect = row.getBoundingClientRect();
+        const buttons = [...row.querySelectorAll(".connection-row-actions button")].map((button) =>
+          button.getBoundingClientRect(),
+        );
+        return {
+          main,
+          footer,
+          rowRect,
+          buttons,
+          viewportWidth: window.innerWidth,
+          scrollWidth: document.documentElement.scrollWidth,
+        };
+      });
+      expect(narrowLayout.main).toBeTruthy();
+      expect(narrowLayout.footer).toBeTruthy();
+      expect(narrowLayout.footer!.top).toBeGreaterThanOrEqual(narrowLayout.main!.bottom - 1);
+      expect(narrowLayout.main!.width).toBeGreaterThan(narrowLayout.rowRect.width - 30);
+      expect(narrowLayout.scrollWidth).toBeLessThanOrEqual(narrowLayout.viewportWidth + 1);
+      for (const button of narrowLayout.buttons) {
+        expect(button.left).toBeGreaterThanOrEqual(narrowLayout.rowRect.left - 1);
+        expect(button.right).toBeLessThanOrEqual(narrowLayout.rowRect.right + 1);
+      }
+      if (previousViewport) await page.setViewportSize(previousViewport);
+
       await integrationRow.getByRole("button", { name: "Disconnect", exact: true }).click();
       await expect(page.getByText("GitHub disconnected.")).toBeVisible();
       await expect(integrationRow).toContainText("Disconnected");

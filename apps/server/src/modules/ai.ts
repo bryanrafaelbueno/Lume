@@ -144,6 +144,48 @@ function connectorKeywords(query: string): string[] {
     "favor",
     "ola",
     "oi",
+    "vc",
+    "vcs",
+    "acesso",
+    "ver",
+    "veja",
+    "ve",
+    "liste",
+    "listar",
+    "lista",
+    "existe",
+    "existem",
+    "contem",
+    "conteudo",
+    "conteudos",
+    "todos",
+    "todas",
+    "estao",
+    "esta",
+    "sao",
+    "sou",
+    "mim",
+    "pra",
+    "pro",
+    "para",
+    "por",
+    "obg",
+    "obrigado",
+    "obrigada",
+    "arquivo",
+    "pastas",
+    "pasta",
+    "documento",
+    "documentos",
+    "planilha",
+    "planilhas",
+    "slides",
+    "apresentacoes",
+    "folder",
+    "folders",
+    "document",
+    "documents",
+    "list",
     "know",
     "tell",
     "show",
@@ -169,6 +211,39 @@ function connectorKeywords(query: string): string[] {
     .split(/[^a-z0-9_@.-]+/)
     .filter((token) => token.length >= 2 && !stop.has(token))
     .slice(0, 6);
+}
+
+function targetedConnectorProviders(query: string): Set<string> | null {
+  const normalized = query
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  const targets = new Set<string>();
+  if (
+    /\b(google\s*drive|drive|arquivos?|documentos?|pastas?|planilhas?|slides?|apresentacoes?|pdf|folders?|files?|documents?)\b/.test(
+      normalized,
+    )
+  ) {
+    targets.add("google_drive");
+  }
+  if (/\b(gmail|e-?mails?|caixa de entrada|inbox|mensagens?)\b/.test(normalized)) targets.add("gmail");
+  if (/\b(calendar|agenda|calendario|eventos?|reunioes?|compromissos?|events?)\b/.test(normalized)) {
+    targets.add("calendar");
+  }
+  if (
+    /\b(github|repos?|repositorios?|issues?|pull\s*requests?|commits?|codigo)\b/.test(normalized) ||
+    /github\.com/.test(normalized)
+  ) {
+    targets.add("github");
+  }
+  if (/\b(figma)\b/.test(normalized)) targets.add("figma");
+  if (/\b(zendesk|tickets?|chamados?)\b/.test(normalized)) targets.add("zendesk");
+  if (targets.size === 0 && /\bgoogle\b/.test(normalized)) {
+    targets.add("google_drive");
+    targets.add("gmail");
+    targets.add("calendar");
+  }
+  return targets.size > 0 ? targets : null;
 }
 
 export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
@@ -361,40 +436,57 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
 
   async function driveConnectorDocuments(token: string, query: string) {
     const terms = connectorKeywords(query);
-    const fields = "files(id,name,mimeType,description,webViewLink,modifiedTime)";
-    const fetchFiles = async (q?: string) => {
+    const fields = "files(id,name,mimeType,description,webViewLink,modifiedTime,size)";
+    const fetchFiles = async (q: string | undefined, pageSize: number) => {
       const url = new URL("https://www.googleapis.com/drive/v3/files");
-      url.searchParams.set("pageSize", "3");
+      url.searchParams.set("pageSize", String(pageSize));
       url.searchParams.set("fields", fields);
+      url.searchParams.set("supportsAllDrives", "true");
+      url.searchParams.set("includeItemsFromAllDrives", "true");
       if (q) url.searchParams.set("q", q);
       else url.searchParams.set("orderBy", "modifiedTime desc");
       return fetch(url, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) });
     };
-    let files: Array<{
+    type DriveFile = {
       name?: string;
       mimeType?: string;
       description?: string;
       webViewLink?: string;
       modifiedTime?: string;
-    }> = [];
+      size?: string;
+    };
+    let files: DriveFile[] = [];
     if (terms.length > 0) {
-      const safe = terms.join(" ").replace(/'/g, "");
-      const response = await fetchFiles(`name contains '${safe}' or fullText contains '${safe}'`);
-      if (response.ok) {
-        const data = (await response.json()) as { files?: typeof files };
-        files = data.files ?? [];
+      const clauses = terms
+        .filter((term) => term.length >= 2)
+        .flatMap((term) => {
+          const safe = term.replace(/'/g, "");
+          return [`name contains '${safe}'`, `fullText contains '${safe}'`];
+        });
+      if (clauses.length > 0) {
+        const response = await fetchFiles(clauses.join(" or "), 6);
+        if (response.ok) {
+          const data = (await response.json()) as { files?: DriveFile[] };
+          files = data.files ?? [];
+        }
       }
     }
     if (files.length === 0) {
-      const response = await fetchFiles();
+      const response = await fetchFiles(undefined, 10);
       if (response.ok) {
-        const data = (await response.json()) as { files?: typeof files };
+        const data = (await response.json()) as { files?: DriveFile[] };
         files = data.files ?? [];
       }
     }
-    return files.slice(0, 3).map((item) => ({
+    return files.slice(0, 10).map((item) => ({
       title: item.name ?? "Google Drive file",
-      content: [item.mimeType ?? "", item.description ?? "", item.webViewLink ?? "", item.modifiedTime ?? ""]
+      content: [
+        item.mimeType ?? "",
+        item.description ?? "",
+        item.webViewLink ?? "",
+        item.modifiedTime ?? "",
+        item.size ? `Size: ${item.size} bytes` : "",
+      ]
         .filter(Boolean)
         .join("\n"),
     }));
@@ -593,6 +685,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     labels: string[];
   }> {
     await ensureAiConnectorsForConnectedApps(db, workspaceId, userId);
+    const targeted = targetedConnectorProviders(query);
     const connectors = await db.query<{ provider: string }>(
       "SELECT provider FROM ai_connectors WHERE workspace_id = $1 AND status = 'connected' ORDER BY created_at ASC",
       [workspaceId],
@@ -603,6 +696,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     for (const connector of connectors.rows) {
       if (seen.has(connector.provider)) continue;
       seen.add(connector.provider);
+      if (targeted && !targeted.has(connector.provider)) continue;
       const oauthProvider = aiOAuthProvider(connector.provider);
       const info = AI_PROVIDER_INFO[connector.provider as keyof typeof AI_PROVIDER_INFO];
       if (!oauthProvider || !info) continue;
@@ -628,6 +722,17 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       }
     }
     return { items, labels };
+  }
+
+  function buildConnectorPrompt(labels: string[], targeted: Set<string> | null): string {
+    const targetLabels = targeted
+      ? [...targeted].map((provider) => AI_PROVIDER_INFO[provider as keyof typeof AI_PROVIDER_INFO]?.label ?? provider)
+      : [];
+    const focus =
+      targeted && targeted.size > 0
+        ? ` The user is asking specifically about ${targetLabels.join(" and ")}. Focus the answer on the matching [${[...targeted].join("], [")}] sources, list every item returned by that source instead of only one, and do not cite or discuss unrelated connected apps or workspace pages.`
+        : "";
+    return `Connected app search is enabled for: ${labels.join(", ")}. These apps are connected to Lume through the user's own OAuth account. Use the [provider] sources in the context to answer questions about them. GitHub results can include repository descriptions, README excerpts, topics, issues and pull requests; when a repository appears in the context, explain it from its description and README instead of saying you cannot access repositories. Google Drive results list the files returned by the search with names, types, links and dates; present all returned files when the user asks what is in their Drive. If the user asks whether you can access one of these connected apps, say that it is connected and report what was found or that no matching items were returned for that question; never claim that there is no integration, connection or credential for an enabled app.${focus}`;
   }
 
   async function requireAiMember(workspaceId: string, userId: string) {
@@ -1009,12 +1114,16 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     );
 
     // Permission-aware retrieval: only pages visible to this principal (and, for custom agents, granted to the agent).
-    let context = await retrieveAccessibleContext(db, {
-      workspaceId: wid,
-      auth,
-      query: input.message,
-      limit: 6,
-    });
+    const chatTargeted = input.useConnectors && !agentId ? targetedConnectorProviders(input.message) : null;
+    let context =
+      chatTargeted && !input.pageId
+        ? []
+        : await retrieveAccessibleContext(db, {
+            workspaceId: wid,
+            auth,
+            query: input.message,
+            limit: 6,
+          });
     if (input.pageId) {
       const page = await getPageRow(db, input.pageId);
       if (page.workspace_id !== wid) throw errors.notFound("Page not found");
@@ -1051,9 +1160,10 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     }
     if (input.useConnectors && !agentId) {
       const connected = await collectConnectedSources(wid, auth.userId, input.message);
-      for (const item of connected.items) context.push(item);
+      if (chatTargeted) context = [...context, ...connected.items];
+      else for (const item of connected.items) context.push(item);
       if (connected.labels.length > 0) {
-        const connectorPrompt = `Connected app search is enabled for: ${connected.labels.join(", ")}. These apps are connected to Lume through the user's own OAuth account. Use the [provider] sources in the context to answer questions about them. GitHub results can include repository descriptions, README excerpts, topics, issues and pull requests; when a repository appears in the context, explain it from its description and README instead of saying you cannot access repositories. If the user asks whether you can access one of these connected apps, say that it is connected and report what was found or that no matching items were returned for that question; never claim that there is no integration, connection or credential for an enabled app.`;
+        const connectorPrompt = buildConnectorPrompt(connected.labels, chatTargeted);
         systemExtra = [systemExtra, connectorPrompt].filter(Boolean).join("\n\n");
       }
     }
@@ -1195,21 +1305,28 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       [wid],
     );
     const connectorsEnabled = policyRow.rows[0]?.settings.allowConnectedSearch !== false;
-    const context = await retrieveAccessibleContext(db, {
-      workspaceId: wid,
-      auth,
-      query: input.query,
-      limit: input.limit,
-    });
+    const searchTargeted = connectorsEnabled ? targetedConnectorProviders(input.query) : null;
+    const workspaceContext = searchTargeted
+      ? []
+      : await retrieveAccessibleContext(db, {
+          workspaceId: wid,
+          auth,
+          query: input.query,
+          limit: input.limit,
+        });
+    let context = workspaceContext;
+    let searchSystem: string | undefined;
     if (connectorsEnabled) {
       const connected = await collectConnectedSources(wid, auth.userId, input.query);
-      for (const item of connected.items) context.push(item);
+      context = searchTargeted ? [...connected.items, ...workspaceContext] : [...workspaceContext, ...connected.items];
+      if (connected.labels.length > 0) searchSystem = buildConnectorPrompt(connected.labels, searchTargeted);
     }
     const completion = await generateAiCompletion(db, config, {
       workspaceId: wid,
       userId: auth.userId,
       action: "connected_search",
       prompt: input.query,
+      ...(searchSystem ? { system: searchSystem } : {}),
       context: context.map((item) => ({ id: item.id, title: item.title, content: item.content })),
     });
     return {

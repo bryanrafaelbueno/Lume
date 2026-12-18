@@ -4,6 +4,13 @@ import * as Y from "yjs";
 import { Link } from "../navigation";
 import type { Block, RichTextSpan } from "../types";
 import { coverBackgroundStyleFor } from "./coverDisplay";
+import {
+  BreadcrumbBlock,
+  collectTableOfContents,
+  headingAnchorId,
+  isHeadingBlock,
+  TableOfContentsBlock,
+} from "./documentNavigation";
 import { Icon, LumeLogo, PageIcon } from "./Icon";
 import { imageAlignment, imageCropRatio, imageWidthPercent, MAX_IMAGE_WIDTH_PERCENT } from "./imageDisplay";
 import { calloutColor, highlightColorCss, isTextColor, richTextStyle } from "./richTextDisplay";
@@ -23,6 +30,7 @@ export interface PublicPageData {
     layout?: Record<string, unknown>;
   };
   blocks: Block[];
+  breadcrumbs?: Array<{ id: string; title: string; slug?: string | null }>;
   children: Array<{ id: string; title: string; icon: string | null; slug: string | null }>;
   workspaceName: string;
 }
@@ -105,6 +113,7 @@ function guestColor(id: string): string {
 export function PublicCollabEditor(props: { slug: string; initial: PublicPageData }) {
   const { slug, initial } = props;
   const flatBlocks = useMemo(() => flattenPublicBlocks(initial.blocks), [initial.blocks]);
+  const tocHeadings = useMemo(() => collectTableOfContents(initial.blocks), [initial.blocks]);
   const identity = useMemo(() => {
     try {
       let id = window.sessionStorage.getItem("lume_guest_id") ?? "";
@@ -591,6 +600,22 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
           {flatBlocks.map(({ block, depth }) => {
             const style = { marginLeft: depth * 20 };
             if (block.type === "divider") return <hr key={block.id} style={style} />;
+            if (block.type === "table_of_contents")
+              return <TableOfContentsBlock key={block.id} headings={tocHeadings} style={style} />;
+            if (block.type === "breadcrumb")
+              return (
+                <BreadcrumbBlock
+                  key={block.id}
+                  items={(initial.breadcrumbs ?? []).map((item) => ({
+                    id: item.id,
+                    title: item.title,
+                    href: item.slug ? `/p/${item.slug}` : undefined,
+                  }))}
+                  currentTitle={initial.page.title || "Untitled"}
+                  rootLabel={initial.workspaceName || "Lume Workspace"}
+                  style={style}
+                />
+              );
             if (block.type === "image" && typeof block.content.url === "string") {
               const widthPercent = imageWidthPercent(block.content);
               const cropRatio = imageCropRatio(block.content);
@@ -704,6 +729,7 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
                   else editableRefs.current.delete(block.id);
                 }}
                 className={`block-editable public-collab-editable ${headingClass} ${extraClass}`}
+                id={isHeadingBlock(block.type) ? headingAnchorId(block.id) : undefined}
                 data-color={block.type === "callout" && calloutTone !== "default" ? calloutTone : undefined}
                 style={calloutBackground ? { background: calloutBackground } : undefined}
                 contentEditable={editable}

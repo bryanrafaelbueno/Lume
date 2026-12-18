@@ -156,6 +156,40 @@ export async function getBreadcrumbs(
   return trail;
 }
 
+async function getPublicBreadcrumbs(
+  db: AppContext["db"],
+  page: PageRow,
+): Promise<Array<{ id: string; title: string; slug: string | null }>> {
+  const trail = await getBreadcrumbs(db, page);
+  const visible: Array<{ id: string; title: string; slug: string | null }> = [];
+  for (const crumb of trail.slice(0, -1)) {
+    try {
+      await requirePageAccess(db, {
+        workspaceId: page.workspace_id,
+        auth: null,
+        pageId: crumb.id,
+        action: "view",
+        publicRequest: true,
+      });
+      const row = await db.query<{ title: string; public_slug: string | null }>(
+        "SELECT title, public_slug FROM pages WHERE id = $1 AND workspace_id = $2",
+        [crumb.id, page.workspace_id],
+      );
+      const ancestor = row.rows[0];
+      if (ancestor) {
+        visible.push({
+          id: crumb.id,
+          title: ancestor.title || "Untitled",
+          slug: ancestor.public_slug,
+        });
+      }
+    } catch {
+      // Ancestors that are not publicly accessible stay hidden.
+    }
+  }
+  return visible;
+}
+
 type EditUnlockAction = "edit_content" | "trash" | "move" | "share" | "restore" | "delete_permanently";
 
 async function requireEditUnlocked(
@@ -1330,6 +1364,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         // Restricted subpage not published.
       }
     }
+    const breadcrumbs = await getPublicBreadcrumbs(db, page);
     return {
       page: {
         id: page.id,
@@ -1345,6 +1380,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         layout: page.layout,
       },
       blocks: buildBlockTree(rows).map((node) => blockJson(node)),
+      breadcrumbs,
       children: childSummaries,
       workspaceName:
         (await db.query<{ name: string }>("SELECT name FROM workspaces WHERE id = $1", [page.workspace_id])).rows[0]

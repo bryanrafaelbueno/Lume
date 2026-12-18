@@ -47,6 +47,13 @@ import {
 } from "./DatabasePage";
 import { DateField } from "./DateField";
 import { propertyIcon } from "./databaseIcons";
+import {
+  BreadcrumbBlock,
+  collectTableOfContents,
+  headingAnchorId,
+  isHeadingBlock,
+  TableOfContentsBlock,
+} from "./documentNavigation";
 import { FormulaProgressCell, formatFormulaValue, formulaDisplaySettings } from "./formulaDisplay";
 import { Icon, type IconName, PageIcon, REACTION_EMOJIS, ReactionIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
@@ -1262,6 +1269,19 @@ export function EditorPage(props: {
   }, [props.pageId, rememberVersions]);
 
   const flat = useMemo(() => flatten(detail?.blocks ?? []), [detail?.blocks]);
+  const documentHeadings = useMemo(() => collectTableOfContents(detail?.blocks ?? []), [detail?.blocks]);
+  const breadcrumbTrail = useMemo(() => {
+    const trail = detail?.page.breadcrumbs ?? [];
+    const current = trail[trail.length - 1];
+    return {
+      items: trail.slice(0, -1).map((crumb) => ({
+        id: crumb.id,
+        title: crumb.title,
+        href: `/app/page/${crumb.id}`,
+      })),
+      currentTitle: current?.title ?? detail?.page.title ?? "Untitled",
+    };
+  }, [detail?.page.breadcrumbs, detail?.page.title]);
   const hiddenColumnIds = useMemo(() => {
     const hidden = new Set<string>();
     const hideDescendants = (blocks: Block[] | undefined) => {
@@ -3152,6 +3172,9 @@ export function EditorPage(props: {
         onOpenMenu={() => setBlockMenu(blockMenu === block.id ? null : block.id)}
         onAddBelow={() => void addBlock(block.id, "paragraph", block.parentId ?? null, true)}
         menuOpen={blockMenu === block.id}
+        tocHeadings={documentHeadings}
+        breadcrumbItems={breadcrumbTrail.items}
+        breadcrumbCurrentTitle={breadcrumbTrail.currentTitle}
         onTurnInto={(type) => {
           setBlockMenu(null);
           void updateBlock(block, { type, content: {} });
@@ -4407,6 +4430,9 @@ function EditorBlock(props: {
   onAddBelow?: () => void;
   canDelete?: boolean;
   menuOpen: boolean;
+  tocHeadings?: ReturnType<typeof collectTableOfContents>;
+  breadcrumbItems?: Array<{ id: string; title: string; href?: string }>;
+  breadcrumbCurrentTitle?: string;
   toolbar?: ReactNode;
   onTurnInto: (type: string) => void;
   onSyncDuplicate?: () => void;
@@ -4475,6 +4501,7 @@ function EditorBlock(props: {
                       : "Type something…";
   const editableProps = {
     ref: setEditableRef,
+    id: isHeadingBlock(block.type) ? headingAnchorId(block.id) : undefined,
     className: `block-editable ${className}`,
     contentEditable: props.editable,
     suppressContentEditableWarning: true,
@@ -4724,9 +4751,17 @@ function EditorBlock(props: {
               workspaceId={props.workspaceId}
             />
           ) : block.type === "table_of_contents" ? (
-            <div className="panel small">Table of contents generated from H1-H4 headings on this page.</div>
+            <TableOfContentsBlock
+              headings={props.tocHeadings ?? []}
+              emptyLabel="Add Heading 1 to Heading 4 blocks to build the table of contents."
+            />
           ) : block.type === "breadcrumb" ? (
-            <div className="small">Breadcrumb: workspace / current page</div>
+            <BreadcrumbBlock
+              items={props.breadcrumbItems ?? []}
+              currentTitle={props.breadcrumbCurrentTitle ?? "Untitled"}
+              rootLabel="Workspace"
+              rootHref="/app"
+            />
           ) : block.type === "table" ? (
             <SimpleTable block={block} editable={props.editable} onUpdate={props.onUpdate} />
           ) : block.type === "button" ? (

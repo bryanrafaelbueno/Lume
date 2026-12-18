@@ -589,7 +589,7 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
                   <div className="connection-list">
                     {providerConnections.map((connection) => (
                       <div key={connection.id} className="connection-row">
-                        <div style={{ flex: 1, minWidth: 0 }}>
+                        <div className="connection-row-main">
                           <strong>{connection.name}</strong>
                           <div className="small muted">
                             {field && connection.config[field.key]
@@ -597,50 +597,52 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
                               : "No default configuration"}
                           </div>
                         </div>
-                        <span
-                          className={`badge ${connection.status === "connected" ? "badge-success" : "badge-muted"}`}
-                        >
-                          {statusLabel(connection.status)}
-                        </span>
-                        {props.canManage ? (
-                          <div className="row" style={{ gap: 4 }}>
-                            {connection.status === "connected" ? (
+                        <div className="connection-row-footer">
+                          <span
+                            className={`badge ${connection.status === "connected" ? "badge-success" : "badge-muted"}`}
+                          >
+                            {statusLabel(connection.status)}
+                          </span>
+                          {props.canManage ? (
+                            <div className="connection-row-actions">
+                              {connection.status === "connected" ? (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-ghost"
+                                  onClick={() => void setIntegrationStatus(connection, "disconnected")}
+                                >
+                                  Disconnect
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-ghost"
+                                  onClick={() => void reconnectIntegration(connection, provider)}
+                                >
+                                  Reconnect
+                                </button>
+                              )}
+                              {canConfigure ? (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-ghost"
+                                  aria-label={`Configure ${connection.name}`}
+                                  onClick={() => openEditConnection(provider, connection)}
+                                >
+                                  Configure
+                                </button>
+                              ) : null}
                               <button
                                 type="button"
                                 className="btn btn-sm btn-ghost"
-                                onClick={() => void setIntegrationStatus(connection, "disconnected")}
+                                aria-label={`Remove ${connection.name}`}
+                                onClick={() => void removeIntegration(connection)}
                               >
-                                Disconnect
+                                Remove
                               </button>
-                            ) : (
-                              <button
-                                type="button"
-                                className="btn btn-sm btn-ghost"
-                                onClick={() => void reconnectIntegration(connection, provider)}
-                              >
-                                Reconnect
-                              </button>
-                            )}
-                            {canConfigure ? (
-                              <button
-                                type="button"
-                                className="btn btn-sm btn-ghost"
-                                aria-label={`Configure ${connection.name}`}
-                                onClick={() => openEditConnection(provider, connection)}
-                              >
-                                Configure
-                              </button>
-                            ) : null}
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-ghost"
-                              aria-label={`Remove ${connection.name}`}
-                              onClick={() => void removeIntegration(connection)}
-                            >
-                              Remove
-                            </button>
-                          </div>
-                        ) : null}
+                            </div>
+                          ) : null}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -717,44 +719,48 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
                   <div className="connection-list">
                     {providerConnectors.map((connector) => (
                       <div key={connector.id} className="connection-row">
-                        <div style={{ flex: 1, minWidth: 0 }}>
+                        <div className="connection-row-main">
                           <strong>{connector.name}</strong>
                           <div className="small muted">
                             {connector.liveMode ? "Live search enabled" : "Waiting for account connection"}
                           </div>
                         </div>
-                        <span className={`badge ${connector.status === "connected" ? "badge-success" : "badge-muted"}`}>
-                          {statusLabel(connector.status)}
-                        </span>
-                        {props.canManage ? (
-                          <div className="row" style={{ gap: 4 }}>
-                            {connector.status === "connected" ? (
+                        <div className="connection-row-footer">
+                          <span
+                            className={`badge ${connector.status === "connected" ? "badge-success" : "badge-muted"}`}
+                          >
+                            {statusLabel(connector.status)}
+                          </span>
+                          {props.canManage ? (
+                            <div className="connection-row-actions">
+                              {connector.status === "connected" ? (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-ghost"
+                                  onClick={() => void setAiStatus(connector, "disconnected")}
+                                >
+                                  Disconnect
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-ghost"
+                                  onClick={() => void setAiStatus(connector, "connected")}
+                                >
+                                  Reconnect
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 className="btn btn-sm btn-ghost"
-                                onClick={() => void setAiStatus(connector, "disconnected")}
+                                aria-label={`Remove ${connector.name}`}
+                                onClick={() => void removeAiConnector(connector)}
                               >
-                                Disconnect
+                                Remove
                               </button>
-                            ) : (
-                              <button
-                                type="button"
-                                className="btn btn-sm btn-ghost"
-                                onClick={() => void setAiStatus(connector, "connected")}
-                              >
-                                Reconnect
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-ghost"
-                              aria-label={`Remove ${connector.name}`}
-                              onClick={() => void removeAiConnector(connector)}
-                            >
-                              Remove
-                            </button>
-                          </div>
-                        ) : null}
+                            </div>
+                          ) : null}
+                        </div>
                       </div>
                     ))}
                   </div>

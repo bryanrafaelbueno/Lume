@@ -5,6 +5,14 @@ import { Link, navigate } from "../navigation";
 import type { Block, RichTextSpan } from "../types";
 import { coverBackgroundStyleFor } from "./coverDisplay";
 import { PublicFormEmbed } from "./DatabasePage";
+import {
+  BreadcrumbBlock,
+  type BreadcrumbTrailItem,
+  collectTableOfContents,
+  headingAnchorId,
+  TableOfContentsBlock,
+  type TocHeading,
+} from "./documentNavigation";
 import { Icon, LumeLogo, PageIcon } from "./Icon";
 import { imageAlignment, imageCropRatio, imageWidthPercent, MAX_IMAGE_WIDTH_PERCENT } from "./imageDisplay";
 import { PublicCollabEditor, type PublicPageData } from "./PublicCollabEditor";
@@ -50,33 +58,52 @@ function PublicRichText(props: { spans: RichTextSpan[] }) {
   );
 }
 
-function PublicBlocks(props: { blocks: Block[]; depth?: number }) {
+function PublicBlocks(props: {
+  blocks: Block[];
+  depth?: number;
+  headings?: TocHeading[];
+  breadcrumbs?: BreadcrumbTrailItem[];
+  currentTitle?: string;
+  workspaceName?: string;
+}) {
   return (
     <>
       {props.blocks.map((block) => {
         const text = (block.richText ?? []).map((span) => span.text).join("");
         const common = { style: { marginLeft: (props.depth ?? 0) * 20 } };
+        if (block.type === "table_of_contents")
+          return <TableOfContentsBlock key={block.id} headings={props.headings ?? []} style={common.style} />;
+        if (block.type === "breadcrumb")
+          return (
+            <BreadcrumbBlock
+              key={block.id}
+              items={props.breadcrumbs ?? []}
+              currentTitle={props.currentTitle ?? ""}
+              rootLabel={props.workspaceName || "Lume Workspace"}
+              style={common.style}
+            />
+          );
         if (block.type === "heading_1")
           return (
-            <h2 key={block.id} className="block-heading-1" {...common}>
+            <h2 key={block.id} id={headingAnchorId(block.id)} tabIndex={-1} className="block-heading-1" {...common}>
               <PublicRichText spans={block.richText} />
             </h2>
           );
         if (block.type === "heading_2")
           return (
-            <h3 key={block.id} className="block-heading-2" {...common}>
+            <h3 key={block.id} id={headingAnchorId(block.id)} tabIndex={-1} className="block-heading-2" {...common}>
               <PublicRichText spans={block.richText} />
             </h3>
           );
         if (block.type === "heading_3")
           return (
-            <h4 key={block.id} className="block-heading-3" {...common}>
+            <h4 key={block.id} id={headingAnchorId(block.id)} tabIndex={-1} className="block-heading-3" {...common}>
               <PublicRichText spans={block.richText} />
             </h4>
           );
         if (block.type === "heading_4")
           return (
-            <h5 key={block.id} className="block-heading-4" {...common}>
+            <h5 key={block.id} id={headingAnchorId(block.id)} tabIndex={-1} className="block-heading-4" {...common}>
               <PublicRichText spans={block.richText} />
             </h5>
           );
@@ -193,7 +220,15 @@ function PublicBlocks(props: { blocks: Block[]; depth?: number }) {
             </p>
           );
         return block.children && block.children.length > 0 ? (
-          <PublicBlocks key={block.id} blocks={block.children} depth={(props.depth ?? 0) + 1} />
+          <PublicBlocks
+            key={block.id}
+            blocks={block.children}
+            depth={(props.depth ?? 0) + 1}
+            headings={props.headings}
+            breadcrumbs={props.breadcrumbs}
+            currentTitle={props.currentTitle}
+            workspaceName={props.workspaceName}
+          />
         ) : null;
       })}
     </>
@@ -214,6 +249,7 @@ export function PublicPage(props: { slug: string }) {
       layout?: Record<string, unknown>;
     };
     blocks: Block[];
+    breadcrumbs?: Array<{ id: string; title: string; slug?: string | null }>;
     children: Array<{ id: string; title: string; icon: string | null; slug: string | null }>;
     workspaceName: string;
   } | null>(null);
@@ -274,7 +310,17 @@ export function PublicPage(props: { slug: string }) {
           <p className="public-page-description">{String(data.page.layout.description)}</p>
         ) : null}
         <article className="stack" style={{ gap: 10 }}>
-          <PublicBlocks blocks={data.blocks} />
+          <PublicBlocks
+            blocks={data.blocks}
+            headings={collectTableOfContents(data.blocks)}
+            breadcrumbs={(data.breadcrumbs ?? []).map((item) => ({
+              id: item.id,
+              title: item.title,
+              href: item.slug ? `/p/${item.slug}` : undefined,
+            }))}
+            currentTitle={data.page.title || "Untitled"}
+            workspaceName={data.workspaceName}
+          />
         </article>
         {data.children.length > 0 ? (
           <section
