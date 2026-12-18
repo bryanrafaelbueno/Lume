@@ -2,9 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { Link } from "../navigation";
 import type { DatabaseBundle, PropertyDef, RecordRow, ViewDef } from "../types";
+import { propertyIcon } from "./databaseIcons";
 import { FormulaEditor } from "./FormulaEditor";
 import { Icon, type IconName, PageIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
+import { SelectMenu, type SelectMenuOption } from "./SelectMenu";
+import { StatusPill, StatusPillSelect } from "./StatusPillSelect";
 import { ConfirmDialog, EmptyState, ErrorBanner, errorMessage, LoadingBlock, Modal, Spinner, useToast } from "./ui";
 
 interface QueryResult {
@@ -49,9 +52,11 @@ const VIEW_TYPE_LABELS: Record<string, string> = {
   calendar: "Calendar",
   timeline: "Timeline",
   chart: "Chart",
+  feed: "Feed",
   map: "Map",
   dashboard: "Dashboard",
   form: "Form",
+  custom: "Custom",
 };
 const VIEW_TYPE_ICONS: Record<string, IconName> = {
   table: "table",
@@ -61,10 +66,27 @@ const VIEW_TYPE_ICONS: Record<string, IconName> = {
   calendar: "calendar",
   timeline: "clock",
   chart: "bar-chart",
+  feed: "inbox",
   map: "map-pin",
   dashboard: "dashboard",
   form: "form",
+  custom: "sparkles",
 };
+
+const VIEW_PICKER_OPTIONS: Array<{ type: string; label: string; icon: IconName }> = [
+  { type: "table", label: "Table", icon: "table" },
+  { type: "board", label: "Board", icon: "board" },
+  { type: "gallery", label: "Gallery", icon: "gallery" },
+  { type: "list", label: "List", icon: "list" },
+  { type: "chart", label: "Chart", icon: "bar-chart" },
+  { type: "dashboard", label: "Dashboard", icon: "dashboard" },
+  { type: "timeline", label: "Timeline", icon: "clock" },
+  { type: "feed", label: "Feed", icon: "inbox" },
+  { type: "map", label: "Map", icon: "map-pin" },
+  { type: "calendar", label: "Calendar", icon: "calendar" },
+  { type: "form", label: "Form", icon: "form" },
+  { type: "custom", label: "Custom", icon: "sparkles" },
+];
 
 function valueToText(value: unknown): string {
   if (value === null || value === undefined) return "";
@@ -208,6 +230,16 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
     return new Date(now.getFullYear(), now.getMonth(), 1);
   });
   const [formPreview, setFormPreview] = useState(false);
+  const [viewPanelOpen, setViewPanelOpen] = useState(false);
+  const [newMenuOpen, setNewMenuOpen] = useState(false);
+  const [viewPickerOpen, setViewPickerOpen] = useState(false);
+  const [viewModalType, setViewModalType] = useState("table");
+  const [newSourceOpen, setNewSourceOpen] = useState(false);
+  const [newSourceName, setNewSourceName] = useState("");
+  const [newSourceBusy, setNewSourceBusy] = useState(false);
+  const viewPanelRef = useRef<HTMLDivElement | null>(null);
+  const newMenuRef = useRef<HTMLDivElement | null>(null);
+  const viewPickerRef = useRef<HTMLDivElement | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -290,6 +322,33 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
   useEffect(() => {
     reloadTemplates();
   }, [reloadTemplates]);
+
+  useEffect(() => {
+    if (!viewPanelOpen && !newMenuOpen && !viewPickerOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (viewPanelOpen && viewPanelRef.current && !viewPanelRef.current.contains(event.target as Node)) {
+        setViewPanelOpen(false);
+      }
+      if (newMenuOpen && newMenuRef.current && !newMenuRef.current.contains(event.target as Node)) {
+        setNewMenuOpen(false);
+      }
+      if (viewPickerOpen && viewPickerRef.current && !viewPickerRef.current.contains(event.target as Node)) {
+        setViewPickerOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setViewPanelOpen(false);
+      setNewMenuOpen(false);
+      setViewPickerOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [viewPanelOpen, newMenuOpen, viewPickerOpen]);
 
   const visibleProperties = useMemo(() => {
     const configured = activeView?.config.visibleProperties;
@@ -376,124 +435,374 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
   if (loading || !bundle || !activeDs) return <LoadingBlock label="Loading database…" />;
 
   const titleProp = properties.find((property) => property.type === "title");
+  const propertyMenuOptions: SelectMenuOption[] = properties.map((property) => ({
+    value: property.name,
+    label: property.name,
+    icon: propertyIcon(property.type),
+  }));
 
   return (
-    <div className="db-layout">
-      <header className="db-header">
-        <div style={{ flex: 1, minWidth: 240 }}>
-          <div className="row" style={{ marginBottom: 4 }}>
-            <button
-              type="button"
-              className="db-icon-btn"
-              aria-label="Change database icon"
-              disabled={!capabilities.canEditContent || !pageInfo?.id}
-              onClick={() => setIconPickerOpen(true)}
-            >
-              <PageIcon icon={pageInfo?.icon ?? "database"} size={19} emojiLabel="Database icon" />
-            </button>
-            <input
-              className="db-title-input"
-              aria-label="Database name"
-              defaultValue={bundle.database.name}
-              disabled={!capabilities.canEditStructure}
-              onBlur={async (event) => {
-                const name = event.target.value.trim();
-                if (!name || name === bundle.database.name) return;
-                try {
-                  await api.patch(`/api/databases/${bundle.database.id}`, { name });
-                  await load();
-                  props.onPagesChanged?.();
-                } catch (caught) {
-                  notify(errorMessage(caught), "error");
-                }
-              }}
-            />
-          </div>
-          <div className="row">
-            <span className="badge badge-muted">{result?.total ?? 0} records</span>
-            {pageInfo?.id ? (
-              <Link to={`/app/page/${pageInfo.id}`} className="btn btn-sm btn-ghost">
-                <Icon name="file-text" size={14} /> Open as page
-              </Link>
-            ) : null}
-            <a
-              className="btn btn-sm btn-ghost"
-              href={`/api/workspaces/${props.workspaceId}/export?databaseId=${bundle.database.id}&format=csv`}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <Icon name="download" size={14} /> CSV
-            </a>
-            <a
-              className="btn btn-sm btn-ghost"
-              href={`/api/workspaces/${props.workspaceId}/export?databaseId=${bundle.database.id}&format=json`}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <Icon name="download" size={14} /> JSON
-            </a>
-          </div>
+    <div className="db-layout db-notion-page">
+      <header className="db-page-header">
+        <div className="db-title-row">
+          <button
+            type="button"
+            className="db-icon-btn"
+            aria-label="Change database icon"
+            disabled={!capabilities.canEditContent || !pageInfo?.id}
+            onClick={() => setIconPickerOpen(true)}
+          >
+            <PageIcon icon={pageInfo?.icon ?? "database"} size={18} emojiLabel="Database icon" />
+          </button>
+          <input
+            className="db-title-input"
+            aria-label="Database name"
+            defaultValue={bundle.database.name}
+            disabled={!capabilities.canEditStructure}
+            onBlur={async (event) => {
+              const name = event.target.value.trim();
+              if (!name || name === bundle.database.name) return;
+              try {
+                await api.patch(`/api/databases/${bundle.database.id}`, { name });
+                await load();
+                props.onPagesChanged?.();
+              } catch (caught) {
+                notify(errorMessage(caught), "error");
+              }
+            }}
+          />
         </div>
-        <div className="row">
-          {bundle.dataSources.length > 1 ? (
-            <select
-              className="select"
-              style={{ width: "auto" }}
-              aria-label="Data source"
-              value={activeDs.id}
-              onChange={(event) => {
-                const dsId = event.target.value;
-                setActiveDsId(dsId);
-                const nextView = bundle.views.find((view) => view.dataSourceId === dsId);
-                if (nextView) setActiveViewId(nextView.id);
-              }}
-            >
-              {bundle.dataSources.map((ds) => (
-                <option key={ds.id} value={ds.id}>
-                  Source: {ds.name}
-                </option>
-              ))}
-            </select>
-          ) : null}
-          {capabilities.canEditStructure ? (
-            <>
-              <button type="button" className="btn btn-sm" onClick={() => setViewModal(true)}>
-                <Icon name="plus" size={14} /> View
-              </button>
-              <button type="button" className="btn btn-sm" onClick={() => setPropertyModal(true)}>
-                <Icon name="settings" size={14} /> Properties
-              </button>
-              <button type="button" className="btn btn-sm" onClick={() => setTemplatesModalOpen(true)}>
-                <Icon name="layout-template" size={14} /> Templates
-              </button>
+        <div className="db-view-bar">
+          <div className="db-views-bar">
+            <div className="db-views" role="tablist" aria-label="Database views">
+              {bundle.views
+                .filter(
+                  (view) => !view.dataSourceId || view.dataSourceId === activeDs.id || bundle.dataSources.length === 1,
+                )
+                .map((view) => (
+                  <button
+                    key={view.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={view.id === activeView?.id}
+                    className={`view-tab${view.id === activeView?.id ? " active" : ""}`}
+                    onClick={() => {
+                      setActiveViewId(view.id);
+                      setActiveDsId(view.dataSourceId ?? activeDs.id);
+                    }}
+                  >
+                    <Icon name={VIEW_TYPE_ICONS[view.type] ?? "table"} size={14} /> {view.name}
+                  </button>
+                ))}
+            </div>
+            {capabilities.canEditStructure ? (
+              <div className="db-view-picker-wrap" ref={viewPickerRef}>
+                <button
+                  type="button"
+                  className={`db-add-view-btn${viewPickerOpen ? " active" : ""}`}
+                  aria-label="View"
+                  title="New view"
+                  aria-haspopup="dialog"
+                  aria-expanded={viewPickerOpen}
+                  onClick={() => {
+                    setViewPickerOpen((open) => !open);
+                    setViewPanelOpen(false);
+                    setNewMenuOpen(false);
+                  }}
+                >
+                  <Icon name="plus" size={15} />
+                </button>
+                {viewPickerOpen ? (
+                  <div className="db-view-picker" role="dialog" aria-label="Add a new view">
+                    <span className="db-view-picker-heading">Add a new view</span>
+                    <div className="db-view-picker-grid">
+                      {VIEW_PICKER_OPTIONS.map((option) => (
+                        <button
+                          key={option.type}
+                          type="button"
+                          className="db-view-picker-item"
+                          onClick={() => {
+                            setViewModalType(option.type);
+                            setViewModal(true);
+                            setViewPickerOpen(false);
+                          }}
+                        >
+                          <span className="db-view-picker-icon" aria-hidden="true">
+                            <Icon name={option.icon} size={21} />
+                          </span>
+                          <span>{option.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <div className="db-view-picker-divider" />
+                    <button
+                      type="button"
+                      className="db-view-picker-source"
+                      onClick={() => {
+                        setViewPickerOpen(false);
+                        setNewSourceName("");
+                        setNewSourceOpen(true);
+                      }}
+                    >
+                      <span className="db-view-picker-source-icon" aria-hidden="true">
+                        <Icon name="plus" size={16} />
+                      </span>
+                      New data source
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+          <div className="db-view-actions">
+            <div className="db-menu-wrapper" ref={viewPanelRef}>
               <button
                 type="button"
-                className="btn btn-sm"
-                onClick={async () => {
-                  const name = window.prompt("New data source name");
-                  if (!name) return;
-                  try {
-                    await api.post(`/api/databases/${bundle.database.id}/data-sources`, { name });
-                    await load();
-                  } catch (caught) {
-                    notify(errorMessage(caught), "error");
-                  }
+                className={`icon-btn db-icon-action${viewPanelOpen ? " active" : ""}`}
+                aria-label="Filter and sort"
+                title="Filter and sort"
+                aria-haspopup="dialog"
+                aria-expanded={viewPanelOpen}
+                onClick={() => {
+                  setViewPanelOpen((open) => !open);
+                  setNewMenuOpen(false);
                 }}
               >
-                <Icon name="plus" size={14} /> Source
+                <Icon name="sliders" size={16} />
               </button>
-            </>
-          ) : null}
-          {capabilities.canEditContent ? (
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => setNewRecordOpen(true)}>
-              <Icon name="plus" size={14} /> New record
-            </button>
-          ) : null}
+              {viewPanelOpen ? (
+                <div className="db-view-popover" role="dialog" aria-label="Filter and sort">
+                  <div className="db-popover-field">
+                    <label className="label" htmlFor="db-search-records">
+                      Search
+                    </label>
+                    <input
+                      id="db-search-records"
+                      className="input input-sm"
+                      placeholder="Search records…"
+                      aria-label="Search records"
+                      value={search}
+                      onChange={(event) => setSearch(event.target.value)}
+                    />
+                  </div>
+                  <div className="db-popover-grid">
+                    <div className="db-popover-field">
+                      <span className="label">Filter</span>
+                      <SelectMenu
+                        value={filterProperty}
+                        options={[{ value: "", label: "Filter by…", icon: "search" }, ...propertyMenuOptions]}
+                        onChange={setFilterProperty}
+                        ariaLabel="Filter by property"
+                      />
+                      {filterProperty ? (
+                        <input
+                          className="input input-sm"
+                          placeholder="Contains…"
+                          aria-label="Filter value"
+                          value={filterValue}
+                          onChange={(event) => setFilterValue(event.target.value)}
+                        />
+                      ) : null}
+                    </div>
+                    <div className="db-popover-field">
+                      <span className="label">Sort</span>
+                      <SelectMenu
+                        value={sortProperty}
+                        options={[{ value: "", label: "Sort by…", icon: "sliders" }, ...propertyMenuOptions]}
+                        onChange={setSortProperty}
+                        ariaLabel="Sort by"
+                      />
+                      {sortProperty ? (
+                        <button
+                          type="button"
+                          className="btn btn-sm db-sort-toggle"
+                          onClick={() =>
+                            setSortDirection((current) => (current === "ascending" ? "descending" : "ascending"))
+                          }
+                        >
+                          <Icon name={sortDirection === "ascending" ? "arrow-up" : "arrow-down"} size={13} />
+                          {sortDirection === "ascending" ? "Ascending" : "Descending"}
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="db-popover-status">
+                    {queryLoading ? <Spinner /> : null}
+                    <span className="small muted">
+                      {records.length} of {result?.total ?? 0} records
+                    </span>
+                  </div>
+                  <div className="db-popover-divider" />
+                  <div className="db-popover-actions">
+                    {activeView ? (
+                      <button
+                        type="button"
+                        className="db-menu-item"
+                        onClick={() => {
+                          setViewPanelOpen(false);
+                          setViewSettingsOpen(true);
+                        }}
+                      >
+                        <Icon name="settings" size={14} /> View settings
+                      </button>
+                    ) : null}
+                    {capabilities.canEditStructure ? (
+                      <button
+                        type="button"
+                        className="db-menu-item"
+                        onClick={() => {
+                          setViewPanelOpen(false);
+                          setPropertyModal(true);
+                        }}
+                      >
+                        <Icon name="type" size={14} /> Properties
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="db-menu-item"
+                      onClick={() => {
+                        setViewPanelOpen(false);
+                        setTemplatesModalOpen(true);
+                      }}
+                    >
+                      <Icon name="layout-template" size={14} /> Templates
+                    </button>
+                    {bundle.dataSources.length > 1 ? (
+                      <div className="db-popover-field">
+                        <span className="label">Data source</span>
+                        <SelectMenu
+                          value={activeDs.id}
+                          options={bundle.dataSources.map((ds) => ({
+                            value: ds.id,
+                            label: ds.name,
+                            icon: "database" as IconName,
+                          }))}
+                          onChange={(dsId) => {
+                            setActiveDsId(dsId);
+                            const nextView = bundle.views.find((view) => view.dataSourceId === dsId);
+                            if (nextView) setActiveViewId(nextView.id);
+                          }}
+                          ariaLabel="Data source"
+                        />
+                      </div>
+                    ) : null}
+                    {capabilities.canEditStructure ? (
+                      <button
+                        type="button"
+                        className="db-menu-item"
+                        onClick={() => {
+                          setViewPanelOpen(false);
+                          setNewSourceName("");
+                          setNewSourceOpen(true);
+                        }}
+                      >
+                        <Icon name="plus" size={14} /> New data source
+                      </button>
+                    ) : null}
+                    {capabilities.canEditContent && activeView ? (
+                      <button
+                        type="button"
+                        className="db-menu-item"
+                        onClick={async () => {
+                          try {
+                            const resultDup = await api.post<{ view: ViewDef }>(
+                              `/api/views/${activeView.id}/duplicate`,
+                              {},
+                            );
+                            setViewPanelOpen(false);
+                            await load();
+                            setActiveViewId(resultDup.view.id);
+                          } catch (caught) {
+                            notify(errorMessage(caught), "error");
+                          }
+                        }}
+                      >
+                        <Icon name="copy" size={14} /> Duplicate view
+                      </button>
+                    ) : null}
+                    {pageInfo?.id ? (
+                      <Link to={`/app/page/${pageInfo.id}`} className="db-menu-item">
+                        <Icon name="file-text" size={14} /> Open as page
+                      </Link>
+                    ) : null}
+                    <a
+                      className="db-menu-item"
+                      href={`/api/workspaces/${props.workspaceId}/export?databaseId=${bundle.database.id}&format=csv`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <Icon name="download" size={14} /> Export CSV
+                    </a>
+                    <a
+                      className="db-menu-item"
+                      href={`/api/workspaces/${props.workspaceId}/export?databaseId=${bundle.database.id}&format=json`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <Icon name="download" size={14} /> Export JSON
+                    </a>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+            {capabilities.canEditContent ? (
+              <div className="db-new-split" ref={newMenuRef}>
+                <button
+                  type="button"
+                  className="btn btn-primary db-new-btn"
+                  aria-label="New record"
+                  onClick={() => setNewRecordOpen(true)}
+                >
+                  <Icon name="plus" size={15} /> New
+                </button>
+                <button
+                  type="button"
+                  className="db-new-caret"
+                  aria-label="New options"
+                  title="More new options"
+                  aria-haspopup="menu"
+                  aria-expanded={newMenuOpen}
+                  onClick={() => {
+                    setNewMenuOpen((open) => !open);
+                    setViewPanelOpen(false);
+                  }}
+                >
+                  <Icon name="chevron-down" size={14} />
+                </button>
+                {newMenuOpen ? (
+                  <div className="db-new-menu" role="menu" aria-label="New options">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="db-menu-item"
+                      onClick={() => {
+                        setNewMenuOpen(false);
+                        setNewRecordOpen(true);
+                      }}
+                    >
+                      <Icon name="plus" size={14} /> New record
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="db-menu-item"
+                      onClick={() => {
+                        setNewMenuOpen(false);
+                        setTemplatesModalOpen(true);
+                      }}
+                    >
+                      <Icon name="layout-template" size={14} /> Templates
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
         </div>
       </header>
-
       {pageInfo?.isLocked ? (
-        <div className="banner" role="status" style={{ margin: "0 24px 10px" }}>
+        <div className="banner db-lock-banner" role="status">
           <Icon name="lock" size={14} /> Page locked - read-only.
           {capabilities.canShare && pageInfo.id ? (
             <button
@@ -515,124 +824,6 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           ) : null}
         </div>
       ) : null}
-
-      <div className="db-views">
-        <div
-          role="tablist"
-          aria-label="Database views"
-          style={{ display: "flex", alignItems: "center", gap: "var(--space-1)" }}
-        >
-          {bundle.views
-            .filter(
-              (view) => !view.dataSourceId || view.dataSourceId === activeDs.id || bundle.dataSources.length === 1,
-            )
-            .map((view) => (
-              <button
-                key={view.id}
-                type="button"
-                role="tab"
-                aria-selected={view.id === activeView?.id}
-                className={`view-tab${view.id === activeView?.id ? " active" : ""}`}
-                onClick={() => {
-                  setActiveViewId(view.id);
-                  setActiveDsId(view.dataSourceId ?? activeDs.id);
-                }}
-              >
-                <Icon name={VIEW_TYPE_ICONS[view.type] ?? "table"} size={14} /> {view.name}
-              </button>
-            ))}
-        </div>
-        {activeView ? (
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setViewSettingsOpen(true)}>
-            <Icon name="settings" size={14} /> View settings
-          </button>
-        ) : null}
-        {capabilities.canEditContent && activeView ? (
-          <button
-            type="button"
-            className="icon-btn"
-            title="Duplicate view"
-            aria-label="Duplicate current view"
-            onClick={async () => {
-              try {
-                const resultDup = await api.post<{ view: ViewDef }>(`/api/views/${activeView.id}/duplicate`, {});
-                await load();
-                setActiveViewId(resultDup.view.id);
-              } catch (caught) {
-                notify(errorMessage(caught), "error");
-              }
-            }}
-          >
-            <Icon name="copy" size={15} />
-          </button>
-        ) : null}
-      </div>
-
-      {activeView?.type !== "form" ? (
-        <div className="db-toolbar">
-          <input
-            className="input"
-            style={{ maxWidth: 220 }}
-            placeholder="Search records…"
-            aria-label="Search records"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-          <select
-            className="select"
-            style={{ width: "auto" }}
-            aria-label="Filter by property"
-            value={filterProperty}
-            onChange={(event) => setFilterProperty(event.target.value)}
-          >
-            <option value="">Filter by…</option>
-            {properties.map((property) => (
-              <option key={property.id} value={property.name}>
-                {property.name}
-              </option>
-            ))}
-          </select>
-          {filterProperty ? (
-            <input
-              className="input"
-              style={{ maxWidth: 160 }}
-              placeholder="Contains…"
-              aria-label="Filter value"
-              value={filterValue}
-              onChange={(event) => setFilterValue(event.target.value)}
-            />
-          ) : null}
-          <select
-            className="select"
-            style={{ width: "auto" }}
-            aria-label="Sort by"
-            value={sortProperty}
-            onChange={(event) => setSortProperty(event.target.value)}
-          >
-            <option value="">Sort by…</option>
-            {properties.map((property) => (
-              <option key={property.id} value={property.name}>
-                {property.name}
-              </option>
-            ))}
-          </select>
-          {sortProperty ? (
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => setSortDirection((current) => (current === "ascending" ? "descending" : "ascending"))}
-            >
-              <Icon name={sortDirection === "ascending" ? "arrow-up" : "arrow-down"} size={13} />{" "}
-              {sortDirection === "ascending" ? "Asc" : "Desc"}
-            </button>
-          ) : null}
-          {queryLoading ? <Spinner /> : null}
-          <span className="small" style={{ marginLeft: "auto" }}>
-            {records.length} of {result?.total ?? 0}
-          </span>
-        </div>
-      ) : null}
-
       {activeView?.type === "table" ? (
         <TableView
           records={records}
@@ -646,6 +837,8 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           calculations={result?.calculations ?? {}}
           groups={result?.groups ?? []}
           viewConfig={activeView.config}
+          canEditStructure={capabilities.canEditStructure}
+          onManageProperties={() => setPropertyModal(true)}
         />
       ) : null}
       {activeView?.type === "board" ? (
@@ -770,6 +963,67 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           ) : null}
         </div>
       ) : null}
+      {activeView?.type === "feed" ? (
+        <div className="feed-view">
+          {records.length === 0 ? <EmptyState title="No records" /> : null}
+          {records.map((record) => (
+            <article key={record.id} className="feed-card">
+              <button type="button" className="feed-card-title" onClick={() => setPeekRecordId(record.id)}>
+                {record.pageIcon ? <PageIcon icon={record.pageIcon} size={18} /> : <Icon name="file-text" size={17} />}
+                <strong>{titleOf(record)}</strong>
+              </button>
+              <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                {visibleProperties
+                  .filter((property) => property.type !== "title")
+                  .slice(0, 4)
+                  .map((property) => {
+                    const raw = record.properties[property.name];
+                    if (property.type === "select" || property.type === "status") {
+                      return <StatusPill key={property.id} value={valueToText(raw)} />;
+                    }
+                    const text = valueToText(raw);
+                    return text ? (
+                      <span key={property.id} className="small">
+                        {property.name}: {text}
+                      </span>
+                    ) : null;
+                  })}
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : null}
+      {activeView?.type === "custom" ? (
+        <div className="custom-view-grid">
+          {records.length === 0 ? <EmptyState title="No records" /> : null}
+          {records.map((record) => (
+            <article key={record.id} className="custom-view-card">
+              <button type="button" className="feed-card-title" onClick={() => setPeekRecordId(record.id)}>
+                {record.pageIcon ? <PageIcon icon={record.pageIcon} size={18} /> : <Icon name="file-text" size={17} />}
+                <strong>{titleOf(record)}</strong>
+              </button>
+              <div className="stack" style={{ gap: 4 }}>
+                {visibleProperties
+                  .filter((property) => property.type !== "title")
+                  .slice(0, 6)
+                  .map((property) => {
+                    const raw = record.properties[property.name];
+                    if (property.type === "select" || property.type === "status") {
+                      return <StatusPill key={property.id} value={valueToText(raw)} />;
+                    }
+                    const text = valueToText(raw);
+                    return (
+                      <div key={property.id} className="small row-between">
+                        <span className="muted">{property.name}</span>
+                        <span>{text || "-"}</span>
+                      </div>
+                    );
+                  })}
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : null}
       {activeView?.type === "form" && activeView ? (
         <FormView
           view={activeView}
@@ -781,7 +1035,6 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           setPreview={setFormPreview}
         />
       ) : null}
-
       {iconPickerOpen && pageInfo ? (
         <IconPicker
           title="Choose database icon"
@@ -795,7 +1048,6 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           onClose={() => setIconPickerOpen(false)}
         />
       ) : null}
-
       {peekRecordId ? (
         <RecordPeek
           recordId={peekRecordId}
@@ -807,7 +1059,6 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           onDelete={(id) => setDangerRecord(id)}
         />
       ) : null}
-
       {newRecordOpen ? (
         <Modal
           title="New record"
@@ -858,6 +1109,55 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           ) : null}
         </Modal>
       ) : null}
+      {newSourceOpen ? (
+        <Modal
+          title="New data source"
+          onClose={() => setNewSourceOpen(false)}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setNewSourceOpen(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!newSourceName.trim() || newSourceBusy}
+                onClick={async () => {
+                  const name = newSourceName.trim();
+                  if (!name || newSourceBusy) return;
+                  setNewSourceBusy(true);
+                  try {
+                    await api.post(`/api/databases/${bundle.database.id}/data-sources`, { name });
+                    setNewSourceOpen(false);
+                    setNewSourceName("");
+                    await load();
+                    notify("Data source created.");
+                  } catch (caught) {
+                    notify(errorMessage(caught), "error");
+                  } finally {
+                    setNewSourceBusy(false);
+                  }
+                }}
+              >
+                Create data source
+              </button>
+            </>
+          }
+        >
+          <div className="field">
+            <label className="label" htmlFor="new-source-name">
+              Name
+            </label>
+            <input
+              id="new-source-name"
+              className="input"
+              autoFocus
+              value={newSourceName}
+              onChange={(event) => setNewSourceName(event.target.value)}
+            />
+          </div>
+        </Modal>
+      ) : null}
       {propertyModal ? (
         <PropertyManager
           databaseId={bundle.database.id}
@@ -876,6 +1176,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           databaseId={bundle.database.id}
           dataSources={bundle.dataSources}
           activeDsId={activeDs.id}
+          initialType={viewModalType}
           canEdit={capabilities.canEditStructure}
           onClose={() => setViewModal(false)}
           onCreated={async (viewId) => {
@@ -948,49 +1249,65 @@ function TableView(props: {
   onUpdate: (record: RecordRow, property: PropertyDef, value: unknown) => void;
   onRunButton: (record: RecordRow, property: PropertyDef) => Promise<void>;
   onAdd: () => void;
+  canEditStructure?: boolean;
+  onManageProperties?: () => void;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [runningButton, setRunningButton] = useState<string | null>(null);
+  const showAddProperty = Boolean(props.canEditStructure && props.onManageProperties);
+  const placeholderRows = props.canEdit ? Math.max(0, 4 - props.records.length) : 0;
   return (
-    <div className="table-scroll">
-      <table className="data-table">
+    <div className="table-scroll db-table-scroll">
+      <table className="data-table db-table">
         <thead>
           <tr>
             {props.properties.map((property) => (
               <th key={property.id} scope="col">
-                {property.type === "title" ? (
-                  <Icon name="type" size={13} />
-                ) : property.type === "number" || property.type === "formula" || property.type === "rollup" ? (
-                  <Icon name="hash" size={13} />
-                ) : property.type === "date" ? (
-                  <Icon name="calendar" size={13} />
-                ) : property.type === "checkbox" ? (
-                  <Icon name="check-circle" size={13} />
-                ) : property.type === "select" || property.type === "status" ? (
-                  <Icon name="circle-dot" size={13} />
-                ) : null}{" "}
-                {property.name}
+                <span className="db-th-content">
+                  <Icon name={propertyIcon(property.type)} size={13} />
+                  <span>{property.name}</span>
+                </span>
               </th>
             ))}
-            <th scope="col" style={{ minWidth: 70 }}>
-              Actions
-            </th>
+            {showAddProperty ? (
+              <th scope="col" className="db-add-property-head">
+                <button
+                  type="button"
+                  className="db-add-property-btn"
+                  aria-label="Add property"
+                  onClick={props.onManageProperties}
+                >
+                  <Icon name="plus" size={13} /> Add property
+                </button>
+              </th>
+            ) : null}
+            <th scope="col" className="db-row-actions-head" aria-label="Row actions" />
           </tr>
         </thead>
         <tbody>
-          {props.records.length === 0 ? (
+          {props.canEdit ? (
+            <tr className="db-new-page-row">
+              {props.properties.map((property, index) => (
+                <td key={property.id}>
+                  {index === 0 ? (
+                    <button type="button" className="db-new-page-btn" onClick={props.onAdd}>
+                      <Icon name="plus" size={14} /> New page
+                    </button>
+                  ) : null}
+                </td>
+              ))}
+              {showAddProperty ? <td /> : null}
+              <td />
+            </tr>
+          ) : null}
+          {!props.canEdit && props.records.length === 0 ? (
             <tr>
               <td
-                colSpan={props.properties.length + 1}
+                colSpan={props.properties.length + (showAddProperty ? 1 : 0) + 1}
                 style={{ textAlign: "center", padding: 24, color: "var(--color-text-secondary)" }}
               >
-                No records found.{" "}
-                {props.canEdit ? (
-                  <button type="button" className="btn btn-sm" onClick={props.onAdd}>
-                    Create record
-                  </button>
-                ) : null}
+                No records found.
               </td>
             </tr>
           ) : null}
@@ -1021,6 +1338,28 @@ function TableView(props: {
                       </td>
                     );
                   }
+                }
+                if (property.type === "title") {
+                  const titleText = valueToText(value);
+                  return (
+                    <td key={property.id} className="db-title-cell">
+                      <div className="db-title-cell-wrap">
+                        {record.pageIcon ? <PageIcon icon={record.pageIcon} size={16} /> : null}
+                        <input
+                          className="cell-input cell-title-input"
+                          aria-label={`${property.name} of ${props.titleOf(record)}`}
+                          defaultValue={titleText}
+                          key={`${key}:${titleText}`}
+                          disabled={!props.canEdit}
+                          onBlur={(event) => {
+                            const raw = event.target.value;
+                            if (raw === titleText) return;
+                            props.onUpdate(record, property, raw || null);
+                          }}
+                        />
+                      </div>
+                    </td>
+                  );
                 }
                 if (property.type === "button") {
                   return (
@@ -1074,23 +1413,14 @@ function TableView(props: {
                   return (
                     <td key={property.id}>
                       {props.canEdit ? (
-                        <select
-                          className="cell-input"
-                          aria-label={`${property.name} of ${props.titleOf(record)}`}
+                        <StatusPillSelect
                           value={current}
-                          onChange={(event) => props.onUpdate(record, property, event.target.value || null)}
-                        >
-                          <option value="">-</option>
-                          {[...new Set([...options, ...(current && !options.includes(current) ? [current] : [])])].map(
-                            (option) => (
-                              <option key={option} value={option}>
-                                {option}
-                              </option>
-                            ),
-                          )}
-                        </select>
+                          options={options}
+                          onChange={(next) => props.onUpdate(record, property, next)}
+                          ariaLabel={`${property.name} of ${props.titleOf(record)}`}
+                        />
                       ) : (
-                        <span className="cell-chip">{current || "-"}</span>
+                        <StatusPill value={current} />
                       )}
                     </td>
                   );
@@ -1176,11 +1506,26 @@ function TableView(props: {
                   </td>
                 );
               })}
-              <td>
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => props.onOpen(record.id)}>
-                  Open
+              <td className="db-row-actions-cell">
+                <button
+                  type="button"
+                  className="icon-btn db-open-btn"
+                  aria-label="Open"
+                  title="Open record"
+                  onClick={() => props.onOpen(record.id)}
+                >
+                  <Icon name="arrow-right" size={14} />
                 </button>
               </td>
+            </tr>
+          ))}
+          {Array.from({ length: placeholderRows }, (_, rowIndex) => (
+            <tr key={`db-empty-row-${rowIndex}`} className="db-empty-row">
+              {props.properties.map((property) => (
+                <td key={property.id} />
+              ))}
+              {showAddProperty ? <td /> : null}
+              <td />
             </tr>
           ))}
         </tbody>
@@ -1201,6 +1546,7 @@ function TableView(props: {
                     : ""}
                 </td>
               ))}
+              {showAddProperty ? <td style={{ background: "var(--color-surface-sunken)" }} /> : null}
               <td style={{ background: "var(--color-surface-sunken)" }} />
             </tr>
           </tfoot>
@@ -3438,13 +3784,14 @@ function ViewCreator(props: {
   databaseId: string;
   dataSources: DatabaseBundle["dataSources"];
   activeDsId: string;
+  initialType?: string;
   canEdit: boolean;
   onClose: () => void;
   onCreated: (viewId: string) => void;
 }) {
   const { notify } = useToast();
   const [name, setName] = useState("");
-  const [type, setType] = useState("table");
+  const [type, setType] = useState(props.initialType ?? "table");
   const [dataSourceId, setDataSourceId] = useState(props.activeDsId);
   const [configText, setConfigText] = useState("{}");
   return (

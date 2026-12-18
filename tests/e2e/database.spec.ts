@@ -87,6 +87,10 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
 
       // Form view
       await page.getByRole("button", { name: "View", exact: true }).click();
+      await page
+        .getByRole("dialog", { name: "Add a new view" })
+        .getByRole("button", { name: "Table", exact: true })
+        .click();
       const viewDialog = page.getByRole("dialog", { name: "New view" });
       await viewDialog.locator("#view-name").fill("Form E2E");
       await viewDialog.locator("#view-type").selectOption("form");
@@ -113,6 +117,10 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
     await page.locator(".sidebar .page-tree-item", { hasText: "Projects" }).click();
     await expect(page).toHaveURL(/\/app\/db\//);
     await page.getByRole("button", { name: "View", exact: true }).click();
+    await page
+      .getByRole("dialog", { name: "Add a new view" })
+      .getByRole("button", { name: "Table", exact: true })
+      .click();
     const creator = page.getByRole("dialog", { name: "New view" });
     await creator.locator("#view-name").fill("Settings E2E");
     await creator.locator("#view-type").selectOption("table");
@@ -122,6 +130,7 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
     await expect(tab).toBeVisible();
     await tab.click();
 
+    await page.getByRole("button", { name: "Filter and sort" }).click();
     await page.getByRole("button", { name: "View settings" }).click();
     const settings = page.getByRole("dialog", { name: /View settings - Settings E2E/ });
     await expect(settings).toBeVisible();
@@ -152,6 +161,7 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
     await expect(page.getByLabel("Name of Client onboarding")).toBeVisible();
     await expect(page.getByLabel("Name of Website launch")).toHaveCount(0);
 
+    await page.getByRole("button", { name: "Filter and sort" }).click();
     await page.getByRole("button", { name: "View settings" }).click();
     const savedSettings = page.getByRole("dialog", { name: /View settings - Roadmap E2E/ });
     await expect(savedSettings.getByLabel("Filter property 1")).toHaveValue("Status");
@@ -210,6 +220,7 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
       createdRecordId = query.records.find((item) => item.properties.Name === "From template E2E")?.id ?? null;
       expect(createdRecordId).toBeTruthy();
       await createdPeek.getByRole("button", { name: "Close panel" }).click();
+      await page.getByRole("button", { name: "Filter and sort" }).click();
       await page.getByRole("button", { name: "Templates", exact: true }).click();
       const templatesDialog = page.getByRole("dialog", { name: "Record templates" });
       await expect(templatesDialog).toContainText("Template E2E");
@@ -288,7 +299,7 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
       await expect(page.getByRole("progressbar", { name: "Progress of Math" })).toHaveAttribute("aria-valuenow", "0");
 
       // Create a row button and a progress formula from the Properties UI.
-      await page.getByRole("button", { name: "Properties", exact: true }).click();
+      await page.getByRole("button", { name: "Add property", exact: true }).click();
       const properties = page.getByRole("dialog", { name: /Properties - / });
       await expect(properties).toBeVisible();
       await properties.getByLabel("New property name").fill("Boost");
@@ -351,7 +362,7 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
     try {
       await page.locator(".sidebar .page-tree-item", { hasText: "Projects" }).click();
       await expect(page).toHaveURL(/\/app\/db\//);
-      await page.getByRole("button", { name: "Properties", exact: true }).click();
+      await page.getByRole("button", { name: "Add property", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: /Properties - / });
       await expect(dialog).toBeVisible();
       const ownerHandle = dialog.getByLabel("Drag Owner");

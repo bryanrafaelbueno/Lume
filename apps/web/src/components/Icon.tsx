@@ -438,6 +438,13 @@ const ICONS = {
   "toggle-list": <path d="M4.5 8l3 2.5-3 2.5M11 10.5h8.5M4.5 16.5h.01M9.5 16.5h10M4.5 19.5h.01M9.5 19.5h10" />,
   quote: <path d="M5 8h4.5v4.5H6.5c0 2 .7 3.1 2.3 3.8M14 8h4.5v4.5h-3c0 2 .7 3.1 2.3 3.8" />,
   sigma: <path d="M17.5 6.5H6.5l5.5 5.5-5.5 5.5h11" />,
+  sliders: (
+    <>
+      <path d="M4 7h7M15 7h5M4 17h3M11 17h9" />
+      <circle cx="13" cy="7" r="2" />
+      <circle cx="9" cy="17" r="2" />
+    </>
+  ),
   columns: (
     <>
       <rect x="3.5" y="4.5" width="17" height="15" rx="2" />

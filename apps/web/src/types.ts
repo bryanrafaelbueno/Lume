@@ -138,6 +138,7 @@ export interface DatabaseBundle {
 export interface RecordRow {
   id: string;
   pageId: string | null;
+  pageIcon?: string | null;
   dataSourceId: string;
   properties: Record<string, unknown>;
   rawProperties: Record<string, unknown>;

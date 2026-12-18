@@ -106,14 +106,41 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
     await openDemoApp(page);
     await page.locator(".sidebar .page-tree-item", { hasText: "Projects" }).click();
     await expect(page.getByLabel("Database name")).toHaveValue("Projects");
-    await page.getByLabel("Filter by property").selectOption("Status");
-    const filterInput = page.locator('input[placeholder*="Contains"], input[aria-label*="Filter value"]').first();
-    if (await filterInput.count()) {
-      await filterInput.fill("Done");
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    const viewPicker = page.getByRole("dialog", { name: "Add a new view" });
+    await expect(viewPicker).toBeVisible();
+    for (const label of [
+      "Table",
+      "Board",
+      "Gallery",
+      "List",
+      "Chart",
+      "Dashboard",
+      "Timeline",
+      "Feed",
+      "Map",
+      "Calendar",
+      "Form",
+      "Custom",
+    ]) {
+      await expect(viewPicker.getByRole("button", { name: label, exact: true })).toBeVisible();
     }
-    await page.getByLabel("Sort by").selectOption("Budget");
+    await expect(viewPicker.getByRole("button", { name: "New data source", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    await expect(viewPicker).toBeHidden();
+    await page.getByRole("button", { name: "Filter and sort" }).click();
+    await page.getByLabel("Filter by property").click();
+    await page
+      .getByRole("listbox", { name: "Filter by property" })
+      .getByRole("option", { name: /Status/ })
+      .click();
+    const filterInput = page.getByLabel("Filter value");
+    await expect(filterInput).toBeVisible();
+    await filterInput.fill("Done");
+    await page.getByLabel("Sort by").click();
+    await page.getByRole("listbox", { name: "Sort by" }).getByRole("option", { name: "Budget", exact: true }).click();
     await expect(page.locator("table.data-table tbody tr").first()).toBeVisible();
-    if (await filterInput.count()) await filterInput.fill("");
+    await filterInput.fill("");
     await page
       .locator(".sidebar-section")
       .filter({ hasText: "Private" })
@@ -721,14 +748,14 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
 
       await inlineDb.getByRole("link", { name: /Open full database/ }).click();
       await expect(page).toHaveURL(/\/app\/db\//);
-      await page.getByRole("button", { name: /Properties/ }).click();
+      await page.getByRole("button", { name: "Add property", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: /Properties - / });
       await dialog.getByRole("button", { name: "Edit formula Double" }).click();
       await dialog.getByLabel("Formula expression for Double").fill('prop("Score") * 3');
       await dialog.getByRole("button", { name: "Save", exact: true }).click();
       await expect(page.getByText("Formula updated.")).toBeVisible();
       await page.keyboard.press("Escape");
-      await expect(page.locator("table.data-table tbody tr").first()).toContainText("12");
+      await expect(page.locator("table.data-table tbody")).toContainText("12");
     } finally {
       const all = (await (await page.request.get(`/api/workspaces/${workspaceId}/pages`)).json()) as {
         pages: Array<{ id: string; parentId: string | null }>;

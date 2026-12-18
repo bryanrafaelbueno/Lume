@@ -23,12 +23,14 @@ import { formatDate, useLocale } from "../i18n";
 import { Link, navigate } from "../navigation";
 import type { Block, DatabaseBundle, PageSummary, PropertyDef, RecordRow, RichTextSpan } from "../types";
 import { CoverPicker } from "./CoverPicker";
+import { propertyIcon } from "./databaseIcons";
 import { FormulaEditor } from "./FormulaEditor";
 import { Icon, type IconName, PageIcon, REACTION_EMOJIS, ReactionIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
 import { MarkdownView } from "./MarkdownView";
 import { PageAiDrawer } from "./PageAiDrawer";
 import { SelectMenu, type SelectMenuOption } from "./SelectMenu";
+import { StatusPill, StatusPillSelect } from "./StatusPillSelect";
 import {
   Avatar,
   ConfirmDialog,
@@ -4714,6 +4716,19 @@ const INLINE_DB_READ_ONLY = new Set([
   "verification",
 ]);
 
+function inlineButtonLabel(property: PropertyDef): string {
+  const config = property.config ?? {};
+  if (typeof config.label === "string" && config.label.trim()) return config.label.trim();
+  const action = String(config.action ?? "increment");
+  const step = Number(config.step ?? 1);
+  if (action === "increment") return `+${Number.isFinite(step) ? step : 1}`;
+  if (action === "decrement") return `-${Number.isFinite(step) ? step : 1}`;
+  if (action === "reset") return "Reset";
+  if (action === "toggle") return "Toggle";
+  if (action === "set_value") return String(config.value ?? "Set");
+  return "Run";
+}
+
 function InlineDatabase(props: { block: Block; editable: boolean }) {
   const { notify } = useToast();
   const databaseId = typeof props.block.content.databaseId === "string" ? props.block.content.databaseId : "";
@@ -4723,6 +4738,8 @@ function InlineDatabase(props: { block: Block; editable: boolean }) {
   const [canEditStructure, setCanEditStructure] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [dbIcon, setDbIcon] = useState<string | null>(null);
+  const [runningButton, setRunningButton] = useState<string | null>(null);
   const [showAddProperty, setShowAddProperty] = useState(false);
   const [propName, setPropName] = useState("");
   const [propType, setPropType] = useState("rich_text");
@@ -4735,10 +4752,12 @@ function InlineDatabase(props: { block: Block; editable: boolean }) {
       const response = await api.get<{
         database: DatabaseBundle;
         capabilities: { canEditContent: boolean; canEditStructure: boolean };
+        page?: { icon?: string | null } | null;
       }>(`/api/databases/${databaseId}`);
       setBundle(response.database);
       setCanEditContent(response.capabilities.canEditContent);
       setCanEditStructure(response.capabilities.canEditStructure);
+      setDbIcon(response.page?.icon ?? null);
       const view =
         response.database.views.find((item) => item.id === props.block.content.viewId) ??
         response.database.views.find((item) => item.type === "table") ??
@@ -4776,6 +4795,19 @@ function InlineDatabase(props: { block: Block; editable: boolean }) {
       await load();
     } catch (caught) {
       notify(errorMessage(caught), "error");
+    }
+  }
+
+  async function runButton(record: RecordRow, property: PropertyDef) {
+    const key = `${record.id}:${property.id}`;
+    setRunningButton(key);
+    try {
+      await api.post(`/api/records/${record.id}/buttons/${property.id}`, {});
+      await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setRunningButton(null);
     }
   }
 
@@ -4830,12 +4862,12 @@ function InlineDatabase(props: { block: Block; editable: boolean }) {
 
   return (
     <div className="inline-database">
-      <div className="row-between" style={{ marginBottom: 6 }}>
-        <div className="row" style={{ gap: 6 }}>
-          <Icon name="database" size={14} />
-          <strong>{bundle.database.name}</strong>
+      <div className="row-between inline-db-header">
+        <div className="row" style={{ gap: 8 }}>
+          <PageIcon icon={dbIcon ?? "database"} size={20} />
+          <strong className="inline-db-title">{bundle.database.name}</strong>
         </div>
-        <div className="row" style={{ gap: 6 }}>
+        <div className="row inline-db-actions" style={{ gap: 6 }}>
           {editableStructure ? (
             <button
               type="button"
@@ -4845,8 +4877,23 @@ function InlineDatabase(props: { block: Block; editable: boolean }) {
               <Icon name="plus" size={13} /> Property
             </button>
           ) : null}
-          <Link to={`/app/db/${bundle.database.id}`} className="btn btn-sm btn-ghost">
-            Open full database
+          {editableContent ? (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm inline-db-new-btn"
+              aria-label="New row"
+              disabled={busy}
+              onClick={() => void addRow()}
+            >
+              <Icon name="plus" size={14} /> New
+            </button>
+          ) : null}
+          <Link
+            to={`/app/db/${bundle.database.id}`}
+            className="btn btn-sm btn-ghost inline-db-open-link"
+            title="Open full database"
+          >
+            <Icon name="arrow-right" size={14} /> <span className="inline-db-open-label">Open full database</span>
           </Link>
         </div>
       </div>
@@ -4916,13 +4963,16 @@ function InlineDatabase(props: { block: Block; editable: boolean }) {
           ) : null}
         </div>
       ) : null}
-      <div className="table-scroll">
-        <table className="data-table inline-database-table">
+      <div className="table-scroll db-table-scroll inline-table-scroll">
+        <table className="data-table db-table inline-database-table">
           <thead>
             <tr>
               {properties.map((property) => (
                 <th key={property.id} scope="col">
-                  {property.name}
+                  <span className="db-th-content">
+                    <Icon name={propertyIcon(property.type)} size={13} />
+                    <span>{property.name}</span>
+                  </span>
                 </th>
               ))}
             </tr>
@@ -4943,6 +4993,67 @@ function InlineDatabase(props: { block: Block; editable: boolean }) {
               <tr key={record.id}>
                 {properties.map((property) => {
                   const value = record.properties[property.name];
+                  if (property.type === "formula" && property.config.display === "progress") {
+                    const numeric = typeof value === "number" ? value : Number(value);
+                    if (Number.isFinite(numeric)) {
+                      const percent = Math.max(0, Math.min(100, numeric));
+                      return (
+                        <td key={property.id}>
+                          <div className="cell-progress" title={`${Math.round(numeric)}%`}>
+                            <div
+                              className="cell-progress-track"
+                              role="progressbar"
+                              aria-label={`${property.name} row ${record.id.slice(-4)}`}
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                              aria-valuenow={Math.round(percent)}
+                            >
+                              <div className="cell-progress-fill" style={{ width: `${percent}%` }} />
+                            </div>
+                            <span className="small">{Math.round(numeric)}%</span>
+                          </div>
+                        </td>
+                      );
+                    }
+                  }
+                  if (property.type === "button") {
+                    const key = `${record.id}:${property.id}`;
+                    return (
+                      <td key={property.id}>
+                        <button
+                          type="button"
+                          className="btn btn-sm cell-action-btn"
+                          aria-label={`${property.name} row ${record.id.slice(-4)}`}
+                          disabled={!editableContent || runningButton === key}
+                          onClick={() => void runButton(record, property)}
+                        >
+                          {inlineButtonLabel(property)}
+                        </button>
+                      </td>
+                    );
+                  }
+                  if (property.type === "title") {
+                    const titleText = inlineDatabaseValueText(value);
+                    return (
+                      <td key={property.id} className="db-title-cell">
+                        <div className="db-title-cell-wrap">
+                          {record.pageIcon ? <PageIcon icon={record.pageIcon} size={15} /> : null}
+                          <input
+                            key={`${record.id}:${property.id}:${record.updatedAt}:${titleText}`}
+                            className="cell-input cell-title-input"
+                            aria-label={`${property.name} row ${record.id.slice(-4)}`}
+                            defaultValue={titleText}
+                            disabled={!editableContent}
+                            onBlur={(event) => {
+                              const raw = event.target.value;
+                              if (raw === titleText) return;
+                              void updateCell(record, property, raw || null);
+                            }}
+                          />
+                        </div>
+                      </td>
+                    );
+                  }
                   if (INLINE_DB_READ_ONLY.has(property.type)) {
                     return (
                       <td key={property.id} title={inlineDatabaseValueText(value)}>
@@ -4970,25 +5081,17 @@ function InlineDatabase(props: { block: Block; editable: boolean }) {
                         )
                       : [];
                     const current = inlineDatabaseValueText(value);
-                    const allOptions = [...new Set([...options, ...(current ? [current] : [])])];
                     return (
                       <td key={property.id}>
                         {editableContent ? (
-                          <select
-                            className="cell-input"
-                            aria-label={`${property.name} row ${record.id.slice(-4)}`}
+                          <StatusPillSelect
                             value={current}
-                            onChange={(event) => void updateCell(record, property, event.target.value || null)}
-                          >
-                            <option value="">-</option>
-                            {allOptions.map((option) => (
-                              <option key={option} value={option}>
-                                {option}
-                              </option>
-                            ))}
-                          </select>
+                            options={options}
+                            onChange={(next) => void updateCell(record, property, next)}
+                            ariaLabel={`${property.name} row ${record.id.slice(-4)}`}
+                          />
                         ) : (
-                          <span className="cell-chip">{current || "-"}</span>
+                          <StatusPill value={current} />
                         )}
                       </td>
                     );
@@ -5031,12 +5134,12 @@ function InlineDatabase(props: { block: Block; editable: boolean }) {
       {editableContent ? (
         <button
           type="button"
-          className="btn btn-sm btn-ghost"
-          style={{ marginTop: 6 }}
+          className="inline-new-page-btn"
+          aria-label="New page"
           disabled={busy}
           onClick={() => void addRow()}
         >
-          <Icon name="plus" size={13} /> New row
+          <Icon name="plus" size={14} /> New page
         </button>
       ) : null}
     </div>

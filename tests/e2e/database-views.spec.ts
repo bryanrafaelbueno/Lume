@@ -49,6 +49,9 @@ test.describe("VFY-TC-049/070 - All 10 database views render and switch", () => 
 
       for (const [type, label, selector] of VIEWS) {
         await page.getByRole("button", { name: "View", exact: true }).click();
+        const picker = page.getByRole("dialog", { name: "Add a new view" });
+        await expect(picker).toBeVisible();
+        await picker.getByRole("button", { name: label, exact: true }).click();
         const dialog = page.getByRole("dialog", { name: "New view" });
         await expect(dialog).toBeVisible();
         const name = `E2E ${label}`;

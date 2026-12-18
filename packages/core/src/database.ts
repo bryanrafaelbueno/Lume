@@ -1009,9 +1009,11 @@ export const VIEW_TYPES = [
   "calendar",
   "timeline",
   "chart",
+  "feed",
   "map",
   "dashboard",
   "form",
+  "custom",
 ] as const;
 
 export type ViewType = (typeof VIEW_TYPES)[number];

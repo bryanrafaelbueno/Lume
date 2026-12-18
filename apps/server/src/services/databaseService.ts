@@ -220,6 +220,7 @@ export interface ComputedViewResult {
   records: Array<{
     id: string;
     pageId: string | null;
+    pageIcon?: string | null;
     dataSourceId: string;
     properties: Record<string, unknown>;
     rawProperties: Record<string, unknown>;
@@ -383,10 +384,21 @@ export async function queryDataSource(
   for (const [recordId, list] of source.errors) {
     if (pageRecords.some((record) => record.id === recordId)) errorsMap[recordId] = list;
   }
+  const pageIds = [...new Set(pageRecords.map((record) => record.page_id).filter((id): id is string => Boolean(id)))];
+  const pageIconById = new Map<string, string | null>();
+  if (pageIds.length > 0) {
+    const placeholders = pageIds.map((_, index) => `$${index + 1}`).join(",");
+    const icons = await db.query<{ id: string; icon: string | null }>(
+      `SELECT id, icon FROM pages WHERE id IN (${placeholders})`,
+      pageIds,
+    );
+    for (const row of icons.rows) pageIconById.set(row.id, row.icon);
+  }
   return {
     records: pageRecords.map((record) => ({
       id: record.id,
       pageId: record.page_id,
+      pageIcon: record.page_id ? (pageIconById.get(record.page_id) ?? null) : null,
       dataSourceId: record.data_source_id,
       properties: source.rendered.get(record.id) ?? record.properties,
       rawProperties: record.properties,
