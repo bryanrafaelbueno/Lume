@@ -163,7 +163,7 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
     await trigger.click();
     await page.getByRole("menuitemradio", { name: /Public/ }).click();
     await expect(trigger).toContainText("Public");
-    await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
+    await expect(page.locator(".visibility-menu").getByRole("button", { name: "Copy link" })).toBeVisible();
     await expect(page.locator(".visibility-link")).toContainText("/p/");
     await page.reload();
     await expect(page.getByRole("button", { name: /Page visibility/ })).toContainText("Public");
@@ -1814,6 +1814,125 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
         headers: { "x-csrf-token": session.csrfToken },
       });
       await page.request.delete(`/api/pages/${pageId}`, {
+        headers: { "x-csrf-token": session.csrfToken },
+      });
+    }
+  });
+
+  test("anchored comments with replies, copy link and move page flows", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
+    const workspaceId = ws.workspaces[0]!.id;
+    const unique = Date.now();
+    const targetTitle = `Move Target ${unique}`;
+    const target = await apiPost<{ page: { id: string } }>(
+      page.request,
+      `/api/workspaces/${workspaceId}/pages`,
+      { title: targetTitle },
+      session.csrfToken,
+    );
+    const created = await apiPost<{ page: { id: string } }>(
+      page.request,
+      `/api/workspaces/${workspaceId}/pages`,
+      { title: `Anchored Comments ${unique}`, text: "First anchored line" },
+      session.csrfToken,
+    );
+    const pageId = created.page.id;
+    const targetId = target.page.id;
+    try {
+      await page.goto(`/app/page/${pageId}`);
+      const editable = page.locator(".block-editable").first();
+      await expect(editable).toContainText("First anchored line");
+
+      await page.getByRole("button", { name: "Copy link", exact: true }).click();
+      await expect(page.getByText("Link copied.")).toBeVisible();
+
+      await editable.click();
+      await page.evaluate(() => {
+        const element = document.querySelector(".block-editable");
+        if (!element) throw new Error("Missing editable block");
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        document.dispatchEvent(new Event("selectionchange"));
+      });
+      const toolbar = page.getByRole("toolbar", { name: "Selection menu" });
+      await expect(toolbar).toBeVisible();
+      await toolbar.getByRole("button", { name: "Comment", exact: true }).click();
+      const comments = page.getByRole("dialog", { name: "Comments" });
+      await expect(comments).toBeVisible();
+      await expect(comments.getByText("Commenting on selected text")).toBeVisible();
+      await expect(comments.locator(".comment-anchor-banner-quote")).toHaveText("First anchored line");
+      await comments.getByLabel("New comment").fill("Anchored note");
+      await comments.getByRole("button", { name: "Comment", exact: true }).click();
+      await expect(comments.getByText("Anchored note")).toBeVisible();
+      const anchorChip = comments.locator(".comment-anchor-chip").first();
+      await expect(anchorChip).toContainText("First anchored line");
+      await expect(anchorChip).not.toContainText("blk_");
+      const detail = (await (await page.request.get(`/api/pages/${pageId}`)).json()) as {
+        blocks: Array<{ id: string }>;
+      };
+      const blockId = detail.blocks[0]!.id;
+      await expect
+        .poll(async () => {
+          const response = await page.request.get(`/api/pages/${pageId}/comments`);
+          const body = (await response.json()) as {
+            comments: Array<{ content: string; blockId: string | null; parentId: string | null }>;
+          };
+          return body.comments.find((comment) => comment.content === "Anchored note");
+        })
+        .toMatchObject({ blockId, parentId: null });
+
+      const thread = comments.locator(".comment-thread").first();
+      await thread.getByRole("button", { name: "Reply", exact: true }).click();
+      await comments.getByLabel("Reply to Lume User").fill("Reply note");
+      await comments.getByRole("button", { name: "Send reply" }).click();
+      await expect(comments.locator(".comment-replies")).toContainText("Reply note");
+      await expect
+        .poll(async () => {
+          const response = await page.request.get(`/api/pages/${pageId}/comments`);
+          const body = (await response.json()) as {
+            comments: Array<{ content: string; blockId: string | null; parentId: string | null }>;
+          };
+          const parent = body.comments.find((comment) => comment.content === "Anchored note");
+          const reply = body.comments.find((comment) => comment.content === "Reply note");
+          return Boolean(parent && reply?.parentId === parent.id && reply.blockId === blockId);
+        })
+        .toBe(true);
+
+      await comments.getByRole("button", { name: "Comment on page" }).click();
+      await expect(comments.locator(".comment-anchor-banner")).toHaveCount(0);
+      await comments.getByLabel("New comment").fill("Page wide note");
+      await comments.getByRole("button", { name: "Comment", exact: true }).click();
+      await expect(comments.getByText("Page wide note")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(comments).toBeHidden();
+
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Move page" }).click();
+      const moveDialog = page.getByRole("dialog", { name: "Move page" });
+      await expect(moveDialog).toBeVisible();
+      await chooseSelectMenu(page, moveDialog, "Move page destination", targetTitle);
+      await moveDialog.getByRole("button", { name: "Move", exact: true }).click();
+      await expect(page.getByText("Page moved.")).toBeVisible();
+      await expect(moveDialog).toBeHidden();
+      await expect
+        .poll(async () => {
+          const response = await page.request.get(`/api/pages/${pageId}`);
+          const body = (await response.json()) as { page: { parentId: string | null } };
+          return body.page.parentId;
+        })
+        .toBe(targetId);
+      await page.reload();
+      await expect(page.getByLabel("Page title")).toHaveValue(`Anchored Comments ${unique}`);
+      await expect(page.locator(".sidebar .page-tree-item", { hasText: `Anchored Comments ${unique}` })).toBeVisible();
+    } finally {
+      await page.request.delete(`/api/pages/${pageId}/permanent`, {
+        headers: { "x-csrf-token": session.csrfToken },
+      });
+      await page.request.delete(`/api/pages/${targetId}/permanent`, {
         headers: { "x-csrf-token": session.csrfToken },
       });
     }

@@ -779,7 +779,13 @@ export function EditorPage(props: {
   const [moreOpen, setMoreOpen] = useState(false);
   const [layoutOpen, setLayoutOpen] = useState(false);
   const [pageAiOpen, setPageAiOpen] = useState(false);
+  const [movePageOpen, setMovePageOpen] = useState(false);
+  const [movePages, setMovePages] = useState<PageSummary[]>([]);
+  const [moveParentId, setMoveParentId] = useState("");
+  const [movePageLoading, setMovePageLoading] = useState(false);
+  const [movePageSaving, setMovePageSaving] = useState(false);
   const [panel, setPanel] = useState<"comments" | "history" | "share" | "ai" | "backlinks" | null>(null);
+  const [commentAnchor, setCommentAnchor] = useState<{ blockId: string; quote: string } | null>(null);
   const [aiContext, setAiContext] = useState<{
     blockId: string | null;
     text: string;
@@ -1724,6 +1730,59 @@ export function EditorPage(props: {
         ...patch,
       },
     });
+  }
+
+  async function openMovePage() {
+    if (!detail) return;
+    setMoreOpen(false);
+    setMoveParentId(detail.page.parentType === "page" ? (detail.page.parentId ?? "") : "");
+    setMovePages([]);
+    setMovePageOpen(true);
+    setMovePageLoading(true);
+    try {
+      const response = await api.get<{ pages: PageSummary[] }>(`/api/workspaces/${props.workspaceId}/pages`);
+      const allPages = response.pages.filter((item) => !item.inTrash);
+      const excluded = new Set<string>([props.pageId]);
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (const item of allPages) {
+          if (item.parentType === "page" && item.parentId && excluded.has(item.parentId) && !excluded.has(item.id)) {
+            excluded.add(item.id);
+            changed = true;
+          }
+        }
+      }
+      setMovePages(
+        allPages
+          .filter((item) => !excluded.has(item.id))
+          .sort((left, right) => (left.title || "Untitled").localeCompare(right.title || "Untitled", "en-US")),
+      );
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+      setMovePageOpen(false);
+    } finally {
+      setMovePageLoading(false);
+    }
+  }
+
+  async function saveMovePage() {
+    if (!detail || movePageSaving) return;
+    setMovePageSaving(true);
+    try {
+      await api.post(`/api/pages/${props.pageId}/move`, {
+        parentType: moveParentId ? "page" : "workspace",
+        parentId: moveParentId || null,
+      });
+      notify(moveParentId ? "Page moved." : "Page moved to the top level.");
+      setMovePageOpen(false);
+      props.onPagesChanged();
+      await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setMovePageSaving(false);
+    }
   }
 
   function saveTitleSoon(nextTitle: string) {
@@ -3297,8 +3356,26 @@ export function EditorPage(props: {
           <Icon name={detail.page.isFavorite ? "star-filled" : "star"} size={14} />{" "}
           {detail.page.isFavorite ? "Favorited" : "Favorite"}
         </button>
-        <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPanel("comments")}>
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost"
+          onClick={() => {
+            setCommentAnchor(null);
+            setPanel("comments");
+          }}
+        >
           <Icon name="message-circle" size={14} /> {t("common.comments")}
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost"
+          aria-label="Copy link"
+          onClick={() => {
+            void navigator.clipboard?.writeText(`${window.location.origin}/app/page/${props.pageId}`);
+            notify("Link copied.");
+          }}
+        >
+          <Icon name="link" size={14} /> Copy link
         </button>
         {detail.capabilities.canShare ? (
           <button type="button" className="btn btn-sm btn-primary" onClick={() => setPanel("share")}>
@@ -3373,6 +3450,16 @@ export function EditorPage(props: {
               >
                 <Icon name="sparkles" size={14} /> Edit with AI
               </button>
+              {canEdit ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  role="menuitem"
+                  onClick={() => void openMovePage()}
+                >
+                  <Icon name="arrow-right" size={14} /> Move page
+                </button>
+              ) : null}
               {canEdit ? (
                 <button
                   type="button"
@@ -3727,6 +3814,58 @@ export function EditorPage(props: {
         </div>
       ) : null}
 
+      {movePageOpen && detail ? (
+        <Modal
+          title="Move page"
+          onClose={() => setMovePageOpen(false)}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setMovePageOpen(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={
+                  movePageSaving ||
+                  movePageLoading ||
+                  moveParentId === (detail.page.parentType === "page" ? (detail.page.parentId ?? "") : "")
+                }
+                onClick={() => void saveMovePage()}
+              >
+                {movePageSaving ? "Moving..." : "Move"}
+              </button>
+            </>
+          }
+        >
+          <p className="small" style={{ marginTop: 0 }}>
+            Choose a new location for &quot;{detail.page.title || "Untitled"}&quot;. Page contents and permissions move
+            with it.
+          </p>
+          {movePageLoading ? (
+            <LoadingBlock />
+          ) : (
+            <div className="field" style={{ marginBottom: 0 }}>
+              <span className="label">Destination</span>
+              <SelectMenu
+                value={moveParentId}
+                options={[
+                  { value: "", label: "Top level", icon: "arrow-up" },
+                  ...movePages.map((item) => ({
+                    value: item.id,
+                    label: item.title || "Untitled",
+                    icon: "file-text" as const,
+                    description: item.parentType === "page" ? "Inside a page" : "Top-level page",
+                  })),
+                ]}
+                onChange={setMoveParentId}
+                ariaLabel="Move page destination"
+              />
+            </div>
+          )}
+        </Modal>
+      ) : null}
+
       {confirmDelete ? (
         <ConfirmDialog
           title="Delete block"
@@ -3748,7 +3887,13 @@ export function EditorPage(props: {
           workspaceId={props.workspaceId}
           canComment={detail.capabilities.canComment}
           currentUserId={props.userId}
-          onClose={() => setPanel(null)}
+          blocks={flat.map((item) => item.block)}
+          anchor={commentAnchor}
+          onClearAnchor={() => setCommentAnchor(null)}
+          onClose={() => {
+            setCommentAnchor(null);
+            setPanel(null);
+          }}
         />
       ) : null}
       {panel === "history" ? (
@@ -3995,7 +4140,11 @@ export function EditorPage(props: {
                 type="button"
                 className="selection-menu-item"
                 onClick={() => {
+                  const anchor = selectionMenu
+                    ? { blockId: selectionMenu.blockId, quote: selectionMenu.text.trim() }
+                    : null;
                   closeSelectionMenu();
+                  setCommentAnchor(anchor);
                   setPanel("comments");
                 }}
               >
@@ -7057,11 +7206,23 @@ function CustomBlockRenderer(props: { block: Block; workspaceId: string }) {
   );
 }
 
+function commentBlockQuote(blocks: Block[], blockId: string | null): string {
+  if (!blockId) return "";
+  const block = blocks.find((item) => item.id === blockId);
+  if (!block) return "Block no longer available";
+  const text = blockText(block).replace(/\s+/g, " ").trim();
+  if (!text) return "Comment attached to this block";
+  return text.length > 110 ? `"${text.slice(0, 107)}..."` : `"${text}"`;
+}
+
 function CommentsPanel(props: {
   pageId: string;
   workspaceId: string;
   canComment: boolean;
   currentUserId: string;
+  blocks: Block[];
+  anchor: { blockId: string; quote: string } | null;
+  onClearAnchor: () => void;
   onClose: () => void;
 }) {
   const { notify } = useToast();
@@ -7072,6 +7233,7 @@ function CommentsPanel(props: {
   const [comments, setComments] = useState<
     Array<{
       id: string;
+      parentId: string | null;
       authorName: string;
       authorId: string | null;
       authorColor?: string;
@@ -7085,6 +7247,9 @@ function CommentsPanel(props: {
   >([]);
   const [text, setText] = useState("");
   const [includeResolved, setIncludeResolved] = useState(false);
+  const [replyTo, setReplyTo] = useState<string | null>(null);
+  const [replyText, setReplyText] = useState("");
+  const [replyBusy, setReplyBusy] = useState(false);
   const load = useCallback(async () => {
     const result = await api.get<{ comments: typeof comments }>(
       `/api/pages/${props.pageId}/comments?includeResolved=${includeResolved}`,
@@ -7122,6 +7287,7 @@ function CommentsPanel(props: {
     try {
       await api.post(`/api/pages/${props.pageId}/comments`, {
         content: text.trim(),
+        ...(props.anchor ? { blockId: props.anchor.blockId } : {}),
         ...(mentionIds.length > 0 ? { mentions: mentionIds } : {}),
       });
       setText("");
@@ -7132,8 +7298,159 @@ function CommentsPanel(props: {
       notify(errorMessage(caught), "error");
     }
   }
+  async function submitReply(parentId: string) {
+    const parent = comments.find((comment) => comment.id === parentId);
+    if (!parent || !replyText.trim() || replyBusy) return;
+    setReplyBusy(true);
+    try {
+      await api.post(`/api/pages/${props.pageId}/comments`, {
+        content: replyText.trim(),
+        parentId,
+        ...(parent.blockId ? { blockId: parent.blockId } : props.anchor ? { blockId: props.anchor.blockId } : {}),
+      });
+      setReplyText("");
+      setReplyTo(null);
+      await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setReplyBusy(false);
+    }
+  }
+  const topLevelComments = comments.filter(
+    (comment) => !comment.parentId || !comments.some((parent) => parent.id === comment.parentId),
+  );
+  function renderComment(comment: (typeof comments)[number], isReply = false) {
+    const replies = isReply ? [] : comments.filter((item) => item.parentId === comment.id);
+    return (
+      <div className="comment-thread" key={comment.id}>
+        <article className={`comment${isReply ? " is-reply" : ""}${comment.resolved ? " resolved" : ""}`}>
+          <div className="comment-meta">
+            <Avatar name={comment.authorName} color={comment.authorColor} icon={comment.authorIcon} size={22} />
+            <strong>{comment.authorName}</strong>
+            <span>{formatDate(comment.createdAt)}</span>
+            {comment.resolved ? <span className="badge badge-success">Resolved</span> : null}
+          </div>
+          {comment.blockId ? (
+            <div className="comment-anchor-chip" title="Comment context">
+              <Icon name="message-circle" size={12} />
+              <span>{commentBlockQuote(props.blocks, comment.blockId)}</span>
+            </div>
+          ) : null}
+          <p style={{ whiteSpace: "pre-wrap" }}>{comment.content}</p>
+          <div className="comment-actions">
+            {Object.entries(comment.reactions).map(([emoji, users]) => (
+              <button
+                key={emoji}
+                type="button"
+                className="chip"
+                aria-label={`${emoji} ${users.length}`}
+                onClick={async () => {
+                  await api.delete(`/api/comments/${comment.id}/reactions/${encodeURIComponent(emoji)}`);
+                  await load();
+                }}
+              >
+                <ReactionIcon emoji={emoji} size={13} /> {users.length}
+              </button>
+            ))}
+            {REACTION_EMOJIS.map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                className="btn btn-sm btn-ghost"
+                aria-label={`React with ${emoji}`}
+                onClick={async () => {
+                  await api.post(`/api/comments/${comment.id}/reactions`, { emoji });
+                  await load();
+                }}
+              >
+                <ReactionIcon emoji={emoji} size={14} />
+              </button>
+            ))}
+            {props.canComment && !isReply ? (
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => {
+                  setReplyTo((current) => (current === comment.id ? null : comment.id));
+                  setReplyText("");
+                }}
+              >
+                {replyTo === comment.id ? "Cancel reply" : "Reply"}
+              </button>
+            ) : null}
+            {props.canComment ? (
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={async () => {
+                  await api.patch(
+                    `/api/comments/${comment.id}`,
+                    comment.resolved ? { reopen: true } : { resolve: true },
+                  );
+                  await load();
+                }}
+              >
+                {comment.resolved ? "Reopen" : "Resolve"}
+              </button>
+            ) : null}
+            {comment.authorId === props.currentUserId ? (
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={async () => {
+                  await api.delete(`/api/comments/${comment.id}`);
+                  await load();
+                }}
+              >
+                Delete
+              </button>
+            ) : null}
+          </div>
+          {props.canComment && !isReply && replyTo === comment.id ? (
+            <div className="comment-reply-composer">
+              <textarea
+                className="textarea"
+                aria-label={`Reply to ${comment.authorName}`}
+                placeholder="Write a reply..."
+                value={replyText}
+                onChange={(event) => setReplyText(event.target.value)}
+              />
+              <div className="row" style={{ justifyContent: "flex-end", marginTop: 6 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  disabled={!replyText.trim() || replyBusy}
+                  onClick={() => void submitReply(comment.id)}
+                >
+                  {replyBusy ? "Sending..." : "Send reply"}
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </article>
+        {replies.length > 0 ? (
+          <div className="comment-replies">{replies.map((reply) => renderComment(reply, true))}</div>
+        ) : null}
+      </div>
+    );
+  }
   return (
     <Modal title="Comments" onClose={props.onClose} wide>
+      {props.anchor ? (
+        <div className="comment-anchor-banner" role="status">
+          <span className="comment-anchor-banner-icon" aria-hidden="true">
+            <Icon name="message-circle" size={14} />
+          </span>
+          <div className="comment-anchor-banner-copy">
+            <strong>Commenting on selected text</strong>
+            <span className="comment-anchor-banner-quote">{props.anchor.quote}</span>
+          </div>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={props.onClearAnchor}>
+            Comment on page
+          </button>
+        </div>
+      ) : null}
       <div className="row-between" style={{ marginBottom: 12 }}>
         <label className="checkbox-row">
           <input
@@ -7149,75 +7466,7 @@ function CommentsPanel(props: {
         {comments.length === 0 ? (
           <EmptyState title="No comments" hint="Start a discussion on this block or page." />
         ) : null}
-        {comments.map((comment) => (
-          <article key={comment.id} className={`comment${comment.resolved ? " resolved" : ""}`}>
-            <div className="comment-meta">
-              <Avatar name={comment.authorName} color={comment.authorColor} icon={comment.authorIcon} size={22} />
-              <strong>{comment.authorName}</strong>
-              <span>{formatDate(comment.createdAt)}</span>
-              {comment.blockId ? <span className="chip">block {comment.blockId.slice(-6)}</span> : null}
-              {comment.resolved ? <span className="badge badge-success">Resolved</span> : null}
-            </div>
-            <p style={{ whiteSpace: "pre-wrap" }}>{comment.content}</p>
-            <div className="comment-actions">
-              {Object.entries(comment.reactions).map(([emoji, users]) => (
-                <button
-                  key={emoji}
-                  type="button"
-                  className="chip"
-                  aria-label={`${emoji} ${users.length}`}
-                  onClick={async () => {
-                    await api.delete(`/api/comments/${comment.id}/reactions/${encodeURIComponent(emoji)}`);
-                    await load();
-                  }}
-                >
-                  <ReactionIcon emoji={emoji} size={13} /> {users.length}
-                </button>
-              ))}
-              {REACTION_EMOJIS.map((emoji) => (
-                <button
-                  key={emoji}
-                  type="button"
-                  className="btn btn-sm btn-ghost"
-                  aria-label={`React with ${emoji}`}
-                  onClick={async () => {
-                    await api.post(`/api/comments/${comment.id}/reactions`, { emoji });
-                    await load();
-                  }}
-                >
-                  <ReactionIcon emoji={emoji} size={14} />
-                </button>
-              ))}
-              {props.canComment ? (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
-                  onClick={async () => {
-                    await api.patch(
-                      `/api/comments/${comment.id}`,
-                      comment.resolved ? { reopen: true } : { resolve: true },
-                    );
-                    await load();
-                  }}
-                >
-                  {comment.resolved ? "Reopen" : "Resolve"}
-                </button>
-              ) : null}
-              {comment.authorId === props.currentUserId ? (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
-                  onClick={async () => {
-                    await api.delete(`/api/comments/${comment.id}`);
-                    await load();
-                  }}
-                >
-                  Delete
-                </button>
-              ) : null}
-            </div>
-          </article>
-        ))}
+        {topLevelComments.map((comment) => renderComment(comment))}
       </div>
       {props.canComment ? (
         <div className="comment-composer">
@@ -7242,7 +7491,11 @@ function CommentsPanel(props: {
             ref={composerRef}
             className="textarea"
             aria-label="New comment"
-            placeholder="Write a comment… use @ to mention"
+            placeholder={
+              props.anchor
+                ? "Write a comment on the selected text... use @ to mention"
+                : "Write a comment... use @ to mention"
+            }
             value={text}
             onChange={(event) => {
               const value = event.target.value;
