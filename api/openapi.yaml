@@ -202,7 +202,7 @@ x-lume-endpoints:
   calendar: /api/workspaces/{wid}/calendar
   clipper: /api/workspaces/{wid}/clipper/clip
   ai: /api/workspaces/{wid}/ai/chat
-  admin: /api/workspaces/{wid}/admin/audit
+  admin: /api/workspaces/{wid}/audit
   mcp: /mcp
   scim: /scim/v2/Users
 paths:
@@ -704,7 +704,7 @@ paths:
                 consent: { type: boolean }
       responses:
         "201": { description: Meeting note and generated page }
-  /api/workspaces/{wid}/admin/audit:
+  /api/workspaces/{wid}/audit:
     get:
       tags: [Admin]
       summary: Lists hash-chained audit logs (owner/admin)
