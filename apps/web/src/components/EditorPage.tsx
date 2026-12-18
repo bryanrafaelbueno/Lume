@@ -76,6 +76,7 @@ import {
 import { MarkdownView } from "./MarkdownView";
 import { MultiSelectCell } from "./MultiSelectCell";
 import { PageAiDrawer } from "./PageAiDrawer";
+import { FilesPropertyCell, PlacePropertyCell } from "./PropertyCells";
 import { RelationCell } from "./RelationCell";
 import {
   calloutColor,
@@ -6032,6 +6033,10 @@ function inlineDatabaseValueText(value: unknown): string {
       const parsed = parseVerificationValue(value);
       return parsed.state === "verified" ? "Verified" : "Unverified";
     }
+    if (typeof record.lat === "number" && typeof record.lng === "number") {
+      if (typeof record.name === "string" && record.name.trim()) return record.name.trim();
+      return `${record.lat.toFixed(4)}, ${record.lng.toFixed(4)}`;
+    }
     if (record.start) return String(record.start) + (record.end ? ` - ${String(record.end)}` : "");
     if (record.name) return String(record.name);
     if (record.title) return String(record.title);
@@ -6051,8 +6056,6 @@ const INLINE_DB_READ_ONLY = new Set([
   "last_edited_by",
   "unique_id",
   "people",
-  "files",
-  "place",
   "button",
 ]);
 
@@ -6478,6 +6481,34 @@ function InlineDatabase(props: InlineDatabaseProps) {
               return (
                 <td key={property.id}>
                   <VerificationCell
+                    property={property}
+                    value={value}
+                    canEdit={editableContent}
+                    ariaLabel={`${property.name} row ${record.id.slice(-4)}`}
+                    onChange={(next) => updateCell(record, property, next)}
+                  />
+                </td>
+              );
+            }
+            if (property.type === "files") {
+              return (
+                <td key={property.id}>
+                  <FilesPropertyCell
+                    property={property}
+                    value={value}
+                    canEdit={editableContent}
+                    workspaceId={props.workspaceId}
+                    compact
+                    ariaLabel={`${property.name} row ${record.id.slice(-4)}`}
+                    onChange={(next) => updateCell(record, property, next)}
+                  />
+                </td>
+              );
+            }
+            if (property.type === "place") {
+              return (
+                <td key={property.id}>
+                  <PlacePropertyCell
                     property={property}
                     value={value}
                     canEdit={editableContent}

@@ -12,6 +12,7 @@ import { FormulaProgressCell, formatFormulaValue, formulaDisplaySettings } from 
 import { Icon, type IconName, PageIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
 import { MultiSelectCell } from "./MultiSelectCell";
+import { type FilePropertyItem, FilesPropertyCell, PlacePropertyCell, type PlacePropertyValue } from "./PropertyCells";
 import { RelationCell } from "./RelationCell";
 import { SelectMenu, type SelectMenuOption } from "./SelectMenu";
 import {
@@ -188,6 +189,10 @@ function valueToText(value: unknown): string {
   if (typeof value === "object") {
     const record = value as Record<string, unknown>;
     if (record.state === "verified" || record.state === "unverified") return verificationValueText(value);
+    if (typeof record.lat === "number" && typeof record.lng === "number") {
+      if (typeof record.name === "string" && record.name.trim()) return record.name.trim();
+      return `${record.lat.toFixed(4)}, ${record.lng.toFixed(4)}`;
+    }
     if (record.start) return String(record.start) + (record.end ? ` - ${String(record.end)}` : "");
     if (record.name) return String(record.name);
     if (record.error) return `#${String(record.code ?? "ERROR")}`;
@@ -234,7 +239,6 @@ function isReadOnlyType(type: string): boolean {
     "last_edited_by",
     "unique_id",
     "button",
-    "place",
   ].includes(type);
 }
 
@@ -1576,7 +1580,7 @@ function TableView(props: {
   groups: Array<{ key: string; label: string; count: number }>;
   viewConfig: Record<string, unknown>;
   onOpen: (id: string) => void;
-  onUpdate: (record: RecordRow, property: PropertyDef, value: unknown) => void;
+  onUpdate: (record: RecordRow, property: PropertyDef, value: unknown) => void | Promise<void>;
   onRunButton: (record: RecordRow, property: PropertyDef) => Promise<void>;
   onAdd: () => void;
   canEditStructure?: boolean;
@@ -1730,6 +1734,34 @@ function TableView(props: {
             return (
               <td key={property.id}>
                 <VerificationCell
+                  property={property}
+                  value={value}
+                  canEdit={props.canEdit}
+                  ariaLabel={`${property.name} of ${props.titleOf(record)}`}
+                  onChange={(next) => props.onUpdate(record, property, next)}
+                />
+              </td>
+            );
+          }
+          if (property.type === "files") {
+            return (
+              <td key={property.id}>
+                <FilesPropertyCell
+                  property={property}
+                  value={value}
+                  canEdit={props.canEdit}
+                  workspaceId={props.workspaceId}
+                  compact
+                  ariaLabel={`${property.name} of ${props.titleOf(record)}`}
+                  onChange={(next) => props.onUpdate(record, property, next)}
+                />
+              </td>
+            );
+          }
+          if (property.type === "place") {
+            return (
+              <td key={property.id}>
+                <PlacePropertyCell
                   property={property}
                   value={value}
                   canEdit={props.canEdit}
@@ -3306,6 +3338,35 @@ export function RecordPeek(props: {
                   }}
                 />
               </div>
+            ) : property.type === "files" ? (
+              <div id={`peek-${property.id}`}>
+                <FilesPropertyCell
+                  property={property}
+                  value={data.properties[property.name] ?? data.record.properties?.[property.name]}
+                  canEdit={props.canEdit}
+                  workspaceId={props.workspaceId}
+                  ariaLabel={property.name}
+                  onChange={async (next: FilePropertyItem[] | null) => {
+                    await api.patch(`/api/records/${currentId}`, { properties: { [property.name]: next } });
+                    await load();
+                    props.onChanged();
+                  }}
+                />
+              </div>
+            ) : property.type === "place" ? (
+              <div id={`peek-${property.id}`}>
+                <PlacePropertyCell
+                  property={property}
+                  value={data.properties[property.name] ?? data.record.properties?.[property.name]}
+                  canEdit={props.canEdit}
+                  ariaLabel={property.name}
+                  onChange={async (next: PlacePropertyValue | null) => {
+                    await api.patch(`/api/records/${currentId}`, { properties: { [property.name]: next } });
+                    await load();
+                    props.onChanged();
+                  }}
+                />
+              </div>
             ) : isConnectorPropertyType(property.type) ? (
               <div id={`peek-${property.id}`}>
                 <ConnectorCell
@@ -3394,7 +3455,9 @@ export function RecordPeek(props: {
                     if (
                       isReadOnlyType(property.type) ||
                       isConnectorPropertyType(property.type) ||
-                      property.type === "verification"
+                      property.type === "verification" ||
+                      property.type === "files" ||
+                      property.type === "place"
                     )
                       continue;
                     const raw = values[property.name] ?? "";
@@ -3440,7 +3503,9 @@ export function RecordPeek(props: {
                     if (
                       isReadOnlyType(property.type) ||
                       isConnectorPropertyType(property.type) ||
-                      property.type === "verification"
+                      property.type === "verification" ||
+                      property.type === "files" ||
+                      property.type === "place"
                     )
                       continue;
                     const raw = values[property.name] ?? "";

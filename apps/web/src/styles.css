@@ -9392,3 +9392,132 @@ a.inline-page-mention:focus-visible {
 .upload-progress-detail {
   overflow-wrap: anywhere;
 }
+
+/* Files and Place database properties */
+.files-property-cell {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.files-property-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.file-property-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 7px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 999px;
+  background: var(--color-surface-sunken);
+  color: var(--color-text-primary);
+  font-size: var(--text-xs);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+a.file-property-pill:hover {
+  border-color: var(--color-accent);
+  text-decoration: none;
+}
+
+.file-property-pill-pending {
+  color: var(--color-text-secondary);
+}
+
+.files-property-edit {
+  flex: 0 0 auto;
+  gap: 6px;
+}
+
+.files-property-cell-compact .files-property-edit {
+  width: 24px;
+  height: 24px;
+}
+
+.files-property-editor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+.files-property-editor-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-base);
+}
+
+.files-property-editor-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+}
+
+.files-property-tools {
+  margin: 10px 0 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.files-property-upload {
+  cursor: pointer;
+  gap: 6px;
+}
+
+.files-property-link-builder {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(180px, 1.5fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.place-property-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 8px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-base);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.place-property-trigger:hover {
+  border-color: var(--color-accent);
+}
+
+.place-property-trigger:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
+}
+
+.place-property-text {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 620px) {
+  .files-property-link-builder {
+    grid-template-columns: 1fr;
+  }
+}

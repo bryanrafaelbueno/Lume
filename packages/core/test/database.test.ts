@@ -661,4 +661,32 @@ describe("Databases - Notion dashboard formulas, rollups and progress display pa
     expect(matchesFilter({ property: "Trust", verification_is_not: "verified" }, rows[1]!, schema)).toBe(true);
     expect(matchesFilter({ property: "Trust", does_not_equal: "verified" }, rows[0]!, schema)).toBe(false);
   });
+
+  it("preserves files and place property values through computed records", () => {
+    const filesProp: PropertyDefinition = { id: "p-files", name: "Attachments", type: "files" };
+    const placeProp: PropertyDefinition = { id: "p-place", name: "Location", type: "place" };
+    const files = [
+      { name: "brief.pdf", fileId: "fil_1" },
+      { name: "ref", url: "https://example.com/ref" },
+    ];
+    const place = { lat: -25.0945, lng: -50.1633, name: "Study café" };
+    expect(validatePropertyValue(filesProp, files)).toEqual({ ok: true, value: files });
+    expect(validatePropertyValue(filesProp, [{ name: "x", url: "javascript:alert(1)" }]).ok).toBe(false);
+    expect(validatePropertyValue(placeProp, place)).toEqual({ ok: true, value: place });
+    expect(validatePropertyValue(placeProp, { lat: 91, lng: 0 }).ok).toBe(false);
+    const computed = computeDataSourceRecords(
+      "ds",
+      new Map([
+        [
+          "ds",
+          {
+            id: "ds",
+            properties: [filesProp, placeProp],
+            records: [{ id: "r1", properties: { Attachments: files, Location: place } }],
+          },
+        ],
+      ]),
+    );
+    expect(computed.rendered.get("r1")).toEqual({ Attachments: files, Location: place });
+  });
 });

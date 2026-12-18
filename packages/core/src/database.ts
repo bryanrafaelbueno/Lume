@@ -925,7 +925,37 @@ export function computeDataSourceRecords(
       else if (property.type === "formula" || property.type === "rollup" || property.type === "relation")
         page.properties[property.name] = null;
       else if (property.type === "verification") page.properties[property.name] = parseVerificationValue(raw);
-      else page.properties[property.name] = normalizeUnknownValue(raw);
+      else if (property.type === "files") {
+        page.properties[property.name] = Array.isArray(raw)
+          ? raw
+              .filter((item) => item && typeof item === "object" && !Array.isArray(item))
+              .map((item) => {
+                const file = item as Record<string, unknown>;
+                return {
+                  name: typeof file.name === "string" ? file.name : "",
+                  ...(typeof file.url === "string" ? { url: file.url } : {}),
+                  ...(typeof file.fileId === "string" ? { fileId: file.fileId } : {}),
+                };
+              })
+              .filter((file) => file.name.length > 0)
+          : [];
+      } else if (property.type === "place") {
+        if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+          const place = raw as Record<string, unknown>;
+          const lat = Number(place.lat);
+          const lng = Number(place.lng);
+          page.properties[property.name] =
+            Number.isFinite(lat) && Number.isFinite(lng)
+              ? {
+                  lat,
+                  lng,
+                  ...(typeof place.name === "string" && place.name.trim() ? { name: place.name.trim() } : {}),
+                }
+              : null;
+        } else {
+          page.properties[property.name] = null;
+        }
+      } else page.properties[property.name] = normalizeUnknownValue(raw);
     }
     // Relations first (they only need record IDs).
     if (depth < maxHops + 2) {
