@@ -7,7 +7,7 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 - URL: **https://lume-workspace.vercel.app**
 - Healthcheck: `GET /readyz` returns `{"status":"ready","database":"postgres"}`.
 - Database: Neon PostgreSQL provisioned by the `neon` integration on Vercel; the `DATABASE_URL` (pooled) variable is injected automatically into Production, Preview and Development environments.
-- Migrations applied in production: `0001_init.sql`, `0002_yjs.sql`, `0003_standalone_mail.sql`, `0004_yjs_revision.sql`, `0005_public_edit_default.sql`, `0006_storage_objects.sql`, `0007_oauth_connections.sql`, `0008_remove_mail_sandbox.sql`, `0009_profile_icon.sql`, `0010_finalize_integrations.sql`, `0011_remove_unconfigured_integrations.sql`.
+- Migrations applied in production: `0001_init.sql`, `0002_yjs.sql`, `0003_standalone_mail.sql`, `0004_yjs_revision.sql`, `0005_public_edit_default.sql`, `0006_storage_objects.sql`, `0007_oauth_connections.sql`, `0008_remove_mail_sandbox.sql`, `0009_profile_icon.sql`, `0010_finalize_integrations.sql`, `0011_remove_unconfigured_integrations.sql`, `0012_remove_custom_view.sql`.
 
 ## How it works
 

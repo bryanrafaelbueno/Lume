@@ -282,6 +282,45 @@ export async function computeSourceRows(
 }> {
   const { dataSource, database, properties } = await loadDataSource(db, dataSourceId, workspaceId);
   const built = await buildDataSourcesMap(db, workspaceId, database.id);
+  // Relations can point to data sources in other databases of the same workspace.
+  // Load those targets transitively so rollups and formulas can read their values.
+  const queued = new Set<string>(built.map.keys());
+  const queue: string[] = [];
+  const enqueueRelationTargets = (items: readonly PropertyDefinitionRow[]): void => {
+    for (const property of items) {
+      if (property.type !== "relation") continue;
+      const targetId = property.config?.dataSourceId;
+      if (typeof targetId === "string" && targetId && !queued.has(targetId)) {
+        queued.add(targetId);
+        queue.push(targetId);
+      }
+    }
+  };
+  for (const source of built.map.values())
+    enqueueRelationTargets(source.properties as unknown as PropertyDefinitionRow[]);
+  while (queue.length > 0 && built.map.size < DEFAULT_MAX_DATA_SOURCES) {
+    const targetId = queue.shift()!;
+    const targetRow = await db.query<DataSourceRow>("SELECT * FROM data_sources WHERE id = $1 AND workspace_id = $2", [
+      targetId,
+      workspaceId,
+    ]);
+    const targetSource = targetRow.rows[0];
+    if (!targetSource) continue;
+    const targetProperties = await db.query<PropertyDefinitionRow>(
+      "SELECT id, name, type, config, position FROM database_properties WHERE data_source_id = $1 ORDER BY position ASC, created_at ASC",
+      [targetSource.id],
+    );
+    const targetRecords = await listRecords(db, targetSource.id, false);
+    built.recordsBySource.set(targetSource.id, targetRecords);
+    built.map.set(targetSource.id, {
+      id: targetSource.id,
+      databaseId: targetSource.database_id,
+      name: targetSource.name,
+      properties: targetProperties.rows as unknown as PropertyDefinition[],
+      records: targetRecords.map((record) => toRecordData(record)),
+    });
+    enqueueRelationTargets(targetProperties.rows);
+  }
   const computed = computeDataSourceRecords(dataSourceId, built.map, {
     maxRelationHops: DEFAULT_MAX_RELATION_HOPS,
     maxDataSources: DEFAULT_MAX_DATA_SOURCES,

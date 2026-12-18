@@ -68,7 +68,12 @@ export async function chooseSelectMenu(
   option: string,
 ): Promise<void> {
   await scope.getByRole("combobox", { name: label }).click();
-  await page.getByRole("option", { name: option }).first().click();
+  const escaped = option.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  await page
+    .getByRole("listbox", { name: label })
+    .getByRole("option", { name: new RegExp(`^${escaped}(?:\\b|\\s|$)`) })
+    .first()
+    .click();
 }
 
 export async function createViewFromPicker(page: Page, label: string): Promise<void> {

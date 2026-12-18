@@ -391,7 +391,6 @@ describe("Databases - VFY-TC-023 view configuration and validation", () => {
       "map",
       "dashboard",
       "form",
-      "custom",
     ] as const) {
       const config = defaultViewConfig(type, viewProps);
       expect(validateViewConfig(config, viewProps), type).toEqual([]);
@@ -433,5 +432,165 @@ describe("Databases - VFY-TC-023 view configuration and validation", () => {
       "Form requires at least one field",
     );
     expect(validateViewConfig({ type: "unknown" as never }, viewProps)[0]).toContain("Invalid view type");
+  });
+});
+
+describe("Databases - Notion dashboard formulas, rollups and progress display parity", () => {
+  it("computes relation rollups and formulas that call .first() on rollup values", () => {
+    const datasources = new Map<string, DataSourceData>([
+      [
+        "questoes",
+        {
+          id: "questoes",
+          databaseId: "db-questoes",
+          name: "Questões",
+          properties: [
+            { id: "title", name: "Matérias", type: "title" },
+            { id: "qtd", name: "Questões", type: "number" },
+            { id: "meta", name: "Meta", type: "number" },
+          ],
+          records: [{ id: "r-math", properties: { Matérias: "Matemática", Questões: 10, Meta: 20 } }],
+        },
+      ],
+      [
+        "erradas",
+        {
+          id: "erradas",
+          databaseId: "db-erradas",
+          name: "Questões erradas",
+          properties: [
+            { id: "title", name: "Matérias", type: "title" },
+            { id: "rel", name: "🗓️ QUESTÕES", type: "relation", config: { dataSourceId: "questoes" } },
+            { id: "erradas-qtd", name: "Questões", type: "number" },
+            {
+              id: "feitas",
+              name: "Feitas",
+              type: "rollup",
+              config: { relationPropertyId: "🗓️ QUESTÕES", targetPropertyId: "qtd", function: "show_original" },
+            },
+            {
+              id: "taxa",
+              name: "Taxa de Acertos",
+              type: "formula",
+              config: {
+                expression: '((prop("Feitas").first() - prop("Questões")) / prop("Feitas").first())',
+                display: "progress",
+                numberFormat: "percent",
+                precision: 0,
+                maxValue: 1,
+                showValue: true,
+                color: "green",
+              },
+            },
+          ],
+          records: [{ id: "r-err", properties: { Matérias: "Matemática", "🗓️ QUESTÕES": ["r-math"], Questões: 4 } }],
+        },
+      ],
+    ]);
+    const computed = computeDataSourceRecords("erradas", datasources);
+    expect(computed.errors.get("r-err")).toBeUndefined();
+    expect(computed.rendered.get("r-err")?.Feitas).toEqual([10]);
+    expect(computed.rendered.get("r-err")?.["Taxa de Acertos"]).toBe(0.6);
+  });
+
+  it("computes text-score totals, percent formatting, ifs chains and cross-source rollups", () => {
+    const datasources = new Map<string, DataSourceData>([
+      [
+        "simulados",
+        {
+          id: "simulados",
+          databaseId: "db-sim",
+          name: "Simulados",
+          properties: [
+            { id: "title", name: "Prova", type: "title" },
+            { id: "red", name: "Redação (0-1000)", type: "text" },
+            { id: "ch", name: "CH (0-1000)", type: "text" },
+            { id: "cn", name: "CN (0-1000)", type: "text" },
+            { id: "lc", name: "LC (0-1000)", type: "text" },
+            { id: "mt", name: "MT (0-1000)", type: "text" },
+            {
+              id: "nota",
+              name: "Nota Total (0-5000)",
+              type: "formula",
+              config: {
+                expression:
+                  'toNumber(prop("LC (0-1000)")) + toNumber(prop("MT (0-1000)")) + toNumber(prop("CH (0-1000)")) + toNumber(prop("CN (0-1000)")) + toNumber(prop("Redação (0-1000)"))',
+                display: "progress",
+                maxValue: 5000,
+                showValue: false,
+                color: "green",
+              },
+            },
+            {
+              id: "pmax",
+              name: "% do Máx.",
+              type: "formula",
+              config: {
+                expression:
+                  'if(empty(prop("Nota Total (0-5000)")), "0%", format(round(prop("Nota Total (0-5000)") / 5000 * 100, 1)) + "%")',
+              },
+            },
+          ],
+          records: [
+            {
+              id: "r-enem",
+              properties: {
+                Prova: "ENEM 2025",
+                "Redação (0-1000)": "900",
+                "CH (0-1000)": "600",
+                "CN (0-1000)": "500",
+                "LC (0-1000)": "400",
+                "MT (0-1000)": "700",
+              },
+            },
+          ],
+        },
+      ],
+      [
+        "desempenho",
+        {
+          id: "desempenho",
+          databaseId: "db-des",
+          name: "Desempenho",
+          properties: [
+            { id: "title", name: "Área", type: "title" },
+            { id: "rel", name: "Prova", type: "relation", config: { dataSourceId: "simulados" } },
+            {
+              id: "roll-red",
+              name: "Nota Redação",
+              type: "rollup",
+              config: { relationPropertyId: "Prova", targetPropertyId: "|RYL", function: "show_original" },
+            },
+            {
+              id: "roll-ch",
+              name: "Nota CH",
+              type: "rollup",
+              config: { relationPropertyId: "rel", targetPropertyId: "ch", function: "show_original" },
+            },
+            {
+              id: "meu",
+              name: "Meu Desempenho",
+              type: "formula",
+              config: {
+                expression:
+                  'ifs(prop("Área") == "Redação", toNumber(first(prop("Nota Redação"))), prop("Área") == "Ciências Humanas", toNumber(first(prop("Nota CH"))), 0)',
+                display: "progress",
+                maxValue: 1000,
+                showValue: true,
+                color: "green",
+              },
+            },
+          ],
+          records: [{ id: "r-red", properties: { Área: "Ciências Humanas", Prova: ["r-enem"] } }],
+        },
+      ],
+    ]);
+    const sim = computeDataSourceRecords("simulados", datasources);
+    expect(sim.errors.get("r-enem")).toBeUndefined();
+    expect(sim.rendered.get("r-enem")?.["Nota Total (0-5000)"]).toBe(3100);
+    expect(sim.rendered.get("r-enem")?.["% do Máx."]).toBe("62%");
+    const des = computeDataSourceRecords("desempenho", datasources);
+    expect(des.errors.get("r-red")).toBeUndefined();
+    expect(des.rendered.get("r-red")?.["Meu Desempenho"]).toBe(600);
   });
 });

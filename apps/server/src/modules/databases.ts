@@ -72,6 +72,45 @@ function serializableBundle(bundle: DatabaseBundle) {
   };
 }
 
+function validateFormulaDisplayConfig(config: Record<string, unknown>): void {
+  if (
+    config.display !== undefined &&
+    config.display !== null &&
+    !["number", "progress"].includes(String(config.display))
+  ) {
+    throw errors.validation("Invalid formula display");
+  }
+  if (
+    config.numberFormat !== undefined &&
+    config.numberFormat !== null &&
+    !["number", "percent"].includes(String(config.numberFormat))
+  ) {
+    throw errors.validation("Invalid formula number format");
+  }
+  if (config.precision !== undefined && config.precision !== null) {
+    const precision = Number(config.precision);
+    if (!Number.isInteger(precision) || precision < 0 || precision > 12) {
+      throw errors.validation("Formula precision must be an integer from 0 to 12");
+    }
+  }
+  if (config.maxValue !== undefined && config.maxValue !== null) {
+    const maxValue = Number(config.maxValue);
+    if (!Number.isFinite(maxValue) || maxValue <= 0) {
+      throw errors.validation("Formula maximum value must be a positive number");
+    }
+  }
+  if (config.showValue !== undefined && config.showValue !== null && typeof config.showValue !== "boolean") {
+    throw errors.validation("Formula showValue must be a boolean");
+  }
+  if (
+    config.color !== undefined &&
+    config.color !== null &&
+    !["green", "blue", "yellow", "red", "purple", "pink", "gray"].includes(String(config.color))
+  ) {
+    throw errors.validation("Invalid formula progress color");
+  }
+}
+
 function viewJson(view: ViewRow) {
   return {
     id: view.id,
@@ -268,6 +307,17 @@ export async function createRecordInternal(
     );
     if (!parentRecord.rows[0]) throw errors.validation("Invalid parent record");
   }
+  for (const property of properties) {
+    if (
+      (property.type === "status" || property.type === "select") &&
+      (propertiesInput[property.name] === undefined || propertiesInput[property.name] === null)
+    ) {
+      const defaultOption = property.config?.defaultOption;
+      if (typeof defaultOption === "string" && defaultOption.trim()) {
+        propertiesInput[property.name] = defaultOption.trim();
+      }
+    }
+  }
   const validated = await validateRecordInput(db, input.workspaceId, properties, propertiesInput);
   // Ensure title property exists (default "Untitled").
   const titleProperty = properties.find((property) => property.type === "title");
@@ -374,6 +424,19 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       "SELECT id, page_id, name, description, created_at, updated_at, archived_at FROM databases WHERE workspace_id = $1 AND archived_at IS NULL ORDER BY created_at ASC",
       [wid],
     );
+    const sources = await db.query<{ id: string; database_id: string; name: string }>(
+      `SELECT ds.id, ds.database_id, ds.name
+       FROM data_sources ds JOIN databases d ON d.id = ds.database_id
+       WHERE d.workspace_id = $1 ORDER BY ds.position ASC, ds.created_at ASC`,
+      [wid],
+    );
+    const sourcesByDatabase = new Map<string, Array<{ id: string; name: string }>>();
+    for (const source of sources.rows) {
+      sourcesByDatabase.set(source.database_id, [
+        ...(sourcesByDatabase.get(source.database_id) ?? []),
+        { id: source.id, name: source.name },
+      ]);
+    }
     const databases = rows.rows
       .filter((row) => row.page_id && (map.levels.get(row.page_id) ?? "none") !== "none")
       .map((row) => ({
@@ -384,6 +447,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
         createdAt: row.created_at,
         updatedAt: row.updated_at,
         accessLevel: row.page_id ? map.levels.get(row.page_id) : "none",
+        dataSources: sourcesByDatabase.get(row.id) ?? [],
       }));
     return { databases };
   });
@@ -420,7 +484,6 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
                 "map",
                 "dashboard",
                 "form",
-                "custom",
               ]),
               config: z.record(z.string(), z.unknown()).optional(),
             }),
@@ -718,6 +781,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
         throw errors.validation("Formula requires expression");
       const parsed = await import("@lume/core").then((core) => core.tryParseFormula(String(input.config.expression)));
       if (!parsed.ok) throw errors.validation(`Invalid expression: ${parsed.error.message}`);
+      validateFormulaDisplayConfig(input.config);
     }
     if (input.type === "rollup") {
       const relation = properties.find(
@@ -936,6 +1000,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       const parsed = core.tryParseFormula(nextConfig.expression);
       if (!parsed.ok) throw errors.validation(`Invalid expression: ${parsed.error.message}`);
     }
+    if (current.type === "formula") validateFormulaDisplayConfig(nextConfig);
     if (current.type === "relation" && typeof nextConfig.maxItems === "number" && nextConfig.maxItems < 0)
       throw errors.validation("Invalid maxItems");
     await db.transaction(async (tx) => {
@@ -1023,7 +1088,12 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
   // -------------------------------------------------------------------------
   app.get("/api/data-sources/:dataSourceId/records", async (request) => {
     const { dataSourceId } = z.object({ dataSourceId: z.string() }).parse(request.params);
-    const { database, access } = await requireDataSourcePageAccess(ctx, request, dataSourceId, "view");
+    const { database, access, dataSource, properties } = await requireDataSourcePageAccess(
+      ctx,
+      request,
+      dataSourceId,
+      "view",
+    );
     const query = z
       .object({
         limit: z.coerce.number().int().min(1).max(100).optional(),
@@ -1044,6 +1114,8 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
         [dataSourceId],
       );
       return {
+        dataSourceId,
+        schema: { id: dataSource.id, name: dataSource.name, properties },
         templates: templates.rows.map((row) => ({
           id: row.id,
           name: row.template_name ?? "Template",
@@ -1076,7 +1148,12 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       ...(query.limit !== undefined ? { limit: query.limit } : {}),
       ...(query.cursor ? { cursor: query.cursor } : {}),
     });
-    return { dataSourceId, accessLevel: access.level, ...result };
+    return {
+      dataSourceId,
+      accessLevel: access.level,
+      schema: { id: dataSource.id, name: dataSource.name, properties },
+      ...result,
+    };
   });
 
   app.post("/api/data-sources/:dataSourceId/records", async (request, reply) => {
@@ -1649,7 +1726,6 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
           "map",
           "dashboard",
           "form",
-          "custom",
         ]),
         dataSourceId: z.string().optional(),
         config: z.record(z.string(), z.unknown()).optional(),

@@ -23,14 +23,30 @@ import { formatDate, useLocale } from "../i18n";
 import { Link, navigate } from "../navigation";
 import type { Block, DatabaseBundle, PageSummary, PropertyDef, RecordRow, RichTextSpan } from "../types";
 import { CoverPicker } from "./CoverPicker";
+import {
+  BoardView,
+  CalendarView,
+  ChartView,
+  DashboardView,
+  FeedView,
+  FormView,
+  GalleryView,
+  ListView,
+  MapView,
+  type QueryResult,
+  RecordPeek,
+  TimelineView,
+} from "./DatabasePage";
 import { propertyIcon } from "./databaseIcons";
 import { FormulaEditor } from "./FormulaEditor";
+import { FormulaProgressCell, formatFormulaValue, formulaDisplaySettings } from "./formulaDisplay";
 import { Icon, type IconName, PageIcon, REACTION_EMOJIS, ReactionIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
 import { MarkdownView } from "./MarkdownView";
 import { PageAiDrawer } from "./PageAiDrawer";
+import { RelationCell } from "./RelationCell";
 import { SelectMenu, type SelectMenuOption } from "./SelectMenu";
-import { StatusPill, StatusPillSelect } from "./StatusPillSelect";
+import { optionColor, parseSelectOptionInput, StatusPill, StatusPillSelect } from "./StatusPillSelect";
 import {
   Avatar,
   ConfirmDialog,
@@ -4315,7 +4331,7 @@ function EditorBlock(props: {
               <Icon name="file-text" size={15} /> {String(block.content.title ?? "Subpage")}
             </Link>
           ) : block.type === "child_database" ? (
-            <InlineDatabase block={block} editable={props.editable} />
+            <InlineDatabase block={block} editable={props.editable} onUpdate={props.onUpdate} />
           ) : block.type === "table_of_contents" ? (
             <div className="panel small">Table of contents generated from H1-H4 headings on this page.</div>
           ) : block.type === "breadcrumb" ? (
@@ -4729,11 +4745,33 @@ function inlineButtonLabel(property: PropertyDef): string {
   return "Run";
 }
 
-function InlineDatabase(props: { block: Block; editable: boolean }) {
+interface InlineDatabaseProps {
+  block: Block;
+  editable: boolean;
+  onUpdate?: (patch: { content?: Record<string, unknown> }) => void;
+}
+
+const INLINE_VIEW_ICONS: Record<string, IconName> = {
+  table: "table",
+  board: "board",
+  gallery: "gallery",
+  list: "list",
+  calendar: "calendar",
+  timeline: "clock",
+  chart: "bar-chart",
+  feed: "inbox",
+  map: "map-pin",
+  dashboard: "dashboard",
+  form: "form",
+};
+
+function InlineDatabase(props: InlineDatabaseProps) {
   const { notify } = useToast();
   const databaseId = typeof props.block.content.databaseId === "string" ? props.block.content.databaseId : "";
+  const initialViewId = typeof props.block.content.viewId === "string" ? props.block.content.viewId : "";
   const [bundle, setBundle] = useState<DatabaseBundle | null>(null);
-  const [records, setRecords] = useState<RecordRow[]>([]);
+  const [result, setResult] = useState<QueryResult | null>(null);
+  const [activeViewId, setActiveViewId] = useState(initialViewId);
   const [canEditContent, setCanEditContent] = useState(false);
   const [canEditStructure, setCanEditStructure] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -4745,6 +4783,12 @@ function InlineDatabase(props: { block: Block; editable: boolean }) {
   const [propType, setPropType] = useState("rich_text");
   const [formulaExpression, setFormulaExpression] = useState("");
   const [selectOptions, setSelectOptions] = useState("");
+  const [peekRecordId, setPeekRecordId] = useState<string | null>(null);
+  const [formPreview, setFormPreview] = useState(false);
+  const [calendarCursor, setCalendarCursor] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
 
   const load = useCallback(async () => {
     if (!databaseId) return;
@@ -4758,36 +4802,70 @@ function InlineDatabase(props: { block: Block; editable: boolean }) {
       setCanEditContent(response.capabilities.canEditContent);
       setCanEditStructure(response.capabilities.canEditStructure);
       setDbIcon(response.page?.icon ?? null);
+      const configuredViewId =
+        activeViewId || (typeof props.block.content.viewId === "string" ? props.block.content.viewId : "");
       const view =
-        response.database.views.find((item) => item.id === props.block.content.viewId) ??
+        response.database.views.find((item) => item.id === configuredViewId) ??
         response.database.views.find((item) => item.type === "table") ??
         response.database.views[0];
       if (!view) {
-        setRecords([]);
+        setActiveViewId("");
+        setResult(null);
         return;
       }
-      const result = await api.get<{ records: RecordRow[] }>(`/api/views/${view.id}/query?limit=100`);
-      setRecords(result.records);
+      if (view.id !== activeViewId) setActiveViewId(view.id);
+      if (view.type === "form") {
+        setResult({
+          records: [],
+          total: 0,
+          nextCursor: null,
+          groups: [],
+          calculations: {},
+          errors: {},
+        });
+        return;
+      }
+      const data = await api.get<QueryResult>(`/api/views/${view.id}/query?limit=100`);
+      setResult(data);
     } catch (caught) {
       notify(errorMessage(caught), "error");
     } finally {
       setLoading(false);
     }
-  }, [databaseId, notify, props.block.content.viewId]);
+  }, [activeViewId, databaseId, notify, props.block.content.viewId]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
   if (!databaseId) return <div className="panel small">Inline database unavailable.</div>;
-  if (loading) return <div className="panel small">Loading database…</div>;
+  if (loading && !bundle) return <div className="panel small">Loading database...</div>;
   if (!bundle) return <div className="panel small">Database unavailable.</div>;
-  const dataSource = bundle.dataSources[0];
+  const activeView = bundle.views.find((item) => item.id === activeViewId) ?? bundle.views[0];
+  const dataSource = bundle.dataSources.find((item) => item.id === activeView?.dataSourceId) ?? bundle.dataSources[0];
   if (!dataSource) return <div className="panel small">No data source.</div>;
+  const sourceId = dataSource.id;
   const properties = dataSource.properties;
+  const titleProp = properties.find((property) => property.type === "title");
+  const configuredVisible = activeView?.config.visibleProperties;
+  const visibleProperties =
+    Array.isArray(configuredVisible) && configuredVisible.length > 0
+      ? properties.filter((property) => (configuredVisible as unknown[]).map(String).includes(property.name))
+      : properties;
+  const records = result?.records ?? [];
   const editableContent = props.editable && canEditContent;
   const editableStructure = props.editable && canEditStructure;
-  const titleProperty = properties.find((property) => property.type === "title");
+
+  function titleOf(record: RecordRow): string {
+    return String((titleProp ? record.properties[titleProp.name] : null) ?? "Untitled");
+  }
+
+  function selectView(viewId: string) {
+    if (viewId === activeViewId) return;
+    setActiveViewId(viewId);
+    setResult(null);
+    props.onUpdate?.({ content: { ...props.block.content, viewId } });
+  }
 
   async function updateCell(record: RecordRow, property: PropertyDef, value: unknown) {
     try {
@@ -4811,12 +4889,12 @@ function InlineDatabase(props: { block: Block; editable: boolean }) {
     }
   }
 
-  async function addRow() {
+  async function addRow(extra: Record<string, unknown> = {}) {
     if (!editableContent || busy) return;
     setBusy(true);
     try {
-      await api.post(`/api/data-sources/${dataSource!.id}/records`, {
-        properties: titleProperty ? { [titleProperty.name]: "Untitled" } : {},
+      await api.post(`/api/data-sources/${sourceId}/records`, {
+        properties: { ...(titleProp ? { [titleProp.name]: "Untitled" } : {}), ...extra },
       });
       await load();
     } catch (caught) {
@@ -4834,15 +4912,12 @@ function InlineDatabase(props: { block: Block; editable: boolean }) {
     }
     const config: Record<string, unknown> = {};
     if (propType === "select" || propType === "status" || propType === "multi_select") {
-      config.options = selectOptions
-        .split(",")
-        .map((item) => item.trim())
-        .filter(Boolean);
+      config.options = parseSelectOptionInput(selectOptions);
     }
     if (propType === "formula") config.expression = formulaExpression.trim();
     setBusy(true);
     try {
-      await api.post(`/api/data-sources/${dataSource!.id}/properties`, {
+      await api.post(`/api/data-sources/${sourceId}/properties`, {
         name: propName.trim(),
         type: propType,
         config,
@@ -4858,6 +4933,179 @@ function InlineDatabase(props: { block: Block; editable: boolean }) {
     } finally {
       setBusy(false);
     }
+  }
+
+  function renderInlineTable() {
+    return (
+      <div className="table-scroll db-table-scroll inline-table-scroll">
+        <table className="data-table db-table inline-database-table">
+          <thead>
+            <tr>
+              {visibleProperties.map((property) => (
+                <th key={property.id} scope="col">
+                  <span className="db-th-content">
+                    <Icon name={propertyIcon(property.type)} size={13} />
+                    <span>{property.name}</span>
+                  </span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {records.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={Math.max(1, visibleProperties.length)}
+                  className="muted"
+                  style={{ textAlign: "center", padding: 16 }}
+                >
+                  No rows yet. Add the first row to use this table.
+                </td>
+              </tr>
+            ) : null}
+            {records.map((record) => (
+              <tr key={record.id}>
+                {visibleProperties.map((property) => {
+                  const value = record.properties[property.name];
+                  if (property.type === "formula" && formulaDisplaySettings(property).isProgress) {
+                    return (
+                      <td key={property.id}>
+                        <FormulaProgressCell
+                          property={property}
+                          value={value}
+                          ariaLabel={`${property.name} row ${record.id.slice(-4)}`}
+                        />
+                      </td>
+                    );
+                  }
+                  if (property.type === "button") {
+                    const key = `${record.id}:${property.id}`;
+                    return (
+                      <td key={property.id}>
+                        <button
+                          type="button"
+                          className="btn btn-sm cell-action-btn"
+                          aria-label={`${property.name} row ${record.id.slice(-4)}`}
+                          disabled={!editableContent || runningButton === key}
+                          onClick={() => void runButton(record, property)}
+                        >
+                          {inlineButtonLabel(property)}
+                        </button>
+                      </td>
+                    );
+                  }
+                  if (property.type === "title") {
+                    const titleText = inlineDatabaseValueText(value);
+                    return (
+                      <td key={property.id} className="db-title-cell">
+                        <div className="db-title-cell-wrap">
+                          {record.pageIcon ? <PageIcon icon={record.pageIcon} size={15} /> : null}
+                          <input
+                            key={`${record.id}:${property.id}:${record.updatedAt}:${titleText}`}
+                            className="cell-input cell-title-input"
+                            aria-label={`${property.name} row ${record.id.slice(-4)}`}
+                            defaultValue={titleText}
+                            disabled={!editableContent}
+                            onBlur={(event) => {
+                              const raw = event.target.value;
+                              if (raw === titleText) return;
+                              void updateCell(record, property, raw || null);
+                            }}
+                          />
+                        </div>
+                      </td>
+                    );
+                  }
+                  if (property.type === "relation") {
+                    return (
+                      <td key={property.id}>
+                        <RelationCell
+                          property={property}
+                          value={value}
+                          canEdit={editableContent}
+                          ariaLabel={`${property.name} row ${record.id.slice(-4)}`}
+                          onChange={(next) => void updateCell(record, property, next)}
+                        />
+                      </td>
+                    );
+                  }
+                  if (INLINE_DB_READ_ONLY.has(property.type)) {
+                    const text =
+                      property.type === "formula"
+                        ? formatFormulaValue(property, value)
+                        : inlineDatabaseValueText(value);
+                    return (
+                      <td key={property.id} title={text}>
+                        {text || <span className="muted">-</span>}
+                      </td>
+                    );
+                  }
+                  if (property.type === "checkbox") {
+                    return (
+                      <td key={property.id}>
+                        <input
+                          type="checkbox"
+                          aria-label={`${property.name} row ${record.id.slice(-4)}`}
+                          checked={Boolean(value)}
+                          disabled={!editableContent}
+                          onChange={(event) => void updateCell(record, property, event.target.checked)}
+                        />
+                      </td>
+                    );
+                  }
+                  if (property.type === "select" || property.type === "status") {
+                    const current = inlineDatabaseValueText(value);
+                    return (
+                      <td key={property.id}>
+                        {editableContent ? (
+                          <StatusPillSelect
+                            value={current}
+                            options={property.config.options}
+                            onChange={(next) => void updateCell(record, property, next)}
+                            ariaLabel={`${property.name} row ${record.id.slice(-4)}`}
+                          />
+                        ) : (
+                          <StatusPill value={current} color={optionColor(property.config.options, current)} />
+                        )}
+                      </td>
+                    );
+                  }
+                  const inputText = inlineDatabaseValueText(value);
+                  const inputType =
+                    property.type === "number"
+                      ? "number"
+                      : property.type === "date"
+                        ? "date"
+                        : property.type === "email"
+                          ? "email"
+                          : property.type === "url"
+                            ? "url"
+                            : "text";
+                  return (
+                    <td key={property.id}>
+                      <input
+                        key={`${record.id}:${property.id}:${record.updatedAt}:${inputText}`}
+                        className="cell-input"
+                        type={inputType}
+                        aria-label={`${property.name} row ${record.id.slice(-4)}`}
+                        defaultValue={inputText}
+                        disabled={!editableContent}
+                        onBlur={(event) => {
+                          const raw = event.target.value;
+                          if (raw === inputText) return;
+                          const next = property.type === "number" ? (raw === "" ? null : Number(raw)) : raw || null;
+                          void updateCell(record, property, next);
+                        }}
+                      />
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
   }
 
   return (
@@ -4877,7 +5125,7 @@ function InlineDatabase(props: { block: Block; editable: boolean }) {
               <Icon name="plus" size={13} /> Property
             </button>
           ) : null}
-          {editableContent ? (
+          {editableContent && activeView?.type !== "form" ? (
             <button
               type="button"
               className="btn btn-primary btn-sm inline-db-new-btn"
@@ -4897,6 +5145,26 @@ function InlineDatabase(props: { block: Block; editable: boolean }) {
           </Link>
         </div>
       </div>
+      {bundle.views.length > 1 ? (
+        <div className="db-views inline-db-views" role="tablist" aria-label="Database views">
+          {bundle.views.map((view) => {
+            const active = view.id === activeView?.id;
+            return (
+              <button
+                key={view.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`view-tab${active ? " active" : ""}`}
+                onClick={() => selectView(view.id)}
+              >
+                <Icon name={INLINE_VIEW_ICONS[view.type] ?? "table"} size={13} />
+                {view.name}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
       {showAddProperty && editableStructure ? (
         <div className="panel stack" style={{ marginBottom: 8, gap: 8 }}>
           <div className="row">
@@ -4955,7 +5223,7 @@ function InlineDatabase(props: { block: Block; editable: boolean }) {
           {propType === "select" || propType === "multi_select" || propType === "status" ? (
             <input
               className="input input-sm"
-              placeholder="Options (comma-separated)"
+              placeholder="Options (comma-separated, optional Name:color)"
               aria-label="Inline property options"
               value={selectOptions}
               onChange={(event) => setSelectOptions(event.target.value)}
@@ -4963,175 +5231,98 @@ function InlineDatabase(props: { block: Block; editable: boolean }) {
           ) : null}
         </div>
       ) : null}
-      <div className="table-scroll db-table-scroll inline-table-scroll">
-        <table className="data-table db-table inline-database-table">
-          <thead>
-            <tr>
-              {properties.map((property) => (
-                <th key={property.id} scope="col">
-                  <span className="db-th-content">
-                    <Icon name={propertyIcon(property.type)} size={13} />
-                    <span>{property.name}</span>
-                  </span>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {records.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={Math.max(1, properties.length)}
-                  className="muted"
-                  style={{ textAlign: "center", padding: 16 }}
-                >
-                  No rows yet. Add the first row to use this table.
-                </td>
-              </tr>
-            ) : null}
-            {records.map((record) => (
-              <tr key={record.id}>
-                {properties.map((property) => {
-                  const value = record.properties[property.name];
-                  if (property.type === "formula" && property.config.display === "progress") {
-                    const numeric = typeof value === "number" ? value : Number(value);
-                    if (Number.isFinite(numeric)) {
-                      const percent = Math.max(0, Math.min(100, numeric));
-                      return (
-                        <td key={property.id}>
-                          <div className="cell-progress" title={`${Math.round(numeric)}%`}>
-                            <div
-                              className="cell-progress-track"
-                              role="progressbar"
-                              aria-label={`${property.name} row ${record.id.slice(-4)}`}
-                              aria-valuemin={0}
-                              aria-valuemax={100}
-                              aria-valuenow={Math.round(percent)}
-                            >
-                              <div className="cell-progress-fill" style={{ width: `${percent}%` }} />
-                            </div>
-                            <span className="small">{Math.round(numeric)}%</span>
-                          </div>
-                        </td>
-                      );
-                    }
-                  }
-                  if (property.type === "button") {
-                    const key = `${record.id}:${property.id}`;
-                    return (
-                      <td key={property.id}>
-                        <button
-                          type="button"
-                          className="btn btn-sm cell-action-btn"
-                          aria-label={`${property.name} row ${record.id.slice(-4)}`}
-                          disabled={!editableContent || runningButton === key}
-                          onClick={() => void runButton(record, property)}
-                        >
-                          {inlineButtonLabel(property)}
-                        </button>
-                      </td>
-                    );
-                  }
-                  if (property.type === "title") {
-                    const titleText = inlineDatabaseValueText(value);
-                    return (
-                      <td key={property.id} className="db-title-cell">
-                        <div className="db-title-cell-wrap">
-                          {record.pageIcon ? <PageIcon icon={record.pageIcon} size={15} /> : null}
-                          <input
-                            key={`${record.id}:${property.id}:${record.updatedAt}:${titleText}`}
-                            className="cell-input cell-title-input"
-                            aria-label={`${property.name} row ${record.id.slice(-4)}`}
-                            defaultValue={titleText}
-                            disabled={!editableContent}
-                            onBlur={(event) => {
-                              const raw = event.target.value;
-                              if (raw === titleText) return;
-                              void updateCell(record, property, raw || null);
-                            }}
-                          />
-                        </div>
-                      </td>
-                    );
-                  }
-                  if (INLINE_DB_READ_ONLY.has(property.type)) {
-                    return (
-                      <td key={property.id} title={inlineDatabaseValueText(value)}>
-                        {inlineDatabaseValueText(value) || <span className="muted">-</span>}
-                      </td>
-                    );
-                  }
-                  if (property.type === "checkbox") {
-                    return (
-                      <td key={property.id}>
-                        <input
-                          type="checkbox"
-                          aria-label={`${property.name} row ${record.id.slice(-4)}`}
-                          checked={Boolean(value)}
-                          disabled={!editableContent}
-                          onChange={(event) => void updateCell(record, property, event.target.checked)}
-                        />
-                      </td>
-                    );
-                  }
-                  if (property.type === "select" || property.type === "status") {
-                    const options = Array.isArray(property.config.options)
-                      ? (property.config.options as Array<string | { name?: string }>).map((option) =>
-                          typeof option === "string" ? option : (option.name ?? ""),
-                        )
-                      : [];
-                    const current = inlineDatabaseValueText(value);
-                    return (
-                      <td key={property.id}>
-                        {editableContent ? (
-                          <StatusPillSelect
-                            value={current}
-                            options={options}
-                            onChange={(next) => void updateCell(record, property, next)}
-                            ariaLabel={`${property.name} row ${record.id.slice(-4)}`}
-                          />
-                        ) : (
-                          <StatusPill value={current} />
-                        )}
-                      </td>
-                    );
-                  }
-                  const inputText = inlineDatabaseValueText(value);
-                  const inputType =
-                    property.type === "number"
-                      ? "number"
-                      : property.type === "date"
-                        ? "date"
-                        : property.type === "email"
-                          ? "email"
-                          : property.type === "url"
-                            ? "url"
-                            : "text";
-                  return (
-                    <td key={property.id}>
-                      <input
-                        key={`${record.id}:${property.id}:${record.updatedAt}:${inputText}`}
-                        className="cell-input"
-                        type={inputType}
-                        aria-label={`${property.name} row ${record.id.slice(-4)}`}
-                        defaultValue={inputText}
-                        disabled={!editableContent}
-                        onBlur={(event) => {
-                          const raw = event.target.value;
-                          if (raw === inputText) return;
-                          const next = property.type === "number" ? (raw === "" ? null : Number(raw)) : raw || null;
-                          void updateCell(record, property, next);
-                        }}
-                      />
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {editableContent ? (
+      {!activeView ? (
+        <div className="panel small">This database has no views.</div>
+      ) : !result && activeView.type !== "form" ? (
+        <div className="panel small">Loading rows...</div>
+      ) : activeView.type === "table" ? (
+        renderInlineTable()
+      ) : activeView.type === "chart" ? (
+        <ChartView records={records} view={activeView} properties={properties} />
+      ) : activeView.type === "board" ? (
+        <BoardView
+          records={records}
+          properties={properties}
+          view={activeView}
+          titleOf={titleOf}
+          canEdit={editableContent}
+          onOpen={setPeekRecordId}
+          onUpdate={(record, property, value) => void updateCell(record, property, value)}
+          onAdd={(groupValue) => {
+            const groupProperty = String(
+              activeView.config.boardGroupProperty ?? activeView.config.groupBy ?? "",
+            ).trim();
+            if (groupProperty && groupValue !== "__empty__") void addRow({ [groupProperty]: groupValue });
+            else void addRow();
+          }}
+        />
+      ) : activeView.type === "gallery" ? (
+        <GalleryView records={records} properties={visibleProperties} titleOf={titleOf} onOpen={setPeekRecordId} />
+      ) : activeView.type === "list" ? (
+        <ListView records={records} properties={visibleProperties} titleOf={titleOf} onOpen={setPeekRecordId} />
+      ) : activeView.type === "feed" ? (
+        <FeedView records={records} properties={visibleProperties} titleOf={titleOf} onOpen={setPeekRecordId} />
+      ) : activeView.type === "dashboard" ? (
+        <DashboardView dashboard={result?.dashboard ?? []} titleOf={titleOf} />
+      ) : activeView.type === "calendar" ? (
+        <CalendarView
+          records={records}
+          properties={properties}
+          dateProperty={String(
+            activeView.config.dateProperty ?? properties.find((property) => property.type === "date")?.name ?? "",
+          )}
+          titleOf={titleOf}
+          cursor={calendarCursor}
+          setCursor={setCalendarCursor}
+          onOpen={setPeekRecordId}
+          onAddOnDate={(date) => {
+            const dateProperty =
+              properties.find(
+                (property) =>
+                  property.name === String(activeView.config.dateProperty ?? "") && property.type === "date",
+              ) ?? properties.find((property) => property.type === "date");
+            if (dateProperty) void addRow({ [dateProperty.name]: date });
+          }}
+          canEdit={editableContent}
+        />
+      ) : activeView.type === "timeline" ? (
+        <TimelineView
+          records={records}
+          properties={properties}
+          startProperty={String(
+            activeView.config.startDateProperty ??
+              activeView.config.dateProperty ??
+              properties.find((property) => property.type === "date")?.name ??
+              "",
+          )}
+          endProperty={
+            typeof activeView.config.endDateProperty === "string" ? activeView.config.endDateProperty : undefined
+          }
+          titleOf={titleOf}
+          onOpen={setPeekRecordId}
+        />
+      ) : activeView.type === "map" ? (
+        <MapView
+          records={records}
+          properties={properties}
+          placeProperty={
+            typeof activeView.config.placeProperty === "string" ? activeView.config.placeProperty : undefined
+          }
+          titleOf={titleOf}
+          onOpen={setPeekRecordId}
+        />
+      ) : activeView.type === "form" ? (
+        <FormView
+          view={activeView}
+          properties={properties}
+          databaseId={bundle.database.id}
+          canEdit={editableStructure}
+          onSaved={() => void load()}
+          preview={formPreview}
+          setPreview={setFormPreview}
+        />
+      ) : null}
+      {editableContent && activeView?.type === "table" ? (
         <button
           type="button"
           className="inline-new-page-btn"
@@ -5141,6 +5332,24 @@ function InlineDatabase(props: { block: Block; editable: boolean }) {
         >
           <Icon name="plus" size={14} /> New page
         </button>
+      ) : null}
+      {peekRecordId ? (
+        <RecordPeek
+          recordId={peekRecordId}
+          properties={properties}
+          canEdit={editableContent}
+          onClose={() => setPeekRecordId(null)}
+          onChanged={() => void load()}
+          onDelete={(id) => {
+            void api
+              .delete(`/api/records/${id}`)
+              .then(() => {
+                setPeekRecordId(null);
+                return load();
+              })
+              .catch((caught) => notify(errorMessage(caught), "error"));
+          }}
+        />
       ) : null}
     </div>
   );
@@ -5996,6 +6205,9 @@ function ButtonBlock(props: {
             />
           </div>
           {renderPropertyEdits(action, index, databaseId)}
+          <p className="small button-config-hint">
+            Supports {"{{today}}"}, {"{{date}}"}, {"{{page.title}}"}, {"{{user.name}}"} and defined variables.
+          </p>
         </>
       );
     }

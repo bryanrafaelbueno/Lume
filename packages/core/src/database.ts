@@ -871,12 +871,21 @@ export function computeDataSourceRecords(
           page.properties[property.name] = null;
           continue;
         }
-        const relationValue = page.properties[config.relationPropertyId];
+        const relationProperty = source.properties.find(
+          (item) => item.name === config.relationPropertyId || item.id === config.relationPropertyId,
+        );
+        const relationValue = relationProperty ? page.properties[relationProperty.name] : undefined;
         const relatedPages = Array.isArray(relationValue) ? relationValue : [];
+        const targetSourceId = String(relationProperty?.config?.dataSourceId ?? source.id);
+        const targetSource = dataSources.get(targetSourceId);
+        const targetProperty = targetSource?.properties.find(
+          (item) => item.name === config.targetPropertyId || item.id === config.targetPropertyId,
+        );
+        const targetName = targetProperty?.name ?? config.targetPropertyId ?? "";
         const values = relatedPages.map((item) => {
           if (typeof item === "object" && item !== null && "properties" in item) {
             const props = (item as PageValue).properties;
-            return props[config.targetPropertyId ?? ""] ?? null;
+            return props[targetName] ?? null;
           }
           return null;
         });
@@ -1013,7 +1022,6 @@ export const VIEW_TYPES = [
   "map",
   "dashboard",
   "form",
-  "custom",
 ] as const;
 
 export type ViewType = (typeof VIEW_TYPES)[number];
@@ -1171,7 +1179,6 @@ export function validateViewConfig(config: Partial<ViewConfig>, properties: read
     case "gallery":
     case "list":
     case "feed":
-    case "custom":
       break;
     default:
       break;

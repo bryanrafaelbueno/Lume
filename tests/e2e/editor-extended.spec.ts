@@ -121,7 +121,6 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       "Map",
       "Calendar",
       "Form",
-      "Custom",
     ]) {
       await expect(viewPicker.getByRole("button", { name: label, exact: true })).toBeVisible();
     }

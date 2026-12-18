@@ -4,13 +4,15 @@ import { Link } from "../navigation";
 import type { DatabaseBundle, PropertyDef, RecordRow, ViewDef } from "../types";
 import { propertyIcon } from "./databaseIcons";
 import { FormulaEditor } from "./FormulaEditor";
+import { FormulaProgressCell, formatFormulaValue, formulaDisplaySettings } from "./formulaDisplay";
 import { Icon, type IconName, PageIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
+import { RelationCell } from "./RelationCell";
 import { SelectMenu, type SelectMenuOption } from "./SelectMenu";
-import { StatusPill, StatusPillSelect } from "./StatusPillSelect";
+import { optionColor, parseSelectOptionInput, StatusPill, StatusPillSelect } from "./StatusPillSelect";
 import { ConfirmDialog, EmptyState, ErrorBanner, errorMessage, LoadingBlock, Modal, Spinner, useToast } from "./ui";
 
-interface QueryResult {
+export interface QueryResult {
   records: RecordRow[];
   total: number;
   nextCursor: string | null;
@@ -56,7 +58,6 @@ const VIEW_TYPE_LABELS: Record<string, string> = {
   map: "Map",
   dashboard: "Dashboard",
   form: "Form",
-  custom: "Custom",
 };
 const VIEW_TYPE_ICONS: Record<string, IconName> = {
   table: "table",
@@ -70,7 +71,6 @@ const VIEW_TYPE_ICONS: Record<string, IconName> = {
   map: "map-pin",
   dashboard: "dashboard",
   form: "form",
-  custom: "sparkles",
 };
 
 const VIEW_PICKER_OPTIONS: Array<{ type: string; label: string; icon: IconName }> = [
@@ -85,7 +85,6 @@ const VIEW_PICKER_OPTIONS: Array<{ type: string; label: string; icon: IconName }
   { type: "map", label: "Map", icon: "map-pin" },
   { type: "calendar", label: "Calendar", icon: "calendar" },
   { type: "form", label: "Form", icon: "form" },
-  { type: "custom", label: "Custom", icon: "sparkles" },
 ];
 
 function valueToText(value: unknown): string {
@@ -884,33 +883,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
         <GalleryView records={records} properties={visibleProperties} titleOf={titleOf} onOpen={setPeekRecordId} />
       ) : null}
       {activeView?.type === "list" ? (
-        <div className="list-view">
-          {records.length === 0 ? <EmptyState title="No records" /> : null}
-          {records.map((record) => (
-            <button
-              key={record.id}
-              type="button"
-              className="item-row"
-              style={{
-                width: "100%",
-                border: 0,
-                background: "transparent",
-                textAlign: "left",
-                cursor: "pointer",
-              }}
-              onClick={() => setPeekRecordId(record.id)}
-            >
-              <strong>{titleOf(record)}</strong>
-              <span className="small" style={{ marginLeft: "auto" }}>
-                {visibleProperties
-                  .filter((prop) => prop.type !== "title")
-                  .slice(0, 2)
-                  .map((prop) => `${prop.name}: ${valueToText(record.properties[prop.name]) || "-"}`)
-                  .join(" · ")}
-              </span>
-            </button>
-          ))}
-        </div>
+        <ListView records={records} properties={visibleProperties} titleOf={titleOf} onOpen={setPeekRecordId} />
       ) : null}
       {activeView?.type === "calendar" ? (
         <CalendarView
@@ -962,91 +935,10 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
         />
       ) : null}
       {activeView?.type === "dashboard" ? (
-        <div className="dashboard-grid">
-          {(result?.dashboard ?? []).map((item) => (
-            <section key={item.widget.id} className="card">
-              <h3 style={{ fontSize: "var(--text-md)", marginBottom: 8 }}>{item.widget.title}</h3>
-              <p className="small">
-                {item.result.total} record(s) · {String(item.widget.aggregate ?? "count")}
-              </p>
-              {item.result.records.slice(0, 5).map((record) => (
-                <div key={record.id} className="item-row">
-                  <span>{titleOf(record)}</span>
-                  <span className="small" style={{ marginLeft: "auto" }}>
-                    {valueToText(record.properties[item.widget.property ?? ""])}
-                  </span>
-                </div>
-              ))}
-            </section>
-          ))}
-          {(result?.dashboard ?? []).length === 0 ? (
-            <EmptyState
-              title="No widgets yet"
-              hint="Add widgets in View settings to see totals, charts and lists here."
-            />
-          ) : null}
-        </div>
+        <DashboardView dashboard={result?.dashboard ?? []} titleOf={titleOf} />
       ) : null}
       {activeView?.type === "feed" ? (
-        <div className="feed-view">
-          {records.length === 0 ? <EmptyState title="No records" /> : null}
-          {records.map((record) => (
-            <article key={record.id} className="feed-card">
-              <button type="button" className="feed-card-title" onClick={() => setPeekRecordId(record.id)}>
-                {record.pageIcon ? <PageIcon icon={record.pageIcon} size={18} /> : <Icon name="file-text" size={17} />}
-                <strong>{titleOf(record)}</strong>
-              </button>
-              <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-                {visibleProperties
-                  .filter((property) => property.type !== "title")
-                  .slice(0, 4)
-                  .map((property) => {
-                    const raw = record.properties[property.name];
-                    if (property.type === "select" || property.type === "status") {
-                      return <StatusPill key={property.id} value={valueToText(raw)} />;
-                    }
-                    const text = valueToText(raw);
-                    return text ? (
-                      <span key={property.id} className="small">
-                        {property.name}: {text}
-                      </span>
-                    ) : null;
-                  })}
-              </div>
-            </article>
-          ))}
-        </div>
-      ) : null}
-      {activeView?.type === "custom" ? (
-        <div className="custom-view-grid">
-          {records.length === 0 ? <EmptyState title="No records" /> : null}
-          {records.map((record) => (
-            <article key={record.id} className="custom-view-card">
-              <button type="button" className="feed-card-title" onClick={() => setPeekRecordId(record.id)}>
-                {record.pageIcon ? <PageIcon icon={record.pageIcon} size={18} /> : <Icon name="file-text" size={17} />}
-                <strong>{titleOf(record)}</strong>
-              </button>
-              <div className="stack" style={{ gap: 4 }}>
-                {visibleProperties
-                  .filter((property) => property.type !== "title")
-                  .slice(0, 6)
-                  .map((property) => {
-                    const raw = record.properties[property.name];
-                    if (property.type === "select" || property.type === "status") {
-                      return <StatusPill key={property.id} value={valueToText(raw)} />;
-                    }
-                    const text = valueToText(raw);
-                    return (
-                      <div key={property.id} className="small row-between">
-                        <span className="muted">{property.name}</span>
-                        <span>{text || "-"}</span>
-                      </div>
-                    );
-                  })}
-              </div>
-            </article>
-          ))}
-        </div>
+        <FeedView records={records} properties={visibleProperties} titleOf={titleOf} onOpen={setPeekRecordId} />
       ) : null}
       {activeView?.type === "form" && activeView ? (
         <FormView
@@ -1184,6 +1076,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
       ) : null}
       {propertyModal ? (
         <PropertyManager
+          workspaceId={props.workspaceId}
           databaseId={bundle.database.id}
           dataSources={bundle.dataSources}
           activeDs={activeDs}
@@ -1241,6 +1134,114 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
             }
           }}
         />
+      ) : null}
+    </div>
+  );
+}
+
+export function ListView(props: {
+  records: RecordRow[];
+  properties: PropertyDef[];
+  titleOf: (record: RecordRow) => string;
+  onOpen: (id: string) => void;
+}) {
+  return (
+    <div className="list-view">
+      {props.records.length === 0 ? <EmptyState title="No records" /> : null}
+      {props.records.map((record) => (
+        <button
+          key={record.id}
+          type="button"
+          className="item-row"
+          style={{
+            width: "100%",
+            border: 0,
+            background: "transparent",
+            textAlign: "left",
+            cursor: "pointer",
+          }}
+          onClick={() => props.onOpen(record.id)}
+        >
+          {record.pageIcon ? <PageIcon icon={record.pageIcon} size={16} /> : null}
+          <strong>{props.titleOf(record)}</strong>
+          <span className="small" style={{ marginLeft: "auto" }}>
+            {props.properties
+              .filter((prop) => prop.type !== "title")
+              .slice(0, 2)
+              .map((prop) => `${prop.name}: ${valueToText(record.properties[prop.name]) || "-"}`)
+              .join(" · ")}
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function FeedView(props: {
+  records: RecordRow[];
+  properties: PropertyDef[];
+  titleOf: (record: RecordRow) => string;
+  onOpen: (id: string) => void;
+}) {
+  return (
+    <div className="feed-view">
+      {props.records.length === 0 ? <EmptyState title="No records" /> : null}
+      {props.records.map((record) => (
+        <article key={record.id} className="feed-card">
+          <button type="button" className="feed-card-title" onClick={() => props.onOpen(record.id)}>
+            {record.pageIcon ? <PageIcon icon={record.pageIcon} size={18} /> : <Icon name="file-text" size={17} />}
+            <strong>{props.titleOf(record)}</strong>
+          </button>
+          <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+            {props.properties
+              .filter((property) => property.type !== "title")
+              .slice(0, 4)
+              .map((property) => {
+                const raw = record.properties[property.name];
+                if (property.type === "select" || property.type === "status") {
+                  const text = valueToText(raw);
+                  return (
+                    <StatusPill key={property.id} value={text} color={optionColor(property.config.options, text)} />
+                  );
+                }
+                const text = valueToText(raw);
+                return text ? (
+                  <span key={property.id} className="small">
+                    {property.name}: {text}
+                  </span>
+                ) : null;
+              })}
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+export function DashboardView(props: {
+  dashboard: NonNullable<QueryResult["dashboard"]>;
+  titleOf: (record: RecordRow) => string;
+}) {
+  return (
+    <div className="dashboard-grid">
+      {props.dashboard.map((item) => (
+        <section key={item.widget.id} className="card">
+          <h3 style={{ fontSize: "var(--text-md)", marginBottom: 8 }}>{item.widget.title}</h3>
+          <p className="small">
+            {item.result.total} record(s) · {String(item.widget.aggregate ?? "count")}
+          </p>
+          {item.result.records.slice(0, 5).map((record) => (
+            <div key={record.id} className="item-row">
+              <span>{props.titleOf(record)}</span>
+              <span className="small" style={{ marginLeft: "auto" }}>
+                {valueToText(record.properties[item.widget.property ?? ""])}
+              </span>
+            </div>
+          ))}
+        </section>
+      ))}
+      {props.dashboard.length === 0 ? (
+        <EmptyState title="No widgets yet" hint="Add widgets in View settings to see totals, charts and lists here." />
       ) : null}
     </div>
   );
@@ -1325,28 +1326,16 @@ function TableView(props: {
               {props.properties.map((property) => {
                 const value = record.properties[property.name];
                 const key = `${record.id}:${property.id}`;
-                if (property.type === "formula" && property.config.display === "progress") {
-                  const numeric = typeof value === "number" ? value : Number(value);
-                  if (Number.isFinite(numeric)) {
-                    const percent = Math.max(0, Math.min(100, numeric));
-                    return (
-                      <td key={property.id}>
-                        <div className="cell-progress" title={`${Math.round(numeric)}%`}>
-                          <div
-                            className="cell-progress-track"
-                            role="progressbar"
-                            aria-label={`${property.name} of ${props.titleOf(record)}`}
-                            aria-valuemin={0}
-                            aria-valuemax={100}
-                            aria-valuenow={Math.round(percent)}
-                          >
-                            <div className="cell-progress-fill" style={{ width: `${percent}%` }} />
-                          </div>
-                          <span className="small">{Math.round(numeric)}%</span>
-                        </div>
-                      </td>
-                    );
-                  }
+                if (property.type === "formula" && formulaDisplaySettings(property).isProgress) {
+                  return (
+                    <td key={property.id}>
+                      <FormulaProgressCell
+                        property={property}
+                        value={value}
+                        ariaLabel={`${property.name} of ${props.titleOf(record)}`}
+                      />
+                    </td>
+                  );
                 }
                 if (property.type === "title") {
                   const titleText = valueToText(value);
@@ -1393,9 +1382,10 @@ function TableView(props: {
                   );
                 }
                 if (isReadOnlyType(property.type)) {
+                  const text = property.type === "formula" ? formatFormulaValue(property, value) : valueToText(value);
                   return (
-                    <td key={property.id} title={valueToText(value)}>
-                      {valueToText(value) || <span className="muted">-</span>}
+                    <td key={property.id} title={text}>
+                      {text || <span className="muted">-</span>}
                     </td>
                   );
                 }
@@ -1413,28 +1403,36 @@ function TableView(props: {
                   );
                 }
                 if (property.type === "select" || property.type === "status") {
-                  const options = Array.isArray(property.config.options)
-                    ? (property.config.options as Array<string | { name?: string }>).map((option) =>
-                        typeof option === "string" ? option : (option.name ?? ""),
-                      )
-                    : [];
                   const current = valueToText(value);
                   return (
                     <td key={property.id}>
                       {props.canEdit ? (
                         <StatusPillSelect
                           value={current}
-                          options={options}
+                          options={property.config.options}
                           onChange={(next) => props.onUpdate(record, property, next)}
                           ariaLabel={`${property.name} of ${props.titleOf(record)}`}
                         />
                       ) : (
-                        <StatusPill value={current} />
+                        <StatusPill value={current} color={optionColor(property.config.options, current)} />
                       )}
                     </td>
                   );
                 }
-                if (property.type === "multi_select" || property.type === "relation" || property.type === "people") {
+                if (property.type === "relation") {
+                  return (
+                    <td key={property.id}>
+                      <RelationCell
+                        property={property}
+                        value={value}
+                        canEdit={props.canEdit}
+                        ariaLabel={`${property.name} of ${props.titleOf(record)}`}
+                        onChange={(next) => props.onUpdate(record, property, next)}
+                      />
+                    </td>
+                  );
+                }
+                if (property.type === "multi_select" || property.type === "people") {
                   const items = Array.isArray(value) ? value : [];
                   return (
                     <td key={property.id}>
@@ -1565,7 +1563,7 @@ function TableView(props: {
   );
 }
 
-function BoardView(props: {
+export function BoardView(props: {
   records: RecordRow[];
   properties: PropertyDef[];
   view: ViewDef;
@@ -1659,7 +1657,7 @@ function BoardView(props: {
   );
 }
 
-function GalleryView(props: {
+export function GalleryView(props: {
   records: RecordRow[];
   properties: PropertyDef[];
   titleOf: (record: RecordRow) => string;
@@ -1697,7 +1695,7 @@ function GalleryView(props: {
   );
 }
 
-function CalendarView(props: {
+export function CalendarView(props: {
   records: RecordRow[];
   properties: PropertyDef[];
   dateProperty: string;
@@ -1795,7 +1793,7 @@ function CalendarView(props: {
   );
 }
 
-function TimelineView(props: {
+export function TimelineView(props: {
   records: RecordRow[];
   properties: PropertyDef[];
   startProperty: string;
@@ -1869,71 +1867,201 @@ function TimelineView(props: {
   );
 }
 
-function ChartView(props: { records: RecordRow[]; view: ViewDef; properties: PropertyDef[] }) {
+export function ChartView(props: { records: RecordRow[]; view: ViewDef; properties: PropertyDef[] }) {
+  const config = props.view.config ?? {};
   const xAxis = String(
-    props.view.config.xAxis ??
+    config.xAxis ??
       props.properties.find((property) => property.type === "select" || property.type === "status")?.name ??
       props.properties.find((property) => property.type === "title")?.name ??
       props.properties[0]?.name ??
       "",
   );
-  const yAxis =
-    typeof props.view.config.yAxis === "string"
-      ? props.view.config.yAxis
-      : props.properties.find((property) => property.type === "number")?.name;
-  const chartType = String(props.view.config.chartType ?? "bar");
+  const yAxis = typeof config.yAxis === "string" && config.yAxis.trim() ? config.yAxis : undefined;
+  const chartType = String(config.chartType ?? "bar");
   const chartTypeLabel =
     { bar: "Bar chart", line: "Line chart", pie: "Pie chart", donut: "Donut chart", number: "Indicator" }[chartType] ??
     "Chart";
   const buckets = new Map<string, number>();
   for (const record of props.records) {
     const key = valueToText(record.properties[xAxis]) || "No value";
-    const yRaw = yAxis ? record.properties[yAxis] : null;
-    const numeric = typeof yRaw === "number" ? yRaw : typeof yRaw === "string" && yRaw !== "" ? Number(yRaw) : 1;
-    buckets.set(key, (buckets.get(key) ?? 0) + (Number.isFinite(numeric) ? numeric : 1));
+    if (yAxis) {
+      const raw = record.properties[yAxis];
+      const numeric =
+        typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : Number.NaN;
+      buckets.set(key, (buckets.get(key) ?? 0) + (Number.isFinite(numeric) ? numeric : 0));
+    } else {
+      buckets.set(key, (buckets.get(key) ?? 0) + 1);
+    }
   }
   const entries = [...buckets.entries()];
-  const max = Math.max(1, ...entries.map(([, value]) => value));
+  const max = Math.max(1, ...entries.map(([, value]) => Math.abs(value)));
+  const formatValue = (value: number) => (Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2))));
+  const title = `${chartTypeLabel} - ${xAxis || "-"}${yAxis ? ` × ${yAxis}` : " (count)"}`;
+  if (chartType === "number") {
+    const total = entries.reduce((sum, [, value]) => sum + value, 0);
+    return (
+      <div className="card">
+        <div className="row-between" style={{ marginBottom: 8 }}>
+          <strong>{title}</strong>
+          <span className="small">{props.records.length} record(s)</span>
+        </div>
+        <div className="stat-card">
+          <div className="stat-value">{formatValue(total)}</div>
+          <div className="stat-label">total</div>
+        </div>
+      </div>
+    );
+  }
+  if ((chartType === "pie" || chartType === "donut") && entries.length > 0) {
+    const positive = entries.map(([, value]) => Math.max(0, value));
+    const total = positive.reduce((sum, value) => sum + value, 0);
+    if (total > 0) {
+      const palette = [
+        "var(--color-accent-default)",
+        "var(--color-success-fg)",
+        "var(--color-warning-fg)",
+        "var(--color-danger-fg)",
+        "#a78bfa",
+        "#f472b6",
+      ];
+      let cursor = 0;
+      const stops = entries.map(([, value], index) => {
+        const share = (Math.max(0, value) / total) * 100;
+        const start = cursor;
+        cursor += share;
+        return `${palette[index % palette.length]} ${start}% ${cursor}%`;
+      });
+      return (
+        <div className="card">
+          <div className="row-between" style={{ marginBottom: 8 }}>
+            <strong>{title}</strong>
+            <span className="small">{props.records.length} record(s)</span>
+          </div>
+          <div className="chart-pie-layout">
+            <div
+              className={`chart-pie${chartType === "donut" ? " donut" : ""}`}
+              role="img"
+              aria-label={`${chartTypeLabel} by ${xAxis}`}
+              style={{ background: `conic-gradient(${stops.join(", ")})` }}
+            >
+              {chartType === "donut" ? <span className="chart-donut-hole" /> : null}
+            </div>
+            <ul className="chart-legend">
+              {entries.map(([key, value], index) => (
+                <li key={key}>
+                  <span
+                    className="chart-legend-dot"
+                    style={{ background: palette[index % palette.length] }}
+                    aria-hidden="true"
+                  />
+                  <span className="chart-legend-label">{key}</span>
+                  <span className="small">{formatValue(value)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      );
+    }
+  }
+  if (chartType === "line") {
+    const width = 560;
+    const height = 270;
+    const padX = 40;
+    const padTop = 34;
+    const padBottom = 42;
+    const plotW = width - padX * 2;
+    const plotH = height - padTop - padBottom;
+    const values = entries.map(([, value]) => value);
+    const maxY = values.length > 0 ? Math.max(...values, 0) : 0;
+    const minY = values.length > 0 ? Math.min(...values, 0) : 0;
+    const span = Math.max(1e-9, maxY - minY);
+    const points = entries.map(([label, value], index) => ({
+      label,
+      value,
+      x: entries.length === 1 ? padX + plotW / 2 : padX + (index / (entries.length - 1)) * plotW,
+      y: padTop + plotH - ((value - minY) / span) * plotH,
+    }));
+    const gridValues = [minY, minY + span / 2, maxY];
+    return (
+      <div className="card">
+        <div className="row-between" style={{ marginBottom: 8 }}>
+          <strong>{title}</strong>
+          <span className="small">{props.records.length} record(s)</span>
+        </div>
+        {points.length === 0 ? (
+          <p className="muted chart-empty">No data to display.</p>
+        ) : (
+          <svg
+            className="chart-line-svg"
+            viewBox={`0 0 ${width} ${height}`}
+            role="img"
+            aria-label={`${chartTypeLabel} by ${xAxis}`}
+          >
+            {gridValues.map((gridValue, index) => {
+              const y = padTop + plotH - ((gridValue - minY) / span) * plotH;
+              return (
+                <g key={index}>
+                  <line className="chart-line-grid" x1={padX} y1={y} x2={width - padX} y2={y} />
+                  <text className="chart-line-axis-label" x={padX - 6} y={y + 4} textAnchor="end">
+                    {formatValue(gridValue)}
+                  </text>
+                </g>
+              );
+            })}
+            <polyline
+              className="chart-line-path"
+              points={points.map((point) => `${point.x},${point.y}`).join(" ")}
+              fill="none"
+            />
+            {points.map((point) => (
+              <g key={point.label}>
+                <circle className="chart-line-point" cx={point.x} cy={point.y} r={5}>
+                  <title>{`${point.label}: ${formatValue(point.value)}`}</title>
+                </circle>
+                <text className="chart-line-value" x={point.x} y={Math.max(14, point.y - 12)} textAnchor="middle">
+                  {formatValue(point.value)}
+                </text>
+                <text className="chart-line-axis-label" x={point.x} y={height - 12} textAnchor="middle">
+                  {point.label.length > 16 ? `${point.label.slice(0, 14)}...` : point.label}
+                </text>
+              </g>
+            ))}
+          </svg>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="card">
       <div className="row-between" style={{ marginBottom: 8 }}>
-        <strong>
-          {chartTypeLabel} - {xAxis || "-"}
-          {yAxis ? ` × ${yAxis}` : " (count)"}
-        </strong>
+        <strong>{title}</strong>
         <span className="small">{props.records.length} record(s)</span>
       </div>
-      {chartType === "number" ? (
-        <div className="stat-card">
-          <div className="stat-value">{entries.reduce((total, [, value]) => total + value, 0)}</div>
-          <div className="stat-label">total</div>
-        </div>
-      ) : (
-        <div className="chart-bars" role="img" aria-label={`Bar chart by ${xAxis}`}>
-          {entries.length === 0 ? <span className="muted">No data to display.</span> : null}
-          {entries.map(([key, value]) => (
-            <div key={key} className="chart-bar-col" title={`${key}: ${value}`}>
-              <span>{value}</span>
-              <div className="chart-bar" style={{ height: `${Math.max(4, (value / max) * 170)}px` }} />
-              <span
-                style={{
-                  maxWidth: 80,
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {key}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
+      <div className="chart-bars" role="img" aria-label={`${chartTypeLabel} by ${xAxis}`}>
+        {entries.length === 0 ? <span className="muted chart-empty">No data to display.</span> : null}
+        {entries.map(([key, value]) => (
+          <div key={key} className="chart-bar-col" title={`${key}: ${formatValue(value)}`}>
+            <span>{formatValue(value)}</span>
+            <div className="chart-bar" style={{ height: `${Math.max(4, (Math.max(0, value) / max) * 170)}px` }} />
+            <span
+              style={{
+                maxWidth: 80,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {key}
+            </span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
 
-function MapView(props: {
+export function MapView(props: {
   records: RecordRow[];
   properties: PropertyDef[];
   placeProperty?: string;
@@ -1975,7 +2103,7 @@ function MapView(props: {
   );
 }
 
-function FormView(props: {
+export function FormView(props: {
   view: ViewDef;
   properties: PropertyDef[];
   databaseId: string;
@@ -2288,7 +2416,7 @@ export function PublicFormEmbed(props: { viewId: string }) {
   );
 }
 
-function RecordPeek(props: {
+export function RecordPeek(props: {
   recordId: string;
   properties: PropertyDef[];
   canEdit: boolean;
@@ -2582,6 +2710,7 @@ function RecordPeek(props: {
 }
 
 function PropertyManager(props: {
+  workspaceId: string;
   databaseId: string;
   dataSources: DatabaseBundle["dataSources"];
   activeDs: DatabaseBundle["dataSources"][number];
@@ -2593,6 +2722,10 @@ function PropertyManager(props: {
   const [name, setName] = useState("");
   const [type, setType] = useState("rich_text");
   const [options, setOptions] = useState("");
+  const [defaultOption, setDefaultOption] = useState("");
+  const [workspaceSources, setWorkspaceSources] = useState<Array<{ id: string; name: string; databaseName: string }>>(
+    [],
+  );
   const [expression, setExpression] = useState("");
   const [targetDs, setTargetDs] = useState("");
   const [relationName, setRelationName] = useState("");
@@ -2602,7 +2735,12 @@ function PropertyManager(props: {
   const [editingFormulaId, setEditingFormulaId] = useState<string | null>(null);
   const [formulaDraft, setFormulaDraft] = useState("");
   const [formulaProgress, setFormulaProgress] = useState(false);
-  const [formulaProgressDraft, setFormulaProgressDraft] = useState(false);
+  const [formulaDisplayDraft, setFormulaDisplayDraft] = useState<"number" | "progress">("number");
+  const [formulaFormatDraft, setFormulaFormatDraft] = useState<"number" | "percent">("number");
+  const [formulaPrecisionDraft, setFormulaPrecisionDraft] = useState("");
+  const [formulaMaxDraft, setFormulaMaxDraft] = useState("");
+  const [formulaShowValueDraft, setFormulaShowValueDraft] = useState(true);
+  const [formulaColorDraft, setFormulaColorDraft] = useState("green");
   const [buttonAction, setButtonAction] = useState("increment");
   const [buttonTarget, setButtonTarget] = useState("");
   const [buttonStep, setButtonStep] = useState("1");
@@ -2619,13 +2757,40 @@ function PropertyManager(props: {
   const [draggingPropertyId, setDraggingPropertyId] = useState<string | null>(null);
   const draggingPropertyRef = useRef<string | null>(null);
   const [reordering, setReordering] = useState(false);
+  const [remoteRollupSchema, setRemoteRollupSchema] = useState<{
+    name: string;
+    properties: Array<{ name: string; type: string }>;
+  } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<{ databases: Array<{ id: string; name: string; dataSources?: Array<{ id: string; name: string }> }> }>(
+        `/api/workspaces/${props.workspaceId}/databases`,
+      )
+      .then((response) => {
+        if (cancelled) return;
+        setWorkspaceSources(
+          response.databases.flatMap((database) =>
+            (database.dataSources ?? []).map((source) => ({
+              id: source.id,
+              name: source.name,
+              databaseName: database.name,
+            })),
+          ),
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [props.workspaceId]);
   async function addProperty() {
     const config: Record<string, unknown> = {};
-    if (type === "select" || type === "status")
-      config.options = options
-        .split(",")
-        .map((item) => item.trim())
-        .filter(Boolean);
+    if (type === "select" || type === "status" || type === "multi_select")
+      config.options = parseSelectOptionInput(options);
+    if ((type === "select" || type === "status") && defaultOption.trim()) {
+      config.defaultOption = defaultOption.trim();
+    }
     if (type === "formula") {
       config.expression = expression;
       config.display = formulaProgress ? "progress" : "number";
@@ -2658,6 +2823,7 @@ function PropertyManager(props: {
       notify("Property created.");
       setName("");
       setOptions("");
+      setDefaultOption("");
       setExpression("");
       setFormulaProgress(false);
       setButtonAction("increment");
@@ -2695,7 +2861,39 @@ function PropertyManager(props: {
     void reorderProperties(next);
   }
   const relationProps = props.activeDs.properties.filter((property) => property.type === "relation");
-  const targetProps = props.dataSources.find((ds) => ds.id === targetDs)?.properties ?? [];
+  const rollupRelationProperty = relationProps.find(
+    (property) => property.name === rollupRelation || property.id === rollupRelation,
+  );
+  const rollupTargetSourceId = String(rollupRelationProperty?.config?.dataSourceId ?? props.activeDs.id);
+  const bundleRollupTarget = props.dataSources.find((ds) => ds.id === rollupTargetSourceId);
+  const rollupTargetSourceName = bundleRollupTarget?.name ?? remoteRollupSchema?.name ?? props.activeDs.name;
+  const rollupTargetProps = rollupRelationProperty
+    ? (bundleRollupTarget?.properties ?? remoteRollupSchema?.properties ?? [])
+    : [];
+  useEffect(() => {
+    let cancelled = false;
+    if (!rollupRelationProperty || bundleRollupTarget) {
+      setRemoteRollupSchema(null);
+      return;
+    }
+    api
+      .get<{ schema?: { name?: string; properties?: Array<{ name: string; type: string }> } }>(
+        `/api/data-sources/${rollupTargetSourceId}/records?limit=1`,
+      )
+      .then((response) => {
+        if (cancelled) return;
+        setRemoteRollupSchema({
+          name: response.schema?.name ?? "linked data source",
+          properties: response.schema?.properties ?? [],
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setRemoteRollupSchema(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [bundleRollupTarget, rollupRelationProperty, rollupTargetSourceId]);
   return (
     <Modal title={`Properties - ${props.activeDs.name}`} onClose={props.onClose} wide>
       <div className="stack" style={{ marginBottom: 16 }}>
@@ -2786,50 +2984,138 @@ function PropertyManager(props: {
             <span className="badge badge-muted">{property.type}</span>
             {property.type === "formula" ? (
               editingFormulaId === property.id ? (
-                <div className="row" style={{ gap: 6, flex: 1, justifyContent: "flex-end", alignItems: "flex-start" }}>
-                  <div style={{ flex: 1, minWidth: 220 }}>
-                    <FormulaEditor
-                      compact
-                      rows={1}
-                      value={formulaDraft}
-                      onChange={setFormulaDraft}
-                      ariaLabel={`Formula expression for ${property.name}`}
-                    />
+                <div className="formula-edit-panel">
+                  <FormulaEditor
+                    compact
+                    rows={1}
+                    value={formulaDraft}
+                    onChange={setFormulaDraft}
+                    ariaLabel={`Formula expression for ${property.name}`}
+                  />
+                  <div className="formula-edit-grid">
+                    <div className="field">
+                      <span className="label">Display</span>
+                      <SelectMenu
+                        value={formulaDisplayDraft}
+                        options={[
+                          { value: "number", label: "Number", icon: "hash" },
+                          { value: "progress", label: "Progress bar", icon: "bar-chart" },
+                        ]}
+                        onChange={(value) => setFormulaDisplayDraft(value === "progress" ? "progress" : "number")}
+                        ariaLabel={`Formula display for ${property.name}`}
+                      />
+                    </div>
+                    <div className="field">
+                      <span className="label">Number format</span>
+                      <SelectMenu
+                        value={formulaFormatDraft}
+                        options={[
+                          { value: "number", label: "Number", icon: "hash" },
+                          { value: "percent", label: "Percent", icon: "trending-up" },
+                        ]}
+                        onChange={(value) => setFormulaFormatDraft(value === "percent" ? "percent" : "number")}
+                        ariaLabel={`Formula number format for ${property.name}`}
+                      />
+                    </div>
+                    <div className="field">
+                      <span className="label">Precision</span>
+                      <SelectMenu
+                        value={formulaPrecisionDraft}
+                        options={[
+                          { value: "", label: "Automatic", icon: "sliders" },
+                          { value: "0", label: "0 decimals", icon: "hash" },
+                          { value: "1", label: "1 decimal", icon: "hash" },
+                          { value: "2", label: "2 decimals", icon: "hash" },
+                        ]}
+                        onChange={setFormulaPrecisionDraft}
+                        ariaLabel={`Formula precision for ${property.name}`}
+                      />
+                    </div>
+                    {formulaDisplayDraft === "progress" ? (
+                      <>
+                        <div className="field">
+                          <span className="label">Maximum value</span>
+                          <input
+                            className="input input-sm"
+                            type="number"
+                            min={0.0001}
+                            step="any"
+                            placeholder={formulaFormatDraft === "percent" ? "1" : "100"}
+                            aria-label={`Progress maximum for ${property.name}`}
+                            value={formulaMaxDraft}
+                            onChange={(event) => setFormulaMaxDraft(event.target.value)}
+                          />
+                        </div>
+                        <div className="field">
+                          <span className="label">Bar color</span>
+                          <SelectMenu
+                            value={formulaColorDraft}
+                            options={[
+                              { value: "green", label: "Green", icon: "palette" },
+                              { value: "blue", label: "Blue", icon: "palette" },
+                              { value: "yellow", label: "Yellow", icon: "palette" },
+                              { value: "red", label: "Red", icon: "palette" },
+                              { value: "purple", label: "Purple", icon: "palette" },
+                              { value: "pink", label: "Pink", icon: "palette" },
+                              { value: "gray", label: "Gray", icon: "palette" },
+                            ]}
+                            onChange={setFormulaColorDraft}
+                            ariaLabel={`Progress color for ${property.name}`}
+                          />
+                        </div>
+                        <label className="checkbox-row formula-show-value">
+                          <input
+                            type="checkbox"
+                            checked={formulaShowValueDraft}
+                            onChange={(event) => setFormulaShowValueDraft(event.target.checked)}
+                          />
+                          Show value
+                        </label>
+                      </>
+                    ) : null}
                   </div>
-                  <select
-                    className="select input-sm"
-                    style={{ width: "auto" }}
-                    aria-label={`Formula display for ${property.name}`}
-                    value={formulaProgressDraft ? "progress" : "number"}
-                    onChange={(event) => setFormulaProgressDraft(event.target.value === "progress")}
-                  >
-                    <option value="number">Number</option>
-                    <option value="progress">Progress bar (0-100)</option>
-                  </select>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-primary"
-                    onClick={async () => {
-                      try {
-                        await api.patch(`/api/database-properties/${property.id}`, {
-                          config: {
-                            expression: formulaDraft,
-                            display: formulaProgressDraft ? "progress" : "number",
-                          },
-                        });
-                        notify("Formula updated.");
-                        setEditingFormulaId(null);
-                        props.onChanged();
-                      } catch (caught) {
-                        notify(errorMessage(caught), "error");
-                      }
-                    }}
-                  >
-                    Save
-                  </button>
-                  <button type="button" className="btn btn-sm" onClick={() => setEditingFormulaId(null)}>
-                    Cancel
-                  </button>
+                  <div className="formula-edit-actions">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={async () => {
+                        const config: Record<string, unknown> = {
+                          expression: formulaDraft,
+                          display: formulaDisplayDraft,
+                          numberFormat: formulaFormatDraft,
+                          precision: formulaPrecisionDraft === "" ? null : Number(formulaPrecisionDraft),
+                        };
+                        if (formulaDisplayDraft === "progress") {
+                          const parsedMax = Number(formulaMaxDraft);
+                          config.maxValue =
+                            Number.isFinite(parsedMax) && parsedMax > 0
+                              ? parsedMax
+                              : formulaFormatDraft === "percent"
+                                ? 1
+                                : 100;
+                          config.showValue = formulaShowValueDraft;
+                          config.color = formulaColorDraft;
+                        } else {
+                          config.maxValue = null;
+                          config.showValue = null;
+                          config.color = null;
+                        }
+                        try {
+                          await api.patch(`/api/database-properties/${property.id}`, { config });
+                          notify("Formula updated.");
+                          setEditingFormulaId(null);
+                          props.onChanged();
+                        } catch (caught) {
+                          notify(errorMessage(caught), "error");
+                        }
+                      }}
+                    >
+                      Save
+                    </button>
+                    <button type="button" className="btn btn-sm" onClick={() => setEditingFormulaId(null)}>
+                      Cancel
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <>
@@ -2850,9 +3136,23 @@ function PropertyManager(props: {
                       className="btn btn-sm btn-ghost"
                       aria-label={`Edit formula ${property.name}`}
                       onClick={() => {
+                        const current = props.activeDs.properties.find((item) => item.id === property.id)?.config ?? {};
                         setEditingFormulaId(property.id);
-                        setFormulaDraft(String(property.config.expression ?? ""));
-                        setFormulaProgressDraft(property.config.display === "progress");
+                        setFormulaDraft(String(current.expression ?? ""));
+                        setFormulaDisplayDraft(current.display === "progress" ? "progress" : "number");
+                        setFormulaFormatDraft(current.numberFormat === "percent" ? "percent" : "number");
+                        setFormulaPrecisionDraft(
+                          current.precision === undefined || current.precision === null
+                            ? ""
+                            : String(current.precision),
+                        );
+                        setFormulaMaxDraft(
+                          typeof current.maxValue === "number" || typeof current.maxValue === "string"
+                            ? String(current.maxValue)
+                            : "",
+                        );
+                        setFormulaShowValueDraft(current.showValue !== false);
+                        setFormulaColorDraft(typeof current.color === "string" ? current.color : "green");
                       }}
                     >
                       Edit
@@ -3027,15 +3327,25 @@ function PropertyManager(props: {
           {type === "select" || type === "status" ? (
             <div className="field" style={{ marginTop: 8 }}>
               <label className="label" htmlFor="prop-options">
-                Options (comma-separated)
+                Options (comma-separated, optional Name:color)
               </label>
               <input
                 id="prop-options"
                 className="input"
                 value={options}
                 onChange={(event) => setOptions(event.target.value)}
-                placeholder="To do, In progress, Done"
+                placeholder="To do:red, In progress:blue, Done:green"
               />
+              {type === "select" || type === "status" ? (
+                <input
+                  className="input"
+                  style={{ marginTop: 6 }}
+                  aria-label="Default option"
+                  placeholder="Default option (optional)"
+                  value={defaultOption}
+                  onChange={(event) => setDefaultOption(event.target.value)}
+                />
+              ) : null}
             </div>
           ) : null}
           {type === "formula" ? (
@@ -3125,94 +3435,119 @@ function PropertyManager(props: {
             </div>
           ) : null}
           {type === "relation" ? (
-            <div className="row" style={{ marginTop: 8 }}>
-              <select
-                className="select"
-                style={{ width: "auto" }}
-                aria-label="Target data source"
-                value={targetDs}
-                onChange={(event) => setTargetDs(event.target.value)}
-              >
-                <option value="">Same data source (self-relation)</option>
-                {props.dataSources.map((ds) => (
-                  <option key={ds.id} value={ds.id}>
-                    {ds.name}
-                  </option>
-                ))}
-              </select>
-              <input
-                className="input"
-                style={{ maxWidth: 200 }}
-                placeholder="Reverse relation name"
-                value={relationName}
-                onChange={(event) => setRelationName(event.target.value)}
-              />
+            <div className="property-builder-row" style={{ marginTop: 8 }}>
+              <div className="field" style={{ minWidth: 210 }}>
+                <span className="label">Target data source</span>
+                <SelectMenu
+                  value={targetDs}
+                  options={[
+                    { value: "", label: "Same data source (self-relation)", icon: "database" },
+                    ...props.dataSources.map((ds) => ({
+                      value: ds.id,
+                      label: ds.name,
+                      icon: "database" as const,
+                    })),
+                    ...workspaceSources
+                      .filter((source) => !props.dataSources.some((ds) => ds.id === source.id))
+                      .map((source) => ({
+                        value: source.id,
+                        label: `${source.databaseName}: ${source.name}`,
+                        icon: "database" as const,
+                        description: "Linked database",
+                      })),
+                  ]}
+                  onChange={setTargetDs}
+                  ariaLabel="Target data source"
+                />
+              </div>
+              <div className="field" style={{ flex: 1, minWidth: 180 }}>
+                <span className="label">Reverse relation name</span>
+                <input
+                  className="input"
+                  placeholder="Optional"
+                  aria-label="Reverse relation name"
+                  value={relationName}
+                  onChange={(event) => setRelationName(event.target.value)}
+                />
+              </div>
             </div>
           ) : null}
           {type === "rollup" ? (
-            <div className="row" style={{ marginTop: 8 }}>
-              <select
-                className="select"
-                style={{ width: "auto" }}
-                aria-label="Relation property"
-                value={rollupRelation}
-                onChange={(event) => setRollupRelation(event.target.value)}
-              >
-                <option value="">Relation…</option>
-                {relationProps.map((property) => (
-                  <option key={property.id} value={property.name}>
-                    {property.name}
-                  </option>
-                ))}
-              </select>
-              <input
-                className="input"
-                style={{ maxWidth: 180 }}
-                placeholder="Target property"
-                value={rollupTarget}
-                onChange={(event) => setRollupTarget(event.target.value)}
-              />
-              <select
-                className="select"
-                style={{ width: "auto" }}
-                aria-label="Rollup function"
-                value={rollupFunction}
-                onChange={(event) => setRollupFunction(event.target.value)}
-              >
-                {[
-                  "count",
-                  "count_values",
-                  "sum",
-                  "average",
-                  "median",
-                  "min",
-                  "max",
-                  "range",
-                  "unique",
-                  "show_unique",
-                  "percent_empty",
-                  "percent_not_empty",
-                  "checked",
-                  "percent_checked",
-                  "earliest_date",
-                  "latest_date",
-                  "show_original",
-                ].map((fn) => (
-                  <option key={fn} value={fn}>
-                    {fn}
-                  </option>
-                ))}
-              </select>
-              {targetProps.length > 0 ? (
-                <span className="small">Target available in the destination data source selected above.</span>
-              ) : null}
+            <div className="property-builder-row" style={{ marginTop: 8 }}>
+              <div className="field" style={{ minWidth: 170 }}>
+                <span className="label">Relation property</span>
+                <SelectMenu
+                  value={rollupRelation}
+                  options={[
+                    { value: "", label: "Choose relation...", icon: "link" },
+                    ...relationProps.map((property) => ({
+                      value: property.name,
+                      label: property.name,
+                      icon: "link" as const,
+                    })),
+                  ]}
+                  onChange={(value) => {
+                    setRollupRelation(value);
+                    setRollupTarget("");
+                  }}
+                  ariaLabel="Relation property"
+                />
+              </div>
+              <div className="field" style={{ minWidth: 170 }}>
+                <span className="label">Target property</span>
+                <SelectMenu
+                  value={rollupTarget}
+                  options={[
+                    { value: "", label: "Choose property...", icon: "type" },
+                    ...rollupTargetProps.map((property) => ({
+                      value: property.name,
+                      label: property.name,
+                      icon: propertyIcon(property.type),
+                      description: property.type.replace(/_/g, " "),
+                    })),
+                  ]}
+                  onChange={setRollupTarget}
+                  ariaLabel="Rollup target property"
+                  disabled={!rollupRelationProperty || rollupTargetProps.length === 0}
+                />
+              </div>
+              <div className="field" style={{ minWidth: 160 }}>
+                <span className="label">Calculate</span>
+                <SelectMenu
+                  value={rollupFunction}
+                  options={[
+                    { value: "show_original", label: "Show original values", icon: "list" },
+                    { value: "count", label: "Count all", icon: "hash" },
+                    { value: "count_values", label: "Count values", icon: "hash" },
+                    { value: "sum", label: "Sum", icon: "sigma" },
+                    { value: "average", label: "Average", icon: "sigma" },
+                    { value: "median", label: "Median", icon: "sigma" },
+                    { value: "min", label: "Min", icon: "arrow-down" },
+                    { value: "max", label: "Max", icon: "arrow-up" },
+                    { value: "unique", label: "Unique count", icon: "list" },
+                    { value: "show_unique", label: "Show unique", icon: "list" },
+                    { value: "earliest_date", label: "Earliest date", icon: "calendar" },
+                    { value: "latest_date", label: "Latest date", icon: "calendar" },
+                    { value: "checked", label: "Checked", icon: "check-circle" },
+                  ]}
+                  onChange={setRollupFunction}
+                  ariaLabel="Rollup function"
+                />
+              </div>
+              {rollupRelationProperty ? (
+                <p className="small muted property-builder-hint">Values come from {rollupTargetSourceName}.</p>
+              ) : (
+                <p className="small muted property-builder-hint">
+                  Choose a relation property to list its target properties.
+                </p>
+              )}
             </div>
-          ) : null}
+          ) : null}{" "}
           <div className="row" style={{ marginTop: 10 }}>
             <button
               type="button"
               className="btn btn-primary"
-              disabled={!name.trim()}
+              disabled={!name.trim() || (type === "rollup" && (!rollupRelation || !rollupTarget || !rollupFunction))}
               onClick={() => void addProperty()}
             >
               Add property

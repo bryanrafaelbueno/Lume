@@ -13,11 +13,10 @@ const VIEWS: Array<[type: string, label: string, selector: string]> = [
   ["map", "Map", ".empty-state"],
   ["dashboard", "Dashboard", ".dashboard-grid"],
   ["form", "Form", ".code-block"],
-  ["custom", "Custom", ".custom-view-grid"],
 ];
 
 test.describe("VFY-TC-049/070 - All database views render and switch", () => {
-  test("creates and opens table, board, gallery, list, calendar, timeline, chart, feed, map, dashboard, form and custom", async ({
+  test("creates and opens table, board, gallery, list, calendar, timeline, chart, feed, map, dashboard and form", async ({
     page,
   }) => {
     const session = await openDemoApp(page);
