@@ -325,6 +325,13 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
     await expect(
       page.getByText("Server setup: LUME_GOOGLE_CLIENT_ID, LUME_GOOGLE_CLIENT_SECRET.").first(),
     ).toBeVisible();
+    await expect(page.getByText(/Connecting GitHub, Google, Figma or Zendesk also enables/).first()).toBeVisible();
+    await expect(page.getByText(/Connecting any supported app also enables its AI search source/)).toBeVisible();
+    await expect(page.getByText(/Sources Lume AI can search in Chat and Connected search/)).toBeVisible();
+    await expect(githubCard).toContainText("Used by AI search for repos, issues and pull requests");
+    await expect(page.locator(".connection-card", { hasText: "Read Figma file metadata" })).toContainText(
+      "AI search for shared Figma file links",
+    );
 
     try {
       await githubCard.getByRole("button", { name: "Connect GitHub", exact: true }).click();
@@ -332,8 +339,16 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
       await expect(page.getByText("GitHub connected.", { exact: true }).last()).toBeVisible();
       await expect(githubCard).toContainText("Account connected");
       await expect(githubCard).toContainText("Signed in as e2e-github@example.com");
+      await expect(githubCard).toContainText("AI search enabled: GitHub");
+      await expect(page.locator(".connection-row", { hasText: "GitHub search" })).toContainText("Live search enabled");
       const integrationRow = githubCard.locator(".connection-row").first();
       await expect(integrationRow).toContainText("Connected");
+
+      await page.goto("/app/ai");
+      await expect(page.getByText(/Personal AI can search your connected apps:/)).toContainText("GitHub");
+      await page.goto("/app/settings?tab=connections");
+      await expect(githubCard).toContainText("AI search enabled: GitHub");
+      await expect(githubCard.locator(".connection-row").first()).toContainText("Connected");
 
       await integrationRow.getByRole("button", { name: "Configure GitHub", exact: true }).click();
       const configureDialog = page.getByRole("dialog", { name: "Configure GitHub" });
@@ -354,6 +369,8 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
       await figmaCard.getByRole("button", { name: "Connect Figma", exact: true }).click();
       await expect(page.getByText("Figma connected.", { exact: true }).last()).toBeVisible();
       await expect(figmaCard).toContainText("Signed in as e2e-figma@example.com");
+      await expect(figmaCard).toContainText("AI search enabled: Figma");
+      await expect(page.locator(".connection-row", { hasText: "Figma search" })).toContainText("Live search enabled");
       await expect(figmaCard.locator(".connection-row").first()).toContainText("Connected");
 
       await page.getByRole("button", { name: "Connect GitHub AI connector" }).click();

@@ -51,8 +51,11 @@ import { Icon, type IconName, PageIcon, REACTION_EMOJIS, ReactionIcon } from "./
 import { IconPicker } from "./IconPicker";
 import {
   clampImageWidth,
+  IMAGE_ALIGNMENT_OPTIONS,
   IMAGE_CROP_PRESETS,
   IMAGE_WIDTH_STEP,
+  type ImageAlignment,
+  imageAlignment,
   imageCropPreset,
   imageWidthPercent,
   MAX_IMAGE_WIDTH_PERCENT,
@@ -4793,6 +4796,7 @@ function MediaBlock(props: {
   const blockCaption = typeof props.block.content.caption === "string" ? props.block.content.caption : "";
   const savedWidthPercent = imageWidthPercent(props.block.content);
   const savedCropAspect = imageCropPreset(props.block.content);
+  const savedAlign = imageAlignment(props.block.content);
   const [captionDraft, setCaptionDraft] = useState(blockCaption);
   const [widthPercent, setWidthPercent] = useState(savedWidthPercent);
   const [cropAspect, setCropAspect] = useState(savedCropAspect);
@@ -4866,6 +4870,11 @@ function MediaBlock(props: {
     if (allowed !== savedCropAspect) props.onUpdate({ content: { cropAspect: allowed || null } });
   }
 
+  function applyImageAlign(next: ImageAlignment) {
+    if (!props.editable) return;
+    if (next !== savedAlign) props.onUpdate({ content: { align: next } });
+  }
+
   function startImageResize(event: ReactPointerEvent<HTMLSpanElement>) {
     if (!props.editable) return;
     const containerWidth = imageFrameRef.current?.parentElement?.getBoundingClientRect().width ?? 0;
@@ -4928,7 +4937,11 @@ function MediaBlock(props: {
   const showEditor = props.editable && (editing || !hasMedia);
   const cleanPreview =
     hasMedia && !showEditor ? (
-      <div className={isImage ? "block-media-clean-wrap block-media-image-wrap" : "block-media-clean-wrap"}>
+      <div
+        className={
+          isImage ? `block-media-clean-wrap block-media-image-wrap image-align-${savedAlign}` : "block-media-clean-wrap"
+        }
+      >
         {isImage ? (
           loadError ? (
             <p className="small" style={{ margin: 0 }}>
@@ -5072,6 +5085,22 @@ function MediaBlock(props: {
                   ariaLabel="Image crop"
                 />
               </div>
+              <span className="block-image-controls-divider" aria-hidden="true" />
+              <div className="row" role="group" aria-label="Image alignment" style={{ gap: 2 }}>
+                {IMAGE_ALIGNMENT_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    className={`btn btn-sm ${savedAlign === option.value ? "btn-primary" : "btn-ghost"}`}
+                    aria-label={option.label}
+                    aria-pressed={savedAlign === option.value}
+                    title={option.label}
+                    onClick={() => applyImageAlign(option.value)}
+                  >
+                    <Icon name={option.icon} size={14} />
+                  </button>
+                ))}
+              </div>
             </div>
             <input
               className="block-image-caption-input"
@@ -5079,6 +5108,7 @@ function MediaBlock(props: {
               placeholder="Add a caption..."
               value={captionDraft}
               maxLength={500}
+              style={{ textAlign: savedAlign }}
               onChange={(event) => setCaptionDraft(event.target.value)}
               onBlur={commitCaption}
               onKeyDown={(event) => {

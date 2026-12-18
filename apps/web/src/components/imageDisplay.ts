@@ -30,3 +30,16 @@ export function imageCropRatio(content: Record<string, unknown> | undefined): st
   const preset = imageCropPreset(content);
   return preset ? preset.replace(":", " / ") : undefined;
 }
+
+export type ImageAlignment = "left" | "center" | "right";
+
+export const IMAGE_ALIGNMENT_OPTIONS = [
+  { value: "left", label: "Align image left", icon: "align-left" as const },
+  { value: "center", label: "Align image center", icon: "align-center" as const },
+  { value: "right", label: "Align image right", icon: "align-right" as const },
+] as const;
+
+export function imageAlignment(content: Record<string, unknown> | undefined): ImageAlignment {
+  const raw = content?.align ?? content?.alignment ?? content?.blockAlignment;
+  return raw === "center" || raw === "right" ? raw : "left";
+}

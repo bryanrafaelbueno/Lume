@@ -7844,6 +7844,14 @@ body.is-resizing-column * {
   gap: 8px;
 }
 
+.block-media-image-wrap.image-align-center {
+  align-items: center;
+}
+
+.block-media-image-wrap.image-align-right {
+  align-items: flex-end;
+}
+
 .block-image-frame {
   position: relative;
   display: block;
@@ -8265,6 +8273,25 @@ body.is-resizing-image * {
   border-radius: var(--radius-md);
   background: var(--color-surface-base);
   overflow-wrap: anywhere;
+}
+
+.integration-use-note {
+  margin: 0 0 4px;
+  color: var(--color-text-secondary);
+}
+
+.connection-ai-ready {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 6px 0 0;
+  color: var(--color-accent-subtle-text);
+}
+
+.ai-connection-link {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .connection-list {

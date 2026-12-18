@@ -7,6 +7,7 @@ import { errors } from "../lib/errors";
 import { recordAudit } from "../lib/events";
 import { newId, sha256 } from "../lib/ids";
 import { encryptSecret } from "../lib/secrets";
+import { disconnectAiConnectorsForOAuthProvider, ensureAiConnectorsForOAuthProvider } from "../services/aiConnectors";
 import { googleAccessTokenForUser, signOAuthState, verifyOAuthState } from "../services/googleOAuth";
 import {
   buildOAuthAuthorizeUrl,
@@ -184,6 +185,7 @@ export function registerOAuthRoutes(app: FastifyInstance, ctx: AppContext): void
       if (provider === "zendesk" && subdomain) configPatch.subdomain = subdomain;
       await ensureIntegrationConnection(ctx, state.workspaceId, state.userId, integrationProvider, configPatch);
     }
+    await ensureAiConnectorsForOAuthProvider(db, state.workspaceId, provider, state.userId);
 
     await recordAudit(db, {
       workspaceId: state.workspaceId,
@@ -410,6 +412,7 @@ export function registerOAuthRoutes(app: FastifyInstance, ctx: AppContext): void
         [connection.workspace_id, connection.user_id, connection.account_email],
       );
     }
+    await disconnectAiConnectorsForOAuthProvider(db, connection.workspace_id, connection.provider);
     await recordAudit(db, {
       workspaceId: connection.workspace_id,
       actorId: auth.userId,

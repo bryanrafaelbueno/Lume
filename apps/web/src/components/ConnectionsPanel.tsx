@@ -103,6 +103,17 @@ const OAUTH_PROVIDER_LABELS: Record<string, string> = {
   zendesk: "Zendesk",
 };
 
+const PROVIDER_USAGE_NOTES: Record<string, string> = {
+  github:
+    "Used by AI search for repos, issues and pull requests, GitHub connector properties and create_issue automations.",
+  google_drive:
+    "Used by Drive file properties and search_files automations. Connecting Google also enables AI search for Google Drive, Gmail and Google Calendar.",
+  figma:
+    "Used by Figma connector properties, get_file actions and AI search for shared Figma file links. Connecting Figma enables its AI source automatically.",
+  zendesk:
+    "Used by Zendesk ticket properties, search_tickets actions and AI search for tickets. Connecting Zendesk enables its AI source automatically.",
+};
+
 function statusLabel(status: string): string {
   if (status === "connected") return "Connected";
   if (status === "error") return "Needs attention";
@@ -462,8 +473,10 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
           <h2 style={{ fontSize: "var(--text-xl)", margin: 0 }}>Connections</h2>
         </div>
         <p className="small" style={{ margin: 0 }}>
-          Connect apps with one click using each provider&apos;s sign-in, and choose the external sources Lume AI can
-          search. Access tokens stay encrypted on the server and are never returned to the browser.
+          Connect your accounts with one click using OAuth in App integrations. Connected accounts power connector
+          property pickers, automations and Lume AI. Connecting GitHub, Google, Figma or Zendesk also enables its AI
+          search source automatically; manage each source below. Access tokens stay encrypted on the server and are
+          never returned to the browser.
         </p>
         {!props.canManage ? (
           <div className="banner" style={{ marginTop: 10, marginBottom: 0 }}>
@@ -475,7 +488,9 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
       <section className="card">
         <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 4 }}>App integrations</h2>
         <p className="small" style={{ marginTop: 0, marginBottom: 12 }}>
-          Each person signs in with their own account. No personal access tokens are needed.
+          Each person signs in with their own account and no personal access tokens are needed. Connecting an app
+          creates a workspace connection used by its actions and connector properties. Connecting any supported app also
+          enables its AI search source automatically.
         </p>
         <div className="connections-grid">
           {catalog.map((provider) => {
@@ -486,6 +501,24 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
               (connection) => connection.provider === oauthKey && connection.status === "connected",
             );
             const canConfigure = Boolean(field && provider.id !== "zendesk");
+            const aiProvidersForOAuth: Record<string, string[]> = {
+              github: ["github"],
+              google: ["google_drive", "gmail", "calendar"],
+              figma: ["figma"],
+              zendesk: ["zendesk"],
+            };
+            const aiProviderKeys = oauthKey ? aiProvidersForOAuth[oauthKey] : undefined;
+            const supportsAiSearch = Boolean(aiProviderKeys);
+            const activeAiSources = aiProviderKeys
+              ? aiConnectors
+                  .filter(
+                    (connector) => connector.status === "connected" && aiProviderKeys.includes(connector.provider),
+                  )
+                  .map(
+                    (connector) =>
+                      aiProviders.find((item) => item.provider === connector.provider)?.label ?? connector.provider,
+                  )
+              : [];
             const badgeLabel = !provider.configured
               ? "Sign-in unavailable"
               : provider.accountConnected || ownOAuth
@@ -504,6 +537,7 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
                 <p className="small" style={{ margin: "6px 0" }}>
                   {provider.description}
                 </p>
+                <p className="small integration-use-note">{PROVIDER_USAGE_NOTES[provider.id]}</p>
                 <div className="small muted">
                   Actions: {provider.actions.join(", ") || "None"}
                   {provider.events.length > 0 ? ` · Events: ${provider.events.join(", ")}` : ""}
@@ -539,6 +573,17 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
                       </button>
                     ) : null}
                   </div>
+                ) : null}
+                {(provider.accountConnected || ownOAuth) && supportsAiSearch ? (
+                  activeAiSources.length > 0 ? (
+                    <p className="small connection-ai-ready">
+                      <Icon name="sparkles" size={13} /> AI search enabled: {activeAiSources.join(", ")}
+                    </p>
+                  ) : (
+                    <p className="small muted connection-ai-ready">
+                      AI search is paused for this connection. Reconnect a source below to let Lume AI use it again.
+                    </p>
+                  )
                 ) : null}
                 {providerConnections.length > 0 ? (
                   <div className="connection-list">
@@ -617,7 +662,10 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
           <div>
             <h2 style={{ fontSize: "var(--text-lg)", margin: 0 }}>AI search connectors</h2>
             <p className="small" style={{ margin: "4px 0 0" }}>
-              Sources Lume AI can search when connected search is enabled for the workspace.
+              Sources Lume AI can search in Chat and Connected search. Connect an app in App integrations above and its
+              source is enabled automatically; disconnect a source here to pause it for AI without disconnecting the
+              app. Figma AI reads shared Figma links and Zendesk searches tickets; Google and GitHub search their
+              connected resources. Custom agents only use pages explicitly granted in the Agents tab.
             </p>
           </div>
           {props.canManage && configuredProviders.length > 0 ? (
@@ -629,7 +677,7 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
         {configuredProviders.length === 0 && aiConnectors.length === 0 ? (
           <EmptyState
             title="No connectors configured"
-            hint="Connect Google or GitHub in App integrations above to enable AI search sources."
+            hint="Connect an app in App integrations above; AI search sources are enabled automatically."
           />
         ) : null}
         <div className="connections-grid" style={{ marginTop: 12 }}>

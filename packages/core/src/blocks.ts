@@ -559,6 +559,14 @@ export function validateBlock(block: {
       errors.push("fileId must be a string");
     }
   }
+  if (
+    block.type === "image" &&
+    content.align !== undefined &&
+    content.align !== null &&
+    !["left", "center", "right"].includes(String(content.align))
+  ) {
+    errors.push("Invalid image alignment: use left, center or right");
+  }
   if (block.type === "code" && typeof content.code === "string" && content.code.length > 200_000) {
     errors.push("Code block exceeds the 200,000 character limit");
   }

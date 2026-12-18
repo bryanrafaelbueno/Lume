@@ -77,6 +77,12 @@ describe("Blocks - VFY-TC-022 media, embeds and URL validation", () => {
     expect(validateBlock({ type: "embed", content: { url: "data:text/html,<script>" } })[0]).toContain("Unsafe URL");
     expect(validateBlock({ type: "image", content: {} })).toEqual([]);
     expect(validateBlock({ type: "image", content: { fileId: "f1" } })).toEqual([]);
+    expect(validateBlock({ type: "image", content: { url: "https://example.com/a.png", align: "center" } })).toEqual(
+      [],
+    );
+    expect(validateBlock({ type: "image", content: { url: "https://example.com/a.png", align: "top" } })[0]).toContain(
+      "Invalid image alignment",
+    );
     expect(validateBlock({ type: "code", content: { code: "x".repeat(200_001) } })[0]).toContain("limit");
   });
 });

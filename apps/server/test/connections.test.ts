@@ -16,7 +16,7 @@ beforeAll(async () => {
       nodeEnv: "test",
       signingSecret: "connections-test-secret",
       mailProvider: "none",
-      aiProvider: "none",
+      aiProvider: "stub",
       webOrigin: "http://localhost:5173",
       googleClientId: "google-client",
       googleClientSecret: "google-secret",
@@ -108,6 +108,21 @@ function memoryFetch() {
       return new Response(JSON.stringify([{ email: "octo@example.com", primary: true, verified: true }]), {
         status: 200,
       });
+    }
+    if (url.includes("api.github.com/user/repos")) {
+      return new Response(
+        JSON.stringify([
+          {
+            full_name: "team/repo",
+            description: "Roadmap repository",
+            private: true,
+            html_url: "https://github.com/team/repo",
+            language: "TypeScript",
+            updated_at: "2026-12-18T15:00:00Z",
+          },
+        ]),
+        { status: 200 },
+      );
     }
     if (url === "https://api.figma.com/v1/oauth/token") {
       return new Response(
@@ -533,8 +548,19 @@ describe("OAuth app integrations and AI connectors", () => {
         "github",
         "gmail",
         "calendar",
+        "figma",
+        "zendesk",
       ]);
       expect(connectorBody.providers.every((provider) => provider.configured && provider.appConfigured)).toBe(true);
+      const autoRows = await built.ctx.db.query<{ provider: string; status: string }>(
+        "SELECT provider, status FROM ai_connectors WHERE workspace_id = $1",
+        [workspaceId],
+      );
+      expect(
+        ["google_drive", "gmail", "calendar", "github", "figma", "zendesk"].every((provider) =>
+          autoRows.rows.some((row) => row.provider === provider && row.status === "connected"),
+        ),
+      ).toBe(true);
 
       const created = await built.app.inject({
         method: "POST",
@@ -621,6 +647,127 @@ describe("OAuth app integrations and AI connectors", () => {
             entry.body.includes("github-oauth-access"),
         ),
       ).toBe(true);
+    } finally {
+      globalThis.fetch = previousFetch;
+    }
+  });
+
+  it("auto-enables AI search for connected apps, backfills existing connections and answers from GitHub repositories", async () => {
+    const previousFetch = globalThis.fetch;
+    received.length = 0;
+    globalThis.fetch = memoryFetch();
+    try {
+      const { workspaceId, headers } = await registerWorkspace(`ai-apps-${Date.now()}@example.com`);
+      const before = await built.app.inject({
+        method: "GET",
+        url: `/api/workspaces/${workspaceId}/ai/connectors`,
+        headers,
+      });
+      expect(before.statusCode, before.body).toBe(200);
+      expect(
+        (before.json() as { providers: Array<{ configured: boolean }> }).providers.every(
+          (provider) => !provider.configured,
+        ),
+      ).toBe(true);
+
+      const githubStart = await startOAuth(workspaceId, "github", headers);
+      await completeOAuth("github", githubStart.state, "github-code");
+
+      const enabled = await built.app.inject({
+        method: "GET",
+        url: `/api/workspaces/${workspaceId}/ai/connectors`,
+        headers,
+      });
+      const enabledBody = enabled.json() as {
+        connectors: Array<{ provider: string; status: string; liveMode?: boolean; name: string }>;
+        providers: Array<{ provider: string; configured: boolean }>;
+      };
+      expect(enabledBody.providers.find((provider) => provider.provider === "github")?.configured).toBe(true);
+      expect(enabledBody.connectors).toContainEqual(
+        expect.objectContaining({ provider: "github", status: "connected", liveMode: true, name: "GitHub search" }),
+      );
+
+      // Simulate a workspace that connected GitHub before AI connectors were auto-provisioned.
+      await built.ctx.db.query("DELETE FROM ai_connectors WHERE workspace_id = $1 AND provider = 'github'", [
+        workspaceId,
+      ]);
+      const chat = await built.app.inject({
+        method: "POST",
+        url: `/api/workspaces/${workspaceId}/ai/chat`,
+        headers,
+        payload: { message: "Você consegue acessar meus repos do github?" },
+      });
+      expect([200, 201]).toContain(chat.statusCode);
+      const chatBody = chat.json() as {
+        message: { content: string; citations: Array<{ pageId: string; title: string }> };
+      };
+      expect(chatBody.message.content).toContain("team/repo");
+      expect(chatBody.message.citations.some((citation) => citation.pageId === "connector:github")).toBe(true);
+      const reposCall = received.find((entry) => entry.url.includes("api.github.com/user/repos"));
+      expect(reposCall?.headers.authorization).toBe("Bearer github-oauth-access");
+      const backfilled = await built.ctx.db.query<{ status: string }>(
+        "SELECT status FROM ai_connectors WHERE workspace_id = $1 AND provider = 'github'",
+        [workspaceId],
+      );
+      expect(backfilled.rows[0]?.status).toBe("connected");
+
+      const oauth = await built.app.inject({
+        method: "GET",
+        url: `/api/workspaces/${workspaceId}/oauth-connections`,
+        headers,
+      });
+      const githubOAuth = (oauth.json() as { connections: Array<{ id: string; provider: string }> }).connections.find(
+        (connection) => connection.provider === "github",
+      )!;
+      const disconnect = await built.app.inject({
+        method: "DELETE",
+        url: `/api/oauth-connections/${githubOAuth.id}`,
+        headers,
+      });
+      expect(disconnect.statusCode, disconnect.body).toBe(200);
+      const afterDisconnect = await built.ctx.db.query<{ status: string }>(
+        "SELECT status FROM ai_connectors WHERE workspace_id = $1 AND provider = 'github'",
+        [workspaceId],
+      );
+      expect(afterDisconnect.rows[0]?.status).toBe("disconnected");
+    } finally {
+      globalThis.fetch = previousFetch;
+    }
+  });
+
+  it("uses connected Figma links and Zendesk tickets through AI chat", async () => {
+    const previousFetch = globalThis.fetch;
+    received.length = 0;
+    globalThis.fetch = memoryFetch();
+    try {
+      const figmaWorkspace = await registerWorkspace(`ai-figma-${Date.now()}@example.com`);
+      const figmaStart = await startOAuth(figmaWorkspace.workspaceId, "figma", figmaWorkspace.headers);
+      await completeOAuth("figma", figmaStart.state, "figma-code");
+      const figmaChat = await built.app.inject({
+        method: "POST",
+        url: `/api/workspaces/${figmaWorkspace.workspaceId}/ai/chat`,
+        headers: figmaWorkspace.headers,
+        payload: { message: "Read this Figma file https://www.figma.com/file/AbC123/Design" },
+      });
+      expect([200, 201]).toContain(figmaChat.statusCode);
+      expect((figmaChat.json() as { message: { content: string } }).message.content).toContain("Design System");
+
+      const zendeskWorkspace = await registerWorkspace(`ai-zendesk-${Date.now()}@example.com`);
+      const zendeskStart = await startOAuth(
+        zendeskWorkspace.workspaceId,
+        "zendesk",
+        zendeskWorkspace.headers,
+        "&subdomain=acme",
+      );
+      await completeOAuth("zendesk", zendeskStart.state, "zendesk-code");
+      const zendeskChat = await built.app.inject({
+        method: "POST",
+        url: `/api/workspaces/${zendeskWorkspace.workspaceId}/ai/chat`,
+        headers: zendeskWorkspace.headers,
+        payload: { message: "Which login tickets exist?" },
+      });
+      expect([200, 201]).toContain(zendeskChat.statusCode);
+      expect((zendeskChat.json() as { message: { content: string } }).message.content).toContain("Login issue");
     } finally {
       globalThis.fetch = previousFetch;
     }

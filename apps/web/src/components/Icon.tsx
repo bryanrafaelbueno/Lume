@@ -373,6 +373,9 @@ const ICONS = {
     <path d="M9 9V6.5A2.5 2.5 0 1 0 6.5 9H9zm0 0h6m-6 0v6m6-6V6.5A2.5 2.5 0 1 1 17.5 9H15zm0 0v6m0 0h2.5a2.5 2.5 0 1 1-2.5 2.5V15zm0 0H9m0 0v2.5A2.5 2.5 0 1 1 6.5 15H9z" />
   ),
   type: <path d="M5 6h14M12 6v13M8.5 19h7" />,
+  "align-left": <path d="M4 6h16M4 10h10M4 14h16M4 18h10" />,
+  "align-center": <path d="M4 6h16M7 10h10M4 14h16M7 18h10" />,
+  "align-right": <path d="M4 6h16M10 10h10M4 14h16M10 18h10" />,
   hash: <path d="M9.5 4.5l-1.5 15M16 4.5l-1.5 15M4.5 9.5h15M4 14.5h15" />,
   "circle-dot": (
     <>

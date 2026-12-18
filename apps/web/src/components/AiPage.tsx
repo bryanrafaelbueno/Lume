@@ -171,6 +171,7 @@ function ChatTab(props: { workspaceId: string }) {
     Array<{ id: string; title: string; agentId: string | null; updatedAt: string }>
   >([]);
   const [agents, setAgents] = useState<Array<{ id: string; name: string }>>([]);
+  const [connectedApps, setConnectedApps] = useState<string[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<
     Array<{ id: string; role: string; content: string; citations: Citation[]; createdAt: string }>
@@ -179,12 +180,18 @@ function ChatTab(props: { workspaceId: string }) {
   const [agentId, setAgentId] = useState("");
   const [busy, setBusy] = useState(false);
   const loadSessions = useCallback(async () => {
-    const [sessionResult, agentResult] = await Promise.all([
+    const [sessionResult, agentResult, connectorResult] = await Promise.all([
       api.get<{ sessions: typeof sessions }>(`/api/workspaces/${props.workspaceId}/ai/sessions`),
       api.get<{ agents: typeof agents }>(`/api/workspaces/${props.workspaceId}/ai/agents`),
+      api.get<{ providers: Array<{ provider: string; label: string; configured: boolean }> }>(
+        `/api/workspaces/${props.workspaceId}/ai/connectors`,
+      ),
     ]);
     setSessions(sessionResult.sessions);
     setAgents(agentResult.agents);
+    setConnectedApps(
+      connectorResult.providers.filter((provider) => provider.configured).map((provider) => provider.label),
+    );
   }, [props.workspaceId]);
   useEffect(() => {
     void loadSessions().catch(() => undefined);
@@ -296,9 +303,29 @@ function ChatTab(props: { workspaceId: string }) {
           </div>
           {agentId ? (
             <p className="small" style={{ margin: 0 }}>
-              This agent only uses pages granted to it in the Agents tab (Page access).
+              This agent only uses pages granted to it in the Agents tab (Page access). Switch to Personal AI to use
+              your connected app sources.
             </p>
-          ) : null}
+          ) : (
+            <p className="small" style={{ margin: 0 }}>
+              {connectedApps.length > 0 ? (
+                <>
+                  Personal AI can search your connected apps: <strong>{connectedApps.join(", ")}</strong>.{" "}
+                  <Link className="ai-connection-link" to="/app/settings?tab=connections">
+                    Manage connections
+                  </Link>
+                </>
+              ) : (
+                <>
+                  No connected apps yet.{" "}
+                  <Link className="ai-connection-link" to="/app/settings?tab=connections">
+                    Connect GitHub or Google
+                  </Link>{" "}
+                  to let Personal AI search them.
+                </>
+              )}
+            </p>
+          )}
         </div>
         <div className="stack" style={{ minHeight: 220, maxHeight: 440, overflowY: "auto" }}>
           {messages.length === 0 ? (
@@ -326,11 +353,17 @@ function ChatTab(props: { workspaceId: string }) {
               )}
               {message.citations?.length ? (
                 <div className="row" style={{ marginTop: 8 }}>
-                  {message.citations.map((citation) => (
-                    <Link key={citation.pageId} className="chip" to={`/app/page/${citation.pageId}`}>
-                      <Icon name="file-text" size={14} /> {citation.title}
-                    </Link>
-                  ))}
+                  {message.citations.map((citation, index) =>
+                    citation.pageId.startsWith("connector:") ? (
+                      <span key={`${citation.pageId}-${index}`} className="chip" title={citation.snippet}>
+                        <Icon name="plug" size={14} /> {citation.title}
+                      </span>
+                    ) : (
+                      <Link key={`${citation.pageId}-${index}`} className="chip" to={`/app/page/${citation.pageId}`}>
+                        <Icon name="file-text" size={14} /> {citation.title}
+                      </Link>
+                    ),
+                  )}
                 </div>
               ) : null}
             </div>

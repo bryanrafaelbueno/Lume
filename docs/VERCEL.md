@@ -51,7 +51,7 @@ Invitations still get created if delivery fails; the API returns `email.sent=fal
 
 ## Connections (Settings -> Connections)
 
-- Workspace owners/admins manage **App integrations**, **AI search connectors** and **MCP connections** in Settings -> Connections.
+- Workspace owners/admins manage **App integrations**, **AI search connectors** and **MCP connections** in Settings -> Connections. App integrations are the account connections; AI search connectors show which connected apps Lume AI can search in Chat and Connected search.
 - Every app integration connects through OAuth 2.0 as an app: users click **Connect <Provider>**, sign in on the provider page and approve access. No user ever creates or pastes a personal access token.
 - Supported providers and server app credentials:
   - GitHub: `LUME_GITHUB_CLIENT_ID`, `LUME_GITHUB_CLIENT_SECRET` (optional `LUME_GITHUB_WEBHOOK_SECRET` for inbound webhooks). OAuth scopes: `read:user`, `user:email`, `repo`.
@@ -60,7 +60,7 @@ Invitations still get created if delivery fails; the API returns `email.sent=fal
   - Zendesk: `LUME_ZENDESK_CLIENT_ID`, `LUME_ZENDESK_CLIENT_SECRET`. The user enters their Zendesk subdomain once, then signs in and approves read-only access (`read` scope).
 - OAuth tokens are stored encrypted at rest with `LUME_SIGNING_SECRET` in `oauth_connections` (migration `0014_oauth_app_connections.sql` adds providers, metadata and Figma/Zendesk support). Tokens are refreshed automatically and are never returned to the browser. Per-user connections are shared within the workspace for integration actions and connector pickers.
 - Integration connections store only non-secret defaults (repository, file key, folder or Zendesk subdomain). The **Configure** action edits those defaults.
-- AI search connectors (Google Drive, GitHub, Gmail, Google Calendar) use the same workspace OAuth account connections; connect the provider in App integrations first, then add the AI search source.
+- AI search connectors (Google Drive, GitHub, Gmail, Google Calendar, Figma, Zendesk) use the same workspace OAuth account connections. Connecting an app automatically enables its AI source; existing OAuth connections are backfilled automatically, and disconnecting the app pauses its sources. Users can disconnect an AI source independently without disconnecting the app. GitHub search lists accessible repositories and searches issues/PRs; Zendesk searches tickets; Figma reads shared file links and metadata; Google fallbacks list recent Drive files, Gmail messages and calendar events when a question has no keyword matches.
 - Connector property types (`Google Drive file`, `Figma file`, `GitHub pull request`, `Zendesk ticket`) store validated HTTP(S) links or selected external item references in records, with picker, sync and direct-link fallback using the connected OAuth accounts.
 - Outbound MCP connections (`Settings -> Connections -> MCP connections`) can store an external Streamable HTTP MCP server URL plus an encrypted bearer token, connect to list tools, and run tools through `/api/workspaces/:wid/mcp/connections/:id/tools/:toolName/call`. Migration `0013_mcp_connections.sql` creates the table.
 

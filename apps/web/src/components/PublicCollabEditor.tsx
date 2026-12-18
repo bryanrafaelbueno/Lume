@@ -5,7 +5,7 @@ import { Link } from "../navigation";
 import type { Block, RichTextSpan } from "../types";
 import { coverBackgroundStyleFor } from "./coverDisplay";
 import { Icon, LumeLogo, PageIcon } from "./Icon";
-import { imageCropRatio, imageWidthPercent, MAX_IMAGE_WIDTH_PERCENT } from "./imageDisplay";
+import { imageAlignment, imageCropRatio, imageWidthPercent, MAX_IMAGE_WIDTH_PERCENT } from "./imageDisplay";
 import { Avatar } from "./ui";
 
 export interface PublicPageData {
@@ -581,6 +581,7 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
               const widthPercent = imageWidthPercent(block.content);
               const cropRatio = imageCropRatio(block.content);
               const caption = String(block.content.caption ?? "");
+              const align = imageAlignment(block.content);
               return (
                 <figure
                   key={block.id}
@@ -588,6 +589,12 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
                   style={{
                     ...style,
                     ...(widthPercent < MAX_IMAGE_WIDTH_PERCENT || cropRatio ? { width: `${widthPercent}%` } : {}),
+                    textAlign: align,
+                    ...(align === "center"
+                      ? { marginLeft: "auto", marginRight: "auto" }
+                      : align === "right"
+                        ? { marginLeft: "auto", marginRight: 0 }
+                        : {}),
                   }}
                 >
                   <div
