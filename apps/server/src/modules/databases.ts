@@ -1664,6 +1664,14 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     const config = validateViewOrThrow({ ...base, ...(input.config ?? {}), type: input.type }, ds.properties);
     const id = newId("viw");
     const lastPosition = bundle.views[bundle.views.length - 1]?.position ?? null;
+    const requestedName = input.name?.trim();
+    let viewName = requestedName || String(config.name ?? input.type);
+    if (!requestedName) {
+      const existingNames = new Set(bundle.views.map((view) => view.name));
+      const baseName = viewName;
+      let suffix = 2;
+      while (existingNames.has(viewName)) viewName = `${baseName} ${suffix++}`;
+    }
     await db.query(
       "INSERT INTO views (id, workspace_id, database_id, data_source_id, name, type, config, position, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)",
       [
@@ -1671,7 +1679,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
         database.workspace_id,
         databaseId,
         ds.id,
-        input.name ?? config.name ?? input.type,
+        viewName,
         input.type,
         JSON.stringify(config),
         generateFractionalIndex(lastPosition, null),
@@ -1692,7 +1700,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
         id,
         databaseId,
         dataSourceId: ds.id,
-        name: input.name ?? config.name,
+        name: viewName,
         type: input.type,
         config,
       },

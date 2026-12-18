@@ -6895,3 +6895,40 @@ input[type="checkbox"]:disabled {
   flex-wrap: wrap;
   min-width: 0;
 }
+
+/* Database view settings layout */
+.db-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.db-settings-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.db-settings-row > .select-menu {
+  flex: 1 1 150px;
+  min-width: 0;
+}
+
+.db-view-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-secondary);
+}
+
+@media (max-width: 640px) {
+  .db-settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

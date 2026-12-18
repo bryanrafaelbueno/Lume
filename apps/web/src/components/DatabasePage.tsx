@@ -219,7 +219,6 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [newRecordOpen, setNewRecordOpen] = useState(false);
   const [propertyModal, setPropertyModal] = useState(false);
-  const [viewModal, setViewModal] = useState(false);
   const [viewSettingsOpen, setViewSettingsOpen] = useState(false);
   const [templatesModalOpen, setTemplatesModalOpen] = useState(false);
   const [dangerRecord, setDangerRecord] = useState<string | null>(null);
@@ -233,7 +232,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
   const [viewPanelOpen, setViewPanelOpen] = useState(false);
   const [newMenuOpen, setNewMenuOpen] = useState(false);
   const [viewPickerOpen, setViewPickerOpen] = useState(false);
-  const [viewModalType, setViewModalType] = useState("table");
+  const [creatingView, setCreatingView] = useState<string | null>(null);
   const [newSourceOpen, setNewSourceOpen] = useState(false);
   const [newSourceName, setNewSourceName] = useState("");
   const [newSourceBusy, setNewSourceBusy] = useState(false);
@@ -426,6 +425,25 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
     }
   }
 
+  async function createView(type: string) {
+    if (!bundle || !activeDs || creatingView) return;
+    setCreatingView(type);
+    try {
+      const result = await api.post<{ view: ViewDef }>(`/api/databases/${bundle.database.id}/views`, {
+        type,
+        dataSourceId: activeDs.id,
+      });
+      setViewPickerOpen(false);
+      await load();
+      setActiveViewId(result.view.id);
+      notify(`${VIEW_TYPE_LABELS[type] ?? "View"} view created.`);
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setCreatingView(null);
+    }
+  }
+
   if (error)
     return (
       <div className="page-container">
@@ -521,16 +539,14 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
                           key={option.type}
                           type="button"
                           className="db-view-picker-item"
-                          onClick={() => {
-                            setViewModalType(option.type);
-                            setViewModal(true);
-                            setViewPickerOpen(false);
-                          }}
+                          disabled={creatingView !== null}
+                          aria-busy={creatingView === option.type}
+                          onClick={() => void createView(option.type)}
                         >
                           <span className="db-view-picker-icon" aria-hidden="true">
                             <Icon name={option.icon} size={21} />
                           </span>
-                          <span>{option.label}</span>
+                          <span>{creatingView === option.type ? "Creating…" : option.label}</span>
                         </button>
                       ))}
                     </div>
@@ -935,7 +951,15 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
       ) : null}
       {activeView?.type === "chart" ? <ChartView records={records} view={activeView} properties={properties} /> : null}
       {activeView?.type === "map" ? (
-        <MapView records={records} properties={properties} titleOf={titleOf} onOpen={setPeekRecordId} />
+        <MapView
+          records={records}
+          properties={properties}
+          placeProperty={
+            typeof activeView.config.placeProperty === "string" ? activeView.config.placeProperty : undefined
+          }
+          titleOf={titleOf}
+          onOpen={setPeekRecordId}
+        />
       ) : null}
       {activeView?.type === "dashboard" ? (
         <div className="dashboard-grid">
@@ -957,8 +981,8 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           ))}
           {(result?.dashboard ?? []).length === 0 ? (
             <EmptyState
-              title="Dashboard without widgets"
-              hint="Add widgets via view configuration (widgets: [{id,type,title,property,aggregate}])."
+              title="No widgets yet"
+              hint="Add widgets in View settings to see totals, charts and lists here."
             />
           ) : null}
         </div>
@@ -1168,21 +1192,6 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           onChanged={() => {
             void load();
             void loadView();
-          }}
-        />
-      ) : null}
-      {viewModal ? (
-        <ViewCreator
-          databaseId={bundle.database.id}
-          dataSources={bundle.dataSources}
-          activeDsId={activeDs.id}
-          initialType={viewModalType}
-          canEdit={capabilities.canEditStructure}
-          onClose={() => setViewModal(false)}
-          onCreated={async (viewId) => {
-            setViewModal(false);
-            await load();
-            setActiveViewId(viewId);
           }}
         />
       ) : null}
@@ -1566,20 +1575,26 @@ function BoardView(props: {
   onUpdate: (record: RecordRow, property: PropertyDef, value: unknown) => void;
   onAdd: (groupValue: string) => void;
 }) {
-  const groupName = String(
-    props.view.config.boardGroupProperty ??
-      props.view.config.groupBy ??
-      props.properties.find((property) => property.type === "select" || property.type === "status")?.name ??
-      "",
-  );
-  const groupProperty = props.properties.find((property) => property.name === groupName);
+  const configuredGroup = String(props.view.config.boardGroupProperty ?? props.view.config.groupBy ?? "");
+  const groupProperty =
+    props.properties.find(
+      (property) => property.name === configuredGroup && (property.type === "select" || property.type === "status"),
+    ) ?? props.properties.find((property) => property.type === "select" || property.type === "status");
+  const groupName = groupProperty?.name ?? "";
   const [dragId, setDragId] = useState<string | null>(null);
-  const configuredOptions =
-    groupProperty && Array.isArray(groupProperty.config.options)
-      ? (groupProperty.config.options as Array<string | { name?: string }>).map((option) =>
-          typeof option === "string" ? option : (option.name ?? ""),
-        )
-      : [];
+  if (!groupProperty) {
+    return (
+      <EmptyState
+        title="Set up board groups"
+        hint="Add a Select or Status property in Properties, then choose it in View settings."
+      />
+    );
+  }
+  const configuredOptions = Array.isArray(groupProperty.config.options)
+    ? (groupProperty.config.options as Array<string | { name?: string }>).map((option) =>
+        typeof option === "string" ? option : (option.name ?? ""),
+      )
+    : [];
   const values = new Set<string>(configuredOptions);
   for (const record of props.records) {
     const value = valueToText(record.properties[groupName]);
@@ -1707,6 +1722,10 @@ function CalendarView(props: {
       iso: `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`,
     });
   }
+  const hasDateProperty = props.properties.some(
+    (property) =>
+      property.name === props.dateProperty && ["date", "created_time", "last_edited_time"].includes(property.type),
+  );
   const eventsByDate = new Map<string, RecordRow[]>();
   for (const record of props.records) {
     const raw = record.properties[props.dateProperty];
@@ -1722,6 +1741,11 @@ function CalendarView(props: {
   }
   return (
     <div>
+      {!hasDateProperty ? (
+        <p className="db-view-hint small">
+          <Icon name="calendar" size={14} /> Choose a date property in View settings to place records on the calendar.
+        </p>
+      ) : null}
       <div className="row-between" style={{ marginBottom: 8 }}>
         <button type="button" className="btn btn-sm" onClick={() => props.setCursor(new Date(year, month - 1, 1))}>
           <Icon name="chevron-left" size={14} /> Previous
@@ -1801,7 +1825,14 @@ function TimelineView(props: {
     .filter((row) => row.start !== null);
   if (rows.length === 0)
     return (
-      <EmptyState title="Timeline without dates" hint="Add dates to the configured property to position records." />
+      <EmptyState
+        title="No dates to show"
+        hint={
+          props.startProperty
+            ? "Add dates to records to see them on the timeline."
+            : "Choose a start date property in View settings to place records on the timeline."
+        }
+      />
     );
   const min = Math.min(...rows.map((row) => row.start!));
   const max = Math.max(...rows.map((row) => Math.max(row.start!, row.end ?? row.start!)));
@@ -1842,6 +1873,8 @@ function ChartView(props: { records: RecordRow[]; view: ViewDef; properties: Pro
   const xAxis = String(
     props.view.config.xAxis ??
       props.properties.find((property) => property.type === "select" || property.type === "status")?.name ??
+      props.properties.find((property) => property.type === "title")?.name ??
+      props.properties[0]?.name ??
       "",
   );
   const yAxis =
@@ -1849,6 +1882,9 @@ function ChartView(props: { records: RecordRow[]; view: ViewDef; properties: Pro
       ? props.view.config.yAxis
       : props.properties.find((property) => property.type === "number")?.name;
   const chartType = String(props.view.config.chartType ?? "bar");
+  const chartTypeLabel =
+    { bar: "Bar chart", line: "Line chart", pie: "Pie chart", donut: "Donut chart", number: "Indicator" }[chartType] ??
+    "Chart";
   const buckets = new Map<string, number>();
   for (const record of props.records) {
     const key = valueToText(record.properties[xAxis]) || "No value";
@@ -1862,7 +1898,7 @@ function ChartView(props: { records: RecordRow[]; view: ViewDef; properties: Pro
     <div className="card">
       <div className="row-between" style={{ marginBottom: 8 }}>
         <strong>
-          {chartType === "number" ? "Indicator" : `${chartType} chart`} - {xAxis || "-"}
+          {chartTypeLabel} - {xAxis || "-"}
           {yAxis ? ` × ${yAxis}` : " (count)"}
         </strong>
         <span className="small">{props.records.length} record(s)</span>
@@ -1900,20 +1936,31 @@ function ChartView(props: { records: RecordRow[]; view: ViewDef; properties: Pro
 function MapView(props: {
   records: RecordRow[];
   properties: PropertyDef[];
+  placeProperty?: string;
   titleOf: (record: RecordRow) => string;
   onOpen: (id: string) => void;
 }) {
-  const placeProperty = props.properties.find((property) => property.type === "place");
+  const placeProperty =
+    props.properties.find((property) => property.type === "place" && property.name === props.placeProperty) ??
+    props.properties.find((property) => property.type === "place");
+  if (!placeProperty) {
+    return (
+      <EmptyState
+        title="Set up map locations"
+        hint="Add a Place property in Properties, then choose it in View settings."
+      />
+    );
+  }
   const points = props.records
     .map((record) => {
-      const raw = placeProperty ? record.properties[placeProperty.name] : null;
+      const raw = record.properties[placeProperty.name];
       const place =
         typeof raw === "object" && raw !== null ? (raw as { lat?: number; lng?: number; name?: string }) : null;
       return { record, place };
     })
     .filter((item) => item.place && typeof item.place.lat === "number" && typeof item.place.lng === "number");
   if (points.length === 0)
-    return <EmptyState title="Map without locations" hint="Fill in a place property with latitude and longitude." />;
+    return <EmptyState title="No locations yet" hint="Fill in place values on records to see them on the map." />;
   return (
     <div className="map-grid" aria-label="Records map">
       {points.map(({ record, place }) => (
@@ -3361,6 +3408,14 @@ function TemplatesManagerModal(props: {
   );
 }
 
+type DashboardWidgetDraft = {
+  id: string;
+  type: string;
+  title: string;
+  property: string;
+  aggregate: string;
+};
+
 function ViewSettingsModal(props: {
   view: ViewDef;
   properties: PropertyDef[];
@@ -3396,20 +3451,110 @@ function ViewSettingsModal(props: {
   const [calculations, setCalculations] = useState<Record<string, string>>(() => {
     const configured = config.calculations;
     if (!configured || typeof configured !== "object") return {};
-    const entries = Object.entries(configured as Record<string, unknown>)
-      .filter(([, value]) => typeof value === "string" && value !== "")
-      .map(([key, value]) => [key, String(value)]);
-    return Object.fromEntries(entries);
+    return Object.fromEntries(
+      Object.entries(configured as Record<string, unknown>)
+        .filter(([, value]) => typeof value === "string" && value !== "")
+        .map(([key, value]) => [key, String(value)]),
+    );
   });
+
+  const groupProperties = props.properties.filter(
+    (property) => property.type === "select" || property.type === "status",
+  );
+  const dateProperties = props.properties.filter((property) =>
+    ["date", "created_time", "last_edited_time"].includes(property.type),
+  );
+  const endDateProperties = props.properties.filter((property) => property.type === "date");
+  const placeProperties = props.properties.filter((property) => property.type === "place");
+  const numberProperties = props.properties.filter((property) => property.type === "number");
+
   const [boardGroup, setBoardGroup] = useState(() => {
     const configured = config.boardGroupProperty ?? config.groupBy;
     if (typeof configured === "string") return configured;
-    return props.properties.find((property) => property.type === "select" || property.type === "status")?.name ?? "";
+    return groupProperties[0]?.name ?? "";
+  });
+  const [dateProperty, setDateProperty] = useState(() => {
+    const configured = config.dateProperty;
+    if (typeof configured === "string") return configured;
+    return dateProperties[0]?.name ?? "";
+  });
+  const [startDateProperty, setStartDateProperty] = useState(() => {
+    const configured = config.startDateProperty ?? config.dateProperty;
+    if (typeof configured === "string") return configured;
+    return dateProperties[0]?.name ?? "";
+  });
+  const [endDateProperty, setEndDateProperty] = useState(() =>
+    typeof config.endDateProperty === "string" ? config.endDateProperty : "",
+  );
+  const [placeProperty, setPlaceProperty] = useState(() => {
+    const configured = config.placeProperty;
+    if (typeof configured === "string") return configured;
+    return placeProperties[0]?.name ?? "";
+  });
+  const [chartType, setChartType] = useState(() => String(config.chartType ?? "bar"));
+  const [xAxis, setXAxis] = useState(() => {
+    const configured = config.xAxis;
+    if (typeof configured === "string" && configured) return configured;
+    return (
+      groupProperties[0]?.name ??
+      props.properties.find((property) => property.type === "title")?.name ??
+      props.properties[0]?.name ??
+      ""
+    );
+  });
+  const [yAxis, setYAxis] = useState(() => (typeof config.yAxis === "string" ? config.yAxis : ""));
+  const [widgets, setWidgets] = useState<DashboardWidgetDraft[]>(() => {
+    if (!Array.isArray(config.widgets)) return [];
+    const rawWidgets: unknown[] = config.widgets;
+    return rawWidgets
+      .filter((widget): widget is Record<string, unknown> => Boolean(widget) && typeof widget === "object")
+      .map((widget, index) => ({
+        id: typeof widget.id === "string" ? widget.id : `widget-${index + 1}`,
+        type: typeof widget.type === "string" ? widget.type : "count",
+        title: typeof widget.title === "string" ? widget.title : "Widget",
+        property: typeof widget.property === "string" ? widget.property : "",
+        aggregate: typeof widget.aggregate === "string" ? widget.aggregate : "count",
+      }));
   });
   const [saving, setSaving] = useState(false);
-  const boardGroupProperties = props.properties.filter(
-    (property) => property.type === "select" || property.type === "status",
-  );
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  function propertyOptions(list: PropertyDef[]): SelectMenuOption[] {
+    return list.map((property) => ({
+      value: property.name,
+      label: property.name,
+      icon: propertyIcon(property.type),
+      description: property.type.replace(/_/g, " "),
+    }));
+  }
+
+  const chartTypeOptions: SelectMenuOption[] = [
+    { value: "bar", label: "Bar chart", icon: "bar-chart" },
+    { value: "line", label: "Line chart", icon: "trending-up" },
+    { value: "pie", label: "Pie chart", icon: "circle-dot" },
+    { value: "donut", label: "Donut chart", icon: "circle-dot" },
+    { value: "number", label: "Indicator", icon: "hash" },
+  ];
+  const filterLogicOptions: SelectMenuOption[] = [
+    { value: "and", label: "All filters (AND)", icon: "check" },
+    { value: "or", label: "Any filter (OR)", icon: "list" },
+  ];
+  const sortDirectionOptions: SelectMenuOption[] = [
+    { value: "ascending", label: "Ascending", icon: "arrow-up" },
+    { value: "descending", label: "Descending", icon: "arrow-down" },
+  ];
+  const widgetTypeOptions: SelectMenuOption[] = [
+    { value: "count", label: "Count", icon: "hash" },
+    { value: "list", label: "List", icon: "list" },
+    { value: "chart", label: "Chart", icon: "bar-chart" },
+  ];
+  const aggregateOptions: SelectMenuOption[] = [
+    { value: "count", label: "Count", icon: "hash" },
+    { value: "sum", label: "Sum", icon: "sigma" },
+    { value: "average", label: "Average", icon: "sigma" },
+    { value: "min", label: "Min", icon: "sigma" },
+    { value: "max", label: "Max", icon: "sigma" },
+  ];
 
   async function save() {
     if (saving || !props.canEditContent) return;
@@ -3423,8 +3568,28 @@ function ViewSettingsModal(props: {
           .map((sort) => ({ property: sort.property, direction: sort.direction })),
         calculations: Object.fromEntries(Object.entries(calculations).filter(([, value]) => value !== "")),
       };
-      if (props.view.type === "board" && props.canEditStructure && boardGroup) {
-        nextConfig.boardGroupProperty = boardGroup;
+      if (props.canEditStructure) {
+        if (props.view.type === "board") nextConfig.boardGroupProperty = boardGroup || null;
+        if (props.view.type === "calendar") nextConfig.dateProperty = dateProperty || null;
+        if (props.view.type === "timeline") {
+          nextConfig.startDateProperty = startDateProperty || null;
+          nextConfig.endDateProperty = endDateProperty || null;
+        }
+        if (props.view.type === "map") nextConfig.placeProperty = placeProperty || null;
+        if (props.view.type === "chart") {
+          nextConfig.chartType = chartType;
+          nextConfig.xAxis = xAxis || null;
+          nextConfig.yAxis = yAxis || null;
+        }
+        if (props.view.type === "dashboard") {
+          nextConfig.widgets = widgets.map((widget) => ({
+            id: widget.id,
+            type: widget.type,
+            title: widget.title.trim() || "Widget",
+            ...(widget.property ? { property: widget.property } : {}),
+            aggregate: widget.aggregate,
+          }));
+        }
       }
       await api.patch(`/api/views/${props.view.id}`, { name: name.trim() || props.view.name, config: nextConfig });
       notify("View updated.");
@@ -3438,7 +3603,7 @@ function ViewSettingsModal(props: {
 
   async function removeView() {
     if (saving || !props.canDelete || !props.canEditStructure) return;
-    if (!window.confirm(`Delete view "${props.view.name}"?`)) return;
+    setConfirmDelete(false);
     setSaving(true);
     try {
       await api.delete(`/api/views/${props.view.id}`);
@@ -3452,443 +3617,527 @@ function ViewSettingsModal(props: {
   }
 
   return (
-    <Modal
-      title={`View settings - ${props.view.name}`}
-      onClose={props.onClose}
-      wide
-      footer={
-        <>
-          {props.canEditStructure && props.canDelete ? (
-            <button
-              type="button"
-              className="btn btn-danger"
-              style={{ marginRight: "auto" }}
-              disabled={saving}
-              onClick={() => void removeView()}
-            >
-              Delete view
-            </button>
-          ) : null}
-          <button type="button" className="btn" onClick={props.onClose}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={saving || !props.canEditContent}
-            onClick={() => void save()}
-          >
-            Save view
-          </button>
-        </>
-      }
-    >
-      <div className="stack">
-        <div className="field">
-          <label className="label" htmlFor="view-settings-name">
-            View name
-          </label>
-          <input
-            id="view-settings-name"
-            className="input"
-            aria-label="View settings name"
-            value={name}
-            disabled={!props.canEditContent}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </div>
-
-        <section>
-          <h3 style={{ fontSize: "var(--text-md)", marginBottom: 6 }}>Visible properties</h3>
-          <div className="row" style={{ gap: 10 }}>
-            {props.properties.map((property) => (
-              <label key={property.id} className="checkbox-row">
-                <input
-                  type="checkbox"
-                  aria-label={`Show ${property.name}`}
-                  checked={visible.includes(property.name)}
-                  disabled={!props.canEditContent}
-                  onChange={(event) =>
-                    setVisible((current) =>
-                      event.target.checked
-                        ? [...new Set([...current, property.name])]
-                        : current.filter((item) => item !== property.name),
-                    )
-                  }
-                />
-                {property.name}
-              </label>
-            ))}
-          </div>
-        </section>
-
-        <section>
-          <div className="row-between" style={{ marginBottom: 6 }}>
-            <h3 style={{ fontSize: "var(--text-md)" }}>Filters</h3>
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={!props.canEditContent}
-              onClick={() => {
-                const first = props.properties[0];
-                if (!first) return;
-                const operator = filterOperatorsFor(first)[0]?.[0] ?? "contains";
-                setFilterRules((current) => [...current, { property: first.name, operator, value: "" }]);
-              }}
-            >
-              <Icon name="plus" size={13} /> Add filter
-            </button>
-          </div>
-          {filterRules.length > 1 ? (
-            <div className="field" style={{ marginBottom: 8 }}>
-              <label className="label" htmlFor="view-filter-logic">
-                Match
-              </label>
-              <select
-                id="view-filter-logic"
-                className="select"
-                style={{ width: "auto" }}
-                value={filterLogic}
-                disabled={!props.canEditContent}
-                onChange={(event) => setFilterLogic(event.target.value as "and" | "or")}
+    <>
+      <Modal
+        title={`View settings - ${props.view.name}`}
+        onClose={props.onClose}
+        wide
+        footer={
+          <>
+            {props.canEditStructure && props.canDelete ? (
+              <button
+                type="button"
+                className="btn btn-danger"
+                style={{ marginRight: "auto" }}
+                disabled={saving}
+                onClick={() => setConfirmDelete(true)}
               >
-                <option value="and">All filters (AND)</option>
-                <option value="or">Any filter (OR)</option>
-              </select>
-            </div>
-          ) : null}
-          {filterRules.length === 0 ? <p className="small muted">No saved filters for this view.</p> : null}
-          <div className="stack" style={{ gap: 6 }}>
-            {filterRules.map((rule, index) => {
-              const property = props.properties.find((item) => item.name === rule.property);
-              const operators = filterOperatorsFor(property);
-              const isCheckbox = property?.type === "checkbox";
-              const needsNoValue = rule.operator === "is_empty" || rule.operator === "is_not_empty";
-              return (
-                <div key={index} className="row" style={{ gap: 6 }}>
-                  <select
-                    className="select input-sm"
-                    style={{ width: "auto" }}
-                    aria-label={`Filter property ${index + 1}`}
-                    value={rule.property}
-                    disabled={!props.canEditContent}
-                    onChange={(event) =>
-                      setFilterRules((current) =>
-                        current.map((item, itemIndex) =>
-                          itemIndex === index ? { ...item, property: event.target.value } : item,
-                        ),
-                      )
-                    }
-                  >
-                    {props.properties.map((item) => (
-                      <option key={item.id} value={item.name}>
-                        {item.name}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    className="select input-sm"
-                    style={{ width: "auto" }}
-                    aria-label={`Filter operator ${index + 1}`}
-                    value={rule.operator}
-                    disabled={!props.canEditContent}
-                    onChange={(event) =>
-                      setFilterRules((current) =>
-                        current.map((item, itemIndex) =>
-                          itemIndex === index ? { ...item, operator: event.target.value } : item,
-                        ),
-                      )
-                    }
-                  >
-                    {operators.map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                  {needsNoValue ? null : isCheckbox ? (
-                    <select
-                      className="select input-sm"
-                      style={{ width: "auto" }}
-                      aria-label={`Filter value ${index + 1}`}
-                      value={rule.value === "true" ? "true" : "false"}
-                      disabled={!props.canEditContent}
-                      onChange={(event) =>
-                        setFilterRules((current) =>
-                          current.map((item, itemIndex) =>
-                            itemIndex === index ? { ...item, value: event.target.value } : item,
-                          ),
-                        )
-                      }
-                    >
-                      <option value="true">Checked</option>
-                      <option value="false">Unchecked</option>
-                    </select>
+                Delete view
+              </button>
+            ) : null}
+            <button type="button" className="btn" onClick={props.onClose}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={saving || !props.canEditContent}
+              onClick={() => void save()}
+            >
+              Save view
+            </button>
+          </>
+        }
+      >
+        <div className="stack">
+          <div className="field">
+            <label className="label" htmlFor="view-settings-name">
+              View name
+            </label>
+            <input
+              id="view-settings-name"
+              className="input"
+              aria-label="View settings name"
+              value={name}
+              disabled={!props.canEditContent}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </div>
+
+          {["board", "calendar", "timeline", "map", "chart", "dashboard"].includes(props.view.type) ? (
+            <section>
+              <h3 style={{ fontSize: "var(--text-md)", marginBottom: 6 }}>Layout</h3>
+              <div className="stack" style={{ gap: 10 }}>
+                {props.view.type === "board" ? (
+                  groupProperties.length > 0 ? (
+                    <div className="field">
+                      <span className="label">Board group property</span>
+                      <SelectMenu
+                        value={boardGroup}
+                        options={propertyOptions(groupProperties)}
+                        onChange={setBoardGroup}
+                        ariaLabel="Board group property"
+                        disabled={!props.canEditStructure}
+                      />
+                    </div>
                   ) : (
-                    <input
-                      className="input input-sm"
-                      style={{ flex: 1, minWidth: 120 }}
-                      aria-label={`Filter value ${index + 1}`}
-                      placeholder="Value"
-                      value={rule.value}
-                      disabled={!props.canEditContent}
-                      onChange={(event) =>
+                    <p className="small muted">
+                      Add a Select or Status property in Properties to group cards on this board.
+                    </p>
+                  )
+                ) : null}
+                {props.view.type === "calendar" ? (
+                  dateProperties.length > 0 ? (
+                    <div className="field">
+                      <span className="label">Date property</span>
+                      <SelectMenu
+                        value={dateProperty}
+                        options={propertyOptions(dateProperties)}
+                        onChange={setDateProperty}
+                        ariaLabel="Date property"
+                        disabled={!props.canEditStructure}
+                      />
+                    </div>
+                  ) : (
+                    <p className="small muted">Add a Date property in Properties to place records on the calendar.</p>
+                  )
+                ) : null}
+                {props.view.type === "timeline" ? (
+                  <>
+                    {dateProperties.length > 0 ? (
+                      <div className="field">
+                        <span className="label">Start date property</span>
+                        <SelectMenu
+                          value={startDateProperty}
+                          options={propertyOptions(dateProperties)}
+                          onChange={setStartDateProperty}
+                          ariaLabel="Start date property"
+                          disabled={!props.canEditStructure}
+                        />
+                      </div>
+                    ) : (
+                      <p className="small muted">Add a Date property in Properties to place records on the timeline.</p>
+                    )}
+                    <div className="field">
+                      <span className="label">End date property</span>
+                      <SelectMenu
+                        value={endDateProperty}
+                        options={[
+                          { value: "", label: "No end date", icon: "x" },
+                          ...propertyOptions(endDateProperties),
+                        ]}
+                        onChange={setEndDateProperty}
+                        ariaLabel="End date property"
+                        disabled={!props.canEditStructure}
+                      />
+                    </div>
+                  </>
+                ) : null}
+                {props.view.type === "map" ? (
+                  placeProperties.length > 0 ? (
+                    <div className="field">
+                      <span className="label">Location property</span>
+                      <SelectMenu
+                        value={placeProperty}
+                        options={propertyOptions(placeProperties)}
+                        onChange={setPlaceProperty}
+                        ariaLabel="Location property"
+                        disabled={!props.canEditStructure}
+                      />
+                    </div>
+                  ) : (
+                    <p className="small muted">Add a Place property in Properties to show records on the map.</p>
+                  )
+                ) : null}
+                {props.view.type === "chart" ? (
+                  <>
+                    <div className="field">
+                      <span className="label">Chart type</span>
+                      <SelectMenu
+                        value={chartType}
+                        options={chartTypeOptions}
+                        onChange={setChartType}
+                        ariaLabel="Chart type"
+                        disabled={!props.canEditStructure}
+                      />
+                    </div>
+                    <div className="field">
+                      <span className="label">X axis</span>
+                      <SelectMenu
+                        value={xAxis}
+                        options={propertyOptions(props.properties)}
+                        onChange={setXAxis}
+                        ariaLabel="X axis property"
+                        disabled={!props.canEditStructure}
+                      />
+                    </div>
+                    <div className="field">
+                      <span className="label">Y axis</span>
+                      <SelectMenu
+                        value={yAxis}
+                        options={[
+                          { value: "", label: "Count (records)", icon: "hash" },
+                          ...propertyOptions(numberProperties),
+                        ]}
+                        onChange={setYAxis}
+                        ariaLabel="Y axis property"
+                        disabled={!props.canEditStructure}
+                      />
+                    </div>
+                  </>
+                ) : null}
+                {props.view.type === "dashboard" ? (
+                  <div>
+                    <div className="row-between" style={{ marginBottom: 6 }}>
+                      <h4 style={{ fontSize: "var(--text-sm)" }}>Widgets</h4>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={!props.canEditStructure}
+                        onClick={() =>
+                          setWidgets((current) => [
+                            ...current,
+                            {
+                              id: `widget-${Date.now().toString(36)}-${current.length + 1}`,
+                              type: "count",
+                              title: current.length === 0 ? "Total records" : `Widget ${current.length + 1}`,
+                              property: "",
+                              aggregate: "count",
+                            },
+                          ])
+                        }
+                      >
+                        <Icon name="plus" size={13} /> Add widget
+                      </button>
+                    </div>
+                    {widgets.length === 0 ? (
+                      <p className="small muted">No widgets yet. Add one to show totals, lists or charts here.</p>
+                    ) : null}
+                    <div className="stack" style={{ gap: 10 }}>
+                      {widgets.map((widget, index) => (
+                        <div key={widget.id} className="panel" style={{ padding: 10 }}>
+                          <div className="row" style={{ gap: 6, marginBottom: 8 }}>
+                            <input
+                              className="input input-sm"
+                              style={{ flex: 1 }}
+                              aria-label={`Widget title ${index + 1}`}
+                              placeholder="Widget title"
+                              value={widget.title}
+                              disabled={!props.canEditStructure}
+                              onChange={(event) =>
+                                setWidgets((current) =>
+                                  current.map((item) =>
+                                    item.id === widget.id ? { ...item, title: event.target.value } : item,
+                                  ),
+                                )
+                              }
+                            />
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-ghost"
+                              aria-label={`Remove widget ${index + 1}`}
+                              disabled={!props.canEditStructure}
+                              onClick={() => setWidgets((current) => current.filter((item) => item.id !== widget.id))}
+                            >
+                              <Icon name="x" size={13} />
+                            </button>
+                          </div>
+                          <div className="db-settings-grid">
+                            <div className="db-popover-field">
+                              <span className="label">Widget type</span>
+                              <SelectMenu
+                                value={widget.type}
+                                options={widgetTypeOptions}
+                                onChange={(value) =>
+                                  setWidgets((current) =>
+                                    current.map((item) => (item.id === widget.id ? { ...item, type: value } : item)),
+                                  )
+                                }
+                                ariaLabel={`Widget type ${index + 1}`}
+                                disabled={!props.canEditStructure}
+                              />
+                            </div>
+                            <div className="db-popover-field">
+                              <span className="label">Show</span>
+                              <SelectMenu
+                                value={widget.aggregate}
+                                options={aggregateOptions}
+                                onChange={(value) =>
+                                  setWidgets((current) =>
+                                    current.map((item) =>
+                                      item.id === widget.id ? { ...item, aggregate: value } : item,
+                                    ),
+                                  )
+                                }
+                                ariaLabel={`Widget aggregate ${index + 1}`}
+                                disabled={!props.canEditStructure}
+                              />
+                            </div>
+                            <div className="db-popover-field">
+                              <span className="label">Property</span>
+                              <SelectMenu
+                                value={widget.property}
+                                options={[
+                                  { value: "", label: "No property", icon: "x" },
+                                  ...propertyOptions(props.properties),
+                                ]}
+                                onChange={(value) =>
+                                  setWidgets((current) =>
+                                    current.map((item) =>
+                                      item.id === widget.id ? { ...item, property: value } : item,
+                                    ),
+                                  )
+                                }
+                                ariaLabel={`Widget property ${index + 1}`}
+                                disabled={!props.canEditStructure}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            </section>
+          ) : null}
+
+          <section>
+            <h3 style={{ fontSize: "var(--text-md)", marginBottom: 6 }}>Visible properties</h3>
+            <div className="row" style={{ gap: 10 }}>
+              {props.properties.map((property) => (
+                <label key={property.id} className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    aria-label={`Show ${property.name}`}
+                    checked={visible.includes(property.name)}
+                    disabled={!props.canEditContent}
+                    onChange={(event) =>
+                      setVisible((current) =>
+                        event.target.checked
+                          ? [...new Set([...current, property.name])]
+                          : current.filter((item) => item !== property.name),
+                      )
+                    }
+                  />
+                  {property.name}
+                </label>
+              ))}
+            </div>
+          </section>
+
+          <section>
+            <div className="row-between" style={{ marginBottom: 6 }}>
+              <h3 style={{ fontSize: "var(--text-md)" }}>Filters</h3>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={!props.canEditContent}
+                onClick={() => {
+                  const first = props.properties[0];
+                  if (!first) return;
+                  const operator = filterOperatorsFor(first)[0]?.[0] ?? "contains";
+                  setFilterRules((current) => [...current, { property: first.name, operator, value: "" }]);
+                }}
+              >
+                <Icon name="plus" size={13} /> Add filter
+              </button>
+            </div>
+            {filterRules.length > 1 ? (
+              <div className="field" style={{ marginBottom: 8 }}>
+                <span className="label">Match</span>
+                <SelectMenu
+                  value={filterLogic}
+                  options={filterLogicOptions}
+                  onChange={(value) => setFilterLogic(value === "or" ? "or" : "and")}
+                  ariaLabel="Match filters"
+                  disabled={!props.canEditContent}
+                />
+              </div>
+            ) : null}
+            {filterRules.length === 0 ? <p className="small muted">No saved filters for this view.</p> : null}
+            <div className="stack" style={{ gap: 6 }}>
+              {filterRules.map((rule, index) => {
+                const property = props.properties.find((item) => item.name === rule.property);
+                const operators = filterOperatorsFor(property);
+                const isCheckbox = property?.type === "checkbox";
+                const needsNoValue = rule.operator === "is_empty" || rule.operator === "is_not_empty";
+                return (
+                  <div key={index} className="db-settings-row">
+                    <SelectMenu
+                      value={rule.property}
+                      options={propertyOptions(props.properties)}
+                      onChange={(value) => {
+                        const nextProperty = props.properties.find((item) => item.name === value);
+                        const nextOperators = filterOperatorsFor(nextProperty);
                         setFilterRules((current) =>
-                          current.map((item, itemIndex) =>
-                            itemIndex === index ? { ...item, value: event.target.value } : item,
-                          ),
+                          current.map((item, itemIndex) => {
+                            if (itemIndex !== index) return item;
+                            const operator = nextOperators.some(([operatorValue]) => operatorValue === item.operator)
+                              ? item.operator
+                              : (nextOperators[0]?.[0] ?? "contains");
+                            return { ...item, property: value, operator };
+                          }),
+                        );
+                      }}
+                      ariaLabel={`Filter property ${index + 1}`}
+                      disabled={!props.canEditContent}
+                    />
+                    <SelectMenu
+                      value={rule.operator}
+                      options={operators.map(([value, label]) => ({
+                        value,
+                        label,
+                        icon: "sliders" as const,
+                      }))}
+                      onChange={(value) =>
+                        setFilterRules((current) =>
+                          current.map((item, itemIndex) => (itemIndex === index ? { ...item, operator: value } : item)),
                         )
                       }
+                      ariaLabel={`Filter operator ${index + 1}`}
+                      disabled={!props.canEditContent}
                     />
-                  )}
+                    {needsNoValue ? null : isCheckbox ? (
+                      <SelectMenu
+                        value={rule.value === "true" ? "true" : "false"}
+                        options={[
+                          { value: "true", label: "Checked", icon: "check-circle" },
+                          { value: "false", label: "Unchecked", icon: "x" },
+                        ]}
+                        onChange={(value) =>
+                          setFilterRules((current) =>
+                            current.map((item, itemIndex) => (itemIndex === index ? { ...item, value } : item)),
+                          )
+                        }
+                        ariaLabel={`Filter value ${index + 1}`}
+                        disabled={!props.canEditContent}
+                      />
+                    ) : (
+                      <input
+                        className="input input-sm"
+                        style={{ flex: 1, minWidth: 120 }}
+                        aria-label={`Filter value ${index + 1}`}
+                        placeholder="Value"
+                        value={rule.value}
+                        disabled={!props.canEditContent}
+                        onChange={(event) =>
+                          setFilterRules((current) =>
+                            current.map((item, itemIndex) =>
+                              itemIndex === index ? { ...item, value: event.target.value } : item,
+                            ),
+                          )
+                        }
+                      />
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      aria-label={`Remove filter ${index + 1}`}
+                      disabled={!props.canEditContent}
+                      onClick={() => setFilterRules((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          <section>
+            <div className="row-between" style={{ marginBottom: 6 }}>
+              <h3 style={{ fontSize: "var(--text-md)" }}>Sorts</h3>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={!props.canEditContent}
+                onClick={() => {
+                  const first = props.properties[0];
+                  if (!first) return;
+                  setSorts((current) => [...current, { property: first.name, direction: "ascending" }]);
+                }}
+              >
+                <Icon name="plus" size={13} /> Add sort
+              </button>
+            </div>
+            {sorts.length === 0 ? <p className="small muted">No saved sorts for this view.</p> : null}
+            <div className="stack" style={{ gap: 6 }}>
+              {sorts.map((sort, index) => (
+                <div key={index} className="db-settings-row">
+                  <SelectMenu
+                    value={sort.property}
+                    options={propertyOptions(props.properties)}
+                    onChange={(value) =>
+                      setSorts((current) =>
+                        current.map((item, itemIndex) => (itemIndex === index ? { ...item, property: value } : item)),
+                      )
+                    }
+                    ariaLabel={`Sort property ${index + 1}`}
+                    disabled={!props.canEditContent}
+                  />
+                  <SelectMenu
+                    value={sort.direction}
+                    options={sortDirectionOptions}
+                    onChange={(value) =>
+                      setSorts((current) =>
+                        current.map((item, itemIndex) =>
+                          itemIndex === index
+                            ? { ...item, direction: value === "descending" ? "descending" : "ascending" }
+                            : item,
+                        ),
+                      )
+                    }
+                    ariaLabel={`Sort direction ${index + 1}`}
+                    disabled={!props.canEditContent}
+                  />
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost"
-                    aria-label={`Remove filter ${index + 1}`}
+                    aria-label={`Remove sort ${index + 1}`}
                     disabled={!props.canEditContent}
-                    onClick={() => setFilterRules((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+                    onClick={() => setSorts((current) => current.filter((_, itemIndex) => itemIndex !== index))}
                   >
                     Remove
                   </button>
                 </div>
-              );
-            })}
-          </div>
-        </section>
-
-        <section>
-          <div className="row-between" style={{ marginBottom: 6 }}>
-            <h3 style={{ fontSize: "var(--text-md)" }}>Sorts</h3>
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={!props.canEditContent}
-              onClick={() => {
-                const first = props.properties[0];
-                if (!first) return;
-                setSorts((current) => [...current, { property: first.name, direction: "ascending" }]);
-              }}
-            >
-              <Icon name="plus" size={13} /> Add sort
-            </button>
-          </div>
-          {sorts.length === 0 ? <p className="small muted">No saved sorts for this view.</p> : null}
-          <div className="stack" style={{ gap: 6 }}>
-            {sorts.map((sort, index) => (
-              <div key={index} className="row" style={{ gap: 6 }}>
-                <select
-                  className="select input-sm"
-                  style={{ width: "auto" }}
-                  aria-label={`Sort property ${index + 1}`}
-                  value={sort.property}
-                  disabled={!props.canEditContent}
-                  onChange={(event) =>
-                    setSorts((current) =>
-                      current.map((item, itemIndex) =>
-                        itemIndex === index ? { ...item, property: event.target.value } : item,
-                      ),
-                    )
-                  }
-                >
-                  {props.properties.map((item) => (
-                    <option key={item.id} value={item.name}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  className="select input-sm"
-                  style={{ width: "auto" }}
-                  aria-label={`Sort direction ${index + 1}`}
-                  value={sort.direction}
-                  disabled={!props.canEditContent}
-                  onChange={(event) =>
-                    setSorts((current) =>
-                      current.map((item, itemIndex) =>
-                        itemIndex === index
-                          ? { ...item, direction: event.target.value as "ascending" | "descending" }
-                          : item,
-                      ),
-                    )
-                  }
-                >
-                  <option value="ascending">Ascending</option>
-                  <option value="descending">Descending</option>
-                </select>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
-                  aria-label={`Remove sort ${index + 1}`}
-                  disabled={!props.canEditContent}
-                  onClick={() => setSorts((current) => current.filter((_, itemIndex) => itemIndex !== index))}
-                >
-                  Remove
-                </button>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {props.view.type === "board" && props.canEditStructure ? (
-          <div className="field">
-            <label className="label" htmlFor="view-board-group">
-              Board group property
-            </label>
-            <select
-              id="view-board-group"
-              className="select"
-              value={boardGroup}
-              onChange={(event) => setBoardGroup(event.target.value)}
-            >
-              {boardGroupProperties.map((property) => (
-                <option key={property.id} value={property.name}>
-                  {property.name}
-                </option>
               ))}
-            </select>
-          </div>
-        ) : null}
+            </div>
+          </section>
 
-        <section>
-          <h3 style={{ fontSize: "var(--text-md)", marginBottom: 6 }}>Column calculations</h3>
-          <div className="stack" style={{ gap: 6 }}>
-            {props.properties.map((property) => (
-              <div key={property.id} className="row" style={{ gap: 8 }}>
-                <span style={{ minWidth: 120 }}>{property.name}</span>
-                <select
-                  className="select input-sm"
-                  style={{ width: "auto" }}
-                  aria-label={`Calculation for ${property.name}`}
-                  value={calculations[property.name] ?? ""}
-                  disabled={!props.canEditContent}
-                  onChange={(event) =>
-                    setCalculations((current) => ({ ...current, [property.name]: event.target.value }))
-                  }
-                >
-                  {calculationOptions(property.type).map(([value, label]) => (
-                    <option key={value || "none"} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ))}
-          </div>
-        </section>
-      </div>
-    </Modal>
-  );
-}
-
-function ViewCreator(props: {
-  databaseId: string;
-  dataSources: DatabaseBundle["dataSources"];
-  activeDsId: string;
-  initialType?: string;
-  canEdit: boolean;
-  onClose: () => void;
-  onCreated: (viewId: string) => void;
-}) {
-  const { notify } = useToast();
-  const [name, setName] = useState("");
-  const [type, setType] = useState(props.initialType ?? "table");
-  const [dataSourceId, setDataSourceId] = useState(props.activeDsId);
-  const [configText, setConfigText] = useState("{}");
-  return (
-    <Modal
-      title="New view"
-      onClose={props.onClose}
-      footer={
-        <>
-          <button type="button" className="btn" onClick={props.onClose}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={!props.canEdit}
-            onClick={async () => {
-              let config: Record<string, unknown> = {};
-              try {
-                config = JSON.parse(configText) as Record<string, unknown>;
-              } catch {
-                notify("Invalid JSON configuration.", "error");
-                return;
-              }
-              try {
-                const result = await api.post<{ view: ViewDef }>(`/api/databases/${props.databaseId}/views`, {
-                  name: name.trim() || VIEW_TYPE_LABELS[type],
-                  type,
-                  dataSourceId,
-                  config,
-                });
-                notify("View created.");
-                props.onCreated(result.view.id);
-              } catch (caught) {
-                notify(errorMessage(caught), "error");
-              }
-            }}
-          >
-            Create view
-          </button>
-        </>
-      }
-    >
-      <div className="field">
-        <label className="label" htmlFor="view-name">
-          Name
-        </label>
-        <input
-          id="view-name"
-          className="input"
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          placeholder={VIEW_TYPE_LABELS[type]}
+          <section>
+            <h3 style={{ fontSize: "var(--text-md)", marginBottom: 6 }}>Column calculations</h3>
+            <div className="stack" style={{ gap: 6 }}>
+              {props.properties.map((property) => (
+                <div key={property.id} className="db-settings-row">
+                  <span style={{ minWidth: 120 }}>{property.name}</span>
+                  <SelectMenu
+                    value={calculations[property.name] ?? ""}
+                    options={calculationOptions(property.type).map(([value, label]) => ({
+                      value,
+                      label,
+                      icon: value ? ("sigma" as const) : ("x" as const),
+                    }))}
+                    onChange={(value) => setCalculations((current) => ({ ...current, [property.name]: value }))}
+                    ariaLabel={`Calculation for ${property.name}`}
+                    disabled={!props.canEditContent}
+                  />
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      </Modal>
+      {confirmDelete ? (
+        <ConfirmDialog
+          title="Delete view"
+          message={`Delete view "${props.view.name}"? Records in the database will not be deleted.`}
+          danger
+          confirmLabel="Delete"
+          onCancel={() => setConfirmDelete(false)}
+          onConfirm={() => void removeView()}
         />
-      </div>
-      <div className="field">
-        <label className="label" htmlFor="view-type">
-          Type
-        </label>
-        <select id="view-type" className="select" value={type} onChange={(event) => setType(event.target.value)}>
-          {Object.entries(VIEW_TYPE_LABELS).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div className="field">
-        <label className="label" htmlFor="view-ds">
-          Data source
-        </label>
-        <select
-          id="view-ds"
-          className="select"
-          value={dataSourceId}
-          onChange={(event) => setDataSourceId(event.target.value)}
-        >
-          {props.dataSources.map((ds) => (
-            <option key={ds.id} value={ds.id}>
-              {ds.name}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div className="field">
-        <label className="label" htmlFor="view-config">
-          Advanced configuration (JSON)
-        </label>
-        <textarea
-          id="view-config"
-          className="textarea"
-          value={configText}
-          onChange={(event) => setConfigText(event.target.value)}
-        />
-        <span className="small">
-          E.g.: {'{"boardGroupProperty":"Status"} '}or {'{"chartType":"bar","xAxis":"Status","yAxis":"Budget"}'}.
-        </span>
-      </div>
-    </Modal>
+      ) : null}
+    </>
   );
 }

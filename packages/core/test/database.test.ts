@@ -379,14 +379,32 @@ describe("Databases - VFY-TC-023 view configuration and validation", () => {
   ];
 
   it("generates valid defaults for every view type", () => {
-    for (const type of ["table", "board", "gallery", "list", "calendar", "timeline", "chart", "map", "form"] as const) {
+    for (const type of [
+      "table",
+      "board",
+      "gallery",
+      "list",
+      "calendar",
+      "timeline",
+      "chart",
+      "feed",
+      "map",
+      "dashboard",
+      "form",
+      "custom",
+    ] as const) {
       const config = defaultViewConfig(type, viewProps);
       expect(validateViewConfig(config, viewProps), type).toEqual([]);
     }
   });
 
-  it("rejects invalid view requirements", () => {
-    expect(validateViewConfig({ type: "board" }, viewProps)).toContain("Board grouping is required for board view");
+  it("allows unconfigured layouts and rejects invalid property references", () => {
+    expect(validateViewConfig({ type: "board" }, viewProps)).toEqual([]);
+    expect(
+      validateViewConfig({ type: "board", boardGroupProperty: "Name" }, viewProps).some((error) =>
+        error.includes("requires a property of type"),
+      ),
+    ).toBe(true);
     expect(
       validateViewConfig({ type: "calendar", dateProperty: "Name" }, viewProps).some((error) =>
         error.includes("requires a property of type"),
@@ -397,16 +415,22 @@ describe("Databases - VFY-TC-023 view configuration and validation", () => {
         error.includes("Location property"),
       ),
     ).toBe(true);
-    expect(validateViewConfig({ type: "chart", chartType: "bar" }, viewProps)).toContain(
-      "xAxis is required for charts",
+    expect(validateViewConfig({ type: "chart", chartType: "bar" }, viewProps)).toEqual([]);
+    expect(validateViewConfig({ type: "chart", chartType: "radar" }, viewProps)).toContain("Invalid chartType");
+    expect(validateViewConfig({ type: "chart", xAxis: "Missing" }, viewProps)).toContain(
+      "xAxis references a nonexistent property: Missing",
+    );
+    expect(validateViewConfig({ type: "dashboard", widgets: [] }, viewProps)).toEqual([]);
+    expect(validateViewConfig({ type: "dashboard", widgets: "invalid" as never }, viewProps)).toContain(
+      "Dashboard widgets must be a list",
     );
     expect(
       validateViewConfig({ type: "form", form: { fields: ["Missing"] } }, viewProps).some((error) =>
         error.includes("Nonexistent form field"),
       ),
     ).toBe(true);
-    expect(validateViewConfig({ type: "dashboard", widgets: [] }, viewProps)).toContain(
-      "Dashboard requires at least one widget",
+    expect(validateViewConfig({ type: "form", form: { fields: [] } }, viewProps)).toContain(
+      "Form requires at least one field",
     );
     expect(validateViewConfig({ type: "unknown" as never }, viewProps)[0]).toContain("Invalid view type");
   });

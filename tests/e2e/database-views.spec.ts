@@ -1,97 +1,91 @@
 import { expect, test } from "@playwright/test";
-import { openDemoApp } from "./helpers";
+import { chooseSelectMenu, createViewFromPicker, listViews, openDemoApp, waitForNewView } from "./helpers";
 
 const VIEWS: Array<[type: string, label: string, selector: string]> = [
-  ["table", "Table", "table"],
-  ["board", "Board", 'section[aria-label^="Column"]'],
-  ["gallery", "Gallery", ".gallery-grid, .gallery-card, .card"],
+  ["table", "Table", "table.data-table"],
+  ["board", "Board", ".kanban"],
+  ["gallery", "Gallery", ".gallery-grid"],
   ["list", "List", ".list-view"],
   ["calendar", "Calendar", '[role="grid"][aria-label="Database calendar"]'],
-  ["timeline", "Timeline", ".timeline, .timeline-row"],
+  ["timeline", "Timeline", ".timeline"],
   ["chart", "Chart", '[role="img"][aria-label^="Bar chart"]'],
-  ["map", "Map", "section, .card, .empty-state"],
+  ["feed", "Feed", ".feed-view"],
+  ["map", "Map", ".empty-state"],
   ["dashboard", "Dashboard", ".dashboard-grid"],
-  ["form", "Form", "form, .form-view, .panel"],
+  ["form", "Form", ".code-block"],
+  ["custom", "Custom", ".custom-view-grid"],
 ];
 
-test.describe("VFY-TC-049/070 - All 10 database views render and switch", () => {
-  test("creates and opens table, board, gallery, list, calendar, timeline, chart, map, dashboard and form", async ({
+test.describe("VFY-TC-049/070 - All database views render and switch", () => {
+  test("creates and opens table, board, gallery, list, calendar, timeline, chart, feed, map, dashboard, form and custom", async ({
     page,
   }) => {
-    await openDemoApp(page);
-    let dbId = "";
-    let csrfToken = "";
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
+    const workspaceId = ws.workspaces[0]!.id;
+    const databases = (await (await page.request.get(`/api/workspaces/${workspaceId}/databases`)).json()) as {
+      databases: Array<{ id: string; name: string }>;
+    };
+    const projects = databases.databases.find((item) => item.name === "Projects")!;
+    const dbId = projects.id;
+    const initialViewIds = new Set((await listViews(page, dbId)).map((view) => view.id));
+    const cleanup = async () => {
+      for (const view of await listViews(page, dbId)) {
+        if (!initialViewIds.has(view.id)) {
+          await page.request.delete(`/api/views/${view.id}`, {
+            headers: { "x-csrf-token": session.csrfToken },
+          });
+        }
+      }
+    };
     try {
       await page.locator(".sidebar .page-tree-item", { hasText: "Projects" }).click();
       await expect(page).toHaveURL(/\/app\/db\//);
       await expect(page.getByLabel("Database name")).toHaveValue("Projects");
 
-      // Adds a place property to enable the map view.
-      dbId = page.url().split("/").pop()!;
-      csrfToken = ((await (await page.request.get("/api/auth/me")).json()) as { csrfToken: string }).csrfToken;
-      const me = { csrfToken };
-      const bundle = (await (await page.request.get(`/api/databases/${dbId}`)).json()) as {
-        database: { dataSources: Array<{ id: string }> };
-      };
-      const dsId = bundle.database.dataSources[0]!.id;
-      const propertyResponse = await page.request.post(`/api/data-sources/${dsId}/properties`, {
-        headers: { "x-csrf-token": me.csrfToken },
-        data: { name: "Location", type: "place" },
-      });
-      expect(propertyResponse.ok()).toBeTruthy();
-      await page.reload();
-      await expect(page.getByLabel("Database name")).toHaveValue("Projects");
-
-      const configs: Record<string, string> = {
-        map: JSON.stringify({ placeProperty: "Location" }),
-        dashboard: JSON.stringify({ widgets: [{ id: "w1", type: "count", title: "Total", aggregate: "count" }] }),
-      };
-
+      const createdByType: Record<string, { id: string; name: string }> = {};
       for (const [type, label, selector] of VIEWS) {
-        await page.getByRole("button", { name: "View", exact: true }).click();
-        const picker = page.getByRole("dialog", { name: "Add a new view" });
-        await expect(picker).toBeVisible();
-        await picker.getByRole("button", { name: label, exact: true }).click();
-        const dialog = page.getByRole("dialog", { name: "New view" });
-        await expect(dialog).toBeVisible();
-        const name = `E2E ${label}`;
-        await dialog.locator("#view-name").fill(name);
-        await dialog.locator("#view-type").selectOption(type);
-        if (configs[type]) await dialog.locator("#view-config").fill(configs[type]!);
-        await dialog.getByRole("button", { name: "Create view" }).click();
-        await expect(dialog).toBeHidden();
-        const tab = page.getByRole("tab", { name: new RegExp(name) });
+        const beforeIds = new Set((await listViews(page, dbId)).map((view) => view.id));
+        await createViewFromPicker(page, label);
+        await expect(page.getByRole("dialog", { name: "New view" })).toHaveCount(0);
+        const created = await waitForNewView(page, dbId, beforeIds);
+        expect(created.type).toBe(type);
+        expect(created.name.length).toBeGreaterThan(0);
+        createdByType[type] = created;
+        const tab = page.getByRole("tab", { name: created.name, exact: true });
         await expect(tab).toBeVisible();
         await tab.click();
         await expect(tab).toHaveAttribute("aria-selected", "true");
         await expect(page.getByRole("alert")).toHaveCount(0);
         await expect(page.locator(selector).first()).toBeVisible();
         if (type === "form") {
-          const link = page.locator(".code-block", { hasText: "/f/" }).first();
-          await expect(link).toBeVisible();
+          await expect(page.locator(".code-block", { hasText: "/f/" })).toBeVisible();
+        }
+        if (type === "map") {
+          await expect(page.getByText("Set up map locations")).toBeVisible();
+        }
+        if (type === "dashboard") {
+          await expect(page.getByText("No widgets yet")).toBeVisible();
         }
       }
+
+      // Dashboard widgets can be configured from View settings without raw JSON.
+      const dashboard = createdByType.dashboard!;
+      await page.getByRole("tab", { name: dashboard.name, exact: true }).click();
+      await page.getByRole("button", { name: "Filter and sort" }).click();
+      await page.getByRole("button", { name: "View settings" }).click();
+      const settings = page.getByRole("dialog", { name: `View settings - ${dashboard.name}` });
+      await expect(settings).toBeVisible();
+      await expect(settings.getByText("No widgets yet. Add one to show totals, lists or charts here.")).toBeVisible();
+      await settings.getByRole("button", { name: "Add widget" }).click();
+      await expect(settings.getByLabel("Widget title 1")).toHaveValue("Total records");
+      await chooseSelectMenu(page, settings, "Widget property 1", "Status");
+      await settings.getByRole("button", { name: "Save view" }).click();
+      await expect(settings).toBeHidden();
+      await expect(page.locator(".dashboard-grid")).toContainText("Total records");
+      await expect(page.locator(".dashboard-grid")).toContainText("record(s)");
     } finally {
-      if (dbId && csrfToken) {
-        const views = (await (await page.request.get(`/api/databases/${dbId}/views`)).json()) as {
-          views: Array<{ id: string; name: string }>;
-        };
-        for (const view of views.views) {
-          if (view.name.startsWith("E2E ")) {
-            await page.request.delete(`/api/views/${view.id}`, { headers: { "x-csrf-token": csrfToken } });
-          }
-        }
-        const properties = (await (await page.request.get(`/api/databases/${dbId}`)).json()) as {
-          database: { dataSources: Array<{ properties: Array<{ id: string; name: string }> }> };
-        };
-        for (const property of properties.database.dataSources[0]?.properties ?? []) {
-          if (property.name === "Location") {
-            await page.request.delete(`/api/database-properties/${property.id}`, {
-              headers: { "x-csrf-token": csrfToken },
-            });
-          }
-        }
-      }
+      await cleanup();
     }
   });
 });

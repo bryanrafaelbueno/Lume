@@ -1053,6 +1053,7 @@ export function defaultViewConfig(type: ViewType, properties: readonly PropertyD
   const selectProperty = properties.find((property) => property.type === "select" || property.type === "status")?.name;
   const dateProperty = properties.find((property) => property.type === "date")?.name;
   const placeProperty = properties.find((property) => property.type === "place")?.name;
+  const numberProperty = properties.find((property) => property.type === "number")?.name;
   const base: ViewConfig = {
     type,
     name: type.charAt(0).toUpperCase() + type.slice(1),
@@ -1061,7 +1062,6 @@ export function defaultViewConfig(type: ViewType, properties: readonly PropertyD
     groupBy: null,
     visibleProperties: properties.map((property) => property.name),
     calculations: {},
-    ...(titleProperty ? { coverProperty: undefined } : {}),
   };
   if (type === "board" && selectProperty) base.boardGroupProperty = selectProperty;
   if (type === "calendar" && dateProperty) base.dateProperty = dateProperty;
@@ -1069,15 +1069,35 @@ export function defaultViewConfig(type: ViewType, properties: readonly PropertyD
   if (type === "map" && placeProperty) base.placeProperty = placeProperty;
   if (type === "chart") {
     base.chartType = "bar";
-    if (selectProperty) base.xAxis = selectProperty;
+    const xAxis = selectProperty ?? titleProperty ?? properties[0]?.name;
+    if (xAxis) base.xAxis = xAxis;
+    if (numberProperty) base.yAxis = numberProperty;
   }
   if (type === "dashboard") base.widgets = [];
-  if (type === "form")
+  if (type === "form") {
+    const writableTypes = new Set([
+      "title",
+      "rich_text",
+      "number",
+      "select",
+      "status",
+      "multi_select",
+      "date",
+      "people",
+      "files",
+      "checkbox",
+      "url",
+      "email",
+      "phone",
+      "relation",
+    ]);
+    const fields = properties.filter((property) => writableTypes.has(property.type)).map((property) => property.name);
     base.form = {
-      fields: properties.map((property) => property.name),
+      fields: fields.length > 0 ? fields : properties.map((property) => property.name),
       submitLabel: "Submit",
       successMessage: "Response recorded.",
     };
+  }
   return base;
 }
 
@@ -1089,11 +1109,8 @@ export function validateViewConfig(config: Partial<ViewConfig>, properties: read
     return errors;
   }
   const propertyByName = new Map(properties.map((property) => [property.name, property]));
-  const requireProperty = (name: string | undefined, allowedTypes: PropertyType[], label: string): void => {
-    if (!name) {
-      errors.push(`${label} is required for ${config.type} view`);
-      return;
-    }
+  const validateProperty = (name: string | null | undefined, allowedTypes: PropertyType[], label: string): void => {
+    if (!name) return;
     const property = propertyByName.get(name);
     if (!property) {
       errors.push(`${label} references a nonexistent property: ${name}`);
@@ -1105,48 +1122,56 @@ export function validateViewConfig(config: Partial<ViewConfig>, properties: read
   };
   switch (config.type) {
     case "board":
-      requireProperty(config.boardGroupProperty ?? config.groupBy ?? undefined, ["select", "status"], "Board grouping");
+      validateProperty(
+        config.boardGroupProperty ?? config.groupBy ?? undefined,
+        ["select", "status"],
+        "Board grouping",
+      );
       break;
     case "calendar":
-      requireProperty(config.dateProperty, ["date", "created_time", "last_edited_time"], "Date property");
+      validateProperty(config.dateProperty, ["date", "created_time", "last_edited_time"], "Date property");
       break;
     case "timeline":
-      requireProperty(
+      validateProperty(
         config.startDateProperty ?? config.dateProperty,
         ["date", "created_time", "last_edited_time"],
         "Start date",
       );
-      if (config.endDateProperty) requireProperty(config.endDateProperty, ["date"], "End date");
+      validateProperty(config.endDateProperty, ["date"], "End date");
       break;
     case "map":
-      requireProperty(config.placeProperty, ["place"], "Location property");
+      validateProperty(config.placeProperty, ["place"], "Location property");
       break;
     case "chart":
-      if (!config.chartType || !["bar", "line", "pie", "donut", "number"].includes(config.chartType)) {
+      if (config.chartType && !["bar", "line", "pie", "donut", "number"].includes(config.chartType)) {
         errors.push("Invalid chartType");
       }
-      if (!config.xAxis) errors.push("xAxis is required for charts");
-      else if (!propertyByName.has(config.xAxis))
+      if (config.xAxis && !propertyByName.has(config.xAxis))
         errors.push(`xAxis references a nonexistent property: ${config.xAxis}`);
       if (config.yAxis && !propertyByName.has(config.yAxis))
         errors.push(`yAxis references a nonexistent property: ${config.yAxis}`);
       break;
     case "dashboard":
-      if (!Array.isArray(config.widgets) || config.widgets.length === 0)
-        errors.push("Dashboard requires at least one widget");
+      if (config.widgets !== undefined && !Array.isArray(config.widgets)) {
+        errors.push("Dashboard widgets must be a list");
+      }
       break;
     case "form":
-      if (!config.form || !Array.isArray(config.form.fields) || config.form.fields.length === 0) {
-        errors.push("Form requires at least one field");
-      } else {
-        for (const field of config.form.fields) {
-          if (!propertyByName.has(field)) errors.push(`Nonexistent form field: ${field}`);
+      if (config.form?.fields !== undefined) {
+        if (!Array.isArray(config.form.fields) || config.form.fields.length === 0) {
+          errors.push("Form requires at least one field");
+        } else {
+          for (const field of config.form.fields) {
+            if (!propertyByName.has(field)) errors.push(`Nonexistent form field: ${field}`);
+          }
         }
       }
       break;
     case "table":
     case "gallery":
     case "list":
+    case "feed":
+    case "custom":
       break;
     default:
       break;

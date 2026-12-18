@@ -1,4 +1,4 @@
-import { type APIRequestContext, expect, type Page } from "@playwright/test";
+import { type APIRequestContext, expect, type Locator, type Page } from "@playwright/test";
 
 export const DEMO = {
   email: process.env.LUME_E2E_DEMO_EMAIL ?? "e2e@lume.local",
@@ -59,4 +59,49 @@ export async function openDemoApp(page: Page): Promise<{ userId: string; csrfTok
 
 export async function editorBlocks(page: Page) {
   return page.locator(".block-editable");
+}
+
+export async function chooseSelectMenu(
+  page: Page,
+  scope: Locator | Page,
+  label: string,
+  option: string,
+): Promise<void> {
+  await scope.getByRole("combobox", { name: label }).click();
+  await page.getByRole("option", { name: option }).first().click();
+}
+
+export async function createViewFromPicker(page: Page, label: string): Promise<void> {
+  await page.getByRole("button", { name: "View", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "Add a new view" });
+  await expect(picker).toBeVisible();
+  await picker.getByRole("button", { name: label, exact: true }).click();
+  await expect(picker).toBeHidden();
+}
+
+export async function listViews(
+  page: Page,
+  databaseId: string,
+): Promise<Array<{ id: string; name: string; type: string }>> {
+  const response = await page.request.get(`/api/databases/${databaseId}/views`);
+  if (!response.ok()) throw new Error(`GET views failed: ${response.status()} ${await response.text()}`);
+  const body = (await response.json()) as { views: Array<{ id: string; name: string; type: string }> };
+  return body.views;
+}
+
+export async function waitForNewView(
+  page: Page,
+  databaseId: string,
+  existingIds: Set<string>,
+): Promise<{ id: string; name: string; type: string }> {
+  let created: { id: string; name: string; type: string } | undefined;
+  await expect
+    .poll(async () => {
+      const views = await listViews(page, databaseId);
+      created = views.find((view) => !existingIds.has(view.id));
+      return created?.id ?? "";
+    })
+    .not.toBe("");
+  if (!created) throw new Error("New view was not created");
+  return created;
 }

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openDemoApp } from "./helpers";
+import { chooseSelectMenu, createViewFromPicker, listViews, openDemoApp, waitForNewView } from "./helpers";
 
 test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () => {
   test("opens database from sidebar, creates/edits record, switches views, board and public form", async ({
@@ -13,17 +13,13 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
       databases: Array<{ id: string; name: string }>;
     };
     const projects = databases.databases.find((item) => item.name === "Projects")!;
+    const initialViewIds = new Set((await listViews(page, projects.id)).map((view) => view.id));
     const cleanup = async () => {
       const database = (await (await page.request.get(`/api/databases/${projects.id}`)).json()) as {
         database: { dataSources: Array<{ id: string }> };
-        views?: Array<{ id: string; name: string; type: string }>;
       };
-      for (const view of (await (await page.request.get(`/api/databases/${projects.id}/views`)).json()).views as Array<{
-        id: string;
-        name: string;
-        type: string;
-      }>) {
-        if (view.type === "form" && view.name === "Form E2E") {
+      for (const view of await listViews(page, projects.id)) {
+        if (!initialViewIds.has(view.id)) {
           await page.request.delete(`/api/views/${view.id}`, { headers: { "x-csrf-token": session.csrfToken } });
         }
       }
@@ -86,20 +82,16 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
       await expect(page.getByRole("img", { name: /Bar chart by Status/ })).toBeVisible();
 
       // Form view
-      await page.getByRole("button", { name: "View", exact: true }).click();
-      await page
-        .getByRole("dialog", { name: "Add a new view" })
-        .getByRole("button", { name: "Table", exact: true })
-        .click();
-      const viewDialog = page.getByRole("dialog", { name: "New view" });
-      await viewDialog.locator("#view-name").fill("Form E2E");
-      await viewDialog.locator("#view-type").selectOption("form");
-      await viewDialog.getByRole("button", { name: "Create view" }).click();
-      await expect(page.getByRole("tab", { name: /Form E2E/ })).toBeVisible();
+      const beforeFormIds = new Set((await listViews(page, projects.id)).map((view) => view.id));
+      await createViewFromPicker(page, "Form");
+      const formView = await waitForNewView(page, projects.id, beforeFormIds);
+      const formTab = page.getByRole("tab", { name: formView.name, exact: true });
+      await expect(formTab).toBeVisible();
+      await formTab.click();
       const formLink = await page.locator(".code-block", { hasText: "/f/" }).textContent();
       const formPage = await context.newPage();
       await formPage.goto(formLink!.trim());
-      await expect(formPage.getByRole("heading", { name: "Form E2E" })).toBeVisible();
+      await expect(formPage.getByRole("heading", { name: formView.name })).toBeVisible();
       await formPage.getByLabel("Name *").fill("E2E Response");
       await formPage.getByLabel("Budget").fill("999");
       await formPage.getByRole("button", { name: "Submit" }).click();
@@ -113,63 +105,75 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
   test("database view settings: saved filters, sorts, hidden properties, calculations and delete view", async ({
     page,
   }) => {
-    await openDemoApp(page);
-    await page.locator(".sidebar .page-tree-item", { hasText: "Projects" }).click();
-    await expect(page).toHaveURL(/\/app\/db\//);
-    await page.getByRole("button", { name: "View", exact: true }).click();
-    await page
-      .getByRole("dialog", { name: "Add a new view" })
-      .getByRole("button", { name: "Table", exact: true })
-      .click();
-    const creator = page.getByRole("dialog", { name: "New view" });
-    await creator.locator("#view-name").fill("Settings E2E");
-    await creator.locator("#view-type").selectOption("table");
-    await creator.getByRole("button", { name: "Create view" }).click();
-    await expect(creator).toBeHidden();
-    const tab = page.getByRole("tab", { name: /Settings E2E/ });
-    await expect(tab).toBeVisible();
-    await tab.click();
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
+    const workspaceId = ws.workspaces[0]!.id;
+    const databases = (await (await page.request.get(`/api/workspaces/${workspaceId}/databases`)).json()) as {
+      databases: Array<{ id: string; name: string }>;
+    };
+    const projects = databases.databases.find((item) => item.name === "Projects")!;
+    const initialViewIds = new Set((await listViews(page, projects.id)).map((view) => view.id));
+    const cleanup = async () => {
+      for (const view of await listViews(page, projects.id)) {
+        if (!initialViewIds.has(view.id)) {
+          await page.request.delete(`/api/views/${view.id}`, { headers: { "x-csrf-token": session.csrfToken } });
+        }
+      }
+    };
+    try {
+      await page.locator(".sidebar .page-tree-item", { hasText: "Projects" }).click();
+      await expect(page).toHaveURL(/\/app\/db\//);
+      await createViewFromPicker(page, "Table");
+      const created = await waitForNewView(page, projects.id, initialViewIds);
+      const tab = page.getByRole("tab", { name: created.name, exact: true });
+      await expect(tab).toBeVisible();
+      await tab.click();
 
-    await page.getByRole("button", { name: "Filter and sort" }).click();
-    await page.getByRole("button", { name: "View settings" }).click();
-    const settings = page.getByRole("dialog", { name: /View settings - Settings E2E/ });
-    await expect(settings).toBeVisible();
-    await settings.getByLabel("View settings name").fill("Roadmap E2E");
-    await settings.getByLabel("Show Owner").uncheck();
+      await page.getByRole("button", { name: "Filter and sort" }).click();
+      await page.getByRole("button", { name: "View settings" }).click();
+      const settings = page.getByRole("dialog", { name: /View settings - / });
+      await expect(settings).toBeVisible();
+      await settings.getByLabel("View settings name").fill("Roadmap E2E");
+      await settings.getByLabel("Show Owner").uncheck();
 
-    await settings.getByRole("button", { name: "Add filter" }).click();
-    await settings.getByLabel("Filter property 1").selectOption("Status");
-    await settings.getByLabel("Filter operator 1").selectOption("contains");
-    await settings.getByLabel("Filter value 1").fill("Done");
+      await settings.getByRole("button", { name: "Add filter" }).click();
+      await chooseSelectMenu(page, settings, "Filter property 1", "Status");
+      await chooseSelectMenu(page, settings, "Filter operator 1", "contains");
+      await settings.getByLabel("Filter value 1").fill("Done");
 
-    await settings.getByRole("button", { name: "Add sort" }).click();
-    await settings.getByLabel("Sort property 1").selectOption("Budget");
-    await settings.getByLabel("Sort direction 1").selectOption("descending");
-    await settings.getByLabel("Calculation for Budget").selectOption("sum");
+      await settings.getByRole("button", { name: "Add sort" }).click();
+      await chooseSelectMenu(page, settings, "Sort property 1", "Budget");
+      await chooseSelectMenu(page, settings, "Sort direction 1", "Descending");
+      await chooseSelectMenu(page, settings, "Calculation for Budget", "Sum");
 
-    await settings.getByRole("button", { name: "Save view" }).click();
-    await expect(settings).toBeHidden();
-    const renamedTab = page.getByRole("tab", { name: /Roadmap E2E/ });
-    await expect(renamedTab).toHaveAttribute("aria-selected", "true");
-    await expect(page.locator("table.data-table thead")).not.toContainText("Owner");
-    await expect(page.getByLabel("Name of Client onboarding")).toBeVisible();
-    await expect(page.getByLabel("Name of Website launch")).toHaveCount(0);
-    await expect(page.locator("table.data-table tfoot")).toContainText("Budget: 5000");
+      await settings.getByRole("button", { name: "Save view" }).click();
+      await expect(settings).toBeHidden();
+      const renamedTab = page.getByRole("tab", { name: "Roadmap E2E", exact: true });
+      await expect(renamedTab).toHaveAttribute("aria-selected", "true");
+      await expect(page.locator("table.data-table thead")).not.toContainText("Owner");
+      await expect(page.getByLabel("Name of Client onboarding")).toBeVisible();
+      await expect(page.getByLabel("Name of Website launch")).toHaveCount(0);
+      await expect(page.locator("table.data-table tfoot")).toContainText("Budget: 5000");
 
-    await page.reload();
-    await page.getByRole("tab", { name: /Roadmap E2E/ }).click();
-    await expect(page.getByLabel("Name of Client onboarding")).toBeVisible();
-    await expect(page.getByLabel("Name of Website launch")).toHaveCount(0);
+      await page.reload();
+      await page.getByRole("tab", { name: "Roadmap E2E", exact: true }).click();
+      await expect(page.getByLabel("Name of Client onboarding")).toBeVisible();
+      await expect(page.getByLabel("Name of Website launch")).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Filter and sort" }).click();
-    await page.getByRole("button", { name: "View settings" }).click();
-    const savedSettings = page.getByRole("dialog", { name: /View settings - Roadmap E2E/ });
-    await expect(savedSettings.getByLabel("Filter property 1")).toHaveValue("Status");
-    await expect(savedSettings.getByLabel("Filter value 1")).toHaveValue("Done");
-    page.once("dialog", (dialog) => void dialog.accept());
-    await savedSettings.getByRole("button", { name: "Delete view" }).click();
-    await expect(savedSettings).toBeHidden();
-    await expect(page.getByRole("tab", { name: /Roadmap E2E/ })).toHaveCount(0);
+      await page.getByRole("button", { name: "Filter and sort" }).click();
+      await page.getByRole("button", { name: "View settings" }).click();
+      const savedSettings = page.getByRole("dialog", { name: /View settings - Roadmap E2E/ });
+      await expect(savedSettings.getByRole("combobox", { name: "Filter property 1" })).toContainText("Status");
+      await expect(savedSettings.getByLabel("Filter value 1")).toHaveValue("Done");
+      await savedSettings.getByRole("button", { name: "Delete view" }).click();
+      const confirm = page.getByRole("dialog", { name: "Delete view" });
+      await expect(confirm).toBeVisible();
+      await confirm.getByRole("button", { name: "Delete", exact: true }).click();
+      await expect(savedSettings).toBeHidden();
+      await expect(page.getByRole("tab", { name: "Roadmap E2E", exact: true })).toHaveCount(0);
+    } finally {
+      await cleanup();
+    }
   });
 
   test("record templates can be saved from a record and used for a new record", async ({ page }) => {
