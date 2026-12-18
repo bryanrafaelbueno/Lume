@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../context";
 import { requireWorkspaceMember } from "../lib/access";
@@ -7,20 +7,199 @@ import { errors } from "../lib/errors";
 import { recordAudit } from "../lib/events";
 import { newId, sha256 } from "../lib/ids";
 import { encryptSecret } from "../lib/secrets";
+import { googleAccessTokenForUser, signOAuthState, verifyOAuthState } from "../services/googleOAuth";
 import {
-  buildGoogleAuthUrl,
-  exchangeGoogleCode,
-  fetchGoogleAccountEmail,
-  googleAccessTokenForUser,
-  googleOAuthConfigured,
-  googleRedirectUri,
-  revokeGoogleTokens,
-  signOAuthState,
-  verifyOAuthState,
-} from "../services/googleOAuth";
+  buildOAuthAuthorizeUrl,
+  exchangeOAuthCode,
+  type OAuthProvider,
+  oauthProviderConfigured,
+  oauthRedirectUri,
+  parseZendeskSubdomain,
+  revokeOAuthConnection,
+} from "../services/oauthProviders";
+
+const OAUTH_PROVIDER_INTEGRATION: Record<OAuthProvider, string | null> = {
+  google: "google_drive",
+  github: "github",
+  figma: "figma",
+  zendesk: "zendesk",
+};
+
+const INTEGRATION_NAMES: Record<string, string> = {
+  github: "GitHub",
+  google_drive: "Google Drive",
+  figma: "Figma",
+  zendesk: "Zendesk",
+};
+
+function safeReturnTo(value: unknown, fallback: string): string {
+  return typeof value === "string" && value.startsWith("/") && !value.startsWith("//") ? value : fallback;
+}
+
+function redirectWithOAuthResult(
+  reply: FastifyReply,
+  webOrigin: string,
+  returnTo: string,
+  provider: OAuthProvider,
+  status: "connected" | "error",
+): void {
+  const target = new URL(returnTo, `${webOrigin.replace(/\/+$/, "")}/`);
+  target.searchParams.set("oauth", status);
+  target.searchParams.set("provider", provider);
+  reply.redirect(target.toString());
+}
+
+async function ensureIntegrationConnection(
+  ctx: AppContext,
+  workspaceId: string,
+  userId: string,
+  integrationProvider: string,
+  configPatch: Record<string, unknown>,
+): Promise<void> {
+  const { db } = ctx;
+  const existing = await db.query<{ id: string }>(
+    "SELECT id FROM integration_connections WHERE workspace_id = $1 AND provider = $2 ORDER BY created_at ASC LIMIT 1",
+    [workspaceId, integrationProvider],
+  );
+  if (existing.rows[0]) {
+    await db.query(
+      `UPDATE integration_connections
+       SET status = 'connected', connected_by = $2, config = config || $3::jsonb, updated_at = now()
+       WHERE id = $1`,
+      [existing.rows[0].id, userId, JSON.stringify(configPatch)],
+    );
+    return;
+  }
+  await db.query(
+    `INSERT INTO integration_connections (id, workspace_id, provider, name, status, config, scopes, connected_by)
+     VALUES ($1, $2, $3, $4, 'connected', $5::jsonb, '[]'::jsonb, $6)`,
+    [
+      newId("itg"),
+      workspaceId,
+      integrationProvider,
+      INTEGRATION_NAMES[integrationProvider] ?? integrationProvider,
+      JSON.stringify(configPatch),
+      userId,
+    ],
+  );
+}
 
 export function registerOAuthRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, config } = ctx;
+
+  async function handleCallback(
+    provider: OAuthProvider,
+    query: {
+      code?: string;
+      state?: string;
+      error?: string;
+      error_description?: string;
+    },
+    reply: FastifyReply,
+  ): Promise<void> {
+    if (!query.state) throw errors.validation("Missing OAuth state");
+    const state = verifyOAuthState(config, query.state);
+    if (
+      !state ||
+      state.provider !== provider ||
+      typeof state.userId !== "string" ||
+      typeof state.workspaceId !== "string"
+    ) {
+      throw errors.validation("Invalid or expired OAuth state");
+    }
+    const fallbackReturnTo = provider === "google" ? "/app/mail" : "/app/settings?tab=connections";
+    const returnTo = safeReturnTo(state.returnTo, fallbackReturnTo);
+    if (query.error || !query.code) {
+      redirectWithOAuthResult(reply, config.webOrigin, returnTo, provider, "error");
+      return;
+    }
+    if (!oauthProviderConfigured(config, provider)) {
+      redirectWithOAuthResult(reply, config.webOrigin, returnTo, provider, "error");
+      return;
+    }
+    const subdomain = provider === "zendesk" ? parseZendeskSubdomain(String(state.subdomain ?? "")) : undefined;
+    let exchanged: Awaited<ReturnType<typeof exchangeOAuthCode>>;
+    try {
+      exchanged = await exchangeOAuthCode(config, provider, query.code, oauthRedirectUri(config, provider), {
+        subdomain,
+      });
+    } catch {
+      app.log.warn({ provider }, "OAuth callback exchange failed");
+      redirectWithOAuthResult(reply, config.webOrigin, returnTo, provider, "error");
+      return;
+    }
+    const accessEnc = encryptSecret(config.signingSecret, exchanged.accessToken);
+    const refreshEnc = exchanged.refreshToken ? encryptSecret(config.signingSecret, exchanged.refreshToken) : null;
+    const connectionId = newId("oau");
+    await db.query(
+      `INSERT INTO oauth_connections
+        (id, workspace_id, user_id, provider, account_email, access_token_enc, refresh_token_enc, expires_at, scopes, status, metadata)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, 'connected', $10::jsonb)
+       ON CONFLICT (workspace_id, user_id, provider) DO UPDATE SET
+         account_email = EXCLUDED.account_email,
+         access_token_enc = EXCLUDED.access_token_enc,
+         refresh_token_enc = COALESCE(EXCLUDED.refresh_token_enc, oauth_connections.refresh_token_enc),
+         expires_at = EXCLUDED.expires_at,
+         scopes = EXCLUDED.scopes,
+         status = 'connected',
+         metadata = EXCLUDED.metadata,
+         updated_at = now()`,
+      [
+        connectionId,
+        state.workspaceId,
+        state.userId,
+        provider,
+        exchanged.accountEmail,
+        accessEnc,
+        refreshEnc,
+        exchanged.expiresAt,
+        JSON.stringify(exchanged.scopes),
+        JSON.stringify(exchanged.metadata ?? {}),
+      ],
+    );
+
+    if (provider === "google" && exchanged.accountEmail) {
+      await db.query(
+        `INSERT INTO mail_accounts (id, workspace_id, user_id, provider, email, display_name, status, settings)
+         VALUES ($1, $2, $3, 'gmail', $4, $5, 'connected', '{"oauth":true}'::jsonb)
+         ON CONFLICT (workspace_id, user_id, provider, email) DO UPDATE SET
+           status = 'connected', updated_at = now()`,
+        [
+          newId("mal"),
+          state.workspaceId,
+          state.userId,
+          exchanged.accountEmail.toLowerCase(),
+          exchanged.accountEmail.split("@")[0] ?? exchanged.accountEmail,
+        ],
+      );
+    }
+
+    const integrationProvider = OAUTH_PROVIDER_INTEGRATION[provider];
+    const shouldConnectIntegration =
+      provider === "google"
+        ? state.connect === "google_drive"
+        : integrationProvider !== null && (state.connect === undefined || state.connect === integrationProvider);
+    if (integrationProvider && shouldConnectIntegration) {
+      const configPatch: Record<string, unknown> = {};
+      if (provider === "zendesk" && subdomain) configPatch.subdomain = subdomain;
+      await ensureIntegrationConnection(ctx, state.workspaceId, state.userId, integrationProvider, configPatch);
+    }
+
+    await recordAudit(db, {
+      workspaceId: state.workspaceId,
+      actorId: state.userId,
+      action: "oauth.connected",
+      resourceType: "oauth_connection",
+      resourceId: connectionId,
+      metadata: {
+        provider,
+        email: exchanged.accountEmail || null,
+        scopes: exchanged.scopes,
+        ...(shouldConnectIntegration && integrationProvider ? { integration: integrationProvider } : {}),
+      },
+    });
+    redirectWithOAuthResult(reply, config.webOrigin, returnTo, provider, "connected");
+  }
 
   app.get("/api/oauth/google/start", async (request, reply) => {
     const auth = requireAuth(request);
@@ -29,23 +208,27 @@ export function registerOAuthRoutes(app: FastifyInstance, ctx: AppContext): void
       .object({
         workspaceId: z.string().min(1),
         returnTo: z.string().max(500).default("/app/mail"),
+        connect: z.enum(["google_drive"]).optional(),
       })
       .parse(request.query);
-    await requireWorkspaceMember(db, query.workspaceId, auth.userId);
-    if (!googleOAuthConfigured(config)) {
-      throw errors.validation(
-        "Google OAuth is not configured. Set LUME_GOOGLE_CLIENT_ID and LUME_GOOGLE_CLIENT_SECRET.",
-      );
+    const { membership } = await requireWorkspaceMember(db, query.workspaceId, auth.userId);
+    if (query.connect && !["owner", "admin"].includes(membership.role)) {
+      throw errors.forbidden("Only workspace owners and admins can connect integrations.");
     }
-    const returnTo = query.returnTo.startsWith("/") && !query.returnTo.startsWith("//") ? query.returnTo : "/app/mail";
+    if (!oauthProviderConfigured(config, "google")) {
+      throw errors.validation("Google sign-in is not configured on this server yet.");
+    }
+    const returnTo = safeReturnTo(query.returnTo, "/app/mail");
     const state = signOAuthState(config, {
       userId: auth.userId,
       workspaceId: query.workspaceId,
+      provider: "google",
       returnTo,
+      ...(query.connect ? { connect: query.connect } : {}),
       exp: Date.now() + 10 * 60_000,
     });
-    const redirectUri = googleRedirectUri(config);
-    reply.redirect(buildGoogleAuthUrl(config, state, redirectUri));
+    const redirectUri = oauthRedirectUri(config, "google");
+    reply.redirect(buildOAuthAuthorizeUrl(config, "google", state, redirectUri));
   });
 
   app.get("/api/oauth/google/callback", async (request, reply) => {
@@ -54,73 +237,99 @@ export function registerOAuthRoutes(app: FastifyInstance, ctx: AppContext): void
         code: z.string().optional(),
         state: z.string().optional(),
         error: z.string().optional(),
+        error_description: z.string().optional(),
       })
       .parse(request.query);
-    if (!query.state) throw errors.validation("Missing OAuth state");
-    const state = verifyOAuthState(config, query.state);
-    if (!state || typeof state.userId !== "string" || typeof state.workspaceId !== "string") {
-      throw errors.validation("Invalid or expired OAuth state");
-    }
-    const returnTo =
-      typeof state.returnTo === "string" && state.returnTo.startsWith("/") && !state.returnTo.startsWith("//")
-        ? state.returnTo
-        : "/app/mail";
-    const base = `${config.webOrigin.replace(/\/+$/, "")}${returnTo}`;
-    if (query.error || !query.code) {
-      const separator = base.includes("?") ? "&" : "?";
-      reply.redirect(`${base}${separator}oauth=error&provider=google`);
-      return;
-    }
-    if (!googleOAuthConfigured(config)) throw errors.validation("Google OAuth is not configured");
-    const redirectUri = googleRedirectUri(config);
-    const tokens = await exchangeGoogleCode(config, query.code, redirectUri);
-    const email = await fetchGoogleAccountEmail(config, tokens.accessToken).catch(() => "");
-    const accessEnc = encryptSecret(config.signingSecret, tokens.accessToken);
-    const refreshEnc = tokens.refreshToken ? encryptSecret(config.signingSecret, tokens.refreshToken) : null;
-    const scopes = tokens.scope.split(/\s+/).filter(Boolean);
-    const connectionId = newId("oau");
-    await db.query(
-      `INSERT INTO oauth_connections
-        (id, workspace_id, user_id, provider, account_email, access_token_enc, refresh_token_enc, expires_at, scopes, status)
-       VALUES ($1, $2, $3, 'google', $4, $5, $6, $7, $8::jsonb, 'connected')
-       ON CONFLICT (workspace_id, user_id, provider) DO UPDATE SET
-         account_email = EXCLUDED.account_email,
-         access_token_enc = EXCLUDED.access_token_enc,
-         refresh_token_enc = COALESCE(EXCLUDED.refresh_token_enc, oauth_connections.refresh_token_enc),
-         expires_at = EXCLUDED.expires_at,
-         scopes = EXCLUDED.scopes,
-         status = 'connected',
-         updated_at = now()`,
-      [
-        connectionId,
-        state.workspaceId,
-        state.userId,
-        email,
-        accessEnc,
-        refreshEnc,
-        tokens.expiresAt,
-        JSON.stringify(scopes),
-      ],
-    );
-    if (email) {
-      await db.query(
-        `INSERT INTO mail_accounts (id, workspace_id, user_id, provider, email, display_name, status, settings)
-         VALUES ($1, $2, $3, 'gmail', $4, $5, 'connected', '{"oauth":true}'::jsonb)
-         ON CONFLICT (workspace_id, user_id, provider, email) DO UPDATE SET
-           status = 'connected', updated_at = now()`,
-        [newId("mal"), state.workspaceId, state.userId, email.toLowerCase(), email.split("@")[0] ?? email],
-      );
-    }
-    await recordAudit(db, {
-      workspaceId: state.workspaceId,
-      actorId: state.userId,
-      action: "oauth.connected",
-      resourceType: "oauth_connection",
-      resourceId: connectionId,
-      metadata: { provider: "google", email: email || null, scopes },
+    await handleCallback("google", query, reply);
+  });
+
+  for (const provider of ["github", "figma"] as const) {
+    app.get(`/api/oauth/${provider}/start`, async (request, reply) => {
+      const auth = requireAuth(request);
+      if (!auth.userId) throw errors.unauthorized();
+      const query = z
+        .object({
+          workspaceId: z.string().min(1),
+          returnTo: z.string().max(500).default("/app/settings?tab=connections"),
+        })
+        .parse(request.query);
+      const { membership } = await requireWorkspaceMember(db, query.workspaceId, auth.userId);
+      if (!["owner", "admin"].includes(membership.role)) {
+        throw errors.forbidden("Only workspace owners and admins can connect integrations.");
+      }
+      if (!oauthProviderConfigured(config, provider)) {
+        throw errors.validation(
+          `${provider === "github" ? "GitHub" : "Figma"} sign-in is not configured on this server yet.`,
+        );
+      }
+      const returnTo = safeReturnTo(query.returnTo, "/app/settings?tab=connections");
+      const state = signOAuthState(config, {
+        userId: auth.userId,
+        workspaceId: query.workspaceId,
+        provider,
+        connect: provider,
+        returnTo,
+        exp: Date.now() + 10 * 60_000,
+      });
+      const redirectUri = oauthRedirectUri(config, provider);
+      reply.redirect(buildOAuthAuthorizeUrl(config, provider, state, redirectUri));
     });
-    const separator = base.includes("?") ? "&" : "?";
-    reply.redirect(`${base}${separator}oauth=connected&provider=google`);
+
+    app.get(`/api/oauth/${provider}/callback`, async (request, reply) => {
+      const query = z
+        .object({
+          code: z.string().optional(),
+          state: z.string().optional(),
+          error: z.string().optional(),
+          error_description: z.string().optional(),
+        })
+        .parse(request.query);
+      await handleCallback(provider, query, reply);
+    });
+  }
+
+  app.get("/api/oauth/zendesk/start", async (request, reply) => {
+    const auth = requireAuth(request);
+    if (!auth.userId) throw errors.unauthorized();
+    const query = z
+      .object({
+        workspaceId: z.string().min(1),
+        subdomain: z.string().min(1),
+        returnTo: z.string().max(500).default("/app/settings?tab=connections"),
+      })
+      .parse(request.query);
+    const { membership } = await requireWorkspaceMember(db, query.workspaceId, auth.userId);
+    if (!["owner", "admin"].includes(membership.role)) {
+      throw errors.forbidden("Only workspace owners and admins can connect integrations.");
+    }
+    if (!oauthProviderConfigured(config, "zendesk")) {
+      throw errors.validation("Zendesk sign-in is not configured on this server yet.");
+    }
+    const subdomain = parseZendeskSubdomain(query.subdomain);
+    const returnTo = safeReturnTo(query.returnTo, "/app/settings?tab=connections");
+    const state = signOAuthState(config, {
+      userId: auth.userId,
+      workspaceId: query.workspaceId,
+      provider: "zendesk",
+      connect: "zendesk",
+      subdomain,
+      returnTo,
+      exp: Date.now() + 10 * 60_000,
+    });
+    const redirectUri = oauthRedirectUri(config, "zendesk");
+    reply.redirect(buildOAuthAuthorizeUrl(config, "zendesk", state, redirectUri, { subdomain }));
+  });
+
+  app.get("/api/oauth/zendesk/callback", async (request, reply) => {
+    const query = z
+      .object({
+        code: z.string().optional(),
+        state: z.string().optional(),
+        error: z.string().optional(),
+        error_description: z.string().optional(),
+      })
+      .parse(request.query);
+    await handleCallback("zendesk", query, reply);
   });
 
   app.get("/api/workspaces/:wid/oauth-connections", async (request) => {
@@ -133,20 +342,28 @@ export function registerOAuthRoutes(app: FastifyInstance, ctx: AppContext): void
       account_email: string;
       scopes: string[];
       status: string;
+      metadata: Record<string, unknown>;
       created_at: string;
       updated_at: string;
     }>(
-      "SELECT id, provider, account_email, scopes, status, created_at, updated_at FROM oauth_connections WHERE workspace_id = $1 AND user_id = $2 ORDER BY created_at DESC",
+      "SELECT id, provider, account_email, scopes, status, metadata, created_at, updated_at FROM oauth_connections WHERE workspace_id = $1 AND user_id = $2 ORDER BY created_at DESC",
       [wid, auth.userId],
     );
     return {
-      googleConfigured: googleOAuthConfigured(config),
+      googleConfigured: oauthProviderConfigured(config, "google"),
+      providers: {
+        google: oauthProviderConfigured(config, "google"),
+        github: oauthProviderConfigured(config, "github"),
+        figma: oauthProviderConfigured(config, "figma"),
+        zendesk: oauthProviderConfigured(config, "zendesk"),
+      },
       connections: rows.rows.map((row) => ({
         id: row.id,
         provider: row.provider,
         email: row.account_email,
         scopes: row.scopes,
         status: row.status,
+        metadata: row.metadata ?? {},
         createdAt: row.created_at,
         updatedAt: row.updated_at,
       })),
@@ -161,12 +378,18 @@ export function registerOAuthRoutes(app: FastifyInstance, ctx: AppContext): void
       id: string;
       workspace_id: string;
       user_id: string;
-      provider: string;
+      provider: OAuthProvider;
       account_email: string;
       access_token_enc: string | null;
       refresh_token_enc: string | null;
+      expires_at: string | null;
+      scopes: string[];
+      status: string;
+      metadata: Record<string, unknown>;
+      created_at: string;
+      updated_at: string;
     }>(
-      "SELECT id, workspace_id, user_id, provider, account_email, access_token_enc, refresh_token_enc FROM oauth_connections WHERE id = $1",
+      "SELECT id, workspace_id, user_id, provider, account_email, access_token_enc, refresh_token_enc, expires_at, scopes, status, metadata, created_at, updated_at FROM oauth_connections WHERE id = $1",
       [connectionId],
     );
     const connection = row.rows[0];
@@ -175,9 +398,10 @@ export function registerOAuthRoutes(app: FastifyInstance, ctx: AppContext): void
     if (connection.user_id !== auth.userId && !["owner", "admin"].includes(membership.role)) {
       throw errors.forbidden();
     }
-    await revokeGoogleTokens(config, {
-      accessTokenEnc: connection.access_token_enc,
-      refreshTokenEnc: connection.refresh_token_enc,
+    await revokeOAuthConnection(config, {
+      ...connection,
+      access_token_enc: connection.access_token_enc ?? "",
+      metadata: connection.metadata ?? {},
     });
     await db.query("DELETE FROM oauth_connections WHERE id = $1", [connectionId]);
     if (connection.provider === "google" && connection.account_email) {

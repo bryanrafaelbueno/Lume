@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { Icon } from "./Icon";
 import { SelectMenu } from "./SelectMenu";
-import { EmptyState, errorMessage, LoadingBlock, Modal, useToast } from "./ui";
+import { EmptyState, errorMessage, LoadingBlock, Modal, useConfirm, useToast } from "./ui";
 
 interface IntegrationProvider {
   id: string;
@@ -13,6 +13,8 @@ interface IntegrationProvider {
   events: string[];
   envVars: string[];
   configured: boolean;
+  accountConnected?: boolean;
+  accountEmail?: string | null;
 }
 
 interface IntegrationConnection {
@@ -24,6 +26,24 @@ interface IntegrationConnection {
   config: Record<string, unknown>;
   createdAt: string;
   updatedAt: string;
+}
+
+interface OAuthConnection {
+  id: string;
+  provider: string;
+  email: string;
+  scopes: string[];
+  status: string;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface OAuthProviders {
+  google: boolean;
+  github: boolean;
+  figma: boolean;
+  zendesk: boolean;
 }
 
 interface AiConnector {
@@ -40,6 +60,7 @@ interface AiProviderInfo {
   provider: string;
   label: string;
   configured: boolean;
+  appConfigured?: boolean;
   envVars: string[];
 }
 
@@ -62,29 +83,72 @@ interface McpConnection {
 }
 
 const PROVIDER_CONFIG_FIELDS: Record<string, { key: string; label: string; placeholder: string }> = {
-  github: { key: "repo", label: "Repository (owner/repo)", placeholder: "team/repo" },
+  github: { key: "repo", label: "Default repository (owner/repo)", placeholder: "team/repo" },
   figma: { key: "fileKey", label: "Default Figma file key", placeholder: "AbCdEf123456" },
   zendesk: { key: "subdomain", label: "Zendesk subdomain", placeholder: "company" },
   google_drive: { key: "folderId", label: "Default folder ID (optional)", placeholder: "Drive folder ID" },
 };
 
+const OAUTH_PROVIDER_BY_INTEGRATION: Record<string, keyof OAuthProviders> = {
+  github: "github",
+  google_drive: "google",
+  figma: "figma",
+  zendesk: "zendesk",
+};
+
+const OAUTH_PROVIDER_LABELS: Record<string, string> = {
+  google: "Google",
+  github: "GitHub",
+  figma: "Figma",
+  zendesk: "Zendesk",
+};
+
 function statusLabel(status: string): string {
   if (status === "connected") return "Connected";
-  if (status === "error") return "Needs credentials";
+  if (status === "error") return "Needs attention";
   return "Disconnected";
+}
+
+function oauthStartUrl(workspaceId: string, providerId: string, subdomain?: string): string | null {
+  const returnTo = encodeURIComponent("/app/settings?tab=connections");
+  const workspace = encodeURIComponent(workspaceId);
+  if (providerId === "google_drive") {
+    return `/api/oauth/google/start?workspaceId=${workspace}&returnTo=${returnTo}&connect=google_drive`;
+  }
+  if (providerId === "github" || providerId === "figma") {
+    return `/api/oauth/${providerId}/start?workspaceId=${workspace}&returnTo=${returnTo}`;
+  }
+  if (providerId === "zendesk") {
+    const value = encodeURIComponent((subdomain ?? "").trim());
+    return `/api/oauth/zendesk/start?workspaceId=${workspace}&subdomain=${value}&returnTo=${returnTo}`;
+  }
+  return null;
 }
 
 export function ConnectionsPanel(props: { workspaceId: string; canManage: boolean }) {
   const { notify } = useToast();
+  const confirm = useConfirm();
   const [loading, setLoading] = useState(true);
   const [catalog, setCatalog] = useState<IntegrationProvider[]>([]);
   const [connections, setConnections] = useState<IntegrationConnection[]>([]);
+  const [oauthConnections, setOauthConnections] = useState<OAuthConnection[]>([]);
+  const [, setOauthProviders] = useState<OAuthProviders>({
+    google: false,
+    github: false,
+    figma: false,
+    zendesk: false,
+  });
   const [aiConnectors, setAiConnectors] = useState<AiConnector[]>([]);
   const [aiProviders, setAiProviders] = useState<AiProviderInfo[]>([]);
-  const [integrationModal, setIntegrationModal] = useState<IntegrationProvider | null>(null);
-  const [connectionName, setConnectionName] = useState("");
-  const [configValue, setConfigValue] = useState("");
   const [saving, setSaving] = useState(false);
+  const [zendeskModalOpen, setZendeskModalOpen] = useState(false);
+  const [zendeskSubdomain, setZendeskSubdomain] = useState("");
+  const [editingConnection, setEditingConnection] = useState<{
+    provider: IntegrationProvider;
+    connection: IntegrationConnection;
+  } | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editConfigValue, setEditConfigValue] = useState("");
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [aiProvider, setAiProvider] = useState("");
   const [aiName, setAiName] = useState("");
@@ -101,14 +165,18 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
   const [mcpToolResult, setMcpToolResult] = useState<string | null>(null);
   const [mcpToolError, setMcpToolError] = useState<string | null>(null);
   const [mcpToolBusy, setMcpToolBusy] = useState(false);
+  const oauthBannerHandled = useRef(false);
 
   const load = useCallback(async () => {
     try {
-      const [catalogResult, connectionResult, aiResult, mcpResult] = await Promise.all([
+      const [catalogResult, connectionResult, oauthResult, aiResult, mcpResult] = await Promise.all([
         api.get<{ providers: IntegrationProvider[] }>(
           `/api/integrations/catalog?workspaceId=${encodeURIComponent(props.workspaceId)}`,
         ),
         api.get<{ connections: IntegrationConnection[] }>(`/api/workspaces/${props.workspaceId}/integrations`),
+        api.get<{ providers: OAuthProviders; connections: OAuthConnection[] }>(
+          `/api/workspaces/${props.workspaceId}/oauth-connections`,
+        ),
         api.get<{ connectors: AiConnector[]; providers?: AiProviderInfo[] }>(
           `/api/workspaces/${props.workspaceId}/ai/connectors`,
         ),
@@ -116,6 +184,8 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
       ]);
       setCatalog(catalogResult.providers);
       setConnections(connectionResult.connections);
+      setOauthConnections(oauthResult.connections);
+      setOauthProviders(oauthResult.providers);
       setAiConnectors(aiResult.connectors);
       setAiProviders(aiResult.providers ?? []);
       setMcpConnections(mcpResult.connections);
@@ -130,33 +200,45 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (oauthBannerHandled.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const status = params.get("oauth");
+    const provider = params.get("provider");
+    if (!status || !provider) return;
+    oauthBannerHandled.current = true;
+    const label = OAUTH_PROVIDER_LABELS[provider] ?? provider;
+    if (status === "connected") notify(`${label} connected.`);
+    else notify(`Could not connect ${label}. Please sign in and try again.`, "error");
+    params.delete("oauth");
+    params.delete("provider");
+    const query = params.toString();
+    window.history.replaceState(
+      {},
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
+    );
+  }, [notify]);
+
   const configuredProviders = aiProviders.filter((provider) => provider.configured);
 
-  function openIntegrationModal(provider: IntegrationProvider) {
-    setIntegrationModal(provider);
-    setConnectionName(provider.name);
-    setConfigValue("");
+  function beginOAuth(provider: IntegrationProvider) {
+    if (!props.canManage) return;
+    if (provider.id === "zendesk") {
+      setZendeskSubdomain("");
+      setZendeskModalOpen(true);
+      return;
+    }
+    const url = oauthStartUrl(props.workspaceId, provider.id);
+    if (url) window.location.assign(url);
   }
 
-  async function createIntegration() {
-    if (!integrationModal || saving) return;
-    setSaving(true);
-    try {
-      const field = PROVIDER_CONFIG_FIELDS[integrationModal.id];
-      const trimmedConfig = configValue.trim();
-      await api.post(`/api/workspaces/${props.workspaceId}/integrations`, {
-        provider: integrationModal.id,
-        name: connectionName.trim() || integrationModal.name,
-        config: field && trimmedConfig ? { [field.key]: trimmedConfig } : {},
-      });
-      notify(`${integrationModal.name} connected.`);
-      setIntegrationModal(null);
-      await load();
-    } catch (caught) {
-      notify(errorMessage(caught), "error");
-    } finally {
-      setSaving(false);
-    }
+  function submitZendeskOAuth() {
+    const value = zendeskSubdomain.trim();
+    if (!value) return;
+    setZendeskModalOpen(false);
+    const url = oauthStartUrl(props.workspaceId, "zendesk", value);
+    if (url) window.location.assign(url);
   }
 
   async function setIntegrationStatus(connection: IntegrationConnection, status: "connected" | "disconnected") {
@@ -169,13 +251,74 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
     }
   }
 
+  async function reconnectIntegration(connection: IntegrationConnection, provider: IntegrationProvider) {
+    if (!provider.accountConnected) {
+      beginOAuth(provider);
+      return;
+    }
+    await setIntegrationStatus(connection, "connected");
+  }
+
   async function removeIntegration(connection: IntegrationConnection) {
+    const ok = await confirm({
+      title: `Remove ${connection.name}?`,
+      message: "This removes the integration connection from the workspace. Your signed-in account stays connected.",
+      confirmLabel: "Remove",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await api.delete(`/api/workspaces/${props.workspaceId}/integrations/${connection.id}`);
       notify(`${connection.name} removed.`);
       await load();
     } catch (caught) {
       notify(errorMessage(caught), "error");
+    }
+  }
+
+  async function disconnectOAuthAccount(provider: IntegrationProvider, connection: OAuthConnection) {
+    const ok = await confirm({
+      title: `Disconnect ${provider.name} account?`,
+      message: `Lume will stop using ${connection.email} for ${provider.name} until you connect an account again.`,
+      confirmLabel: "Disconnect account",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api.delete(`/api/oauth-connections/${connection.id}`);
+      notify(`${provider.name} account disconnected.`);
+      await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
+  function openEditConnection(provider: IntegrationProvider, connection: IntegrationConnection) {
+    const field = PROVIDER_CONFIG_FIELDS[provider.id];
+    setEditingConnection({ provider, connection });
+    setEditName(connection.name);
+    setEditConfigValue(field ? String(connection.config[field.key] ?? "") : "");
+  }
+
+  async function saveConnectionConfig() {
+    if (!editingConnection || saving) return;
+    const { provider, connection } = editingConnection;
+    const field = PROVIDER_CONFIG_FIELDS[provider.id];
+    setSaving(true);
+    try {
+      const trimmed = editConfigValue.trim();
+      const config = { ...connection.config, ...(field ? { [field.key]: trimmed } : {}) };
+      await api.patch(`/api/workspaces/${props.workspaceId}/integrations/${connection.id}`, {
+        name: editName.trim() || provider.name,
+        config,
+      });
+      notify(`${provider.name} settings saved.`);
+      setEditingConnection(null);
+      await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -319,8 +462,8 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
           <h2 style={{ fontSize: "var(--text-xl)", margin: 0 }}>Connections</h2>
         </div>
         <p className="small" style={{ margin: 0 }}>
-          Connect apps for outbound actions and inbound events, and choose the external sources Lume AI can search.
-          Credentials stay in server environment variables and are never returned to the browser.
+          Connect apps with one click using each provider&apos;s sign-in, and choose the external sources Lume AI can
+          search. Access tokens stay encrypted on the server and are never returned to the browser.
         </p>
         {!props.canManage ? (
           <div className="banner" style={{ marginTop: 10, marginBottom: 0 }}>
@@ -332,18 +475,30 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
       <section className="card">
         <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 4 }}>App integrations</h2>
         <p className="small" style={{ marginTop: 0, marginBottom: 12 }}>
-          Actions Lume can run on connected apps and inbound events those apps can send back.
+          Each person signs in with their own account. No personal access tokens are needed.
         </p>
         <div className="connections-grid">
           {catalog.map((provider) => {
             const providerConnections = connections.filter((connection) => connection.provider === provider.id);
             const field = PROVIDER_CONFIG_FIELDS[provider.id];
+            const oauthKey = OAUTH_PROVIDER_BY_INTEGRATION[provider.id];
+            const ownOAuth = oauthConnections.find(
+              (connection) => connection.provider === oauthKey && connection.status === "connected",
+            );
+            const canConfigure = Boolean(field && provider.id !== "zendesk");
+            const badgeLabel = !provider.configured
+              ? "Sign-in unavailable"
+              : provider.accountConnected || ownOAuth
+                ? "Account connected"
+                : "Ready to connect";
             return (
               <article key={provider.id} className="connection-card">
                 <div className="row-between">
                   <strong>{provider.name}</strong>
-                  <span className={`badge ${provider.configured ? "badge-success" : "badge-muted"}`}>
-                    {provider.configured ? "Server configured" : "Server credentials required"}
+                  <span
+                    className={`badge ${provider.configured && (provider.accountConnected || ownOAuth) ? "badge-success" : "badge-muted"}`}
+                  >
+                    {badgeLabel}
                   </span>
                 </div>
                 <p className="small" style={{ margin: "6px 0" }}>
@@ -355,7 +510,7 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
                 </div>
                 {!provider.configured ? (
                   <p className="small connection-env-note">
-                    Set {provider.envVars.join(", ")} on the server to enable this integration.
+                    This integration is not enabled on this server yet. Server setup: {provider.envVars.join(", ")}.
                   </p>
                 ) : null}
                 {props.canManage && provider.configured ? (
@@ -363,10 +518,27 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
                     type="button"
                     className="btn btn-sm"
                     style={{ marginTop: 8 }}
-                    onClick={() => openIntegrationModal(provider)}
+                    onClick={() => beginOAuth(provider)}
                   >
-                    <Icon name="plus" size={13} /> Connect {provider.name}
+                    <Icon name="plug" size={13} />{" "}
+                    {ownOAuth ? `Reconnect ${provider.name}` : `Connect ${provider.name}`}
                   </button>
+                ) : null}
+                {ownOAuth ? (
+                  <div className="row-between" style={{ gap: 8, marginTop: 8 }}>
+                    <span className="small muted" style={{ overflowWrap: "anywhere" }}>
+                      Signed in as {ownOAuth.email}
+                    </span>
+                    {props.canManage ? (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => void disconnectOAuthAccount(provider, ownOAuth)}
+                      >
+                        Disconnect account
+                      </button>
+                    ) : null}
+                  </div>
                 ) : null}
                 {providerConnections.length > 0 ? (
                   <div className="connection-list">
@@ -395,13 +567,23 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
                               >
                                 Disconnect
                               </button>
-                            ) : provider.configured ? (
+                            ) : (
                               <button
                                 type="button"
                                 className="btn btn-sm btn-ghost"
-                                onClick={() => void setIntegrationStatus(connection, "connected")}
+                                onClick={() => void reconnectIntegration(connection, provider)}
                               >
                                 Reconnect
+                              </button>
+                            )}
+                            {canConfigure ? (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-ghost"
+                                aria-label={`Configure ${connection.name}`}
+                                onClick={() => openEditConnection(provider, connection)}
+                              >
+                                Configure
                               </button>
                             ) : null}
                             <button
@@ -419,7 +601,9 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
                   </div>
                 ) : (
                   <p className="small muted" style={{ marginBottom: 0 }}>
-                    No connections yet.
+                    {provider.configured
+                      ? "No connections yet. Connect your account to get started."
+                      : "No connections yet."}
                   </p>
                 )}
               </article>
@@ -445,7 +629,7 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
         {configuredProviders.length === 0 && aiConnectors.length === 0 ? (
           <EmptyState
             title="No connectors configured"
-            hint="Set server credentials for Google Drive, GitHub, Gmail or Google Calendar to connect AI search sources."
+            hint="Connect Google or GitHub in App integrations above to enable AI search sources."
           />
         ) : null}
         <div className="connections-grid" style={{ marginTop: 12 }}>
@@ -456,12 +640,18 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
                 <div className="row-between">
                   <strong>{provider.label}</strong>
                   <span className={`badge ${provider.configured ? "badge-success" : "badge-muted"}`}>
-                    {provider.configured ? "Server configured" : "Server credentials required"}
+                    {provider.configured
+                      ? "Account connected"
+                      : provider.appConfigured
+                        ? "Connect account first"
+                        : "Sign-in unavailable"}
                   </span>
                 </div>
-                {!provider.configured ? (
-                  <p className="small connection-env-note">
-                    Set {provider.envVars.join(", ")} on the server to enable this source.
+                {!provider.appConfigured ? (
+                  <p className="small connection-env-note">Server setup: {provider.envVars.join(", ")}.</p>
+                ) : !provider.configured ? (
+                  <p className="small" style={{ margin: "6px 0 0" }}>
+                    Connect {provider.label} in App integrations above to enable this search source.
                   </p>
                 ) : null}
                 {props.canManage && provider.configured ? (
@@ -482,7 +672,7 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <strong>{connector.name}</strong>
                           <div className="small muted">
-                            {connector.liveMode ? "Live search enabled" : "Waiting for credentials"}
+                            {connector.liveMode ? "Live search enabled" : "Waiting for account connection"}
                           </div>
                         </div>
                         <span className={`badge ${connector.status === "connected" ? "badge-success" : "badge-muted"}`}>
@@ -732,22 +922,67 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
         </Modal>
       ) : null}
 
-      {integrationModal ? (
+      {zendeskModalOpen ? (
         <Modal
-          title={`Connect ${integrationModal.name}`}
-          onClose={() => setIntegrationModal(null)}
+          title="Connect Zendesk"
+          onClose={() => setZendeskModalOpen(false)}
           footer={
             <>
-              <button type="button" className="btn" onClick={() => setIntegrationModal(null)}>
+              <button type="button" className="btn" onClick={() => setZendeskModalOpen(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!zendeskSubdomain.trim()}
+                onClick={submitZendeskOAuth}
+              >
+                Continue to Zendesk
+              </button>
+            </>
+          }
+        >
+          <div className="field">
+            <label className="label" htmlFor="zendesk-subdomain">
+              Zendesk subdomain
+            </label>
+            <input
+              id="zendesk-subdomain"
+              className="input"
+              placeholder="acme"
+              value={zendeskSubdomain}
+              onChange={(event) => setZendeskSubdomain(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  submitZendeskOAuth();
+                }
+              }}
+            />
+            <p className="small" style={{ margin: "6px 0 0" }}>
+              Use the part before .zendesk.com, for example acme from acme.zendesk.com. You will sign in and approve
+              read-only access to tickets.
+            </p>
+          </div>
+        </Modal>
+      ) : null}
+
+      {editingConnection ? (
+        <Modal
+          title={`Configure ${editingConnection.provider.name}`}
+          onClose={() => setEditingConnection(null)}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setEditingConnection(null)}>
                 Cancel
               </button>
               <button
                 type="button"
                 className="btn btn-primary"
                 disabled={saving}
-                onClick={() => void createIntegration()}
+                onClick={() => void saveConnectionConfig()}
               >
-                {saving ? "Connecting..." : "Connect"}
+                {saving ? "Saving..." : "Save"}
               </button>
             </>
           }
@@ -759,26 +994,26 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
             <input
               id="integration-name"
               className="input"
-              value={connectionName}
-              onChange={(event) => setConnectionName(event.target.value)}
+              value={editName}
+              onChange={(event) => setEditName(event.target.value)}
             />
           </div>
-          {PROVIDER_CONFIG_FIELDS[integrationModal.id] ? (
+          {PROVIDER_CONFIG_FIELDS[editingConnection.provider.id] ? (
             <div className="field">
               <label className="label" htmlFor="integration-config">
-                {PROVIDER_CONFIG_FIELDS[integrationModal.id]!.label}
+                {PROVIDER_CONFIG_FIELDS[editingConnection.provider.id]!.label}
               </label>
               <input
                 id="integration-config"
                 className="input"
-                placeholder={PROVIDER_CONFIG_FIELDS[integrationModal.id]!.placeholder}
-                value={configValue}
-                onChange={(event) => setConfigValue(event.target.value)}
+                placeholder={PROVIDER_CONFIG_FIELDS[editingConnection.provider.id]!.placeholder}
+                value={editConfigValue}
+                onChange={(event) => setEditConfigValue(event.target.value)}
               />
             </div>
           ) : null}
           <p className="small" style={{ marginBottom: 0 }}>
-            Credentials come from the server environment. Do not paste secrets here.
+            Only non-secret defaults are stored here. Your account sign-in is managed with OAuth.
           </p>
         </Modal>
       ) : null}

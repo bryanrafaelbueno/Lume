@@ -37,6 +37,19 @@ export interface AppConfig {
   googleOAuthRevokeUrl: string;
   googleGmailApiUrl: string;
   googleCalendarApiUrl: string;
+  githubOAuthClientId: string | null;
+  githubOAuthClientSecret: string | null;
+  githubOAuthAuthUrl: string;
+  githubOAuthTokenUrl: string;
+  githubApiUrl: string;
+  figmaOAuthClientId: string | null;
+  figmaOAuthClientSecret: string | null;
+  figmaOAuthAuthUrl: string;
+  figmaOAuthTokenUrl: string;
+  figmaOAuthRefreshUrl: string;
+  figmaApiUrl: string;
+  zendeskOAuthClientId: string | null;
+  zendeskOAuthClientSecret: string | null;
   logLevel: string;
   migrationsDir: string;
   storageDriver: "local" | "s3" | "db";
@@ -116,6 +129,19 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     googleOAuthRevokeUrl: process.env.LUME_GOOGLE_OAUTH_REVOKE_URL ?? "https://oauth2.googleapis.com/revoke",
     googleGmailApiUrl: process.env.LUME_GMAIL_API_URL ?? "https://gmail.googleapis.com/gmail/v1",
     googleCalendarApiUrl: process.env.LUME_GOOGLE_CALENDAR_API_URL ?? "https://www.googleapis.com/calendar/v3",
+    githubOAuthClientId: process.env.LUME_GITHUB_CLIENT_ID ?? null,
+    githubOAuthClientSecret: process.env.LUME_GITHUB_CLIENT_SECRET ?? null,
+    githubOAuthAuthUrl: process.env.LUME_GITHUB_OAUTH_AUTH_URL ?? "https://github.com/login/oauth/authorize",
+    githubOAuthTokenUrl: process.env.LUME_GITHUB_OAUTH_TOKEN_URL ?? "https://github.com/login/oauth/access_token",
+    githubApiUrl: process.env.LUME_GITHUB_API_URL ?? "https://api.github.com",
+    figmaOAuthClientId: process.env.LUME_FIGMA_CLIENT_ID ?? null,
+    figmaOAuthClientSecret: process.env.LUME_FIGMA_CLIENT_SECRET ?? null,
+    figmaOAuthAuthUrl: process.env.LUME_FIGMA_OAUTH_AUTH_URL ?? "https://www.figma.com/oauth",
+    figmaOAuthTokenUrl: process.env.LUME_FIGMA_OAUTH_TOKEN_URL ?? "https://api.figma.com/v1/oauth/token",
+    figmaOAuthRefreshUrl: process.env.LUME_FIGMA_OAUTH_REFRESH_URL ?? "https://api.figma.com/v1/oauth/refresh",
+    figmaApiUrl: process.env.LUME_FIGMA_API_URL ?? "https://api.figma.com",
+    zendeskOAuthClientId: process.env.LUME_ZENDESK_CLIENT_ID ?? null,
+    zendeskOAuthClientSecret: process.env.LUME_ZENDESK_CLIENT_SECRET ?? null,
     logLevel: process.env.LUME_LOG_LEVEL ?? "info",
     migrationsDir: process.env.LUME_MIGRATIONS_DIR ?? defaultMigrations,
     storageDriver: (process.env.LUME_STORAGE_DRIVER ?? "local") as AppConfig["storageDriver"],

@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 import http from "node:http";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type BuiltApp, buildApp } from "../src/app";
+import { encryptSecret } from "../src/lib/secrets";
 
 const dnsMock = vi.hoisted(() => ({ records: [] as string[][] }));
 vi.mock("node:dns/promises", () => ({
@@ -71,6 +72,8 @@ beforeAll(async () => {
       signingSecret: "test-signing-secret-fixed",
       aiProvider: "stub",
       transcriptionProvider: "stub",
+      githubOAuthClientId: "platform-github-client",
+      githubOAuthClientSecret: "platform-github-secret",
     },
     memoryDb: true,
   });
@@ -1224,8 +1227,18 @@ describe("Webhooks, jobs, search, AI, admin, MCP, workers and integrations", () 
       payload: { provider: "github", config: { repo: "team/repo" } },
     });
     expect(unconfiguredGithub.statusCode).toBe(400);
-    const previousGithubToken = process.env.LUME_GITHUB_TOKEN;
-    process.env.LUME_GITHUB_TOKEN = "ghp-test-token";
+    await built.ctx.db.query(
+      `INSERT INTO oauth_connections
+        (id, workspace_id, user_id, provider, account_email, access_token_enc, refresh_token_enc, expires_at, scopes, status, metadata)
+       VALUES ($1, $2, $3, 'github', 'octo@example.com', $4, NULL, NULL, $5::jsonb, 'connected', '{}'::jsonb)`,
+      [
+        `oau_platform_${Date.now()}`,
+        workspace.id,
+        owner.userId,
+        encryptSecret("test-signing-secret-fixed", "platform-github-access"),
+        JSON.stringify(["repo"]),
+      ],
+    );
     const previousFetch = globalThis.fetch;
     globalThis.fetch = (async () =>
       new Response(JSON.stringify({ number: 42, html_url: "https://github.com/team/repo/issues/42" }), {
@@ -1254,8 +1267,6 @@ describe("Webhooks, jobs, search, AI, admin, MCP, workers and integrations", () 
       });
     } finally {
       globalThis.fetch = previousFetch;
-      if (previousGithubToken === undefined) delete process.env.LUME_GITHUB_TOKEN;
-      else process.env.LUME_GITHUB_TOKEN = previousGithubToken;
     }
     const previousIntegrationSecret = process.env.LUME_INTEGRATION_SECRET;
     process.env.LUME_INTEGRATION_SECRET = "platform-test-integration-secret";

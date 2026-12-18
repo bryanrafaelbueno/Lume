@@ -40,7 +40,17 @@ export function SettingsPage(props: {
   onChanged: () => void;
 }) {
   const { t } = useLocale();
-  const [tab, setTab] = useState<string>("profile");
+  const initialTab = (() => {
+    const requested = new URLSearchParams(window.location.search).get("tab");
+    return TABS.some(([id]) => id === requested) ? requested! : "profile";
+  })();
+  const [tab, setTab] = useState<string>(initialTab);
+  function selectTab(next: string) {
+    setTab(next);
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", next);
+    window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+  }
   return (
     <div className="page-container">
       <div className="page-header">
@@ -52,7 +62,7 @@ export function SettingsPage(props: {
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="Settings sections">
           {TABS.map(([id, label]) => (
-            <button key={id} type="button" className={tab === id ? "active" : ""} onClick={() => setTab(id)}>
+            <button key={id} type="button" className={tab === id ? "active" : ""} onClick={() => selectTab(id)}>
               {label}
             </button>
           ))}

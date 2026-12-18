@@ -25,6 +25,13 @@ import {
 import type { RecordRow } from "../services/databaseService";
 import { computeSourceRows, validateRecordInput } from "../services/databaseService";
 import {
+  getOAuthAccessToken,
+  OAUTH_PROVIDERS,
+  type OAuthProvider,
+  oauthProviderConfigured,
+  workspaceHasOAuthConnection,
+} from "../services/oauthProviders";
+import {
   blocksToSearchContent,
   createPage,
   getPageRow,
@@ -37,86 +44,72 @@ const AI_PROVIDERS = ["google_drive", "github", "gmail", "calendar"] as const;
 const AI_PROVIDER_INFO: Record<(typeof AI_PROVIDERS)[number], { label: string; envVars: string[] }> = {
   google_drive: {
     label: "Google Drive",
-    envVars: ["LUME_GOOGLE_CLIENT_ID", "LUME_GOOGLE_CLIENT_SECRET", "LUME_GOOGLE_REFRESH_TOKEN"],
+    envVars: ["LUME_GOOGLE_CLIENT_ID", "LUME_GOOGLE_CLIENT_SECRET"],
   },
-  github: { label: "GitHub", envVars: ["LUME_GITHUB_TOKEN"] },
+  github: { label: "GitHub", envVars: ["LUME_GITHUB_CLIENT_ID", "LUME_GITHUB_CLIENT_SECRET"] },
   gmail: {
     label: "Gmail",
-    envVars: ["LUME_GOOGLE_CLIENT_ID", "LUME_GOOGLE_CLIENT_SECRET", "LUME_GOOGLE_REFRESH_TOKEN"],
+    envVars: ["LUME_GOOGLE_CLIENT_ID", "LUME_GOOGLE_CLIENT_SECRET"],
   },
   calendar: {
     label: "Google Calendar",
-    envVars: ["LUME_GOOGLE_CLIENT_ID", "LUME_GOOGLE_CLIENT_SECRET", "LUME_GOOGLE_REFRESH_TOKEN"],
+    envVars: ["LUME_GOOGLE_CLIENT_ID", "LUME_GOOGLE_CLIENT_SECRET"],
   },
 };
 
-function connectorConfigured(provider: string): boolean {
-  const env = process.env;
-  switch (provider) {
-    case "github":
-      return Boolean(env.LUME_GITHUB_TOKEN);
-    case "google_drive":
-    case "gmail":
-    case "calendar":
-      return Boolean(env.LUME_GOOGLE_CLIENT_ID && env.LUME_GOOGLE_CLIENT_SECRET && env.LUME_GOOGLE_REFRESH_TOKEN);
-    default:
-      return false;
-  }
+function aiOAuthProvider(provider: string): OAuthProvider | null {
+  if (provider === "github") return "github";
+  if (provider === "google_drive" || provider === "gmail" || provider === "calendar") return "google";
+  return null;
 }
 
-async function googleAccessToken(): Promise<string | null> {
-  const clientId = process.env.LUME_GOOGLE_CLIENT_ID;
-  const clientSecret = process.env.LUME_GOOGLE_CLIENT_SECRET;
-  const refreshToken = process.env.LUME_GOOGLE_REFRESH_TOKEN;
-  if (!clientId || !clientSecret || !refreshToken) return null;
-  try {
-    const response = await fetch("https://oauth2.googleapis.com/token", {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        client_id: clientId,
-        client_secret: clientSecret,
-        refresh_token: refreshToken,
-        grant_type: "refresh_token",
-      }),
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!response.ok) return null;
-    const data = (await response.json()) as { access_token?: string };
-    return data.access_token ?? null;
-  } catch {
-    return null;
-  }
-}
+export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
+  const { db, config } = ctx;
 
-/** Retrieves connector documents from the live provider when credentials are configured. */
-async function connectorDocuments(provider: string, query: string): Promise<Array<{ title: string; content: string }>> {
-  if (!connectorConfigured(provider)) return [];
-  try {
-    if (provider === "github" && process.env.LUME_GITHUB_TOKEN) {
-      const response = await fetch(`https://api.github.com/search/issues?q=${encodeURIComponent(query)}&per_page=3`, {
-        headers: {
-          authorization: `Bearer ${process.env.LUME_GITHUB_TOKEN}`,
-          accept: "application/vnd.github+json",
-          "user-agent": "Lume-Workspace",
-        },
-        signal: AbortSignal.timeout(8000),
-      });
-      if (response.ok) {
-        const data = (await response.json()) as {
-          items?: Array<{ title?: string; body?: string | null; html_url?: string; number?: number }>;
-        };
-        return (data.items ?? []).slice(0, 3).map((item) => ({
-          title: `#${item.number ?? ""} ${item.title ?? "GitHub item"}`.trim(),
-          content: `${item.body ?? ""}\n${item.html_url ?? ""}`.trim(),
-        }));
+  async function connectorConfigured(provider: string, workspaceId: string): Promise<boolean> {
+    const oauthProvider = aiOAuthProvider(provider);
+    if (!oauthProvider || !OAUTH_PROVIDERS.includes(oauthProvider)) return false;
+    if (!oauthProviderConfigured(config, oauthProvider)) return false;
+    return workspaceHasOAuthConnection(db, workspaceId, oauthProvider);
+  }
+
+  /** Retrieves connector documents from the live provider using workspace OAuth connections. */
+  async function connectorDocuments(
+    provider: string,
+    workspaceId: string,
+    userId: string,
+    query: string,
+  ): Promise<Array<{ title: string; content: string }>> {
+    const oauthProvider = aiOAuthProvider(provider);
+    if (!oauthProvider) return [];
+    try {
+      const oauth = await getOAuthAccessToken(db, config, oauthProvider, workspaceId, userId);
+      if (!oauth) return [];
+      const token = oauth.accessToken;
+      if (provider === "github") {
+        const base = config.githubApiUrl.replace(/\/+$/, "");
+        const response = await fetch(`${base}/search/issues?q=${encodeURIComponent(query)}&per_page=3`, {
+          headers: {
+            authorization: `Bearer ${token}`,
+            accept: "application/vnd.github+json",
+            "user-agent": "Lume-Workspace",
+          },
+          signal: AbortSignal.timeout(8000),
+        });
+        if (response.ok) {
+          const data = (await response.json()) as {
+            items?: Array<{ title?: string; body?: string | null; html_url?: string; number?: number }>;
+          };
+          return (data.items ?? []).slice(0, 3).map((item) => ({
+            title: `#${item.number ?? ""} ${item.title ?? "GitHub item"}`.trim(),
+            content: `${item.body ?? ""}\n${item.html_url ?? ""}`.trim(),
+          }));
+        }
       }
-    }
-    if (provider === "google_drive") {
-      const token = await googleAccessToken();
-      if (token) {
+      if (provider === "google_drive") {
+        const safeQuery = query.replace(/'/g, "");
         const response = await fetch(
-          `https://www.googleapis.com/drive/v3/files?pageSize=3&fields=files(id,name,mimeType,description)&q=${encodeURIComponent(`name contains '${query.replace(/'/g, "")}' or fullText contains '${query.replace(/'/g, "")}'`)}`,
+          `https://www.googleapis.com/drive/v3/files?pageSize=3&fields=files(id,name,mimeType,description)&q=${encodeURIComponent(`name contains '${safeQuery}' or fullText contains '${safeQuery}'`)}`,
           { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) },
         );
         if (response.ok) {
@@ -129,20 +122,18 @@ async function connectorDocuments(provider: string, query: string): Promise<Arra
           }));
         }
       }
-    }
-    if (provider === "gmail") {
-      const token = await googleAccessToken();
-      if (token) {
-        const response = await fetch(
-          `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=3&q=${encodeURIComponent(query)}`,
-          { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) },
-        );
+      if (provider === "gmail") {
+        const gmailBase = config.googleGmailApiUrl.replace(/\/+$/, "");
+        const response = await fetch(`${gmailBase}/users/me/messages?maxResults=3&q=${encodeURIComponent(query)}`, {
+          headers: { authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(8000),
+        });
         if (response.ok) {
           const list = (await response.json()) as { messages?: Array<{ id: string }> };
           const docs: Array<{ title: string; content: string }> = [];
           for (const item of (list.messages ?? []).slice(0, 3)) {
             const msg = await fetch(
-              `https://gmail.googleapis.com/gmail/v1/users/me/messages/${item.id}?format=metadata&metadataHeaders=Subject&metadataHeaders=From`,
+              `${gmailBase}/users/me/messages/${item.id}?format=metadata&metadataHeaders=Subject&metadataHeaders=From`,
               { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) },
             );
             if (!msg.ok) continue;
@@ -156,12 +147,10 @@ async function connectorDocuments(provider: string, query: string): Promise<Arra
           if (docs.length > 0) return docs;
         }
       }
-    }
-    if (provider === "calendar") {
-      const token = await googleAccessToken();
-      if (token) {
+      if (provider === "calendar") {
+        const calendarBase = config.googleCalendarApiUrl.replace(/\/+$/, "");
         const response = await fetch(
-          `https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=3&q=${encodeURIComponent(query)}&singleEvents=true&orderBy=startTime&timeMin=${encodeURIComponent(new Date().toISOString())}`,
+          `${calendarBase}/calendars/primary/events?maxResults=3&q=${encodeURIComponent(query)}&singleEvents=true&orderBy=startTime&timeMin=${encodeURIComponent(new Date().toISOString())}`,
           { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) },
         );
         if (response.ok) {
@@ -174,15 +163,11 @@ async function connectorDocuments(provider: string, query: string): Promise<Arra
           }));
         }
       }
+    } catch {
+      // Provider errors yield no connector results.
     }
-  } catch {
-    // Provider errors yield no connector results.
+    return [];
   }
-  return [];
-}
-
-export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
-  const { db, config } = ctx;
 
   async function requireAiMember(workspaceId: string, userId: string) {
     const { workspace, membership } = await requireWorkspaceMember(db, workspaceId, userId);
@@ -609,7 +594,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         [wid],
       );
       for (const connector of connectors.rows) {
-        for (const doc of await connectorDocuments(connector.provider, input.message)) {
+        for (const doc of await connectorDocuments(connector.provider, wid, auth.userId, input.message)) {
           context.push({
             id: `connector:${connector.provider}`,
             title: `[${connector.provider}] ${doc.title}`,
@@ -769,7 +754,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         [wid],
       );
       for (const connector of connectors.rows) {
-        for (const doc of await connectorDocuments(connector.provider, input.query)) {
+        for (const doc of await connectorDocuments(connector.provider, wid, auth.userId, input.query)) {
           context.push({
             id: `connector:${connector.provider}`,
             title: `[${connector.provider}] ${doc.title}`,
@@ -1462,9 +1447,13 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       "SELECT id, provider, name, status, config, created_at FROM ai_connectors WHERE workspace_id = $1 ORDER BY created_at",
       [wid],
     );
+    const connectorStatus = new Map<string, boolean>();
+    for (const provider of AI_PROVIDERS) {
+      connectorStatus.set(provider, await connectorConfigured(provider, wid));
+    }
     return {
       connectors: rows.rows.map((row) => {
-        const configured = connectorConfigured(row.provider);
+        const configured = connectorStatus.get(row.provider) ?? false;
         const status = row.status === "disconnected" ? "disconnected" : configured ? "connected" : "error";
         return {
           id: row.id,
@@ -1476,12 +1465,16 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
           liveMode: configured && row.status === "connected",
         };
       }),
-      providers: AI_PROVIDERS.map((provider) => ({
-        provider,
-        label: AI_PROVIDER_INFO[provider].label,
-        configured: connectorConfigured(provider),
-        envVars: AI_PROVIDER_INFO[provider].envVars,
-      })),
+      providers: AI_PROVIDERS.map((provider) => {
+        const oauthProvider = aiOAuthProvider(provider);
+        return {
+          provider,
+          label: AI_PROVIDER_INFO[provider].label,
+          configured: connectorStatus.get(provider) ?? false,
+          appConfigured: oauthProvider ? oauthProviderConfigured(config, oauthProvider) : false,
+          envVars: AI_PROVIDER_INFO[provider].envVars,
+        };
+      }),
     };
   });
 
@@ -1503,8 +1496,10 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         "Credentials cannot be persisted in config; configure them via the adapter environment variables",
       );
     }
-    if (input.connect && !connectorConfigured(input.provider)) {
-      throw errors.validation(`Configure the server credentials for ${input.provider} before connecting this source.`);
+    if (input.connect && !(await connectorConfigured(input.provider, wid))) {
+      throw errors.validation(
+        `Connect ${AI_PROVIDER_INFO[input.provider].label} in Settings -> Connections before enabling this search source.`,
+      );
     }
     const id = newId("con");
     const status = input.connect ? "connected" : "disconnected";
@@ -1540,8 +1535,10 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         status: z.enum(["connected", "disconnected", "error"]).optional(),
       })
       .parse(request.body);
-    if (input.status === "connected" && !connectorConfigured(row.rows[0].provider)) {
-      throw errors.validation("Configure the server credentials for this connector before enabling it.");
+    if (input.status === "connected" && !(await connectorConfigured(row.rows[0].provider, row.rows[0].workspace_id))) {
+      throw errors.validation(
+        `Connect ${AI_PROVIDER_INFO[row.rows[0].provider as (typeof AI_PROVIDERS)[number]].label} in Settings -> Connections before enabling this connector.`,
+      );
     }
     await db.query(
       "UPDATE ai_connectors SET name = COALESCE($2, name), status = COALESCE($3, status), updated_at = now() WHERE id = $1",

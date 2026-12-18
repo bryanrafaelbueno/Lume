@@ -3,7 +3,12 @@ import { type BuiltApp, buildApp } from "../src/app";
 import { encryptSecret } from "../src/lib/secrets";
 
 let built: BuiltApp;
-const received: Array<{ url: string; method: string; headers: Record<string, string> }> = [];
+const received: Array<{
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body: string;
+}> = [];
 
 beforeAll(async () => {
   built = await buildApp({
@@ -12,6 +17,15 @@ beforeAll(async () => {
       signingSecret: "connections-test-secret",
       mailProvider: "none",
       aiProvider: "none",
+      webOrigin: "http://localhost:5173",
+      googleClientId: "google-client",
+      googleClientSecret: "google-secret",
+      githubOAuthClientId: "github-client",
+      githubOAuthClientSecret: "github-secret",
+      figmaOAuthClientId: "figma-client",
+      figmaOAuthClientSecret: "figma-secret",
+      zendeskOAuthClientId: "zendesk-client",
+      zendeskOAuthClientSecret: "zendesk-secret",
     },
     memoryDb: true,
   });
@@ -40,220 +54,409 @@ async function registerWorkspace(email: string) {
   expect(ws.statusCode, ws.body).toBe(201);
   return {
     workspaceId: (ws.json() as { workspace: { id: string } }).workspace.id,
+    userId: (reg.json() as { user: { id: string } }).user.id,
     headers: { cookie, "x-csrf-token": csrf },
   };
 }
 
-describe("External integrations and AI connectors", () => {
-  it("lists provider catalog, executes provider actions and manages AI connectors", async () => {
-    const { workspaceId, headers } = await registerWorkspace(`connections-${Date.now()}@example.com`);
-    const unconfigured = await built.app.inject({ method: "GET", url: "/api/integrations/catalog", headers });
-    expect(unconfigured.statusCode, unconfigured.body).toBe(200);
-    const providers = (
-      unconfigured.json() as { providers: Array<{ id: string; configured: boolean; envVars: string[] }> }
-    ).providers;
-    expect(providers.map((provider) => provider.id)).toEqual(["github", "google_drive", "figma", "zendesk"]);
-    expect(providers.every((provider) => provider.configured === false)).toBe(true);
-    expect(providers.find((provider) => provider.id === "figma")?.envVars).toContain("LUME_FIGMA_TOKEN");
-
-    const keys = [
-      "LUME_GITHUB_TOKEN",
-      "LUME_GOOGLE_CLIENT_ID",
-      "LUME_GOOGLE_CLIENT_SECRET",
-      "LUME_GOOGLE_REFRESH_TOKEN",
-      "LUME_FIGMA_TOKEN",
-      "LUME_ZENDESK_SUBDOMAIN",
-      "LUME_ZENDESK_EMAIL",
-      "LUME_ZENDESK_API_TOKEN",
-    ] as const;
-    const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
-    Object.assign(process.env, {
-      LUME_GITHUB_TOKEN: "ghp-connections-test",
-      LUME_GOOGLE_CLIENT_ID: "google-client",
-      LUME_GOOGLE_CLIENT_SECRET: "google-secret",
-      LUME_GOOGLE_REFRESH_TOKEN: "google-refresh",
-      LUME_FIGMA_TOKEN: "figma-test-token",
-      LUME_ZENDESK_SUBDOMAIN: "acme",
-      LUME_ZENDESK_EMAIL: "support@example.com",
-      LUME_ZENDESK_API_TOKEN: "zendesk-test-token",
+function memoryFetch() {
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const body = typeof init?.body === "string" ? init.body : String(init?.body ?? "");
+    received.push({
+      url,
+      method: init?.method ?? "GET",
+      headers: Object.fromEntries(new Headers(init?.headers).entries()),
+      body,
     });
-    const previousFetch = globalThis.fetch;
-    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      received.push({
-        url,
-        method: init?.method ?? "GET",
-        headers: Object.fromEntries(new Headers(init?.headers).entries()),
-      });
-      if (url.includes("oauth2.googleapis.com/token")) {
-        return new Response(JSON.stringify({ access_token: "drive-access-token" }), { status: 200 });
-      }
-      if (url.includes("googleapis.com/drive/v3/files/drive-file-1")) {
-        return new Response(
-          JSON.stringify({
-            id: "drive-file-1",
-            name: "Roadmap.gdoc",
-            mimeType: "application/vnd.google-apps.document",
-            webViewLink: "https://docs.google.com/document/d/drive-file-1",
-            modifiedTime: "2026-12-18T12:00:00Z",
-          }),
-          { status: 200 },
-        );
-      }
-      if (url.includes("googleapis.com/drive/v3/files")) {
-        return new Response(
-          JSON.stringify({
-            files: [
-              {
-                id: "drive-file-1",
-                name: "Roadmap.gdoc",
-                mimeType: "application/vnd.google-apps.document",
-                webViewLink: "https://docs.google.com/document/d/drive-file-1",
-                modifiedTime: "2026-12-18T10:00:00Z",
-              },
-            ],
-          }),
-          { status: 200 },
-        );
-      }
-      if (url.includes("api.figma.com/v1/files/")) {
-        return new Response(
-          JSON.stringify({
-            name: "Design System",
-            lastModified: "2026-12-18T11:00:00Z",
-            version: "42",
-            thumbnail_url: "https://figma.example/thumb.png",
-          }),
-          { status: 200 },
-        );
-      }
-      if (url.includes("acme.zendesk.com/api/v2/tickets/99.json")) {
-        return new Response(
-          JSON.stringify({
-            ticket: { id: 99, subject: "Login issue", status: "open", updated_at: "2026-12-18T13:00:00Z" },
-          }),
-          { status: 200 },
-        );
-      }
-      if (url.includes("acme.zendesk.com/api/v2/search.json")) {
-        return new Response(
-          JSON.stringify({
-            results: [
-              {
-                id: 99,
-                subject: "Login issue",
-                status: "open",
-                url: "https://acme.zendesk.com/api/v2/tickets/99.json",
-              },
-            ],
-          }),
-          { status: 200 },
-        );
-      }
-      if (url.includes("api.github.com/search/issues")) {
-        return new Response(
-          JSON.stringify({
-            items: [
-              {
-                number: 17,
-                title: "Fix roadmap flow",
-                html_url: "https://github.com/team/repo/pull/17",
-                state: "open",
-                updated_at: "2026-12-18T14:00:00Z",
-              },
-            ],
-          }),
-          { status: 200 },
-        );
-      }
-      if (url.includes("api.github.com/repos/team/repo/issues")) {
-        return new Response(
-          JSON.stringify({
-            number: 17,
-            title: "Fix roadmap flow",
-            html_url: "https://github.com/team/repo/pull/17",
-            state: "open",
-            updated_at: "2026-12-18T14:00:00Z",
-          }),
-          { status: 200 },
-        );
-      }
-      return new Response("not found", { status: 404 });
-    }) as typeof fetch;
-    try {
-      const configuredCatalog = await built.app.inject({ method: "GET", url: "/api/integrations/catalog", headers });
-      expect(
-        (configuredCatalog.json() as { providers: Array<{ configured: boolean }> }).providers.every(
-          (provider) => provider.configured,
-        ),
-      ).toBe(true);
-
-      const connect = async (provider: string, config: Record<string, unknown>) => {
-        const response = await built.app.inject({
-          method: "POST",
-          url: `/api/workspaces/${workspaceId}/integrations`,
-          headers,
-          payload: { provider, config },
+    if (url === "https://oauth2.googleapis.com/token") {
+      const form = new URLSearchParams(body);
+      if (form.get("grant_type") === "refresh_token") {
+        return new Response(JSON.stringify({ access_token: "google-refreshed-token", expires_in: 3600 }), {
+          status: 200,
         });
-        expect(response.statusCode, response.body).toBe(201);
-        return (response.json() as { connection: { id: string } }).connection.id;
-      };
-      const githubId = await connect("github", { repo: "team/repo" });
-      const driveId = await connect("google_drive", {});
-      const figmaId = await connect("figma", { fileKey: "AbC123" });
-      const zendeskId = await connect("zendesk", { subdomain: "acme" });
+      }
+      return new Response(
+        JSON.stringify({
+          access_token: "google-oauth-access",
+          refresh_token: "google-oauth-refresh",
+          expires_in: 3600,
+          scope:
+            "openid email https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/gmail.modify",
+        }),
+        { status: 200 },
+      );
+    }
+    if (url === "https://openidconnect.googleapis.com/v1/userinfo") {
+      return new Response(JSON.stringify({ email: "drive-owner@example.com", name: "Drive Owner" }), {
+        status: 200,
+      });
+    }
+    if (url === "https://github.com/login/oauth/access_token") {
+      const form = new URLSearchParams(body);
+      if (form.get("grant_type") === "refresh_token") {
+        return new Response(JSON.stringify({ access_token: "github-refreshed", expires_in: 3600 }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ access_token: "github-oauth-access", scope: "repo,read:user,user:email" }), {
+        status: 200,
+      });
+    }
+    if (url === "https://api.github.com/user") {
+      return new Response(JSON.stringify({ login: "octocat", email: null, name: "Octo Cat" }), { status: 200 });
+    }
+    if (url === "https://api.github.com/user/emails") {
+      return new Response(JSON.stringify([{ email: "octo@example.com", primary: true, verified: true }]), {
+        status: 200,
+      });
+    }
+    if (url === "https://api.figma.com/v1/oauth/token") {
+      return new Response(
+        JSON.stringify({
+          access_token: "figma-oauth-access",
+          refresh_token: "figma-oauth-refresh",
+          expires_in: 5_184_000,
+          token_type: "bearer",
+        }),
+        { status: 200 },
+      );
+    }
+    if (url === "https://api.figma.com/v1/oauth/refresh") {
+      return new Response(JSON.stringify({ access_token: "figma-refreshed-access", expires_in: 5_184_000 }), {
+        status: 200,
+      });
+    }
+    if (url === "https://api.figma.com/v1/me") {
+      return new Response(JSON.stringify({ id: "fig-123", email: "figma@example.com", handle: "bryan" }), {
+        status: 200,
+      });
+    }
+    if (url === "https://acme.zendesk.com/oauth/tokens") {
+      const payload = JSON.parse(body || "{}") as { grant_type?: string };
+      if (payload.grant_type === "refresh_token") {
+        return new Response(
+          JSON.stringify({
+            access_token: "zendesk-refreshed-access",
+            refresh_token: "zendesk-refreshed-refresh",
+            expires_in: 172_800,
+          }),
+          { status: 201 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          access_token: "zendesk-oauth-access",
+          refresh_token: "zendesk-oauth-refresh",
+          expires_in: 172_800,
+          scope: "read",
+        }),
+        { status: 201 },
+      );
+    }
+    if (url === "https://acme.zendesk.com/api/v2/users/me.json") {
+      return new Response(
+        JSON.stringify({ user: { id: 42, email: "agent@acme.com", name: "Support Agent", role: "agent" } }),
+        { status: 200 },
+      );
+    }
+    if (url.includes("api.github.com/search/issues")) {
+      return new Response(
+        JSON.stringify({
+          items: [
+            {
+              number: 17,
+              title: "Fix roadmap flow",
+              html_url: "https://github.com/team/repo/pull/17",
+              state: "open",
+              updated_at: "2026-12-18T14:00:00Z",
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+    if (url === "https://api.github.com/repos/team/repo/issues" && init?.method === "POST") {
+      return new Response(JSON.stringify({ number: 42, html_url: "https://github.com/team/repo/issues/42" }), {
+        status: 201,
+      });
+    }
+    if (url.includes("api.github.com/repos/team/repo/issues/17")) {
+      return new Response(
+        JSON.stringify({
+          number: 17,
+          title: "Fix roadmap flow",
+          html_url: "https://github.com/team/repo/pull/17",
+          state: "open",
+          updated_at: "2026-12-18T14:00:00Z",
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.includes("googleapis.com/drive/v3/files/drive-file-1")) {
+      return new Response(
+        JSON.stringify({
+          id: "drive-file-1",
+          name: "Roadmap.gdoc",
+          mimeType: "application/vnd.google-apps.document",
+          webViewLink: "https://docs.google.com/document/d/drive-file-1",
+          modifiedTime: "2026-12-18T12:00:00Z",
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.includes("googleapis.com/drive/v3/files")) {
+      return new Response(
+        JSON.stringify({
+          files: [
+            {
+              id: "drive-file-1",
+              name: "Roadmap.gdoc",
+              mimeType: "application/vnd.google-apps.document",
+              webViewLink: "https://docs.google.com/document/d/drive-file-1",
+              modifiedTime: "2026-12-18T10:00:00Z",
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.includes("api.figma.com/v1/files/")) {
+      return new Response(
+        JSON.stringify({
+          name: "Design System",
+          lastModified: "2026-12-18T11:00:00Z",
+          version: "42",
+          thumbnail_url: "https://figma.example/thumb.png",
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.includes("acme.zendesk.com/api/v2/tickets/99.json")) {
+      return new Response(
+        JSON.stringify({
+          ticket: { id: 99, subject: "Login issue", status: "open", updated_at: "2026-12-18T13:00:00Z" },
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.includes("acme.zendesk.com/api/v2/search.json")) {
+      return new Response(
+        JSON.stringify({
+          results: [
+            {
+              id: 99,
+              subject: "Login issue",
+              status: "open",
+              url: "https://acme.zendesk.com/api/v2/tickets/99.json",
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.includes("api.github.com/applications/")) {
+      return new Response(null, { status: 204 });
+    }
+    return new Response("not found", { status: 404 });
+  }) as typeof fetch;
+}
 
-      const github = await built.app.inject({
+async function startOAuth(
+  workspaceId: string,
+  provider: "google" | "github" | "figma" | "zendesk",
+  headers: Record<string, string>,
+  extra = "",
+) {
+  const response = await built.app.inject({
+    method: "GET",
+    url: `/api/oauth/${provider}/start?workspaceId=${workspaceId}&returnTo=${encodeURIComponent("/app/settings?tab=connections")}${extra}`,
+    headers,
+  });
+  expect(response.statusCode, response.body).toBe(302);
+  const location = response.headers.location as string;
+  const state = new URL(location).searchParams.get("state");
+  expect(state).toBeTruthy();
+  return { location, state: state! };
+}
+
+async function completeOAuth(provider: "google" | "github" | "figma" | "zendesk", state: string, code: string) {
+  const response = await built.app.inject({
+    method: "GET",
+    url: `/api/oauth/${provider}/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`,
+  });
+  expect(response.statusCode, response.body).toBe(302);
+  const location = new URL(response.headers.location as string);
+  expect(location.pathname).toBe("/app/settings");
+  expect(location.searchParams.get("tab")).toBe("connections");
+  expect(location.searchParams.get("oauth")).toBe("connected");
+  expect(location.searchParams.get("provider")).toBe(provider);
+}
+
+describe("OAuth app integrations and AI connectors", () => {
+  it("connects every app through OAuth and uses the stored tokens for actions, connector items and AI search", async () => {
+    const previousFetch = globalThis.fetch;
+    received.length = 0;
+    globalThis.fetch = memoryFetch();
+    try {
+      const { workspaceId, headers } = await registerWorkspace(`connections-${Date.now()}@example.com`);
+
+      const initialCatalog = await built.app.inject({
+        method: "GET",
+        url: `/api/integrations/catalog?workspaceId=${workspaceId}`,
+        headers,
+      });
+      expect(initialCatalog.statusCode, initialCatalog.body).toBe(200);
+      const initialProviders = (
+        initialCatalog.json() as {
+          providers: Array<{
+            id: string;
+            configured: boolean;
+            accountConnected: boolean;
+            accountEmail: string | null;
+            envVars: string[];
+          }>;
+        }
+      ).providers;
+      expect(initialProviders.map((provider) => provider.id)).toEqual(["github", "google_drive", "figma", "zendesk"]);
+      expect(initialProviders.every((provider) => provider.configured)).toBe(true);
+      expect(initialProviders.every((provider) => !provider.accountConnected && provider.accountEmail === null)).toBe(
+        true,
+      );
+      const envVars = initialProviders.flatMap((provider) => provider.envVars).join(",");
+      expect(envVars).not.toContain("LUME_GITHUB_TOKEN");
+      expect(envVars).not.toContain("LUME_GOOGLE_REFRESH_TOKEN");
+      expect(envVars).not.toContain("LUME_FIGMA_TOKEN");
+      expect(envVars).not.toContain("LUME_ZENDESK_API_TOKEN");
+      expect(envVars).toContain("LUME_FIGMA_CLIENT_ID");
+
+      const googleStart = await startOAuth(workspaceId, "google", headers, "&connect=google_drive");
+      const googleUrl = new URL(googleStart.location);
+      expect(googleUrl.origin).toBe("https://accounts.google.com");
+      expect(googleUrl.searchParams.get("client_id")).toBe("google-client");
+      expect(googleUrl.searchParams.get("redirect_uri")).toBe("http://localhost:5173/api/oauth/google/callback");
+      expect(googleUrl.searchParams.get("scope")).toContain("drive.readonly");
+      await completeOAuth("google", googleStart.state, "google-code");
+
+      const githubStart = await startOAuth(workspaceId, "github", headers);
+      const githubUrl = new URL(githubStart.location);
+      expect(githubUrl.origin).toBe("https://github.com");
+      expect(githubUrl.searchParams.get("client_id")).toBe("github-client");
+      expect(githubUrl.searchParams.get("scope")).toContain("repo");
+      expect(githubUrl.searchParams.get("redirect_uri")).toBe("http://localhost:5173/api/oauth/github/callback");
+      await completeOAuth("github", githubStart.state, "github-code");
+
+      const figmaStart = await startOAuth(workspaceId, "figma", headers);
+      const figmaUrl = new URL(figmaStart.location);
+      expect(figmaUrl.origin).toBe("https://www.figma.com");
+      expect(figmaUrl.searchParams.get("client_id")).toBe("figma-client");
+      expect(figmaUrl.searchParams.get("scope")).toContain("file_content:read");
+      expect(figmaUrl.searchParams.get("redirect_uri")).toBe("http://localhost:5173/api/oauth/figma/callback");
+      await completeOAuth("figma", figmaStart.state, "figma-code");
+
+      const zendeskStart = await startOAuth(workspaceId, "zendesk", headers, "&subdomain=acme");
+      const zendeskUrl = new URL(zendeskStart.location);
+      expect(zendeskUrl.origin).toBe("https://acme.zendesk.com");
+      expect(zendeskUrl.pathname).toBe("/oauth/authorizations/new");
+      expect(zendeskUrl.searchParams.get("client_id")).toBe("zendesk-client");
+      expect(zendeskUrl.searchParams.get("scope")).toBe("read");
+      expect(zendeskUrl.searchParams.get("redirect_uri")).toBe("http://localhost:5173/api/oauth/zendesk/callback");
+      await completeOAuth("zendesk", zendeskStart.state, "zendesk-code");
+
+      const oauthRows = await built.ctx.db.query<{
+        provider: string;
+        account_email: string;
+        metadata: Record<string, unknown>;
+      }>("SELECT provider, account_email, metadata FROM oauth_connections WHERE workspace_id = $1 ORDER BY provider", [
+        workspaceId,
+      ]);
+      expect(oauthRows.rows.map((row) => row.provider)).toEqual(["figma", "github", "google", "zendesk"]);
+      expect(oauthRows.rows.find((row) => row.provider === "google")?.account_email).toBe("drive-owner@example.com");
+      expect(oauthRows.rows.find((row) => row.provider === "github")?.account_email).toBe("octo@example.com");
+      expect(oauthRows.rows.find((row) => row.provider === "figma")?.account_email).toBe("figma@example.com");
+      expect(oauthRows.rows.find((row) => row.provider === "zendesk")?.metadata.subdomain).toBe("acme");
+
+      const listedConnections = await built.app.inject({
+        method: "GET",
+        url: `/api/workspaces/${workspaceId}/integrations`,
+        headers,
+      });
+      expect(listedConnections.statusCode, listedConnections.body).toBe(200);
+      const connectionRows = (
+        listedConnections.json() as {
+          connections: Array<{ id: string; provider: string; status: string; config: Record<string, unknown> }>;
+        }
+      ).connections;
+      expect(connectionRows).toHaveLength(4);
+      expect(connectionRows.every((row) => row.status === "connected")).toBe(true);
+      const byProvider = (provider: string) => connectionRows.find((row) => row.provider === provider)!;
+      const githubConnection = byProvider("github");
+      const driveConnection = byProvider("google_drive");
+      const figmaConnection = byProvider("figma");
+      const zendeskConnection = byProvider("zendesk");
+      expect(zendeskConnection.config.subdomain).toBe("acme");
+
+      const patchedGithub = await built.app.inject({
+        method: "PATCH",
+        url: `/api/workspaces/${workspaceId}/integrations/${githubConnection.id}`,
+        headers,
+        payload: { config: { repo: "team/repo" } },
+      });
+      expect(patchedGithub.statusCode, patchedGithub.body).toBe(200);
+
+      const githubAction = await built.app.inject({
         method: "POST",
-        url: `/api/workspaces/${workspaceId}/integrations/${githubId}/actions/create_issue`,
+        url: `/api/workspaces/${workspaceId}/integrations/${githubConnection.id}/actions/create_issue`,
         headers,
         payload: { payload: { title: "Connection issue" } },
       });
-      expect(github.statusCode, github.body).toBe(200);
-      expect((github.json() as { result: { number: number } }).result.number).toBe(17);
+      expect(githubAction.statusCode, githubAction.body).toBe(200);
+      expect((githubAction.json() as { result: { number: number } }).result.number).toBe(42);
 
-      const drive = await built.app.inject({
+      const driveAction = await built.app.inject({
         method: "POST",
-        url: `/api/workspaces/${workspaceId}/integrations/${driveId}/actions/search_files`,
+        url: `/api/workspaces/${workspaceId}/integrations/${driveConnection.id}/actions/search_files`,
         headers,
         payload: { payload: { query: "Roadmap" } },
       });
-      expect(drive.statusCode, drive.body).toBe(200);
-      expect((drive.json() as { result: { files: Array<{ name: string }> } }).result.files[0]?.name).toBe(
+      expect(driveAction.statusCode, driveAction.body).toBe(200);
+      expect((driveAction.json() as { result: { files: Array<{ name: string }> } }).result.files[0]?.name).toBe(
         "Roadmap.gdoc",
       );
 
-      const figma = await built.app.inject({
+      const figmaAction = await built.app.inject({
         method: "POST",
-        url: `/api/workspaces/${workspaceId}/integrations/${figmaId}/actions/get_file`,
+        url: `/api/workspaces/${workspaceId}/integrations/${figmaConnection.id}/actions/get_file`,
         headers,
-        payload: { payload: {} },
+        payload: { payload: { fileKey: "AbC123" } },
       });
-      expect(figma.statusCode, figma.body).toBe(200);
-      expect((figma.json() as { result: { name: string; url: string } }).result).toMatchObject({
+      expect(figmaAction.statusCode, figmaAction.body).toBe(200);
+      expect((figmaAction.json() as { result: { name: string; url: string } }).result).toMatchObject({
         name: "Design System",
         url: "https://www.figma.com/file/AbC123",
       });
 
-      const zendesk = await built.app.inject({
+      const zendeskAction = await built.app.inject({
         method: "POST",
-        url: `/api/workspaces/${workspaceId}/integrations/${zendeskId}/actions/search_tickets`,
+        url: `/api/workspaces/${workspaceId}/integrations/${zendeskConnection.id}/actions/search_tickets`,
         headers,
         payload: { payload: { query: "login" } },
       });
-      expect(zendesk.statusCode, zendesk.body).toBe(200);
-      expect((zendesk.json() as { result: { tickets: Array<{ subject: string }> } }).result.tickets[0]?.subject).toBe(
-        "Login issue",
-      );
+      expect(zendeskAction.statusCode, zendeskAction.body).toBe(200);
+      expect(
+        (zendeskAction.json() as { result: { tickets: Array<{ subject: string }> } }).result.tickets[0]?.subject,
+      ).toBe("Login issue");
 
-      const tokenCall = received.find((entry) => entry.url.includes("oauth2.googleapis.com/token"));
-      expect(tokenCall?.method).toBe("POST");
-      expect(received.find((entry) => entry.url.includes("api.figma.com"))?.headers["x-figma-token"]).toBe(
-        "figma-test-token",
+      expect(
+        received.find((entry) => entry.url === "https://api.github.com/repos/team/repo/issues")?.headers.authorization,
+      ).toBe("Bearer github-oauth-access");
+      expect(received.find((entry) => entry.url.includes("googleapis.com/drive/v3/files"))?.headers.authorization).toBe(
+        "Bearer google-oauth-access",
       );
-      expect(received.find((entry) => entry.url.includes("acme.zendesk.com"))?.headers.authorization).toMatch(
-        /^Basic /,
-      );
+      const figmaFilesRequest = received.find((entry) => entry.url.includes("api.figma.com/v1/files/"));
+      expect(figmaFilesRequest?.headers.authorization).toBe("Bearer figma-oauth-access");
+      expect(figmaFilesRequest?.headers["x-figma-token"]).toBeUndefined();
+      expect(
+        received.find((entry) => entry.url.includes("acme.zendesk.com/api/v2/search.json"))?.headers.authorization,
+      ).toBe("Bearer zendesk-oauth-access");
 
       const listItems = async (provider: string, query: string) => {
         const response = await built.app.inject({
@@ -265,26 +468,22 @@ describe("External integrations and AI connectors", () => {
         return (response.json() as { items: Array<{ id: string; title: string; url: string; subtitle: string }> })
           .items;
       };
-      const driveItems = await listItems("google_drive", "Roadmap");
-      expect(driveItems[0]).toMatchObject({
+      expect((await listItems("google_drive", "Roadmap"))[0]).toMatchObject({
         id: "drive-file-1",
         title: "Roadmap.gdoc",
         url: "https://docs.google.com/document/d/drive-file-1",
       });
-      const figmaItems = await listItems("figma", "https://www.figma.com/file/AbC123/Design");
-      expect(figmaItems[0]).toMatchObject({
+      expect((await listItems("figma", "https://www.figma.com/file/AbC123/Design"))[0]).toMatchObject({
         id: "AbC123",
         title: "Design System",
         url: "https://www.figma.com/file/AbC123",
       });
-      const githubItems = await listItems("github_pull_request", "roadmap");
-      expect(githubItems[0]).toMatchObject({
+      expect((await listItems("github_pull_request", "roadmap"))[0]).toMatchObject({
         id: "17",
         title: "#17 Fix roadmap flow",
         url: "https://github.com/team/repo/pull/17",
       });
-      const zendeskItems = await listItems("zendesk_ticket", "login");
-      expect(zendeskItems[0]).toMatchObject({
+      expect((await listItems("zendesk_ticket", "login"))[0]).toMatchObject({
         id: "99",
         title: "Login issue",
         url: "https://acme.zendesk.com/agent/tickets/99",
@@ -327,7 +526,7 @@ describe("External integrations and AI connectors", () => {
       expect(connectors.statusCode, connectors.body).toBe(200);
       const connectorBody = connectors.json() as {
         connectors: Array<{ id: string; provider: string; status: string }>;
-        providers: Array<{ provider: string; configured: boolean }>;
+        providers: Array<{ provider: string; configured: boolean; appConfigured: boolean }>;
       };
       expect(connectorBody.providers.map((provider) => provider.provider)).toEqual([
         "google_drive",
@@ -335,7 +534,7 @@ describe("External integrations and AI connectors", () => {
         "gmail",
         "calendar",
       ]);
-      expect(connectorBody.providers.find((provider) => provider.provider === "github")?.configured).toBe(true);
+      expect(connectorBody.providers.every((provider) => provider.configured && provider.appConfigured)).toBe(true);
 
       const created = await built.app.inject({
         method: "POST",
@@ -368,102 +567,162 @@ describe("External integrations and AI connectors", () => {
         headers,
       });
       expect(removed.statusCode, removed.body).toBe(200);
+
+      const userOAuth = await built.app.inject({
+        method: "GET",
+        url: `/api/workspaces/${workspaceId}/oauth-connections`,
+        headers,
+      });
+      expect(userOAuth.statusCode, userOAuth.body).toBe(200);
+      const oauthBody = userOAuth.json() as {
+        providers: { google: boolean; github: boolean; figma: boolean; zendesk: boolean };
+        connections: Array<{ id: string; provider: string; email: string; metadata: Record<string, unknown> }>;
+      };
+      expect(oauthBody.providers).toEqual({ google: true, github: true, figma: true, zendesk: true });
+      const figmaOAuth = oauthBody.connections.find((connection) => connection.provider === "figma")!;
+      const githubOAuth = oauthBody.connections.find((connection) => connection.provider === "github")!;
+      expect(figmaOAuth.email).toBe("figma@example.com");
+
+      const disconnectFigma = await built.app.inject({
+        method: "DELETE",
+        url: `/api/oauth-connections/${figmaOAuth.id}`,
+        headers,
+      });
+      expect(disconnectFigma.statusCode, disconnectFigma.body).toBe(200);
+      const disconnectedFigma = await built.app.inject({
+        method: "GET",
+        url: `/api/workspaces/${workspaceId}/integrations`,
+        headers,
+      });
+      expect(
+        (disconnectedFigma.json() as { connections: Array<{ provider: string; status: string }> }).connections.find(
+          (connection) => connection.provider === "figma",
+        )?.status,
+      ).toBe("disconnected");
+      const figmaAfterDisconnect = await built.app.inject({
+        method: "GET",
+        url: `/api/workspaces/${workspaceId}/connector-items?provider=figma&query=AbC123`,
+        headers,
+      });
+      expect(figmaAfterDisconnect.statusCode).toBe(400);
+      expect(figmaAfterDisconnect.body).toContain("Figma account is not connected");
+
+      const disconnectGithub = await built.app.inject({
+        method: "DELETE",
+        url: `/api/oauth-connections/${githubOAuth.id}`,
+        headers,
+      });
+      expect(disconnectGithub.statusCode, disconnectGithub.body).toBe(200);
+      expect(
+        received.some(
+          (entry) =>
+            entry.method === "DELETE" &&
+            entry.url === "https://api.github.com/applications/github-client/token" &&
+            entry.body.includes("github-oauth-access"),
+        ),
+      ).toBe(true);
     } finally {
       globalThis.fetch = previousFetch;
-      for (const key of keys) {
-        if (previous[key] === undefined) delete process.env[key];
-        else process.env[key] = previous[key];
-      }
     }
   });
 
-  it("uses a workspace Google OAuth connection as the Drive integration credential fallback", async () => {
-    const { workspaceId, headers } = await registerWorkspace(`drive-oauth-${Date.now()}@example.com`);
-    const me = await built.app.inject({ method: "GET", url: "/api/auth/me", headers });
-    const userId = (me.json() as { user: { id: string } }).user.id;
-    const encrypted = encryptSecret("connections-test-secret", "workspace-google-refresh");
-    await built.ctx.db.query(
-      "INSERT INTO oauth_connections (id, workspace_id, user_id, provider, account_email, access_token_enc, refresh_token_enc, scopes, status) VALUES ($1, $2, $3, 'google', 'drive-owner@example.com', $4, $5, $6::jsonb, 'connected')",
-      [
-        `oau_test_${Date.now()}`,
-        workspaceId,
-        userId,
-        encryptSecret("connections-test-secret", "workspace-google-access"),
-        encrypted,
-        JSON.stringify(["https://www.googleapis.com/auth/drive.readonly"]),
-      ],
-    );
-    const keys = [
-      "LUME_GOOGLE_CLIENT_ID",
-      "LUME_GOOGLE_CLIENT_SECRET",
-      "LUME_GOOGLE_REFRESH_TOKEN",
-      "LUME_GOOGLE_OAUTH_TOKEN_URL",
-    ] as const;
-    const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
-    process.env.LUME_GOOGLE_CLIENT_ID = "workspace-google-client";
-    process.env.LUME_GOOGLE_CLIENT_SECRET = "workspace-google-secret";
-    delete process.env.LUME_GOOGLE_REFRESH_TOKEN;
+  it("refreshes expired OAuth tokens automatically", async () => {
     const previousFetch = globalThis.fetch;
-    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url.includes("oauth2.googleapis.com/token")) {
-        const body = String(init?.body ?? "");
-        expect(body).toContain("refresh_token=workspace-google-refresh");
-        return new Response(JSON.stringify({ access_token: "workspace-drive-token" }), { status: 200 });
-      }
-      if (url.includes("googleapis.com/drive/v3/files")) {
-        return new Response(
-          JSON.stringify({
-            files: [
-              {
-                id: "workspace-drive-file",
-                name: "Shared Notes.gdoc",
-                mimeType: "application/vnd.google-apps.document",
-                webViewLink: "https://docs.google.com/document/d/workspace-drive-file",
-                modifiedTime: "2026-12-18T15:00:00Z",
-              },
-            ],
-          }),
-          { status: 200 },
-        );
-      }
-      return new Response("not found", { status: 404 });
-    }) as typeof fetch;
+    received.length = 0;
+    globalThis.fetch = memoryFetch();
     try {
-      const catalog = await built.app.inject({
-        method: "GET",
-        url: `/api/integrations/catalog?workspaceId=${workspaceId}`,
-        headers,
-      });
-      expect(catalog.statusCode, catalog.body).toBe(200);
-      expect(
-        (catalog.json() as { providers: Array<{ id: string; configured: boolean }> }).providers.find(
-          (provider) => provider.id === "google_drive",
-        )?.configured,
-      ).toBe(true);
-      const created = await built.app.inject({
-        method: "POST",
-        url: `/api/workspaces/${workspaceId}/integrations`,
-        headers,
-        payload: { provider: "google_drive", config: {} },
-      });
-      expect(created.statusCode, created.body).toBe(201);
+      const { workspaceId, userId, headers } = await registerWorkspace(`refresh-${Date.now()}@example.com`);
+      const expired = new Date(Date.now() - 60_000).toISOString();
+      await built.ctx.db.query(
+        `INSERT INTO oauth_connections
+          (id, workspace_id, user_id, provider, account_email, access_token_enc, refresh_token_enc, expires_at, scopes, status, metadata)
+         VALUES ($1, $2, $3, 'figma', 'figma@example.com', $4, $5, $6, $7::jsonb, 'connected', '{}'::jsonb)`,
+        [
+          `oau_refresh_${Date.now()}`,
+          workspaceId,
+          userId,
+          encryptSecret("connections-test-secret", "expired-figma-access"),
+          encryptSecret("connections-test-secret", "old-figma-refresh"),
+          expired,
+          JSON.stringify(["file_content:read"]),
+        ],
+      );
+      await built.ctx.db.query(
+        `INSERT INTO integration_connections (id, workspace_id, provider, name, status, config, scopes, connected_by)
+         VALUES ($1, $2, 'figma', 'Figma', 'connected', '{}'::jsonb, '[]'::jsonb, $3)`,
+        [`itg_refresh_${Date.now()}`, workspaceId, userId],
+      );
       const items = await built.app.inject({
         method: "GET",
-        url: `/api/workspaces/${workspaceId}/connector-items?provider=google_drive&query=Shared`,
+        url: `/api/workspaces/${workspaceId}/connector-items?provider=figma&query=${encodeURIComponent("https://www.figma.com/file/AbC123/Design")}`,
         headers,
       });
       expect(items.statusCode, items.body).toBe(200);
-      expect((items.json() as { items: Array<{ title: string; id: string }> }).items[0]).toMatchObject({
-        id: "workspace-drive-file",
-        title: "Shared Notes.gdoc",
-      });
+      expect((items.json() as { items: Array<{ id: string }> }).items[0]?.id).toBe("AbC123");
+      const refreshCall = received.find((entry) => entry.url === "https://api.figma.com/v1/oauth/refresh");
+      expect(refreshCall?.method).toBe("POST");
+      expect(refreshCall?.body).toContain("refresh_token=old-figma-refresh");
+      expect(refreshCall?.headers.authorization).toBe(
+        `Basic ${Buffer.from("figma-client:figma-secret").toString("base64")}`,
+      );
+      const filesCall = received.find((entry) => entry.url.includes("api.figma.com/v1/files/AbC123"));
+      expect(filesCall?.headers.authorization).toBe("Bearer figma-refreshed-access");
+      const stored = await built.ctx.db.query<{
+        access_token_enc: string;
+        refresh_token_enc: string | null;
+        status: string;
+        expires_at: string;
+      }>(
+        "SELECT access_token_enc, refresh_token_enc, status, expires_at FROM oauth_connections WHERE workspace_id = $1 AND provider = 'figma'",
+        [workspaceId],
+      );
+      expect(stored.rows[0]?.status).toBe("connected");
+      expect(stored.rows[0]?.access_token_enc).not.toContain("figma-refreshed-access");
+      expect(new Date(stored.rows[0]!.expires_at).getTime()).toBeGreaterThan(Date.now());
     } finally {
       globalThis.fetch = previousFetch;
-      for (const key of keys) {
-        if (previous[key] === undefined) delete process.env[key];
-        else process.env[key] = previous[key];
-      }
+    }
+  });
+
+  it("rejects invalid OAuth state, invalid Zendesk subdomains and denied authorizations", async () => {
+    const previousFetch = globalThis.fetch;
+    received.length = 0;
+    globalThis.fetch = memoryFetch();
+    try {
+      const { workspaceId, headers } = await registerWorkspace(`oauth-errors-${Date.now()}@example.com`);
+      const badState = await built.app.inject({
+        method: "GET",
+        url: "/api/oauth/github/callback?code=abc&state=not-a-valid-state",
+      });
+      expect(badState.statusCode).toBe(400);
+      const wrongProvider = await startOAuth(workspaceId, "github", headers);
+      const crossProvider = await built.app.inject({
+        method: "GET",
+        url: `/api/oauth/figma/callback?code=abc&state=${encodeURIComponent(wrongProvider.state)}`,
+      });
+      expect(crossProvider.statusCode).toBe(400);
+      const badSubdomain = await built.app.inject({
+        method: "GET",
+        url: `/api/oauth/zendesk/start?workspaceId=${workspaceId}&subdomain=${encodeURIComponent("bad subdomain!")}`,
+        headers,
+      });
+      expect(badSubdomain.statusCode).toBe(400);
+      const denied = await built.app.inject({
+        method: "GET",
+        url: `/api/oauth/github/callback?error=access_denied&state=${encodeURIComponent(wrongProvider.state)}`,
+      });
+      expect(denied.statusCode).toBe(302);
+      const deniedLocation = new URL(denied.headers.location as string);
+      expect(deniedLocation.searchParams.get("oauth")).toBe("error");
+      expect(deniedLocation.searchParams.get("provider")).toBe("github");
+      const connections = await built.app.inject({
+        method: "GET",
+        url: `/api/workspaces/${workspaceId}/oauth-connections`,
+        headers,
+      });
+      expect((connections.json() as { connections: unknown[] }).connections).toHaveLength(0);
+    } finally {
+      globalThis.fetch = previousFetch;
     }
   });
 });

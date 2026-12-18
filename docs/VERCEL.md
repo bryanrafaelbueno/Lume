@@ -51,12 +51,26 @@ Invitations still get created if delivery fails; the API returns `email.sent=fal
 
 ## Connections (Settings -> Connections)
 
-- Workspace owners/admins can manage **App integrations** and **AI search connectors** in Settings -> Connections.
-- Supported app integration providers: GitHub (`LUME_GITHUB_TOKEN`, optional `LUME_GITHUB_WEBHOOK_SECRET`), Google Drive (`LUME_GOOGLE_CLIENT_ID`, `LUME_GOOGLE_CLIENT_SECRET`, `LUME_GOOGLE_REFRESH_TOKEN`), Figma (`LUME_FIGMA_TOKEN`) and Zendesk (`LUME_ZENDESK_SUBDOMAIN`, `LUME_ZENDESK_EMAIL`, `LUME_ZENDESK_API_TOKEN`).
-- Credentials stay in server environment variables; connections store only non-secret configuration (repository, file key, subdomain or folder).
-- The same Google/GitHub credentials enable AI search connectors (Google Drive, GitHub, Gmail, Google Calendar) listed in the Connections tab.
-- Connector property types (`Google Drive file`, `Figma file`, `GitHub pull request`, `Zendesk ticket`) store validated HTTP(S) links or selected external item references in records, with picker and sync flows using connected integrations in Settings -> Connections.
+- Workspace owners/admins manage **App integrations**, **AI search connectors** and **MCP connections** in Settings -> Connections.
+- Every app integration connects through OAuth 2.0 as an app: users click **Connect <Provider>**, sign in on the provider page and approve access. No user ever creates or pastes a personal access token.
+- Supported providers and server app credentials:
+  - GitHub: `LUME_GITHUB_CLIENT_ID`, `LUME_GITHUB_CLIENT_SECRET` (optional `LUME_GITHUB_WEBHOOK_SECRET` for inbound webhooks). OAuth scopes: `read:user`, `user:email`, `repo`.
+  - Google Drive (and Gmail/Calendar): `LUME_GOOGLE_CLIENT_ID`, `LUME_GOOGLE_CLIENT_SECRET`. Users authorize from Connections or from Mail/Calendar; the same Google account connection enables Drive picker and AI search.
+  - Figma: `LUME_FIGMA_CLIENT_ID`, `LUME_FIGMA_CLIENT_SECRET`. OAuth scopes: `current_user:read`, `file_content:read`, `file_metadata:read`.
+  - Zendesk: `LUME_ZENDESK_CLIENT_ID`, `LUME_ZENDESK_CLIENT_SECRET`. The user enters their Zendesk subdomain once, then signs in and approves read-only access (`read` scope).
+- OAuth tokens are stored encrypted at rest with `LUME_SIGNING_SECRET` in `oauth_connections` (migration `0014_oauth_app_connections.sql` adds providers, metadata and Figma/Zendesk support). Tokens are refreshed automatically and are never returned to the browser. Per-user connections are shared within the workspace for integration actions and connector pickers.
+- Integration connections store only non-secret defaults (repository, file key, folder or Zendesk subdomain). The **Configure** action edits those defaults.
+- AI search connectors (Google Drive, GitHub, Gmail, Google Calendar) use the same workspace OAuth account connections; connect the provider in App integrations first, then add the AI search source.
+- Connector property types (`Google Drive file`, `Figma file`, `GitHub pull request`, `Zendesk ticket`) store validated HTTP(S) links or selected external item references in records, with picker, sync and direct-link fallback using the connected OAuth accounts.
 - Outbound MCP connections (`Settings -> Connections -> MCP connections`) can store an external Streamable HTTP MCP server URL plus an encrypted bearer token, connect to list tools, and run tools through `/api/workspaces/:wid/mcp/connections/:id/tools/:toolName/call`. Migration `0013_mcp_connections.sql` creates the table.
+
+## OAuth apps for integrations (GitHub, Figma, Zendesk)
+
+Register the Lume app once per provider; each user then connects with one click.
+
+- **GitHub:** GitHub Settings -> Developer settings -> OAuth Apps -> New OAuth App. Set Homepage URL to `https://lume-workspace.vercel.app` and Authorization callback URL to `https://lume-workspace.vercel.app/api/oauth/github/callback`. Copy Client ID and generate one Client Secret; store them as `LUME_GITHUB_CLIENT_ID` / `LUME_GITHUB_CLIENT_SECRET` in Vercel Production.
+- **Figma:** Figma Developers -> My Apps -> Create a new app. Add redirect URL `https://lume-workspace.vercel.app/api/oauth/figma/callback`, select `current_user:read`, `file_content:read` and `file_metadata:read`, then publish. Private apps only work for the owning team; public access requires Figma app review. Store Client ID/Secret as `LUME_FIGMA_CLIENT_ID` / `LUME_FIGMA_CLIENT_SECRET`.
+- **Zendesk:** Zendesk Admin Center -> Apps and integrations -> APIs -> OAuth clients -> Add OAuth client (Confidential). Add redirect URL `https://lume-workspace.vercel.app/api/oauth/zendesk/callback`, allow the `read` scope, save once and copy the secret. Store `LUME_ZENDESK_CLIENT_ID` / `LUME_ZENDESK_CLIENT_SECRET`. A local OAuth client is scoped to that Zendesk account; connecting multiple unrelated Zendesk accounts requires a Zendesk global OAuth client.
 
 ## Google OAuth (Gmail, Calendar and Drive)
 
@@ -65,6 +79,7 @@ Invitations still get created if delivery fails; the API returns `email.sent=fal
 - Set `LUME_GOOGLE_CLIENT_ID` and `LUME_GOOGLE_CLIENT_SECRET` in Vercel Production. Tokens are encrypted at rest with `LUME_SIGNING_SECRET` in the `oauth_connections` table (migration `0007_oauth_connections.sql`).
 - Users connect from **Lume Mail** or **Calendar**; the consent screen requests Gmail, Calendar and read-only Drive access. Once connected, Lume Mail can sync the Gmail inbox and send messages as the user, and Calendar can import primary Google Calendar events. The read-only Drive scope is included in the consent for Google Workspace access.
 - The app may remain published as unverified while no custom domain is available; add the accounts that need access as Test users on the OAuth consent screen. Google verification requires a domain and is outside the current scope.
+- Users connect Google from **Lume Mail**, **Calendar**, or **Settings -> Connections -> Google Drive**; all three reuse the same per-user Google OAuth connection.
 
 ## Serverless parity
 

@@ -212,11 +212,67 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
     await expect(page.getByRole("heading", { name: "Web Clipper" })).toBeVisible();
   });
 
-  test("connections settings manages integrations, AI search connectors and outbound MCP", async ({ page }) => {
+  test("connections settings connects apps with OAuth, manages AI connectors and outbound MCP", async ({ page }) => {
     const session = await openDemoApp(page);
     const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
     const workspaceId = ws.workspaces[0]!.id;
+    const oauthPort = Number(process.env.LUME_E2E_OAUTH_PORT ?? 8798);
     let mcpAuthHeader = "";
+    const oauthServer = http.createServer((req, res) => {
+      const origin = `http://127.0.0.1:${oauthPort}`;
+      const url = new URL(req.url ?? "/", origin);
+      const redirectWithCode = (code: string) => {
+        const redirectUri = url.searchParams.get("redirect_uri") ?? "";
+        const state = url.searchParams.get("state") ?? "";
+        const target = new URL(redirectUri);
+        target.searchParams.set("code", code);
+        target.searchParams.set("state", state);
+        res.writeHead(302, { location: target.toString() });
+        res.end();
+      };
+      if (req.method === "GET" && url.pathname === "/github/authorize") {
+        redirectWithCode("e2e-github-code");
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/github/token") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ access_token: "e2e-github-access", scope: "repo,read:user,user:email" }));
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/github/api/user") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ login: "e2e-octo", email: null, name: "E2E Octo" }));
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/github/api/user/emails") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify([{ email: "e2e-github@example.com", primary: true, verified: true }]));
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/figma/authorize") {
+        redirectWithCode("e2e-figma-code");
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/figma/token") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            access_token: "e2e-figma-access",
+            refresh_token: "e2e-figma-refresh",
+            expires_in: 5_184_000,
+          }),
+        );
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/figma/api/v1/me") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ id: "e2e-figma", email: "e2e-figma@example.com", handle: "e2e-figma" }));
+        return;
+      }
+      res.writeHead(404, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "not_found" }));
+    });
+    await new Promise<void>((resolve) => oauthServer.listen(oauthPort, "127.0.0.1", () => resolve()));
     const mcpServer = http.createServer((req, res) => {
       let body = "";
       req.on("data", (chunk) => (body += String(chunk)));
@@ -258,34 +314,47 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
     });
     await new Promise<void>((resolve) => mcpServer.listen(0, "127.0.0.1", () => resolve()));
     const mcpPort = (mcpServer.address() as AddressInfo).port;
-    await page.goto("/app/settings");
-    await page.locator(".settings-nav").getByRole("button", { name: "Connections" }).click();
+    await page.goto("/app/settings?tab=connections");
     await expect(page.getByRole("heading", { name: "Connections", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "App integrations" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "AI search connectors" })).toBeVisible();
-    await expect(page.getByText("Server configured").first()).toBeVisible();
-    await expect(page.getByText("Set LUME_GOOGLE_CLIENT_ID").first()).toBeVisible();
+    const githubCard = page.locator(".connection-card", { hasText: "Create GitHub issues" });
+    const figmaCard = page.locator(".connection-card", { hasText: "Read Figma file metadata" });
+    const zendeskCard = page.locator(".connection-card", { hasText: "Search Zendesk tickets" });
+    await expect(githubCard).toContainText("Ready to connect");
+    await expect(
+      page.getByText("Server setup: LUME_GOOGLE_CLIENT_ID, LUME_GOOGLE_CLIENT_SECRET.").first(),
+    ).toBeVisible();
 
     try {
-      await page.getByRole("button", { name: "Connect GitHub", exact: true }).click();
-      const integrationDialog = page.getByRole("dialog", { name: "Connect GitHub" });
-      await expect(integrationDialog).toBeVisible();
-      await integrationDialog.getByLabel("Repository (owner/repo)").fill("team/repo");
-      await integrationDialog.getByRole("button", { name: "Connect", exact: true }).click();
-      await expect(integrationDialog).toBeHidden();
-      await expect(page.getByText("GitHub connected.").last()).toBeVisible();
-      const integrationRow = page.locator(".connection-row", { hasText: "team/repo" });
-      await expect(integrationRow).toBeVisible();
+      await githubCard.getByRole("button", { name: "Connect GitHub", exact: true }).click();
+      await expect(page).toHaveURL(/\/app\/settings\?tab=connections/);
+      await expect(page.getByText("GitHub connected.", { exact: true }).last()).toBeVisible();
+      await expect(githubCard).toContainText("Account connected");
+      await expect(githubCard).toContainText("Signed in as e2e-github@example.com");
+      const integrationRow = githubCard.locator(".connection-row").first();
       await expect(integrationRow).toContainText("Connected");
+
+      await integrationRow.getByRole("button", { name: "Configure GitHub", exact: true }).click();
+      const configureDialog = page.getByRole("dialog", { name: "Configure GitHub" });
+      await expect(configureDialog).toBeVisible();
+      await configureDialog.getByLabel("Default repository (owner/repo)").fill("team/repo");
+      await configureDialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(configureDialog).toBeHidden();
+      await expect(page.getByText("GitHub settings saved.")).toBeVisible();
+      await expect(integrationRow).toContainText("team/repo");
+
       await integrationRow.getByRole("button", { name: "Disconnect", exact: true }).click();
       await expect(page.getByText("GitHub disconnected.")).toBeVisible();
       await expect(integrationRow).toContainText("Disconnected");
       await integrationRow.getByRole("button", { name: "Reconnect", exact: true }).click();
       await expect(page.getByText("GitHub connected.").last()).toBeVisible();
       await expect(integrationRow).toContainText("Connected");
-      await integrationRow.getByRole("button", { name: "Remove GitHub", exact: true }).click();
-      await expect(page.getByText("GitHub removed.")).toBeVisible();
-      await expect(page.locator(".connection-row", { hasText: "team/repo" })).toHaveCount(0);
+
+      await figmaCard.getByRole("button", { name: "Connect Figma", exact: true }).click();
+      await expect(page.getByText("Figma connected.", { exact: true }).last()).toBeVisible();
+      await expect(figmaCard).toContainText("Signed in as e2e-figma@example.com");
+      await expect(figmaCard.locator(".connection-row").first()).toContainText("Connected");
 
       await page.getByRole("button", { name: "Connect GitHub AI connector" }).click();
       const aiDialog = page.getByRole("dialog", { name: "Add AI connector" });
@@ -332,7 +401,29 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
       await mcpCard.getByRole("button", { name: "Remove MCP E2E MCP", exact: true }).click();
       await expect(page.getByText("E2E MCP removed.")).toBeVisible();
       await expect(page.locator(".connection-card", { hasText: "E2E MCP" })).toHaveCount(0);
+
+      await page.route("**/api/oauth/zendesk/start**", (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "text/html",
+          body: "<title>Zendesk Redirect</title><h1>Zendesk Redirect</h1>",
+        }),
+      );
+      await zendeskCard.getByRole("button", { name: "Connect Zendesk", exact: true }).click();
+      const zendeskDialog = page.getByRole("dialog", { name: "Connect Zendesk" });
+      await expect(zendeskDialog).toBeVisible();
+      await expect(zendeskDialog.getByRole("button", { name: "Continue to Zendesk" })).toBeDisabled();
+      await zendeskDialog.getByLabel("Zendesk subdomain").fill("acme");
+      await zendeskDialog.getByRole("button", { name: "Continue to Zendesk" }).click();
+      await expect(page).toHaveURL(/\/api\/oauth\/zendesk\/start\?/);
+      await expect(page.getByRole("heading", { name: "Zendesk Redirect" })).toBeVisible();
+      const zendeskStartUrl = new URL(page.url());
+      expect(zendeskStartUrl.searchParams.get("workspaceId")).toBe(workspaceId);
+      expect(zendeskStartUrl.searchParams.get("subdomain")).toBe("acme");
+      expect(zendeskStartUrl.searchParams.get("returnTo")).toBe("/app/settings?tab=connections");
     } finally {
+      await page.unroute("**/api/oauth/zendesk/start**");
+      await new Promise<void>((resolve) => oauthServer.close(() => resolve()));
       await new Promise<void>((resolve) => mcpServer.close(() => resolve()));
       const connections = await page.request.get(`/api/workspaces/${workspaceId}/integrations`);
       const connectionBody = (await connections.json()) as { connections: Array<{ id: string }> };
@@ -352,6 +443,13 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
       const mcpBody = (await mcpConnections.json()) as { connections: Array<{ id: string }> };
       for (const connection of mcpBody.connections) {
         await page.request.delete(`/api/workspaces/${workspaceId}/mcp/connections/${connection.id}`, {
+          headers: { "x-csrf-token": session.csrfToken },
+        });
+      }
+      const oauthConnections = await page.request.get(`/api/workspaces/${workspaceId}/oauth-connections`);
+      const oauthBody = (await oauthConnections.json()) as { connections: Array<{ id: string }> };
+      for (const connection of oauthBody.connections) {
+        await page.request.delete(`/api/oauth-connections/${connection.id}`, {
           headers: { "x-csrf-token": session.csrfToken },
         });
       }
