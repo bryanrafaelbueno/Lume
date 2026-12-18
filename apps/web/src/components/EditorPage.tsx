@@ -1194,6 +1194,14 @@ export function EditorPage(props: {
       selectionMenuRef.current = next;
       setSelectionMenu(next);
     };
+    let selectingWithPointer = false;
+    let selectingWithKeyboard = false;
+    const cancelScheduled = () => {
+      if (frame) {
+        window.cancelAnimationFrame(frame);
+        frame = 0;
+      }
+    };
     const schedule = () => {
       if (frame) return;
       frame = window.requestAnimationFrame(() => {
@@ -1201,23 +1209,68 @@ export function EditorPage(props: {
         update();
       });
     };
-    const onPointerDown = (event: MouseEvent) => {
+    const hideSelectionMenu = () => {
+      cancelScheduled();
+      selectionMenuRef.current = null;
+      setSelectionMenu(null);
+      setSelectionTurnOpen(false);
+      setSelectionColorOpen(false);
+      setSelectionMode("menu");
+      selectionModeRef.current = "menu";
+      setSelectionAiPrompt("");
+    };
+    const onSelectionChange = () => {
+      if (selectingWithPointer || selectingWithKeyboard) return;
+      schedule();
+    };
+    const onPointerDown = (event: PointerEvent) => {
       const target = event.target;
       if (target instanceof Element && target.closest(".selection-toolbar, .selection-ai-bar")) return;
       if (selectionModeRef.current === "ai") clear();
+      if (event.button === 0 || event.pointerType !== "mouse") {
+        selectingWithPointer = true;
+        if (selectionMenuRef.current) hideSelectionMenu();
+      }
     };
-    document.addEventListener("selectionchange", schedule);
-    document.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("mouseup", schedule);
-    window.addEventListener("keyup", schedule);
+    const onPointerUp = () => {
+      if (!selectingWithPointer) return;
+      selectingWithPointer = false;
+      schedule();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key === "Shift" ||
+        (event.shiftKey && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key))
+      ) {
+        selectingWithKeyboard = true;
+      }
+    };
+    const onKeyUp = () => {
+      if (selectingWithKeyboard) {
+        selectingWithKeyboard = false;
+        schedule();
+        return;
+      }
+      schedule();
+    };
+    document.addEventListener("selectionchange", onSelectionChange);
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
+    window.addEventListener("blur", onPointerUp);
+    window.addEventListener("keyup", onKeyUp);
     window.addEventListener("scroll", schedule, true);
     window.addEventListener("resize", schedule);
     return () => {
-      if (frame) window.cancelAnimationFrame(frame);
-      document.removeEventListener("selectionchange", schedule);
-      document.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("mouseup", schedule);
-      window.removeEventListener("keyup", schedule);
+      cancelScheduled();
+      document.removeEventListener("selectionchange", onSelectionChange);
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
+      window.removeEventListener("blur", onPointerUp);
+      window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("scroll", schedule, true);
       window.removeEventListener("resize", schedule);
     };

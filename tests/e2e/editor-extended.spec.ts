@@ -32,6 +32,11 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
     await page.locator(".page-title-input").click();
     await expect(page.getByLabel("Page title")).toBeFocused();
     await expect(page.getByRole("toolbar", { name: "Text formatting" })).toBeHidden();
+    await firstBlock.hover();
+    const handleBox = await firstBlock.locator(".block-handle").boundingBox();
+    const editableBox = await page.locator(".block-editable").first().boundingBox();
+    expect(handleBox && editableBox).toBeTruthy();
+    expect(handleBox!.x + handleBox!.width).toBeLessThanOrEqual(editableBox!.x - 4);
 
     await page.getByRole("button", { name: "More actions" }).click();
     await expect(page.locator(".editor-more-menu")).toBeVisible();
@@ -1362,6 +1367,17 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await page.goto(`/app/page/${pageId}`);
       const editables = page.locator(".block-editable");
       await expect(editables).toHaveCount(3);
+      await editables.first().click();
+      const firstBox = await editables.first().boundingBox();
+      expect(firstBox).toBeTruthy();
+      await page.mouse.move(firstBox!.x + 2, firstBox!.y + firstBox!.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(firstBox!.x + Math.min(firstBox!.width - 2, 58), firstBox!.y + firstBox!.height / 2, {
+        steps: 4,
+      });
+      await expect(page.getByRole("toolbar", { name: "Selection menu" })).toBeHidden();
+      await page.mouse.up();
+      await expect(page.getByRole("toolbar", { name: "Selection menu" })).toBeVisible();
       await editables.first().click();
       await page.evaluate(() => {
         const nodes = Array.from(document.querySelectorAll<HTMLElement>(".block-editable"));

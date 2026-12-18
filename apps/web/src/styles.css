@@ -4320,13 +4320,15 @@ input[type="file"]::file-selector-button:hover {
 
 .block-media-clean-wrap {
   position: relative;
-  display: inline-block;
+  display: block;
+  width: 100%;
   max-width: 100%;
   vertical-align: top;
 }
 
 .block-media-clean {
   display: block;
+  width: auto;
   max-width: 100%;
   height: auto;
   border-radius: var(--radius-md);
@@ -5202,7 +5204,7 @@ input[type="checkbox"]:disabled {
 }
 .editor-page .block-handle {
   position: absolute;
-  left: -34px;
+  left: -46px;
   top: 2px;
   z-index: 3;
   width: 40px;
@@ -5229,7 +5231,7 @@ input[type="checkbox"]:disabled {
 }
 @media (max-width: 640px) {
   .editor-page .block-handle {
-    left: -30px;
+    left: -38px;
     width: 34px;
   }
   .editor-page .block-handle .icon-btn {
