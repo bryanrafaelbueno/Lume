@@ -4,6 +4,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../context";
 import {
+  assertPageUnlocked,
   buildWorkspaceAccessMap,
   getMembership,
   type PageRow,
@@ -839,7 +840,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
           pageId: parent.id,
           action: "edit_content",
         });
-        if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Parent page is locked");
+        assertPageUnlocked(access);
         const properties = input.properties ?? {};
         const title =
           input.title ?? extractTextFromRichText(properties.title ?? properties.Name ?? properties.name) ?? "";
@@ -874,22 +875,24 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       if (input.parent.type === "data_source_id") {
         const ds = await loadDataSource(db, input.parent.data_source_id, workspaceId);
         if (!ds.database.page_id) throw errors.notFound("Database has no page");
-        await requirePageAccess(db, {
+        const access = await requirePageAccess(db, {
           workspaceId,
           auth,
           pageId: ds.database.page_id,
           action: "edit_content",
         });
+        assertPageUnlocked(access);
         dataSourceId = ds.dataSource.id;
       } else if (input.parent.type === "database_id") {
         const bundle = await loadDatabaseBundle(db, input.parent.database_id, workspaceId);
         if (!bundle.database.page_id) throw errors.notFound("Database has no page");
-        await requirePageAccess(db, {
+        const access = await requirePageAccess(db, {
           workspaceId,
           auth,
           pageId: bundle.database.page_id,
           action: "edit_content",
         });
+        assertPageUnlocked(access);
         const ds =
           bundle.dataSources.find((item) => item.properties.some((property) => property.type === "title")) ??
           bundle.dataSources[0];
@@ -1000,7 +1003,6 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         pageId,
         action: "edit_content",
       });
-      if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Page is locked");
       const input = z
         .object({
           properties: z.record(z.string(), z.unknown()).optional(),
@@ -1015,6 +1017,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
           is_locked: z.boolean().optional(),
         })
         .parse(raw);
+      if (access.page.is_locked && input.is_locked !== false) assertPageUnlocked(access);
       const record = await db.query<RecordRow>(
         "SELECT * FROM records WHERE page_id = $1 AND workspace_id = $2 AND deleted_at IS NULL",
         [pageId, workspaceId],
@@ -1102,7 +1105,8 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
     requireCapability(auth, "update_content");
     const page = await getPageRow(db, pageId, workspaceId);
-    await requirePageAccess(db, { workspaceId, auth, pageId, action: "edit_content" });
+    const access = await requirePageAccess(db, { workspaceId, auth, pageId, action: "edit_content" });
+    assertPageUnlocked(access);
     await db.query(
       "UPDATE pages SET in_trash = true, trashed_at = now(), updated_by = $2, updated_at = now() WHERE id = $1",
       [pageId, auth.userId],
@@ -1163,7 +1167,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         pageId,
         action: "edit_content",
       });
-      if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Page is locked");
+      assertPageUnlocked(access);
       const parsed = markdownToBlocks(input.markdown);
       for (const block of parsed)
         validateBlockPayload({
@@ -1312,7 +1316,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         pageId: block.page_id,
         action: "edit_content",
       });
-      if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Page is locked");
+      assertPageUnlocked(access);
       checkIfMatch(request, block.updated_at);
       const input = z
         .object({
@@ -1366,12 +1370,13 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       workspaceId,
     ]);
     if (!row.rows[0]) throw errors.notFound("Block not found");
-    await requirePageAccess(db, {
+    const deleteAccess = await requirePageAccess(db, {
       workspaceId,
       auth,
       pageId: row.rows[0].page_id,
       action: "edit_content",
     });
+    assertPageUnlocked(deleteAccess);
     await db.query("UPDATE blocks SET archived = true, updated_at = now(), version = version + 1 WHERE id = $1", [
       blockId,
     ]);
@@ -1406,7 +1411,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         pageId,
         action: "edit_content",
       });
-      if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Page is locked");
+      assertPageUnlocked(access);
       const input = z.object({ children: z.array(z.unknown()).min(1).max(100) }).parse(raw);
       const blocks = parseChildrenInput(input.children);
       for (const block of blocks) validateBlockPayload(block);
@@ -1560,12 +1565,13 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       let parentPageId: string | null = null;
       if (input.parent.type === "page_id") {
         const parent = await getPageRow(db, input.parent.page_id, workspaceId);
-        await requirePageAccess(db, {
+        const parentAccess = await requirePageAccess(db, {
           workspaceId,
           auth,
           pageId: parent.id,
           action: "edit_content",
         });
+        assertPageUnlocked(parentAccess);
         parentPageId = parent.id;
       } else {
         const member = await getMembership(db, workspaceId, auth.userId);
@@ -1608,12 +1614,13 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       requireCapability(auth, "update_content");
       const bundle = await loadDatabaseBundle(db, databaseId, workspaceId);
       if (!bundle.database.page_id) throw errors.notFound("Database not found");
-      await requirePageAccess(db, {
+      const databaseAccess = await requirePageAccess(db, {
         workspaceId,
         auth,
         pageId: bundle.database.page_id,
         action: "edit_structure",
       });
+      assertPageUnlocked(databaseAccess);
       const input = z
         .object({
           title: z.array(z.unknown()).optional(),
@@ -1662,12 +1669,13 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     );
     const databaseRow = databaseResult.rows[0];
     if (!databaseRow?.page_id) throw errors.notFound("Database not found");
-    await requirePageAccess(db, {
+    const dataSourceParentAccess = await requirePageAccess(db, {
       workspaceId,
       auth,
       pageId: databaseRow.page_id,
       action: "edit_structure",
     });
+    assertPageUnlocked(dataSourceParentAccess);
     const name = extractTextFromRichText(input.title) || "Data source";
     const properties = propertiesToLume(input.properties);
     return runIdempotent(db, request, reply, workspaceId, async () => {
@@ -1761,12 +1769,13 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       requireCapability(auth, "update_content");
       const { database, properties } = await loadDataSource(db, dataSourceId, workspaceId);
       if (!database.page_id) throw errors.notFound("Data source not found");
-      await requirePageAccess(db, {
+      const dataSourceAccess = await requirePageAccess(db, {
         workspaceId,
         auth,
         pageId: database.page_id,
         action: "edit_structure",
       });
+      assertPageUnlocked(dataSourceAccess);
       const input = z
         .object({
           title: z.array(z.unknown()).optional(),
@@ -1927,12 +1936,13 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         .parse(raw);
       const bundle = await loadDatabaseBundle(db, input.database_id, workspaceId);
       if (!bundle.database.page_id) throw errors.notFound("Database not found");
-      await requirePageAccess(db, {
+      const viewCreateAccess = await requirePageAccess(db, {
         workspaceId,
         auth,
         pageId: bundle.database.page_id,
         action: "edit_content",
       });
+      assertPageUnlocked(viewCreateAccess);
       const ds = input.data_source_id
         ? bundle.dataSources.find((item) => item.id === input.data_source_id)
         : bundle.dataSources[0];
@@ -2011,6 +2021,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         pageId: database.rows[0].page_id,
         action: "edit_content",
       });
+      assertPageUnlocked(access);
       const input = z
         .object({
           name: z.string().trim().min(1).max(120).optional(),

@@ -7,7 +7,7 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 - URL: **https://lume-workspace.vercel.app**
 - Healthcheck: `GET /readyz` returns `{"status":"ready","database":"postgres"}`.
 - Database: Neon PostgreSQL provisioned by the `neon` integration on Vercel; the `DATABASE_URL` (pooled) variable is injected automatically into Production, Preview and Development environments.
-- Migrations applied in production: `0001_init.sql`, `0002_yjs.sql`, `0003_standalone_mail.sql`, `0004_yjs_revision.sql`, `0005_public_edit_default.sql`, `0006_storage_objects.sql`, `0007_oauth_connections.sql`, `0008_remove_mail_sandbox.sql`, `0009_profile_icon.sql`.
+- Migrations applied in production: `0001_init.sql`, `0002_yjs.sql`, `0003_standalone_mail.sql`, `0004_yjs_revision.sql`, `0005_public_edit_default.sql`, `0006_storage_objects.sql`, `0007_oauth_connections.sql`, `0008_remove_mail_sandbox.sql`, `0009_profile_icon.sql`, `0010_finalize_integrations.sql`.
 
 ## How it works
 
@@ -41,7 +41,7 @@ Configured in the project (Production, Preview and Development):
 
 ### Invitation email delivery
 
-By default (`LUME_MAIL_PROVIDER=sandbox`), invitations are created and the UI shows a copyable link without sending email. To deliver invitation emails, configure one provider in Vercel Production and redeploy:
+By default (`LUME_MAIL_PROVIDER=none`), invitations are created and the UI shows a copyable link without sending email. To deliver invitation and password reset emails, configure one provider in Vercel Production and redeploy:
 
 - **Resend (recommended on Vercel):** `LUME_MAIL_PROVIDER=resend`, `LUME_RESEND_API_KEY=re_...`, `LUME_MAIL_FROM="Lume Workspace <noreply@your-verified-domain.com>"`. Verify the sender domain in the Resend dashboard before sending to external recipients.
 - **SMTP:** `LUME_MAIL_PROVIDER=smtp`, `LUME_SMTP_HOST`, `LUME_SMTP_PORT` (default 587), `LUME_SMTP_SECURE` (0 or 1), `LUME_SMTP_USER`, `LUME_SMTP_PASS`, `LUME_MAIL_FROM`.
@@ -63,7 +63,7 @@ All product features work on Vercel without a separate persistent worker:
 - **Real-time collaboration:** workspace and public-link editing use HTTP Yjs polling (`/api/pages/:id/yjs`, `/api/public/pages/:slug/yjs` and `/yjs/update`) so multiplayer works in serverless Functions; on a persistent host WebSockets are used automatically for lower latency.
 - **Background jobs, webhooks, reminders and automations:** authenticated clients call `POST /api/system/tick` as a heartbeat (every 30 seconds while the app is open). Vercel Cron also calls `GET /api/cron/tick` daily. Ticks are serialized with a PostgreSQL advisory lock and process outbox events, webhook deliveries/retries/DLQ, due reminders (including recurring ones), queued jobs, expired uploads, retention policies and daily scheduled automations.
 - **Uploads:** the Vercel Function uses PostgreSQL object storage (`storage_objects`, migration `0006_storage_objects.sql`) by default, so uploaded files persist across instances and cold starts. External S3/MinIO remains available with `LUME_STORAGE_DRIVER=s3`.
-- **Connectors and integrations:** AI connectors and integrations work with live provider credentials when configured in server environment variables and fall back to deterministic sandbox adapters otherwise. Webhook and integration inbound endpoints are available through the same Function.
+- **Connectors and integrations:** AI connectors and integrations call live provider APIs using server environment credentials. Providers without credentials stay disabled. Webhook and integration inbound endpoints are available through the same Function.
 - **Lume Mail:** Gmail connects with Google OAuth; any other mailbox connects with real IMAP and SMTP servers. Passwords are stored encrypted with `LUME_SIGNING_SECRET` and never returned by the API. Users can disconnect Gmail or IMAP accounts individually from Lume Mail or Settings.
 
 ## Deploy and verification

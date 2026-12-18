@@ -11,7 +11,7 @@ export interface EmailMessage {
 
 export interface EmailDeliveryResult {
   sent: boolean;
-  provider: "resend" | "smtp" | "sandbox";
+  provider: "resend" | "smtp" | "none";
   id?: string;
   error?: string;
 }
@@ -109,5 +109,5 @@ export async function sendEmail(config: AppConfig, message: EmailMessage): Promi
       return { sent: false, provider: "smtp", error: (error as Error).message };
     }
   }
-  return { sent: false, provider: "sandbox", error: "Email delivery is not configured." };
+  return { sent: false, provider: "none", error: "Email delivery is not configured." };
 }

@@ -1,7 +1,13 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../context";
-import { buildWorkspaceAccessMap, requirePageAccess, requirePageView, requireWorkspaceMember } from "../lib/access";
+import {
+  assertPageUnlocked,
+  buildWorkspaceAccessMap,
+  requirePageAccess,
+  requirePageView,
+  requireWorkspaceMember,
+} from "../lib/access";
 import { requireAuth } from "../lib/auth";
 import { errors } from "../lib/errors";
 import { recordAudit } from "../lib/events";
@@ -13,6 +19,7 @@ import {
   PAGE_EDIT_SYSTEM_PROMPT,
   resolveAiConfig,
   retrieveAccessibleContext,
+  transcribeAudio,
 } from "../services/aiService";
 import type { RecordRow } from "../services/databaseService";
 import { computeSourceRows, validateRecordInput } from "../services/databaseService";
@@ -67,178 +74,114 @@ async function googleAccessToken(): Promise<string | null> {
   }
 }
 
-/** Retrieves connector documents from the live provider when credentials exist; falls back to sandbox fixtures. */
+/** Retrieves connector documents from the live provider when credentials are configured. */
 async function connectorDocuments(provider: string, query: string): Promise<Array<{ title: string; content: string }>> {
-  if (connectorConfigured(provider)) {
-    try {
-      if (provider === "github" && process.env.LUME_GITHUB_TOKEN) {
-        const response = await fetch(`https://api.github.com/search/issues?q=${encodeURIComponent(query)}&per_page=3`, {
-          headers: {
-            authorization: `Bearer ${process.env.LUME_GITHUB_TOKEN}`,
-            accept: "application/vnd.github+json",
-            "user-agent": "Lume-Workspace",
-          },
-          signal: AbortSignal.timeout(8000),
-        });
-        if (response.ok) {
-          const data = (await response.json()) as {
-            items?: Array<{ title?: string; body?: string | null; html_url?: string; number?: number }>;
-          };
-          const docs = (data.items ?? []).slice(0, 3).map((item) => ({
-            title: `#${item.number ?? ""} ${item.title ?? "GitHub item"}`.trim(),
-            content: `${item.body ?? ""}
-${item.html_url ?? ""}`.trim(),
-          }));
-          if (docs.length > 0) return docs;
-        }
+  if (!connectorConfigured(provider)) return [];
+  try {
+    if (provider === "github" && process.env.LUME_GITHUB_TOKEN) {
+      const response = await fetch(`https://api.github.com/search/issues?q=${encodeURIComponent(query)}&per_page=3`, {
+        headers: {
+          authorization: `Bearer ${process.env.LUME_GITHUB_TOKEN}`,
+          accept: "application/vnd.github+json",
+          "user-agent": "Lume-Workspace",
+        },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (response.ok) {
+        const data = (await response.json()) as {
+          items?: Array<{ title?: string; body?: string | null; html_url?: string; number?: number }>;
+        };
+        return (data.items ?? []).slice(0, 3).map((item) => ({
+          title: `#${item.number ?? ""} ${item.title ?? "GitHub item"}`.trim(),
+          content: `${item.body ?? ""}\n${item.html_url ?? ""}`.trim(),
+        }));
       }
-      if (provider === "slack" && process.env.LUME_SLACK_BOT_TOKEN?.startsWith("xoxp-")) {
-        const response = await fetch(
-          `https://slack.com/api/search.messages?query=${encodeURIComponent(query)}&count=3`,
-          {
-            headers: { authorization: `Bearer ${process.env.LUME_SLACK_BOT_TOKEN}` },
-            signal: AbortSignal.timeout(8000),
-          },
-        );
-        if (response.ok) {
-          const data = (await response.json()) as {
-            ok?: boolean;
-            messages?: { matches?: Array<{ text?: string; channel?: { name?: string } }> };
-          };
-          const docs = (data.messages?.matches ?? []).slice(0, 3).map((item) => ({
+    }
+    if (provider === "slack" && process.env.LUME_SLACK_BOT_TOKEN?.startsWith("xoxp-")) {
+      const response = await fetch(`https://slack.com/api/search.messages?query=${encodeURIComponent(query)}&count=3`, {
+        headers: { authorization: `Bearer ${process.env.LUME_SLACK_BOT_TOKEN}` },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (response.ok) {
+        const data = (await response.json()) as {
+          ok?: boolean;
+          messages?: { matches?: Array<{ text?: string; channel?: { name?: string } }> };
+        };
+        if (data.ok) {
+          return (data.messages?.matches ?? []).slice(0, 3).map((item) => ({
             title: `Slack #${item.channel?.name ?? "channel"}`,
             content: item.text ?? "",
           }));
-          if (data.ok && docs.length > 0) return docs;
         }
       }
-      if (provider === "google_drive") {
-        const token = await googleAccessToken();
-        if (token) {
-          const response = await fetch(
-            `https://www.googleapis.com/drive/v3/files?pageSize=3&fields=files(id,name,mimeType,description)&q=${encodeURIComponent(`name contains '${query.replace(/'/g, "")}' or fullText contains '${query.replace(/'/g, "")}'`)}`,
-            { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) },
-          );
-          if (response.ok) {
-            const data = (await response.json()) as {
-              files?: Array<{ name?: string; mimeType?: string; description?: string }>;
-            };
-            const docs = (data.files ?? []).slice(0, 3).map((item) => ({
-              title: item.name ?? "Google Drive file",
-              content: `${item.mimeType ?? ""} ${item.description ?? ""}`.trim(),
-            }));
-            if (docs.length > 0) return docs;
-          }
-        }
-      }
-      if (provider === "gmail") {
-        const token = await googleAccessToken();
-        if (token) {
-          const response = await fetch(
-            `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=3&q=${encodeURIComponent(query)}`,
-            { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) },
-          );
-          if (response.ok) {
-            const list = (await response.json()) as { messages?: Array<{ id: string }> };
-            const docs: Array<{ title: string; content: string }> = [];
-            for (const item of (list.messages ?? []).slice(0, 3)) {
-              const msg = await fetch(
-                `https://gmail.googleapis.com/gmail/v1/users/me/messages/${item.id}?format=metadata&metadataHeaders=Subject&metadataHeaders=From`,
-                { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) },
-              );
-              if (!msg.ok) continue;
-              const detail = (await msg.json()) as {
-                snippet?: string;
-                payload?: { headers?: Array<{ name?: string; value?: string }> };
-              };
-              const subject = detail.payload?.headers?.find((h) => h.name === "Subject")?.value ?? "Email";
-              docs.push({ title: subject, content: detail.snippet ?? "" });
-            }
-            if (docs.length > 0) return docs;
-          }
-        }
-      }
-      if (provider === "calendar") {
-        const token = await googleAccessToken();
-        if (token) {
-          const response = await fetch(
-            `https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=3&q=${encodeURIComponent(query)}&singleEvents=true&orderBy=startTime&timeMin=${encodeURIComponent(new Date().toISOString())}`,
-            { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) },
-          );
-          if (response.ok) {
-            const data = (await response.json()) as {
-              items?: Array<{ summary?: string; description?: string; start?: { dateTime?: string; date?: string } }>;
-            };
-            const docs = (data.items ?? []).slice(0, 3).map((item) => ({
-              title: item.summary ?? "Calendar event",
-              content: `${item.start?.dateTime ?? item.start?.date ?? ""} ${item.description ?? ""}`.trim(),
-            }));
-            if (docs.length > 0) return docs;
-          }
-        }
-      }
-    } catch {
-      // Live provider failure falls back to sandbox fixtures below.
     }
+    if (provider === "google_drive") {
+      const token = await googleAccessToken();
+      if (token) {
+        const response = await fetch(
+          `https://www.googleapis.com/drive/v3/files?pageSize=3&fields=files(id,name,mimeType,description)&q=${encodeURIComponent(`name contains '${query.replace(/'/g, "")}' or fullText contains '${query.replace(/'/g, "")}'`)}`,
+          { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) },
+        );
+        if (response.ok) {
+          const data = (await response.json()) as {
+            files?: Array<{ name?: string; mimeType?: string; description?: string }>;
+          };
+          return (data.files ?? []).slice(0, 3).map((item) => ({
+            title: item.name ?? "Google Drive file",
+            content: `${item.mimeType ?? ""} ${item.description ?? ""}`.trim(),
+          }));
+        }
+      }
+    }
+    if (provider === "gmail") {
+      const token = await googleAccessToken();
+      if (token) {
+        const response = await fetch(
+          `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=3&q=${encodeURIComponent(query)}`,
+          { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) },
+        );
+        if (response.ok) {
+          const list = (await response.json()) as { messages?: Array<{ id: string }> };
+          const docs: Array<{ title: string; content: string }> = [];
+          for (const item of (list.messages ?? []).slice(0, 3)) {
+            const msg = await fetch(
+              `https://gmail.googleapis.com/gmail/v1/users/me/messages/${item.id}?format=metadata&metadataHeaders=Subject&metadataHeaders=From`,
+              { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) },
+            );
+            if (!msg.ok) continue;
+            const detail = (await msg.json()) as {
+              snippet?: string;
+              payload?: { headers?: Array<{ name?: string; value?: string }> };
+            };
+            const subject = detail.payload?.headers?.find((h) => h.name === "Subject")?.value ?? "Email";
+            docs.push({ title: subject, content: detail.snippet ?? "" });
+          }
+          if (docs.length > 0) return docs;
+        }
+      }
+    }
+    if (provider === "calendar") {
+      const token = await googleAccessToken();
+      if (token) {
+        const response = await fetch(
+          `https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=3&q=${encodeURIComponent(query)}&singleEvents=true&orderBy=startTime&timeMin=${encodeURIComponent(new Date().toISOString())}`,
+          { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) },
+        );
+        if (response.ok) {
+          const data = (await response.json()) as {
+            items?: Array<{ summary?: string; description?: string; start?: { dateTime?: string; date?: string } }>;
+          };
+          return (data.items ?? []).slice(0, 3).map((item) => ({
+            title: item.summary ?? "Calendar event",
+            content: `${item.start?.dateTime ?? item.start?.date ?? ""} ${item.description ?? ""}`.trim(),
+          }));
+        }
+      }
+    }
+  } catch {
+    // Provider errors yield no connector results.
   }
-  return connectorSandboxDocuments(provider, query);
-}
-
-/** Deterministic sandbox documents for AI connectors (adapters would call each provider's API in live mode). */
-export function connectorSandboxDocuments(provider: string, query: string): Array<{ title: string; content: string }> {
-  const q = query.toLowerCase();
-  const fixtures: Record<string, Array<{ title: string; content: string; keywords: string[] }>> = {
-    slack: [
-      {
-        title: "#product - roadmap decision",
-        content: "The team approved the Q3 roadmap focused on real-time collaboration and unified search.",
-        keywords: ["roadmap", "product", "q3", "collaboration"],
-      },
-      {
-        title: "#engineering - incident 42",
-        content: "Incident 42 postmortem: webhook latency fixed with retries and DLQ.",
-        keywords: ["incident", "webhook", "latency"],
-      },
-    ],
-    google_drive: [
-      {
-        title: "Annual Planning 2026",
-        content: "Annual planning document with product, revenue and hiring goals.",
-        keywords: ["planning", "goals", "2026", "annual"],
-      },
-    ],
-    github: [
-      {
-        title: "Issue #128 - Block editor",
-        content: "Implement slash menu, drag and drop and synced blocks in the editor.",
-        keywords: ["issue", "editor", "blocks", "slash"],
-      },
-    ],
-    gmail: [
-      {
-        title: "Vendor contract - renewal",
-        content: "Email about vendor contract renewal with a 30-day deadline and a 4% adjustment.",
-        keywords: ["contract", "vendor", "renewal", "email"],
-      },
-    ],
-    calendar: [
-      {
-        title: "Agenda - quarterly review",
-        content: "Quarterly review meeting on Friday at 2 PM with all leadership.",
-        keywords: ["agenda", "meeting", "quarterly", "friday"],
-      },
-    ],
-  };
-  const entries = fixtures[provider] ?? [];
-  return entries
-    .filter(
-      (entry) =>
-        q === "" ||
-        entry.keywords.some((keyword) => q.includes(keyword) || keyword.includes(q)) ||
-        entry.title.toLowerCase().includes(q) ||
-        entry.content.toLowerCase().includes(q),
-    )
-    .map((entry) => ({ title: entry.title, content: entry.content }));
+  return [];
 }
 
 export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
@@ -418,7 +361,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         action: z
           .enum(["improve", "fix", "summarize", "translate", "tone", "continue", "explain", "reformat", "custom"])
           .default("improve"),
-        text: z.string().max(20_000),
+        text: z.string().max(60_000),
         tone: z.enum(["formal", "casual", "confident", "friendly"]).optional(),
         language: z.string().max(40).optional(),
         instruction: z.string().trim().min(1).max(2000).optional(),
@@ -476,7 +419,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     const input = z
       .object({
         sessionId: z.string().nullable().optional(),
-        message: z.string().trim().min(1).max(8000),
+        message: z.string().trim().min(1).max(20_000),
         agentId: z.string().nullable().optional(),
         pageId: z.string().nullable().optional(),
         useConnectors: z.boolean().default(true),
@@ -518,7 +461,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       );
       history = previousMessages.rows.reverse().map((row) => ({
         role: row.role === "assistant" ? ("assistant" as const) : ("user" as const),
-        content: row.content.slice(0, 4000),
+        content: row.content.slice(0, 16_000),
       }));
       while (history[0]?.role === "assistant") history.shift();
     } else {
@@ -546,7 +489,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       if (page.workspace_id !== wid) throw errors.notFound("Page not found");
       await requirePageView(db, { workspaceId: wid, auth, pageId: page.id });
       const pageBlocks = await listBlocksFlat(db, page.id);
-      const pageBody = blocksToSearchContent(pageBlocks);
+      const pageBody = blocksToSearchContent(pageBlocks, 500_000);
       const pageTitle = page.title || "Untitled page";
       const pageContent = [`Page title: ${pageTitle}`, pageBody].filter(Boolean).join("\n");
       context = [
@@ -577,7 +520,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     }
     if (input.useConnectors && !agentId) {
       const connectors = await db.query<{ provider: string; status: string }>(
-        "SELECT provider, status FROM ai_connectors WHERE workspace_id = $1 AND status IN ('connected','sandbox')",
+        "SELECT provider, status FROM ai_connectors WHERE workspace_id = $1 AND status = 'connected'",
         [wid],
       );
       for (const connector of connectors.rows) {
@@ -737,7 +680,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     });
     if (connectorsEnabled) {
       const connectors = await db.query<{ provider: string; status: string }>(
-        "SELECT provider, status FROM ai_connectors WHERE workspace_id = $1 AND status IN ('connected','sandbox')",
+        "SELECT provider, status FROM ai_connectors WHERE workspace_id = $1 AND status = 'connected'",
         [wid],
       );
       for (const connector of connectors.rows) {
@@ -787,12 +730,13 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     const record = recordRow.rows[0];
     if (!record) throw errors.notFound("Record not found");
     if (!record.page_id) throw errors.notFound("Record has no page");
-    await requirePageAccess(db, {
+    const access = await requirePageAccess(db, {
       workspaceId: record.workspace_id,
       auth,
       pageId: record.page_id,
       action: "edit_content",
     });
+    assertPageUnlocked(access);
     const source = await computeSourceRows(db, record.workspace_id, record.data_source_id);
     await requireAiMember(record.workspace_id, auth.userId);
     const property = source.properties.find((item) => item.name === input.property || item.id === input.property);
@@ -890,8 +834,9 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         transcript: z.string().max(100_000).optional(),
         audioBase64: z
           .string()
-          .max(10 * 1024 * 1024)
+          .max(20 * 1024 * 1024)
           .optional(),
+        audioMimeType: z.string().max(120).optional(),
         consent: z.boolean().default(false),
         pageId: z.string().nullable().optional(),
       })
@@ -899,12 +844,17 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     if (policy.requireConsentForMeetingNotes !== false && !input.consent) {
       throw errors.validation("Explicit consent (consent=true) is required for recording/transcription");
     }
-    if (!input.transcript && !input.audioBase64) throw errors.validation("Send transcript or audioBase64");
+    if (!input.transcript?.trim() && !input.audioBase64) throw errors.validation("Send transcript or audioBase64");
     const id = newId("mtg");
-    // Sandbox transcriber adapter: deterministic stub text for audio uploads; live adapter would call speech-to-text.
-    const transcript =
-      input.transcript ??
-      `Simulated transcript (sandbox) of the audio from "${input.title}": the meeting discussed deadlines, owners and next steps. Action: send a summary by Friday.`;
+    const transcript = input.transcript?.trim()
+      ? input.transcript.trim()
+      : (
+          await transcribeAudio(db, config, wid, {
+            audioBase64: input.audioBase64!,
+            audioMimeType: input.audioMimeType ?? null,
+            title: input.title,
+          })
+        ).transcript;
     const completion = await generateAiCompletion(db, config, {
       workspaceId: wid,
       userId: auth.userId,
@@ -936,7 +886,11 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
               richText: [{ text: line.replace(/^#+\s*/, "") }],
             })),
           { type: "heading_2", content: {}, richText: [{ text: "Transcript" }] },
-          { type: "quote", content: {}, richText: [{ text: transcript.slice(0, 1900) }] },
+          ...Array.from({ length: Math.ceil(transcript.length / 1800) }, (_, index) => ({
+            type: "quote",
+            content: {},
+            richText: [{ text: transcript.slice(index * 1800, (index + 1) * 1800) }],
+          })),
         ],
       }),
     );
@@ -1395,7 +1349,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
   });
 
   // -------------------------------------------------------------------------
-  // AI connectors (sandbox adapters; secrets come from env, never persisted) (FUN-106)
+  // AI connectors (server environment credentials, never persisted) (FUN-106)
   // -------------------------------------------------------------------------
   app.get("/api/workspaces/:wid/ai/connectors", async (request) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
@@ -1415,7 +1369,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     return {
       connectors: rows.rows.map((row) => {
         const configured = connectorConfigured(row.provider);
-        const status = row.status === "disconnected" ? "disconnected" : configured ? "connected" : "sandbox";
+        const status = row.status === "disconnected" ? "disconnected" : configured ? "connected" : "error";
         return {
           id: row.id,
           provider: row.provider,
@@ -1423,7 +1377,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
           status,
           config: row.config,
           createdAt: row.created_at,
-          liveMode: configured && row.status !== "disconnected",
+          liveMode: configured && row.status === "connected",
         };
       }),
     };
@@ -1447,8 +1401,11 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         "Credentials cannot be persisted in config; configure them via the adapter environment variables",
       );
     }
+    if (input.connect && !connectorConfigured(input.provider)) {
+      throw errors.validation(`Configure the server credentials for ${input.provider} before connecting this source.`);
+    }
     const id = newId("con");
-    const status = input.connect ? (connectorConfigured(input.provider) ? "connected" : "sandbox") : "disconnected";
+    const status = input.connect ? "connected" : "disconnected";
     await db.query(
       "INSERT INTO ai_connectors (id, workspace_id, provider, name, status, config, created_by) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)",
       [id, wid, input.provider, input.name, status, JSON.stringify(input.config), auth.userId],
@@ -1468,18 +1425,22 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.patch("/api/ai/connectors/:connectorId", async (request) => {
     const { connectorId } = z.object({ connectorId: z.string() }).parse(request.params);
     const auth = requireAuth(request);
-    const row = await db.query<{ workspace_id: string }>("SELECT workspace_id FROM ai_connectors WHERE id = $1", [
-      connectorId,
-    ]);
+    const row = await db.query<{ workspace_id: string; provider: string }>(
+      "SELECT workspace_id, provider FROM ai_connectors WHERE id = $1",
+      [connectorId],
+    );
     if (!row.rows[0]) throw errors.notFound("Connector not found");
     const { membership } = await requireWorkspaceMember(db, row.rows[0].workspace_id, auth.userId);
     if (!["owner", "admin"].includes(membership.role)) throw errors.forbidden();
     const input = z
       .object({
         name: z.string().trim().min(1).max(100).optional(),
-        status: z.enum(["connected", "disconnected", "sandbox"]).optional(),
+        status: z.enum(["connected", "disconnected", "error"]).optional(),
       })
       .parse(request.body);
+    if (input.status === "connected" && !connectorConfigured(row.rows[0].provider)) {
+      throw errors.validation("Configure the server credentials for this connector before enabling it.");
+    }
     await db.query(
       "UPDATE ai_connectors SET name = COALESCE($2, name), status = COALESCE($3, status), updated_at = now() WHERE id = $1",
       [connectorId, input.name ?? null, input.status ?? null],

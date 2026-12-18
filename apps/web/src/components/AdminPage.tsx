@@ -536,9 +536,7 @@ function DomainsTab(props: { workspaceId: string }) {
                     className="btn btn-sm btn-primary"
                     onClick={async () => {
                       try {
-                        await api.post(`/api/workspaces/${props.workspaceId}/admin/domains/${claim.id}/verify`, {
-                          sandbox: false,
-                        });
+                        await api.post(`/api/workspaces/${props.workspaceId}/admin/domains/${claim.id}/verify`, {});
                         await data.reload();
                         notify("Domain verified via DNS.");
                       } catch (caught) {

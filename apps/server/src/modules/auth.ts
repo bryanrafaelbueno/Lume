@@ -18,6 +18,7 @@ import {
 import { AppError, errors } from "../lib/errors";
 import { recordAudit } from "../lib/events";
 import { newId, newToken, normalizeEmail, sha256 } from "../lib/ids";
+import { sendEmail } from "../services/email";
 import { isAllowedIconUrl } from "./icons";
 
 const registerSchema = z.object({
@@ -311,23 +312,37 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
   app.post("/api/auth/password/forgot", async (request) => {
     const input = z.object({ email: z.string().email() }).parse(request.body);
     const email = normalizeEmail(input.email);
-    const user = await db.query<{ id: string }>("SELECT id FROM users WHERE email = $1 AND deleted_at IS NULL", [
-      email,
-    ]);
-    let resetToken: string | undefined;
+    const user = await db.query<{ id: string; email: string }>(
+      "SELECT id, email FROM users WHERE email = $1 AND deleted_at IS NULL",
+      [email],
+    );
     if (user.rows[0]) {
       const token = newToken("lume_reset", 24);
-      resetToken = config.mailProvider === "sandbox" ? token : undefined;
       await db.query(
         "INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at) VALUES ($1, $2, $3, now() + interval '30 minutes')",
         [newId("prt"), user.rows[0].id, sha256(token)],
       );
+      const baseUrl = (config.webOrigin || config.publicUrl || "http://localhost:5173").replace(/\/+$/, "");
+      const resetUrl = `${baseUrl}/app?resetToken=${encodeURIComponent(token)}`;
+      await sendEmail(config, {
+        to: user.rows[0].email,
+        subject: "Reset your Lume password",
+        text: [
+          "We received a request to reset your Lume Workspace password.",
+          "",
+          `Reset code: ${token}`,
+          "",
+          `Or open this link: ${resetUrl}`,
+          "",
+          "This code expires in 30 minutes. If you did not request this, ignore this email.",
+        ].join("\n"),
+        html: `<p>We received a request to reset your Lume Workspace password.</p><p>Reset code: <code>${token}</code></p><p><a href="${resetUrl}">Reset your password</a></p><p>This code expires in 30 minutes. If you did not request this, ignore this email.</p>`,
+      });
     }
-    // Always same response to prevent enumeration; sandbox exposes token for local flows.
+    // Always return the same response to prevent account enumeration.
     return {
       ok: true,
       message: "If the email exists, we will send password reset instructions.",
-      ...(resetToken ? { sandboxResetToken: resetToken } : {}),
     };
   });
 

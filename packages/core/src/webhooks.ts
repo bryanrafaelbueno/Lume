@@ -146,7 +146,7 @@ export function validateWebhookUrl(url: string): string | null {
     /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
     host === "169.254.169.254"
   ) {
-    // SSRF protection: sandbox/test double endpoints may opt in explicitly via allowPrivate=true.
+    // SSRF protection: local test endpoints may opt in explicitly via allowPrivate=true.
     return "Private webhook destination blocked (SSRF protection)";
   }
   return null;

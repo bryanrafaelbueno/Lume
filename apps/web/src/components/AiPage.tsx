@@ -3,6 +3,7 @@ import { api } from "../api";
 import { formatDate } from "../i18n";
 import { Link } from "../navigation";
 import { Icon, PageIcon } from "./Icon";
+import { MarkdownView } from "./MarkdownView";
 import { EmptyState, errorMessage, LoadingBlock, Modal, Spinner, useToast } from "./ui";
 
 const TABS = [
@@ -157,7 +158,7 @@ function WritingTab(props: { workspaceId: string }) {
               Copy
             </button>
           </div>
-          <p style={{ whiteSpace: "pre-wrap" }}>{result}</p>
+          <MarkdownView content={result} />
         </div>
       ) : null}
     </section>
@@ -316,7 +317,11 @@ function ChatTab(props: { workspaceId: string }) {
                 <strong>{message.role === "user" ? "You" : "Lume AI"}</strong>
                 <span>{formatDate(message.createdAt)}</span>
               </div>
-              <p style={{ whiteSpace: "pre-wrap" }}>{message.content}</p>
+              {message.role === "assistant" ? (
+                <MarkdownView content={message.content} />
+              ) : (
+                <p style={{ whiteSpace: "pre-wrap" }}>{message.content}</p>
+              )}
               {message.citations?.length ? (
                 <div className="row" style={{ marginTop: 8 }}>
                   {message.citations.map((citation) => (
@@ -402,7 +407,7 @@ function SearchTab(props: { workspaceId: string }) {
         <>
           <div className="panel">
             <strong>Answer</strong>
-            <p style={{ whiteSpace: "pre-wrap", marginTop: 6 }}>{result.answer}</p>
+            <MarkdownView content={result.answer} />
           </div>
           <div>
             <strong>Sources</strong>
@@ -1083,7 +1088,7 @@ function ConnectorsTab(props: { workspaceId: string }) {
                       ? "Not connected"
                       : connector.status === "connected"
                         ? "Connected"
-                        : "Available"}
+                        : "Unavailable"}
                   </span>
                 </div>
               </div>
@@ -1091,10 +1096,14 @@ function ConnectorsTab(props: { workspaceId: string }) {
                 type="button"
                 className="btn btn-sm"
                 onClick={async () => {
-                  await api.patch(`/api/ai/connectors/${connector.id}`, {
-                    status: connector.status === "disconnected" ? "sandbox" : "disconnected",
-                  });
-                  await load();
+                  try {
+                    await api.patch(`/api/ai/connectors/${connector.id}`, {
+                      status: connector.status === "disconnected" ? "connected" : "disconnected",
+                    });
+                    await load();
+                  } catch (caught) {
+                    notify(errorMessage(caught), "error");
+                  }
                 }}
               >
                 {connector.status === "disconnected" ? "Reconnect" : "Disconnect"}

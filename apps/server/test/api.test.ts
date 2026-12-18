@@ -416,12 +416,53 @@ describe("API - pages, blocks, versions, trash and sharing (VFY-TC-026/027/033/0
       headers: authHeaders(session),
     });
     expect(lock.statusCode).toBe(200);
+    const lockedDetail = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageId}`,
+      headers: { cookie: session.cookie },
+    });
+    expect(lockedDetail.statusCode, lockedDetail.body).toBe(200);
+    const lockedBody = lockedDetail.json() as {
+      page: { isLocked: boolean };
+      capabilities: { canEdit: boolean };
+      blocks: Array<{ id: string }>;
+    };
+    expect(lockedBody.page.isLocked).toBe(true);
+    expect(lockedBody.capabilities.canEdit).toBe(false);
+    const lockedBlockId = lockedBody.blocks[0]!.id;
+    const blockedTitle = await built.app.inject({
+      method: "PATCH",
+      url: `/api/pages/${pageId}`,
+      headers: authHeaders(session),
+      payload: { title: "Blocked while locked" },
+    });
+    expect(blockedTitle.statusCode).toBe(403);
+    const blockedBlock = await built.app.inject({
+      method: "PATCH",
+      url: `/api/blocks/${lockedBlockId}`,
+      headers: authHeaders(session),
+      payload: { text: "Blocked while locked" },
+    });
+    expect(blockedBlock.statusCode).toBe(403);
+    const blockedCreate = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/blocks`,
+      headers: authHeaders(session),
+      payload: { type: "paragraph", text: "Blocked while locked" },
+    });
+    expect(blockedCreate.statusCode).toBe(403);
     const unlocked = await built.app.inject({
       method: "POST",
       url: `/api/pages/${pageId}/unlock`,
       headers: authHeaders(session),
     });
     expect(unlocked.statusCode).toBe(200);
+    const unlockedDetail = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageId}`,
+      headers: { cookie: session.cookie },
+    });
+    expect((unlockedDetail.json() as { capabilities: { canEdit: boolean } }).capabilities.canEdit).toBe(true);
 
     const move = await built.app.inject({
       method: "POST",

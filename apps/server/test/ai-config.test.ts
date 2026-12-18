@@ -23,6 +23,11 @@ beforeAll(async () => {
         res.end(JSON.stringify({ error: { message: "Insufficient balance at the test provider." } }));
         return;
       }
+      if (req.url?.includes("/audio/transcriptions")) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ text: "Transcribed meeting from uploaded audio." }));
+        return;
+      }
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ choices: [{ message: { content: "Response from the user-configured provider." } }] }));
     });
@@ -143,6 +148,63 @@ describe("User-configurable optional AI - returns 503 when no API is configured 
     expect(received.at(-1)?.url).toBe("/v1/chat/completions");
     // PII was redacted before leaving for the external provider.
     expect(received.at(-1)?.body).not.toContain("person@example.com");
+
+    // Long page content reaches the provider intact (beyond the old 2500-char context cap).
+    const longMarker = "FINAL_SPEC_SENTENCE_MARKER_12345";
+    const longPage = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/pages`,
+      headers,
+      payload: {
+        title: "Fix & Boot spec",
+        content: [
+          ...Array.from({ length: 4 }, () => ({
+            type: "paragraph",
+            richText: [{ text: "A".repeat(1800) }],
+          })),
+          { type: "paragraph", richText: [{ text: longMarker }] },
+        ],
+      },
+    });
+    expect(longPage.statusCode, longPage.body).toBe(201);
+    const longPageId = (longPage.json() as { page: { id: string } }).page.id;
+    const pageChat = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/ai/chat`,
+      headers,
+      payload: {
+        message: "What is in the final section?",
+        pageId: longPageId,
+        mode: "page_edit",
+        useConnectors: false,
+      },
+    });
+    expect(pageChat.statusCode, pageChat.body).toBe(201);
+    const chatPayload = JSON.parse(received.at(-1)!.body) as {
+      messages?: Array<{ role?: string; content?: string }>;
+    };
+    expect(chatPayload.messages?.[chatPayload.messages.length - 1]?.content).toContain(longMarker);
+    expect(chatPayload.messages?.[chatPayload.messages.length - 1]?.content).not.toContain("[Source truncated]");
+
+    // Audio transcription through the configured OpenAI-compatible provider.
+    const audioMeeting = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/ai/meeting-notes`,
+      headers,
+      payload: {
+        title: "Audio sync",
+        audioBase64: Buffer.from("fake webm audio").toString("base64"),
+        audioMimeType: "audio/webm",
+        consent: true,
+      },
+    });
+    expect(audioMeeting.statusCode, audioMeeting.body).toBe(201);
+    const audioNote = (audioMeeting.json() as { meetingNote: { transcript: string; summary: string; pageId: string } })
+      .meetingNote;
+    expect(audioNote.transcript).toBe("Transcribed meeting from uploaded audio.");
+    expect(audioNote.pageId).toBeTruthy();
+    expect(received.some((entry) => entry.url?.includes("/audio/transcriptions"))).toBe(true);
+    expect(received.at(-1)?.body).toContain("Transcribed meeting from uploaded audio.");
 
     // User can save the full endpoint URL without duplicating /chat/completions.
     const fullEndpoint = await built.app.inject({

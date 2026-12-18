@@ -1624,4 +1624,62 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       });
     }
   });
+  test("locking a page makes it read-only for its owner until unlocked", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
+    const created = await apiPost<{ page: { id: string } }>(
+      page.request,
+      `/api/workspaces/${ws.workspaces[0]!.id}/pages`,
+      { title: "Locked E2E Page", text: "Locked body text" },
+      session.csrfToken,
+    );
+    const pageId = created.page.id;
+    try {
+      const detail = (await (await page.request.get(`/api/pages/${pageId}`)).json()) as {
+        blocks: Array<{ id: string }>;
+      };
+      const blockId = detail.blocks[0]!.id;
+      await page.goto(`/app/page/${pageId}`);
+      await expect(page.getByLabel("Page title")).toHaveValue("Locked E2E Page");
+      const editable = page.locator(".block-editable").first();
+      await expect(editable).toContainText("Locked body text");
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Lock page" }).click();
+      await expect(page.getByText(/Page locked - read-only/)).toBeVisible();
+      await expect(editable).toHaveAttribute("contenteditable", "false");
+      await expect(page.getByLabel("Page title")).toHaveAttribute("readonly", "");
+      await expect(page.getByRole("button", { name: "Add block" })).toHaveCount(0);
+      await editable.click();
+      await page.keyboard.type(" should not appear");
+      await expect(editable).not.toContainText("should not appear");
+      const blockedPatch = await page.request.patch(`/api/blocks/${blockId}`, {
+        headers: { "x-csrf-token": session.csrfToken },
+        data: { text: "Blocked while locked" },
+      });
+      expect(blockedPatch.status()).toBe(403);
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Unlock page" }).click();
+      await expect(page.getByText(/Page locked - read-only/)).toHaveCount(0);
+      await expect(editable).toHaveAttribute("contenteditable", "true");
+      await expect(page.getByRole("button", { name: "Add block" })).toBeVisible();
+      await editable.click();
+      await page.keyboard.press("End");
+      await page.keyboard.type(" unlocked");
+      await expect(editable).toContainText("unlocked");
+      await page.getByLabel("Page title").click();
+      await expect
+        .poll(async () => {
+          const response = await page.request.get(`/api/pages/${pageId}`);
+          return JSON.stringify(await response.json());
+        })
+        .toContain("unlocked");
+    } finally {
+      await page.request.post(`/api/pages/${pageId}/unlock`, {
+        headers: { "x-csrf-token": session.csrfToken },
+      });
+      await page.request.delete(`/api/pages/${pageId}`, {
+        headers: { "x-csrf-token": session.csrfToken },
+      });
+    }
+  });
 });

@@ -40,7 +40,7 @@ test.describe("VFY-TC-053/056/057/059/062/065 - Search, AI, templates, calendar,
               {
                 message: {
                   content: req.url?.includes("chat/completions")
-                    ? "Based on the accessible sources, the Welcome to Lume page describes the workspace."
+                    ? "## Answer\n\nBased on the **accessible sources**, the Welcome to Lume page describes the workspace.\n\n- First point\n- Second point"
                     : "Result from the user-configured provider.",
                 },
               },
@@ -77,6 +77,12 @@ test.describe("VFY-TC-053/056/057/059/062/065 - Search, AI, templates, calendar,
       await chatInput.fill("What does the Welcome to Lume page say?");
       await page.getByRole("button", { name: "Send" }).click();
       await expect(page.getByText("Based on the accessible sources")).toBeVisible();
+      const assistantMessage = page.locator(".comment").filter({ hasText: "Lume AI" }).first();
+      await expect(assistantMessage.getByRole("heading", { name: "Answer" })).toBeVisible();
+      await expect(assistantMessage.locator("strong", { hasText: "accessible sources" })).toBeVisible();
+      await expect(assistantMessage.getByRole("listitem")).toHaveCount(2);
+      await expect(assistantMessage).not.toContainText("## Answer");
+      await expect(assistantMessage).not.toContainText("**accessible sources**");
       await expect(
         page
           .locator(".comment")

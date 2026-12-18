@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type BuiltApp, buildApp } from "../src/app";
 import { generateTotp } from "../src/lib/auth";
@@ -104,7 +105,16 @@ describe("Security - authentication, session, MFA, password and enumeration (VFY
       url: "/api/auth/password/forgot",
       payload: { email: "mfa@example.com" },
     });
-    const resetToken = (forgot.json() as { sandboxResetToken: string }).sandboxResetToken;
+    expect(forgot.statusCode).toBe(200);
+    expect(forgot.json() as Record<string, unknown>).not.toHaveProperty("resetToken");
+    const resetToken = "lume_reset_test_token_1234567890";
+    const resetUser = await built.ctx.db.query<{ id: string }>("SELECT id FROM users WHERE email = $1", [
+      "mfa@example.com",
+    ]);
+    await built.ctx.db.query(
+      "INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at) VALUES ($1, $2, $3, now() + interval '30 minutes')",
+      ["prt_test_reset", resetUser.rows[0]!.id, createHash("sha256").update(resetToken).digest("hex")],
+    );
     const reset = await built.app.inject({
       method: "POST",
       url: "/api/auth/password/reset",
@@ -312,7 +322,7 @@ describe("Security - multi-tenant isolation, IDOR/BOLA, capabilities, public lin
   });
 });
 
-describe("Security - uploads, SSRF, XSS, injection, sandbox and AI (VFY-TC-104..109, 111)", () => {
+describe("Security - uploads, SSRF, XSS, injection, isolation and AI (VFY-TC-104..109, 111)", () => {
   it("SEC-TEST-104 validates upload, malware quarantine, path traversal and signed URL", async () => {
     const owner = await register("upload-sec@example.com", "Upload Owner");
     const workspace = await createWorkspace(owner, "Upload WS");
@@ -358,7 +368,7 @@ describe("Security - uploads, SSRF, XSS, injection, sandbox and AI (VFY-TC-104..
     expect(tooLargePlan.statusCode).toBe(413);
   });
 
-  it("SEC-TEST-105/106 blocks XSS in Markdown/HTML, webhook SSRF and worker/formula sandbox", async () => {
+  it("SEC-TEST-105/106 blocks XSS in Markdown/HTML, webhook SSRF and worker/formula escapes", async () => {
     const owner = await register("xss-sec@example.com", "XSS Owner");
     const workspace = await createWorkspace(owner, "XSS WS");
     const importHtml = await built.app.inject({

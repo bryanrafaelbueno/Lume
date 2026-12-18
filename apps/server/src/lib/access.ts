@@ -598,6 +598,11 @@ export async function requirePageView(
   return requirePageAccess(db, { ...input, action: "view" });
 }
 
+/** Locked pages are read-only for every principal until explicitly unlocked. */
+export function assertPageUnlocked(access: { page: { is_locked: boolean } }): void {
+  if (access.page.is_locked) throw errors.forbidden("Page is locked");
+}
+
 export interface WorkspaceAccessMap {
   workspace: WorkspaceRow;
   membership: MembershipRow | null;

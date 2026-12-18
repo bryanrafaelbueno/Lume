@@ -333,7 +333,7 @@
     "type": "integration",
     "fun": "FUN-125, FUN-126, FUN-127, FUN-128…",
     "status": "CONFORMANT (automated scope)",
-    "evidence": "Vitest 111/111; platform.test.ts sandbox integrations Slack/Google/GitHub/Calendar/MCP + E2E settings integration"
+    "evidence": "Vitest 111/111; platform.test.ts configured integrations Slack/Google/GitHub/Calendar/MCP + E2E settings integration"
   },
   "VFY-TC-043": {
     "title": "Onboarding: create workspace, invite member and guest, roles and switcher",
@@ -504,12 +504,12 @@
     "evidence": "Vitest 107/107 (11 files) - evidence/onda-5/v1.0.0-candidate/vitest-results.json; platform.test.ts public API/OAuth + Playwright 19/19 + axe/visual - evidence/onda-5/e2e/playwright-results.json platform-ui"
   },
   "VFY-TC-064": {
-    "title": "Workers, Custom Blocks, CLI/SDK and extensibility sandbox",
+    "title": "Workers, Custom Blocks, CLI/SDK and extensibility runtime",
     "priority": "P2",
     "type": "e2e",
     "fun": "FUN-121, FUN-122, FUN-124",
     "status": "CONFORMANT (automated scope)",
-    "evidence": "Vitest platform.test.ts MCP/workers/custom blocks + build SDK/CLI; broad CLI/sandbox runtime partial - v1.0.0 scope (ADR-0007)"
+    "evidence": "Vitest platform.test.ts MCP/workers/custom blocks + build SDK/CLI; broad CLI/runtime coverage partial - v1.0.0 scope (ADR-0007)"
   },
   "VFY-TC-065": {
     "title": "Notion Calendar, Web Clipper, integrations and deep links",
@@ -517,7 +517,7 @@
     "type": "e2e",
     "fun": "FUN-093, FUN-094, FUN-125, FUN-126…",
     "status": "CONFORMANT (automated scope)",
-    "evidence": "Playwright calendar + settings integrations sandbox + build clipper; deep links/browser clipper partial - v1.0.0 scope (ADR-0007)"
+    "evidence": "Playwright calendar + settings integrations + build clipper; deep links/browser clipper partial - v1.0.0 scope (ADR-0007)"
   },
   "VFY-TC-066": {
     "title": "Cross-platform: web/desktop/mobile, offline, localization, accessibility and account switching",
@@ -840,7 +840,7 @@
     "evidence": "vitest 99/99 - evidence/onda-5/v1.0.0-candidate/vitest-results.json"
   },
   "VFY-TC-106": {
-    "title": "SSRF, open redirect, injection, deserialization and formula sandbox",
+    "title": "SSRF, open redirect, injection, deserialization and formula isolation",
     "priority": "P0",
     "type": "security",
     "fun": "FUN-029, FUN-041, FUN-122",
@@ -901,7 +901,7 @@
     "type": "security",
     "fun": "FUN-121, FUN-122, FUN-124",
     "status": "CONFORMANT (automated scope)",
-    "evidence": "Vitest workers/custom blocks sandbox + pnpm audit 0 vulnerabilities + Semgrep OWASP 0 errors + lockfile supply-chain policies green"
+    "evidence": "Vitest workers/custom blocks isolation + pnpm audit 0 vulnerabilities + Semgrep OWASP 0 errors + lockfile supply-chain policies green"
   },
   "VFY-TC-114": {
     "title": "Audit, legal hold, data residency, KMS, DPO/LGPD and incident response",

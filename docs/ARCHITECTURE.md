@@ -31,12 +31,12 @@ Out of product scope (web-only product): `apps/desktop` (Electron), `apps/mobile
 | Search                        | `modules/search.ts`, `packages/core/src/search.ts`, `search_index` table + reindexing job                             |
 | Files & Media                 | `modules/files.ts`, `lib/storage.ts` (LocalDisk/S3 SigV4), HMAC URLs, deterministic quarantine                        |
 | Notifications / Activity      | `lib/events.ts`, `notifications`, `audit_logs`, `outbox_events`                                                       |
-| Automation / Workers          | `modules/automations.ts`, `services/automationRunner.ts`, `developer.ts` (vm sandbox), `services/jobs.ts`             |
-| AI Gateway / Agents / MCP     | `modules/ai.ts`, `services/aiService.ts`, `developer.ts` (`/mcp`), sandbox connectors                                 |
+| Automation / Workers          | `modules/automations.ts`, `services/automationRunner.ts`, `developer.ts` (isolated VM), `services/jobs.ts`            |
+| AI Gateway / Agents / MCP     | `modules/ai.ts`, `services/aiService.ts`, `developer.ts` (`/mcp`), server-configured connectors                       |
 | Lume Mail                     | `modules/mail.ts`, migration `0003_standalone_mail.sql`, UI `/app/mail` (ADR-0008)                                    |
 | Developer Platform / API      | `modules/publicApi.ts` (`/v1`, OAuth 2.1), `modules/developer.ts`, `api/openapi.yaml`, `packages/sdk`, `packages/cli` |
 | Enterprise Admin / Compliance | `modules/admin.ts` (audit hash chain, analytics, SSO/SAML, SCIM 2.0, domains, legal hold, retention, sessions)        |
-| Integrations                  | `modules/integrations.ts` (catalog, connections, sandbox/live Slack-GitHub actions, inbound)                          |
+| Integrations                  | `modules/integrations.ts` (catalog, connections, verified Slack/GitHub actions, inbound)                              |
 | Web Client / Lume DS          | `apps/web` (React 19, Vite, Lume tokens in `styles.css`, PWA)                                                         |
 | Desktop / Mobile / Clipper    | Out of product scope - web-only product; legacy folders `apps/desktop`, `apps/mobile`, `apps/clipper` are not targets |
 
@@ -59,7 +59,7 @@ Out of product scope (web-only product): `apps/desktop` (Electron), `apps/mobile
 - Webhooks: HMAC `sha256=hex(HMAC_SHA256(secret, timestamp.rawBody))`, 300 s tolerance, AES-256-GCM encrypted secrets, SSRF protection, retry/backoff/DLQ.
 - Audit: tamper-evident SHA-256 chain verifiable via endpoint.
 - AI: ACL-filtered retrieval, configurable PII redaction, consent on recordings, delimiters and instructions against prompt injection, agents with their own grants.
-- Workers/custom blocks: 500 ms timeout, dangerous identifier blocking, sandboxed iframe without same-origin.
+- Workers/custom blocks: 500 ms timeout, dangerous identifier blocking, isolated iframe without same-origin.
 
 ## Observability
 

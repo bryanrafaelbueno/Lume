@@ -24,13 +24,15 @@ export function AuthPage(props: {
 }) {
   const { t } = useLocale();
   const { notify } = useToast();
-  const [mode, setMode] = useState<"login" | "register" | "forgot" | "reset">("login");
+  const initialResetToken =
+    typeof window !== "undefined" ? (new URLSearchParams(window.location.search).get("resetToken") ?? "") : "";
+  const [mode, setMode] = useState<"login" | "register" | "forgot" | "reset">(initialResetToken ? "reset" : "login");
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [mfaCode, setMfaCode] = useState("");
   const [mfaRequired, setMfaRequired] = useState(false);
-  const [resetToken, setResetToken] = useState("");
+  const [resetToken, setResetToken] = useState(initialResetToken);
   const [newPassword, setNewPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -61,16 +63,14 @@ export function AuthPage(props: {
         }
         props.onAuthenticated(result.user, result.csrfToken);
       } else if (mode === "forgot") {
-        const result = await api.tokenRequest<{ sandboxResetToken?: string }>("/api/auth/password/forgot", { email });
-        notify("If the email exists, we will send password reset instructions.");
-        if (result.sandboxResetToken) {
-          setResetToken(result.sandboxResetToken);
-          setMode("reset");
-        }
+        await api.tokenRequest("/api/auth/password/forgot", { email });
+        notify("If the email exists, reset instructions are on their way.");
+        setMode("reset");
       } else if (mode === "reset") {
         await api.tokenRequest("/api/auth/password/reset", { token: resetToken, newPassword });
         notify("Password reset successfully. Please sign in.");
         setMode("login");
+        setResetToken("");
       }
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === "mfa_required") {

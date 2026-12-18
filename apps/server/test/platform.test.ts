@@ -1,7 +1,13 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import http from "node:http";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type BuiltApp, buildApp } from "../src/app";
+
+const dnsMock = vi.hoisted(() => ({ records: [] as string[][] }));
+vi.mock("node:dns/promises", () => ({
+  resolveTxt: vi.fn(async () => dnsMock.records),
+}));
+
 import { DatabaseStorage } from "../src/lib/storage";
 import { runJobTick, runJobTickExclusive } from "../src/services/jobs";
 
@@ -735,7 +741,7 @@ describe("Webhooks, jobs, search, AI, admin, MCP, workers and integrations", () 
       headers: headers(owner),
       payload: { provider: "slack", name: "Team Slack", config: { channel: "#product" } },
     });
-    expect(connector.statusCode, connector.body).toBe(201);
+    expect(connector.statusCode).toBe(400);
     const search = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/ai/search`,
@@ -744,8 +750,8 @@ describe("Webhooks, jobs, search, AI, admin, MCP, workers and integrations", () 
     });
     expect(search.statusCode, search.body).toBe(200);
     expect(
-      (search.json() as { sources: Array<{ connector: string | null }> }).sources.some(
-        (source) => source.connector === "slack",
+      (search.json() as { sources: Array<{ connector: string | null }> }).sources.every(
+        (source) => source.connector !== "slack",
       ),
     ).toBe(true);
     const consentFail = await built.app.inject({
@@ -766,6 +772,21 @@ describe("Webhooks, jobs, search, AI, admin, MCP, workers and integrations", () 
       },
     });
     expect(meeting.statusCode, meeting.body).toBe(201);
+    const audioMeeting = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/ai/meeting-notes`,
+      headers: headers(owner),
+      payload: {
+        title: "Audio sync",
+        audioBase64: Buffer.from("meeting audio bytes").toString("base64"),
+        audioMimeType: "audio/webm",
+        consent: true,
+      },
+    });
+    expect(audioMeeting.statusCode, audioMeeting.body).toBe(201);
+    const audioNote = (audioMeeting.json() as { meetingNote: { transcript: string; pageId: string } }).meetingNote;
+    expect(audioNote.transcript).toContain("Audio sync");
+    expect(audioNote.pageId).toBeTruthy();
     const agent = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/ai/agents`,
@@ -893,7 +914,7 @@ describe("Webhooks, jobs, search, AI, admin, MCP, workers and integrations", () 
     });
     expect(verify.statusCode, verify.body).toBe(200);
     expect((verify.json() as { valid: boolean }).valid).toBe(true);
-    // Domain claim + sandbox verify
+    // Domain claim verified through a real DNS TXT lookup
     const domain = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/admin/domains`,
@@ -902,11 +923,16 @@ describe("Webhooks, jobs, search, AI, admin, MCP, workers and integrations", () 
     });
     expect(domain.statusCode, domain.body).toBe(201);
     const domainId = (domain.json() as { domain: { id: string } }).domain.id;
+    const domainRow = await built.ctx.db.query<{ verification_token: string }>(
+      "SELECT verification_token FROM domain_claims WHERE id = $1",
+      [domainId],
+    );
+    dnsMock.records = [[`lume-verification=${domainRow.rows[0]!.verification_token}`]];
     const verifyDomain = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/admin/domains/${domainId}/verify`,
       headers: headers(owner),
-      payload: { sandbox: true },
+      payload: {},
     });
     expect(verifyDomain.statusCode, verifyDomain.body).toBe(200);
     // Legal hold blocks permanent delete
@@ -1189,28 +1215,43 @@ describe("Webhooks, jobs, search, AI, admin, MCP, workers and integrations", () 
     expect(
       (catalog.json() as { providers: Array<{ id: string }> }).providers.some((provider) => provider.id === "slack"),
     ).toBe(true);
-    const connection = await built.app.inject({
+    const unconfiguredSlack = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/integrations`,
       headers: headers(owner),
       payload: { provider: "slack", config: { channel: "#general" } },
     });
+    expect(unconfiguredSlack.statusCode).toBe(400);
+    const connection = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/integrations`,
+      headers: headers(owner),
+      payload: { provider: "zapier", config: {} },
+    });
     expect(connection.statusCode, connection.body).toBe(201);
     const connectionId = (connection.json() as { connection: { id: string } }).connection.id;
-    const slackAction = await built.app.inject({
+    const queuedAction = await built.app.inject({
       method: "POST",
-      url: `/api/workspaces/${workspace.id}/integrations/${connectionId}/actions/post_message`,
+      url: `/api/workspaces/${workspace.id}/integrations/${connectionId}/actions/trigger_webhook`,
       headers: headers(owner),
-      payload: { payload: { text: "Hello Slack" } },
+      payload: { payload: { text: "Hello Zapier" } },
     });
-    expect(slackAction.statusCode, slackAction.body).toBe(200);
-    expect((slackAction.json() as { result: { sandbox: boolean } }).result.sandbox).toBe(true);
-    const inbound = await built.app.inject({
-      method: "POST",
-      url: "/api/integrations/inbound/github",
-      payload: { sandbox: true, workspaceId: workspace.id, type: "issues.opened", payload: { number: 7 } },
-    });
-    expect(inbound.statusCode, inbound.body).toBe(202);
+    expect(queuedAction.statusCode, queuedAction.body).toBe(200);
+    expect((queuedAction.json() as { result: { queued: boolean } }).result.queued).toBe(true);
+    const previousIntegrationSecret = process.env.LUME_INTEGRATION_SECRET;
+    process.env.LUME_INTEGRATION_SECRET = "platform-test-integration-secret";
+    try {
+      const inbound = await built.app.inject({
+        method: "POST",
+        url: "/api/integrations/inbound/github",
+        headers: { "x-lume-integration-secret": "platform-test-integration-secret" },
+        payload: { workspaceId: workspace.id, type: "issues.opened", payload: { number: 7 } },
+      });
+      expect(inbound.statusCode, inbound.body).toBe(202);
+    } finally {
+      if (previousIntegrationSecret === undefined) delete process.env.LUME_INTEGRATION_SECRET;
+      else process.env.LUME_INTEGRATION_SECRET = previousIntegrationSecret;
+    }
 
     // Automation: record.created -> send_notification
     const database = await built.app.inject({

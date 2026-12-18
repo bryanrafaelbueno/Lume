@@ -3,7 +3,7 @@ import type { WebSocket } from "ws";
 import * as Y from "yjs";
 import { z } from "zod";
 import type { AppContext } from "../context";
-import { findEditablePublicPage, requirePageAccess, requirePageView } from "../lib/access";
+import { assertPageUnlocked, findEditablePublicPage, requirePageAccess, requirePageView } from "../lib/access";
 import { requireAuth, resolveAuth } from "../lib/auth";
 import { errors } from "../lib/errors";
 import { createNotification, publishEvent, recordAudit } from "../lib/events";
@@ -544,12 +544,13 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
     const suggestion = suggestionResult.rows[0];
     if (!suggestion) throw errors.notFound("Suggestion not found");
     if (suggestion.status !== "open") throw errors.conflict("Suggestion has already been reviewed");
-    await requirePageAccess(db, {
+    const suggestionAccess = await requirePageAccess(db, {
       workspaceId: suggestion.workspace_id,
       auth,
       pageId: suggestion.page_id,
       action: "edit_content",
     });
+    assertPageUnlocked(suggestionAccess);
     if (suggestion.block_id) {
       const blockResult = await db.query<{
         id: string;
@@ -840,7 +841,13 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
     const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
     const auth = requireAuth(request);
     const page = await getPageRow(db, pageId);
-    await requirePageAccess(db, { workspaceId: page.workspace_id, auth, pageId, action: "edit_content" });
+    const access = await requirePageAccess(db, {
+      workspaceId: page.workspace_id,
+      auth,
+      pageId,
+      action: "edit_content",
+    });
+    assertPageUnlocked(access);
     const input = z.object({ update: z.string().min(1).max(5_000_000) }).parse(request.body);
     const update = decodeYjs(input.update);
     const doc = await getYDoc(pageId, page.workspace_id);
@@ -879,6 +886,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       .parse(request.body);
     const target = await findEditablePublicPage(db, slug);
     if (!target) throw errors.notFound("Public page not found");
+    if (target.page.is_locked) throw errors.forbidden("Page is locked");
     const update = decodeYjs(input.update);
     const doc = await getYDoc(target.page.id, target.page.workspace_id);
     Y.applyUpdate(doc, update);
@@ -1075,13 +1083,15 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
             if (publicGuest) {
               const current = await findEditablePublicPage(db, publicGuest.slug);
               if (!current || current.page.id !== client.pageId) throw errors.forbidden();
+              assertPageUnlocked(current);
             } else {
-              await requirePageAccess(db, {
+              const access = await requirePageAccess(db, {
                 workspaceId: client.workspaceId,
                 auth: auth!,
                 pageId: client.pageId,
                 action: "edit_content",
               });
+              assertPageUnlocked(access);
             }
             const update = decodeYjs(updateText);
             const doc = await getYDoc(client.pageId, client.workspaceId);

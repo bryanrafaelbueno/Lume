@@ -117,7 +117,7 @@ export function buildBlockTree(rows: readonly BlockRow[]): BlockNode[] {
   return roots;
 }
 
-export function blocksToSearchContent(rows: readonly BlockRow[]): string {
+export function blocksToSearchContent(rows: readonly BlockRow[], maxChars = 100_000): string {
   const parts: string[] = [];
   for (const row of rows) {
     const text =
@@ -132,7 +132,8 @@ export function blocksToSearchContent(rows: readonly BlockRow[]): string {
     if (row.type === "code" && typeof row.content.code === "string") parts.push(row.content.code);
     if (row.type === "equation" && typeof row.content.expression === "string") parts.push(row.content.expression);
   }
-  return parts.join("\n").slice(0, 20_000);
+  const content = parts.join("\n");
+  return maxChars > 0 ? content.slice(0, maxChars) : content;
 }
 
 export async function snapshotPage(

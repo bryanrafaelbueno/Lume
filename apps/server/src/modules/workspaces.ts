@@ -116,7 +116,7 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
         [workspaceId, userId],
       );
       await tx.query(
-        `INSERT INTO subscriptions (id, workspace_id, plan, status, provider, seats) VALUES ($1, $2, 'free', 'active', 'sandbox', 1)`,
+        `INSERT INTO subscriptions (id, workspace_id, plan, status, provider, seats) VALUES ($1, $2, 'free', 'active', 'none', 1)`,
         [newId("sub"), workspaceId],
       );
       await tx.query(`INSERT INTO retention_policies (workspace_id) VALUES ($1)`, [workspaceId]);

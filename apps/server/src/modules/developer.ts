@@ -413,7 +413,7 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
   });
 
   // -------------------------------------------------------------------------
-  // Workers (FUN-121) - sandboxed JS execution with timeout
+  // Workers (FUN-121) - isolated JS execution with timeout
   // -------------------------------------------------------------------------
   app.get("/api/workspaces/:wid/workers", async (request) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
@@ -1055,22 +1055,22 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
 
 function validateWorkerCode(code: string): void {
   if (DANGEROUS_CODE_PATTERN.test(code))
-    throw errors.validation("Worker code contains a construct forbidden in the sandbox");
+    throw errors.validation("Worker code contains a construct forbidden in the isolated runtime");
   if (code.length > 20_000) throw errors.validation("Worker code exceeds 20,000 characters");
 }
 
 function executeWorkerCode(code: string, input: unknown, logs: string[]): unknown {
-  const sandbox: Record<string, unknown> = {
+  const runtimeGlobals: Record<string, unknown> = {
     input: JSON.parse(JSON.stringify(input ?? {})),
     console: {
       log: (...args: unknown[]) =>
         logs.push(args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" ")),
     },
   };
-  const context = vm.createContext(sandbox, { codeGeneration: { strings: false, wasm: false } });
+  const context = vm.createContext(runtimeGlobals, { codeGeneration: { strings: false, wasm: false } });
   const wrapped = `(function(input) { "use strict";\n${code}\n})`;
   const fn = vm.runInContext(wrapped, context, { timeout: 500 }) as (inputValue: unknown) => unknown;
-  const value = fn(sandbox.input);
+  const value = fn(runtimeGlobals.input);
   return JSON.parse(JSON.stringify(value ?? null));
 }
 

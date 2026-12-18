@@ -11,7 +11,13 @@ import {
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../context";
-import { buildWorkspaceAccessMap, type PageRow, requirePageAccess, requirePageView } from "../lib/access";
+import {
+  assertPageUnlocked,
+  buildWorkspaceAccessMap,
+  type PageRow,
+  requirePageAccess,
+  requirePageView,
+} from "../lib/access";
 import { requireAuth } from "../lib/auth";
 import { errors } from "../lib/errors";
 import { publishEvent, recordAudit, upsertSearchDocument } from "../lib/events";
@@ -91,15 +97,14 @@ async function requireDatabasePageAccess(
   const database = await loadDatabase(ctx.db, databaseId);
   if (!database.page_id) throw errors.notFound("Database has no associated page");
   const auth = requireAuth(request);
-  return {
-    database,
-    access: await requirePageAccess(ctx.db, {
-      workspaceId: database.workspace_id,
-      auth,
-      pageId: database.page_id,
-      action,
-    }),
-  };
+  const access = await requirePageAccess(ctx.db, {
+    workspaceId: database.workspace_id,
+    auth,
+    pageId: database.page_id,
+    action,
+  });
+  if (action === "edit_content" || action === "edit_structure") assertPageUnlocked(access);
+  return { database, access };
 }
 
 async function requireDataSourcePageAccess(
@@ -111,15 +116,14 @@ async function requireDataSourcePageAccess(
   const bundle = await loadDataSource(ctx.db, dataSourceId);
   if (!bundle.database.page_id) throw errors.notFound("Database has no associated page");
   const auth = requireAuth(request);
-  return {
-    ...bundle,
-    access: await requirePageAccess(ctx.db, {
-      workspaceId: bundle.database.workspace_id,
-      auth,
-      pageId: bundle.database.page_id,
-      action,
-    }),
-  };
+  const access = await requirePageAccess(ctx.db, {
+    workspaceId: bundle.database.workspace_id,
+    auth,
+    pageId: bundle.database.page_id,
+    action,
+  });
+  if (action === "edit_content" || action === "edit_structure") assertPageUnlocked(access);
+  return { ...bundle, access };
 }
 
 async function requireRecordPageAccess(
@@ -135,15 +139,14 @@ async function requireRecordPageAccess(
   if (!record) throw errors.notFound("Record not found");
   if (!record.page_id) throw errors.notFound("Record has no associated page");
   const auth = requireAuth(request);
-  return {
-    record,
-    access: await requirePageAccess(ctx.db, {
-      workspaceId: record.workspace_id,
-      auth,
-      pageId: record.page_id,
-      action,
-    }),
-  };
+  const access = await requirePageAccess(ctx.db, {
+    workspaceId: record.workspace_id,
+    auth,
+    pageId: record.page_id,
+    action,
+  });
+  if (action === "edit_content") assertPageUnlocked(access);
+  return { record, access };
 }
 
 export async function createDatabaseInternal(
@@ -430,7 +433,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
         pageId: input.parentPageId,
         action: "edit_content",
       });
-      if (parentAccess.page.is_locked && parentAccess.level !== "full") throw errors.forbidden("Parent page is locked");
+      if (parentAccess.page.is_locked) throw errors.forbidden("Parent page is locked");
     } else {
       const map = await buildWorkspaceAccessMap(db, { workspaceId: wid, auth });
       if (!map.membership) throw errors.notFound("Workspace not found");
@@ -506,9 +509,8 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       database: serializableBundle(bundle),
       accessLevel: access.level,
       capabilities: {
-        canEditContent: canPerform(access.level, "edit_content") && (!access.page.is_locked || access.level === "full"),
-        canEditStructure:
-          canPerform(access.level, "edit_structure") && (!access.page.is_locked || access.level === "full"),
+        canEditContent: canPerform(access.level, "edit_content") && !access.page.is_locked,
+        canEditStructure: canPerform(access.level, "edit_structure") && !access.page.is_locked,
         canShare: canPerform(access.level, "share"),
       },
       stats,
@@ -1078,7 +1080,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
   app.post("/api/data-sources/:dataSourceId/records", async (request, reply) => {
     const { dataSourceId } = z.object({ dataSourceId: z.string() }).parse(request.params);
     const { database, access } = await requireDataSourcePageAccess(ctx, request, dataSourceId, "edit_content");
-    if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Database is locked");
+    if (access.page.is_locked) throw errors.forbidden("Database is locked");
     const input = z
       .object({
         properties: z.record(z.string(), z.unknown()).default({}),
@@ -1130,7 +1132,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
   app.patch("/api/records/:recordId", async (request) => {
     const { recordId } = z.object({ recordId: z.string() }).parse(request.params);
     const { record, access } = await requireRecordPageAccess(ctx, request, recordId, "edit_content");
-    if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Record is locked");
+    if (access.page.is_locked) throw errors.forbidden("Record is locked");
     const ifMatch = request.headers["if-match"];
     if (ifMatch && typeof ifMatch === "string") {
       const expected = ifMatch.replace(/^W\//, "").replace(/^"|"$/g, "");
@@ -1246,7 +1248,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
   app.post("/api/records/:recordId/buttons/:propertyId", async (request) => {
     const { recordId, propertyId } = z.object({ recordId: z.string(), propertyId: z.string() }).parse(request.params);
     const { record, access } = await requireRecordPageAccess(ctx, request, recordId, "edit_content");
-    if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Record is locked");
+    if (access.page.is_locked) throw errors.forbidden("Record is locked");
     const { database, properties } = await loadDataSource(db, record.data_source_id);
     const button = properties.find((property) => property.id === propertyId || property.name === propertyId);
     if (!button || button.type !== "button") throw errors.notFound("Button property not found");

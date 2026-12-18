@@ -83,5 +83,21 @@ describe("Invitation email delivery", () => {
     });
     expect(verify.statusCode, verify.body).toBe(200);
     expect((verify.json() as { valid: boolean }).valid).toBe(true);
+
+    // Password recovery sends a real email with the reset code instead of leaking a token in the response.
+    const forgot = await built.app.inject({
+      method: "POST",
+      url: "/api/auth/password/forgot",
+      payload: { email: `invite-owner-${stamp}@example.com` },
+    });
+    expect(forgot.statusCode, forgot.body).toBe(200);
+    expect(forgot.json() as Record<string, unknown>).not.toHaveProperty("resetToken");
+    expect(deliveries).toHaveLength(2);
+    const resetDelivery = deliveries[1]!;
+    expect(resetDelivery.url).toBe("/emails");
+    expect(resetDelivery.auth).toBe("Bearer re_test_key");
+    expect(resetDelivery.body).toContain("Reset your Lume password");
+    expect(resetDelivery.body).toContain("lume_reset_");
+    expect(resetDelivery.body).toContain("/app?resetToken=");
   });
 });

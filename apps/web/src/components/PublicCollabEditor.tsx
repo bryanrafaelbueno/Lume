@@ -15,6 +15,7 @@ export interface PublicPageData {
     updatedAt: string;
     publicSlug: string;
     publicLevel: string;
+    isLocked?: boolean;
     canEdit: boolean;
   };
   blocks: Block[];
@@ -114,6 +115,7 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
   >([]);
   const [selfUserId, setSelfUserId] = useState(identity.userId);
   const [connection, setConnection] = useState<"connecting" | "online" | "offline" | "forbidden">("connecting");
+  const [locked, setLocked] = useState(Boolean(initial.page.isLocked));
   const [saveState, setSaveState] = useState<"saved" | "saving" | "error">("saved");
   const [linkCopied, setLinkCopied] = useState(false);
   const ydocRef = useRef<Y.Doc | null>(null);
@@ -318,6 +320,7 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
             presence?: typeof presence;
             update?: string;
             error?: string;
+            isLocked?: boolean;
           };
           if ((message.type === "yjs.sync" || message.type === "yjs.update") && message.update) {
             Y.applyUpdate(doc, fromBase64(message.update), "remote");
@@ -341,6 +344,8 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
             setPresence(message.presence ?? []);
           } else if (message.type === "presence.update") {
             setPresence(message.presence ?? []);
+          } else if (message.type === "page.locked") {
+            setLocked(Boolean(message.isLocked));
           }
         } catch {
           // ignore malformed frames
@@ -471,7 +476,7 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
   const peers = presence.filter((item) => item.userId !== selfUserId);
   const selfPresence = presence.find((item) => item.userId === selfUserId);
   const myName = selfPresence?.name ?? identity.name;
-  const editable = connection !== "forbidden";
+  const editable = connection !== "forbidden" && initial.page.canEdit && !locked;
   let bulletCounter = 0;
 
   return (
@@ -485,7 +490,9 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
             <span>{initial.workspaceName || "Lume Workspace"}</span>
           </div>
           <div className="row">
-            <span className="badge badge-success">Live collaborative editing</span>
+            <span className={`badge ${locked ? "badge-muted" : "badge-success"}`}>
+              {locked ? "Read-only" : "Live collaborative editing"}
+            </span>
             <button
               type="button"
               className="btn btn-sm"
@@ -532,6 +539,11 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
             </div>
           ) : null}
         </div>
+        {locked ? (
+          <div className="banner" role="status">
+            <Icon name="lock" size={14} /> Page locked - read-only.
+          </div>
+        ) : null}
         {connection === "forbidden" ? (
           <div className="banner banner-error" role="status">
             This public link no longer allows live editing.

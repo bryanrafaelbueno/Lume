@@ -25,6 +25,7 @@ import type { Block, DatabaseBundle, PageSummary, PropertyDef, RecordRow, RichTe
 import { CoverPicker } from "./CoverPicker";
 import { Icon, type IconName, PageIcon, REACTION_EMOJIS, ReactionIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
+import { MarkdownView } from "./MarkdownView";
 import { PageAiDrawer } from "./PageAiDrawer";
 import {
   Avatar,
@@ -1029,18 +1030,20 @@ export function EditorPage(props: {
           } else if (message.type === "page.updated") {
             if (message.title !== undefined) setTitle(message.title);
           } else if (message.type === "page.locked") {
+            const lockedNow = message.isLocked ?? false;
             setDetail((current) =>
               current
                 ? {
                     ...current,
-                    page: { ...current.page, isLocked: message.isLocked ?? false },
+                    page: { ...current.page, isLocked: lockedNow },
                     capabilities: {
                       ...current.capabilities,
-                      canEdit: (message.isLocked ?? false) ? false : current.capabilities.canEdit,
+                      canEdit: lockedNow ? false : current.capabilities.canEdit,
                     },
                   }
                 : current,
             );
+            void load();
           }
         } catch {
           // ignore malformed frames
@@ -1180,10 +1183,9 @@ export function EditorPage(props: {
         .map(({ block }) => ({ id: block.id, text: blockText(block).trim() })),
     [flat],
   );
-  const canEdit = Boolean(detail?.capabilities.canEdit);
   const isLocked = Boolean(detail?.page.isLocked);
-
-  const pageLocked = Boolean(detail?.page.isLocked && detail?.page.accessLevel !== "full");
+  const canEdit = Boolean(detail?.capabilities.canEdit) && !isLocked;
+  const pageLocked = isLocked;
   useEffect(() => {
     if (!canEdit || pageLocked) return;
     let lastPointerDown = { time: 0, x: 0, y: 0, count: 0 };
@@ -2853,7 +2855,7 @@ export function EditorPage(props: {
   const font = String(detail.page.layout?.font ?? "sans");
   const smallText = Boolean(detail.page.layout?.smallText);
   const fullWidth = Boolean(detail.page.layout?.fullWidth);
-  const locked = isLocked && detail.page.accessLevel !== "full";
+  const locked = isLocked;
   const normalizedFont = font === "serif" || font === "mono" ? font : "sans";
   const currentFontLabel = PAGE_FONT_OPTIONS.find((option) => option.value === normalizedFont)?.label ?? "Default";
   function isInsideTabContainer(blockId: string): boolean {
@@ -3045,7 +3047,7 @@ export function EditorPage(props: {
       ) : null}
       {locked ? (
         <div className="banner" role="status">
-          <Icon name="lock" size={14} /> {t("editor.locked")} - read-only. Ask an owner to unlock.
+          <Icon name="lock" size={14} /> {t("editor.locked")} - read-only. Use More actions to unlock.
         </div>
       ) : null}
       {tocHeadings.length > 1 ? (
@@ -6046,7 +6048,7 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
                   setInviteResult({
                     token: result.inviteToken,
                     emailSent: Boolean(result.email?.sent),
-                    provider: result.email?.provider ?? "sandbox",
+                    provider: result.email?.provider ?? "none",
                     ...(result.email?.error ? { error: result.email.error } : {}),
                   });
                   setInviteEmail("");
@@ -6072,7 +6074,7 @@ function SharePanel(props: { pageId: string; workspaceId: string; onClose: () =>
               >
                 {inviteResult.emailSent
                   ? "Invitation email sent."
-                  : inviteResult.error && inviteResult.provider !== "sandbox"
+                  : inviteResult.error && inviteResult.provider !== "none"
                     ? `Email could not be sent: ${inviteResult.error}`
                     : "Invitation created. Email delivery is not configured, so share this link manually:"}
               </div>
@@ -6187,7 +6189,7 @@ function AiPanel(props: {
     try {
       const response = await api.post<{ text: string }>(`/api/workspaces/${props.workspaceId}/ai/write`, {
         action,
-        text: text.slice(0, 15_000),
+        text: text.slice(0, 60_000),
         ...(action === "custom" ? { instruction: instruction.trim() } : {}),
       });
       setResult(response.text);
@@ -6255,7 +6257,11 @@ function AiPanel(props: {
                   <strong>{message.role === "user" ? "You" : "Lume AI"}</strong>
                   <span>{formatDate(message.createdAt)}</span>
                 </div>
-                <p style={{ whiteSpace: "pre-wrap" }}>{message.content}</p>
+                {message.role === "assistant" ? (
+                  <MarkdownView content={message.content} />
+                ) : (
+                  <p style={{ whiteSpace: "pre-wrap" }}>{message.content}</p>
+                )}
                 {message.citations?.length ? (
                   <div className="row" style={{ marginTop: 8 }}>
                     {message.citations.map((citation) => (
@@ -6402,7 +6408,9 @@ function AiPanel(props: {
                   Copy
                 </button>
               </div>
-              <p style={{ whiteSpace: "pre-wrap", marginBottom: 12 }}>{result}</p>
+              <div style={{ marginBottom: 12 }}>
+                <MarkdownView content={result} />
+              </div>
               <div className="row">
                 {props.initialBlockId ? (
                   <button

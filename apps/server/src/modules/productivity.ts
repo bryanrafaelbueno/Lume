@@ -18,6 +18,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { z } from "zod";
 import type { AppContext } from "../context";
 import {
+  assertPageUnlocked,
   assertWorkspaceAction,
   buildWorkspaceAccessMap,
   requirePageAccess,
@@ -273,13 +274,15 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
     if (template.workspace_id && template.workspace_id !== input.workspaceId)
       throw errors.notFound("Template not found");
     if (!template.is_public && template.workspace_id !== input.workspaceId) throw errors.notFound("Template not found");
-    if (input.parentPageId)
-      await requirePageAccess(db, {
+    if (input.parentPageId) {
+      const parentAccess = await requirePageAccess(db, {
         workspaceId: input.workspaceId,
         auth,
         pageId: input.parentPageId,
         action: "edit_content",
       });
+      assertPageUnlocked(parentAccess);
+    }
     const payload = template.payload as {
       blocks?: Array<{ type: string; content?: Record<string, unknown>; richText?: unknown[] }>;
       subpages?: Array<{
@@ -449,13 +452,15 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
           jobId: previous.rows[0].id,
         };
     }
-    if (input.parentPageId)
-      await requirePageAccess(db, {
+    if (input.parentPageId) {
+      const parentAccess = await requirePageAccess(db, {
         workspaceId: wid,
         auth,
         pageId: input.parentPageId,
         action: "edit_content",
       });
+      assertPageUnlocked(parentAccess);
+    }
     const jobId = newId("imp");
     const createdPageIds: string[] = [];
     let createdDatabaseId: string | null = null;
@@ -568,13 +573,15 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
       if (parsed.headers.length === 0) throw errors.validation("Empty CSV");
       if (input.dataSourceId) {
         const { dataSource, database, properties } = await loadDataSource(db, input.dataSourceId, wid);
-        if (input.parentPageId)
-          await requirePageAccess(db, {
+        if (input.parentPageId) {
+          const parentAccess = await requirePageAccess(db, {
             workspaceId: wid,
             auth,
             pageId: database.page_id ?? "",
             action: "edit_content",
           });
+          assertPageUnlocked(parentAccess);
+        }
         for (const row of parsed.rows.slice(0, 5000)) {
           const props: Record<string, unknown> = {};
           for (const property of properties) {
@@ -1280,13 +1287,15 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
       })
       .parse(request.body);
     if (!/^https?:\/\//i.test(input.url)) throw errors.validation("Clipper URL must use http(s)");
-    if (input.parentPageId)
-      await requirePageAccess(db, {
+    if (input.parentPageId) {
+      const parentAccess = await requirePageAccess(db, {
         workspaceId: wid,
         auth,
         pageId: input.parentPageId,
         action: "edit_content",
       });
+      assertPageUnlocked(parentAccess);
+    }
     const blocks: ParsedBlock[] = [
       { type: "bookmark", content: { url: input.url, title: input.title } },
       ...markdownToBlocks(input.selection ? `> ${input.selection.split("\n").join("\n> ")}` : (input.content ?? "")),

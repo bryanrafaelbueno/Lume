@@ -491,6 +491,30 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
         </div>
       </header>
 
+      {pageInfo?.isLocked ? (
+        <div className="banner" role="status" style={{ margin: "0 24px 10px" }}>
+          <Icon name="lock" size={14} /> Page locked - read-only.
+          {capabilities.canShare && pageInfo.id ? (
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ marginLeft: 8 }}
+              onClick={async () => {
+                try {
+                  await api.post(`/api/pages/${pageInfo.id}/unlock`, {});
+                  await load();
+                  notify("Page unlocked.");
+                } catch (caught) {
+                  notify(errorMessage(caught), "error");
+                }
+              }}
+            >
+              Unlock page
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="db-views">
         <div
           role="tablist"

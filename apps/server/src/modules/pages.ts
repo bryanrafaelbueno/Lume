@@ -10,6 +10,7 @@ import { z } from "zod";
 import type { AppContext } from "../context";
 import {
   type AccessResult,
+  assertPageUnlocked,
   buildWorkspaceAccessMap,
   findEditablePublicPage,
   type PageRow,
@@ -155,11 +156,13 @@ export async function getBreadcrumbs(
   return trail;
 }
 
+type EditUnlockAction = "edit_content" | "trash" | "move" | "share" | "restore" | "delete_permanently";
+
 async function requireEditUnlocked(
   db: AppContext["db"],
   request: FastifyRequest,
   pageId: string,
-  action: "edit_content" | "move" | "share" | "restore" | "delete_permanently" = "edit_content",
+  action: EditUnlockAction = "edit_content",
 ): Promise<AccessResult> {
   const auth = requireAuth(request);
   if (auth.kind === "token" && !auth.workspaceId) throw errors.forbidden("Token must be linked to a workspace");
@@ -168,9 +171,16 @@ async function requireEditUnlocked(
     workspaceId: page.workspace_id,
     auth,
     pageId,
-    action,
+    action: action === "trash" ? "edit_content" : action,
   });
-  if (access.page.is_locked && access.level !== "full") {
+  // Locked pages are read-only for content edits; owners can still manage/share/trash/restore the page itself.
+  const lifecycleAction =
+    action === "trash" ||
+    action === "move" ||
+    action === "share" ||
+    action === "restore" ||
+    action === "delete_permanently";
+  if (access.page.is_locked && !(lifecycleAction && access.level === "full")) {
     throw errors.forbidden("Page is locked for editing");
   }
   return access;
@@ -260,7 +270,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         pageId: input.parentId,
         action: "edit_content",
       });
-      if (parentAccess.page.is_locked && parentAccess.level !== "full") throw errors.forbidden("Parent page is locked");
+      if (parentAccess.page.is_locked) throw errors.forbidden("Parent page is locked");
       teamspaceId = teamspaceId ?? parentAccess.page.teamspace_id;
     } else if (input.parentType === "workspace") {
       const map = await buildWorkspaceAccessMap(db, { workspaceId: wid, auth });
@@ -376,7 +386,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       backlinksCount: Number(backlinks.rows[0]?.count ?? 0),
       childrenCount: Number(children.rows[0]?.count ?? 0),
       capabilities: {
-        canEdit: canPerform(access.level, "edit_content") && (!page.is_locked || access.level === "full"),
+        canEdit: canPerform(access.level, "edit_content") && !page.is_locked,
         canComment: canPerform(access.level, "comment"),
         canShare: canPerform(access.level, "share"),
         canRestore: canPerform(access.level, "restore"),
@@ -463,7 +473,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
 
   app.delete("/api/pages/:pageId", async (request) => {
     const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
-    const access = await requireEditUnlocked(db, request, pageId);
+    const access = await requireEditUnlocked(db, request, pageId, "trash");
     await db.query(
       "UPDATE pages SET in_trash = true, trashed_at = now(), updated_by = $2, updated_at = now() WHERE id = $1",
       [pageId, access.userId],
@@ -584,7 +594,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
           pageId: destination,
           action: "edit_content",
         });
-        if (destAccess.page.is_locked && destAccess.level !== "full") throw errors.forbidden("Destination is locked");
+        if (destAccess.page.is_locked) throw errors.forbidden("Destination is locked");
         destinationParentId = destination;
       }
     } else if (access.page.parent_type !== "page" || !access.page.parent_id) {
@@ -1318,7 +1328,8 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         updatedAt: page.updated_at,
         publicSlug: page.public_slug,
         publicLevel: page.public_level,
-        canEdit: page.general_access === "public" && page.public_level === "edit",
+        isLocked: page.is_locked,
+        canEdit: page.general_access === "public" && page.public_level === "edit" && !page.is_locked,
         accessLevel: access.level,
         layout: page.layout,
       },
@@ -1335,6 +1346,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     const input = z.object({ text: z.string().max(50_000) }).parse(request.body);
     const target = await findEditablePublicPage(db, slug);
     if (!target) throw errors.notFound("Public page not found");
+    if (target.page.is_locked) throw errors.forbidden("Page is locked");
     const blockResult = await db.query<BlockRow>(
       "SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND workspace_id = $3 AND archived = false",
       [blockId, target.page.id, target.page.workspace_id],
@@ -1785,7 +1797,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       pageId,
       action: "edit_content",
     });
-    if (access.page.is_locked && access.level !== "full") throw errors.forbidden("Page is locked");
+    assertPageUnlocked(access);
     const input = z
       .object({
         clientId: z.string().max(80).optional(),

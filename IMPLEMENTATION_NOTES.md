@@ -3,7 +3,7 @@
 ## Product decisions
 
 - **Open source (ADR-0001):** single `community` edition under the MIT license. `FUN-009` is satisfied by the entitlements information in `GET /api/workspaces/:wid/entitlements`. `FUN-109` keeps informational AI usage counters.
-- **FUN-095** (standalone email client): resolved with **Lume Mail** (`/app/mail`), Gmail/IMAP sandbox accounts, folders, search, send/draft, archive/trash/restore, migration `0003_standalone_mail.sql` with RLS, audit and tests (ADR-0008). The Gmail AI connector remains in `ai_connectors`.
+- **FUN-095** (standalone email client): resolved with **Lume Mail** (`/app/mail`), Gmail/IMAP accounts, folders, search, send/draft, archive/trash/restore, migration `0003_standalone_mail.sql` with RLS, audit and tests (ADR-0008). The Gmail AI connector remains in `ai_connectors`.
 - **Product scope (web only):** Lume is a browser/PWA web workspace. Desktop (Electron), mobile (Capacitor) and Clipper apps are out of product scope; any legacy folders or historical evidence are not product targets.
 
 ## Architecture/implementation

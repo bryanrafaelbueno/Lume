@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { formatDate } from "../i18n";
 import { Icon } from "./Icon";
+import { MarkdownView } from "./MarkdownView";
 import { EmptyState, errorMessage, Spinner, useToast } from "./ui";
 
 interface DrawerMessage {
@@ -152,7 +153,11 @@ export function PageAiDrawer(props: {
                 <strong>{message.role === "user" ? "You" : "Lume AI"}</strong>
                 <span>{formatDate(message.createdAt)}</span>
               </div>
-              <div className="ai-drawer-content">{message.content}</div>
+              {message.role === "assistant" ? (
+                <MarkdownView content={message.content} className="ai-drawer-content" />
+              ) : (
+                <div className="ai-drawer-content">{message.content}</div>
+              )}
               {message.citations.length > 0 ? (
                 <div className="row" style={{ marginTop: 6, flexWrap: "wrap" }}>
                   {message.citations.map((citation) => (

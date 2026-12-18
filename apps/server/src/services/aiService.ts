@@ -240,6 +240,104 @@ function friendlyProviderFailure(provider: string, status: number, detail: strin
   return `${provider} returned HTTP error ${status}${suffix}`;
 }
 
+export interface AudioTranscriptionResult {
+  transcript: string;
+  provider: string;
+  model: string;
+}
+
+function parseAudioBase64(raw: string): { data: Buffer; mimeType: string } {
+  const trimmed = raw.trim();
+  const match = /^data:([^;,]+)?(?:;base64)?,([\s\S]*)$/.exec(trimmed);
+  const base64 = (match ? match[2]! : trimmed).replace(/\s+/g, "");
+  const mimeType = match?.[1]?.trim() || "audio/webm";
+  if (!base64 || !/^[A-Za-z0-9+/=_-]+$/.test(base64)) throw errors.validation("Invalid audioBase64 payload");
+  const data = Buffer.from(base64, base64.includes("-") || base64.includes("_") ? "base64url" : "base64");
+  if (data.length === 0) throw errors.validation("Audio payload is empty");
+  if (data.length > 10 * 1024 * 1024) throw errors.validation("Audio exceeds 10 MB");
+  return { data, mimeType };
+}
+
+function audioExtension(mimeType: string): string {
+  const normalized = mimeType.toLowerCase();
+  if (normalized.includes("mpeg") || normalized.includes("mp3")) return "mp3";
+  if (normalized.includes("wav")) return "wav";
+  if (normalized.includes("ogg")) return "ogg";
+  if (normalized.includes("mp4") || normalized.includes("m4a")) return "m4a";
+  if (normalized.includes("flac")) return "flac";
+  if (normalized.includes("webm")) return "webm";
+  return "webm";
+}
+
+/** Transcribes uploaded audio through the configured OpenAI-compatible audio API. */
+export async function transcribeAudio(
+  db: DbClient,
+  config: AppConfig,
+  workspaceId: string,
+  input: { audioBase64: string; audioMimeType?: string | null; title?: string },
+): Promise<AudioTranscriptionResult> {
+  const runtime = await resolveAiConfig(db, config, workspaceId);
+  if (!runtime.configured || runtime.provider === "none") {
+    throw new AppError(
+      503,
+      "ai_not_configured",
+      "AI is not configured. Configure an AI provider in this workspace or on the server to transcribe audio.",
+    );
+  }
+  if (runtime.provider === "stub") {
+    const title = input.title?.trim() || "meeting";
+    return {
+      transcript: `Meeting transcript for "${title}": the team reviewed deadlines, owners and next steps. Action: send a summary by Friday.`,
+      provider: "stub",
+      model: runtime.model || "lume-stub-1",
+    };
+  }
+  if (runtime.provider !== "openai") {
+    throw errors.validation(
+      "Audio transcription requires an OpenAI-compatible AI provider. Configure OpenAI or send a transcript instead.",
+    );
+  }
+  const { data, mimeType } = parseAudioBase64(input.audioBase64);
+  const baseUrl = (runtime.baseUrl?.trim() || "https://api.openai.com/v1").replace(/\/+$/, "");
+  const apiBase = baseUrl.replace(/\/chat\/completions$/i, "");
+  const endpoint = `${apiBase}/audio/transcriptions`;
+  const finalMime = input.audioMimeType?.trim() || mimeType;
+  const form = new FormData();
+  form.append(
+    "file",
+    new Blob([new Uint8Array(data)], { type: finalMime }),
+    `meeting-audio.${audioExtension(finalMime)}`,
+  );
+  form.append("model", process.env.LUME_AI_TRANSCRIBE_MODEL?.trim() || "whisper-1");
+  form.append("response_format", "json");
+  const headers: Record<string, string> = { authorization: `Bearer ${runtime.apiKey ?? ""}` };
+  try {
+    const host = new URL(endpoint).hostname;
+    if (host === "opencode.ai" || host.endsWith(".opencode.ai")) headers["x-opencode-session"] = `lume-${workspaceId}`;
+  } catch {
+    // Invalid URLs are reported by fetch below.
+  }
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers,
+    body: form,
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!response.ok) {
+    const detail = providerErrorMessage(await response.text().catch(() => ""), runtime.apiKey);
+    throw new AppError(
+      502,
+      "ai_transcription_error",
+      `Failed to transcribe audio with ${runtime.provider}${detail ? `: ${detail}` : ` (HTTP ${response.status})`}`,
+    );
+  }
+  const parsed = (await response.json().catch(() => null)) as { text?: unknown } | null;
+  const transcript = typeof parsed?.text === "string" ? parsed.text.trim() : "";
+  if (!transcript)
+    throw new AppError(502, "ai_transcription_error", "The AI provider returned an empty transcription.");
+  return { transcript, provider: runtime.provider, model: runtime.model || "whisper-1" };
+}
+
 async function callExternalProvider(
   runtime: AiRuntimeConfig,
   input: AiCompletionInput,
@@ -413,8 +511,16 @@ export async function generateAiCompletion(
   }
   const _cost = AI_ACTION_COST[input.action];
   const context = (input.context ?? []).slice(0, 8);
+  let remainingContextChars = 300_000;
   const rawContext = context
-    .map((item) => `<source title="${item.title.replace(/[<>"]/g, "")}">\n${item.content.slice(0, 2500)}\n</source>`)
+    .map((item) => {
+      const title = item.title.replace(/[<>"]/g, "");
+      const limit = Math.max(0, Math.min(150_000, remainingContextChars));
+      const content = limit > 0 ? item.content.slice(0, limit) : "";
+      remainingContextChars -= content.length;
+      const clipped = content.length < item.content.length;
+      return `<source title="${title}">\n${content}${clipped ? "\n[Source truncated]" : ""}\n</source>`;
+    })
     .join("\n\n");
   const promptRedaction = redactSensitiveText(input.prompt);
   const contextRedaction = redactSensitiveText(rawContext);

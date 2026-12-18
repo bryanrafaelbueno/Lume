@@ -15,7 +15,7 @@ export interface AppConfig {
   aiApiKey: string | null;
   aiBaseUrl: string | null;
   aiModel: string;
-  mailProvider: "sandbox" | "smtp" | "resend";
+  mailProvider: "none" | "smtp" | "resend";
   cronSecret: string | null;
   mailFrom: string;
   resendApiKey: string | null;
@@ -58,7 +58,12 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   const resendApiKey = process.env.LUME_RESEND_API_KEY ?? null;
   const smtpHost = process.env.LUME_SMTP_HOST ?? null;
   const smtpPort = Number(process.env.LUME_SMTP_PORT ?? 587);
-  const detectedMailProvider = resendApiKey ? "resend" : smtpHost ? "smtp" : "sandbox";
+  const detectedMailProvider = resendApiKey ? "resend" : smtpHost ? "smtp" : "none";
+  const requestedMailProvider = process.env.LUME_MAIL_PROVIDER;
+  const mailProvider: AppConfig["mailProvider"] =
+    requestedMailProvider === "resend" || requestedMailProvider === "smtp"
+      ? requestedMailProvider
+      : detectedMailProvider;
   return {
     nodeEnv,
     port: Number(process.env.PORT ?? 8787),
@@ -72,7 +77,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     aiApiKey: process.env.LUME_AI_API_KEY ?? null,
     aiBaseUrl: process.env.LUME_AI_BASE_URL ?? null,
     aiModel: process.env.LUME_AI_MODEL ?? "",
-    mailProvider: (process.env.LUME_MAIL_PROVIDER ?? detectedMailProvider) as AppConfig["mailProvider"],
+    mailProvider,
     cronSecret: process.env.CRON_SECRET ?? process.env.LUME_CRON_SECRET ?? null,
     mailFrom:
       process.env.LUME_MAIL_FROM ??

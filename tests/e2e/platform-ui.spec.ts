@@ -41,15 +41,12 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
     // Connect an integration
     await page.locator(".settings-nav").getByRole("button", { name: "Integrations" }).click();
     await expect(page.getByRole("heading", { name: "Integrations", exact: true })).toBeVisible();
-    await expect(page.getByText(/sandbox/i)).toHaveCount(0);
-    await page
-      .locator("section.card", { hasText: "Connect the tools your team uses" })
-      .getByRole("button", { name: "Connect", exact: true })
-      .first()
-      .click();
-    await expect(page.getByText(/connected\./).first()).toBeVisible();
+    await expect(page.getByText("Not configured").first()).toBeVisible();
+    const zapierCard = page.locator(".panel", { hasText: "Zapier" });
+    await zapierCard.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(page.getByText("Zapier connected.")).toBeVisible();
     await expect(page.getByText("Connected apps")).toBeVisible();
-    await expect(page.getByText("Slack").last()).toBeVisible();
+    await expect(page.locator(".item-row", { hasText: "Zapier" })).toContainText("Connected");
 
     // Import/export and about
     await page.locator(".settings-nav").getByRole("button", { name: "Import and export" }).click();
@@ -163,7 +160,7 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
     await expect(page.getByRole("heading", { name: "Identity Provider (SAML 2.0)" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Configure test IdP" })).toHaveCount(0);
     await page.getByRole("tab", { name: "Domains" }).click();
-    await expect(page.getByRole("button", { name: "Verify sandbox (dev)" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Verify via DNS" })).toHaveCount(0);
     await page.getByRole("tab", { name: "Compliance posture" }).click();
     await expect(page.getByText(/Certifications/).first()).toBeVisible();
     await page.getByRole("tab", { name: "Audit log & SIEM" }).click();

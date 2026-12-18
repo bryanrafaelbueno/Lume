@@ -1283,9 +1283,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
   app.post("/api/workspaces/:wid/admin/domains/:domainId/verify", async (request) => {
     const { wid, domainId } = z.object({ wid: z.string(), domainId: z.string() }).parse(request.params);
     const { auth } = await requireAdmin(wid, request, ["owner"]);
-    const input = z
-      .object({ sandbox: z.boolean().default(false), autoJoin: z.boolean().optional() })
-      .parse(request.body ?? {});
+    const input = z.object({ autoJoin: z.boolean().optional() }).parse(request.body ?? {});
     const row = await db.query<{ id: string; domain: string; verification_token: string }>(
       "SELECT id, domain, verification_token FROM domain_claims WHERE id = $1 AND workspace_id = $2",
       [domainId, wid],
@@ -1293,18 +1291,11 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
     const claim = row.rows[0];
     if (!claim) throw errors.notFound("Domain not found");
     let verified = false;
-    let method = "dns";
-    if (input.sandbox) {
-      if (config.nodeEnv === "production") throw errors.forbidden("Sandbox verification unavailable in production");
-      verified = true;
-      method = "sandbox";
-    } else {
-      try {
-        const records = await resolveTxt(`_lume-verify.${claim.domain}`);
-        verified = records.some((parts) => parts.join("").trim() === `lume-verification=${claim.verification_token}`);
-      } catch {
-        verified = false;
-      }
+    try {
+      const records = await resolveTxt(`_lume-verify.${claim.domain}`);
+      verified = records.some((parts) => parts.join("").trim() === `lume-verification=${claim.verification_token}`);
+    } catch {
+      verified = false;
     }
     if (!verified) throw errors.validation("Verification TXT record not found");
     await db.query(
@@ -1317,9 +1308,9 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       action: "domain.verified",
       resourceType: "domain",
       resourceId: domainId,
-      metadata: { domain: claim.domain, method },
+      metadata: { domain: claim.domain, method: "dns" },
     });
-    return { ok: true, verified: true, method };
+    return { ok: true, verified: true, method: "dns" };
   });
 
   app.delete("/api/workspaces/:wid/admin/domains/:domainId", async (request) => {

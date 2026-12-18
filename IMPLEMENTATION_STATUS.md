@@ -34,4 +34,4 @@ Product scope: **web only** (browser/PWA).
 ## Risks and blockers
 
 - Tools absent from the environment: Docker/PostgreSQL server/k6 -> `BLOCKED` items documented in the conformance report (desktop/mobile native toolchains are not required because the product is web only). Chromium/Playwright/axe were installed and executed locally.
-- External credentials absent (Slack/GitHub/Google/AI) -> sandbox/stub adapters tested; Google OAuth consent flow configured on Vercel; live verification `BLOCKED`.
+- External credentials absent (Slack/GitHub/Google/AI) -> stub/local adapters tested; Google OAuth consent flow configured on Vercel; live verification `BLOCKED`.

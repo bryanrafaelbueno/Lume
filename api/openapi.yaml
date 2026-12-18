@@ -685,6 +685,25 @@ paths:
       summary: Chat/Q&A with ACL-filtered retrieval and citations
       responses:
         "200": { description: Response with citations }
+  /api/workspaces/{wid}/ai/meeting-notes:
+    post:
+      tags: [AI]
+      summary: Generates meeting notes from a transcript or uploaded audio (consent required; OpenAI-compatible transcription)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, consent]
+              properties:
+                title: { type: string }
+                transcript: { type: string }
+                audioBase64: { type: string }
+                audioMimeType: { type: string }
+                consent: { type: boolean }
+      responses:
+        "201": { description: Meeting note and generated page }
   /api/workspaces/{wid}/admin/audit:
     get:
       tags: [Admin]

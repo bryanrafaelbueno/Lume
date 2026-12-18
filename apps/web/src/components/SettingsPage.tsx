@@ -634,7 +634,7 @@ function MembersTab(props: { workspaceId: string }) {
                 setInviteToken(result.inviteToken);
                 setInviteStatus({
                   emailSent: Boolean(result.email?.sent),
-                  provider: result.email?.provider ?? "sandbox",
+                  provider: result.email?.provider ?? "none",
                   ...(result.email?.error ? { error: result.email.error } : {}),
                 });
                 setEmail("");
@@ -661,7 +661,7 @@ function MembersTab(props: { workspaceId: string }) {
             >
               {inviteStatus?.emailSent
                 ? "Invitation email sent."
-                : inviteStatus?.error && inviteStatus.provider !== "sandbox"
+                : inviteStatus?.error && inviteStatus.provider !== "none"
                   ? `Email could not be sent: ${inviteStatus.error}`
                   : "Invitation created. Email delivery is not configured, so share this link manually:"}
             </div>
@@ -983,12 +983,13 @@ export function IntegrationsTab(props: { workspaceId: string }) {
       name: string;
       description: string;
       actions: string[];
-      configuredMode: string;
+      configured: boolean;
+      envVars: string[];
     }>
   >([]);
-  const [connections, setConnections] = useState<
-    Array<{ id: string; provider: string; name: string; status: string; mode: string }>
-  >([]);
+  const [connections, setConnections] = useState<Array<{ id: string; provider: string; name: string; status: string }>>(
+    [],
+  );
   const [oauth, setOauth] = useState<{
     googleConfigured: boolean;
     connections: Array<{ id: string; provider: string; email: string; status: string }>;
@@ -1073,17 +1074,24 @@ export function IntegrationsTab(props: { workspaceId: string }) {
             <div key={provider.id} className="panel">
               <div className="row-between">
                 <strong>{provider.name}</strong>
-                <span className={`badge ${provider.configuredMode === "connected" ? "badge-success" : "badge-muted"}`}>
-                  {provider.configuredMode === "connected" ? "Connected" : "Available"}
+                <span className={`badge ${provider.configured ? "badge-success" : "badge-muted"}`}>
+                  {provider.configured ? "Ready" : "Not configured"}
                 </span>
               </div>
               <p className="small" style={{ margin: "6px 0" }}>
                 {provider.description}
               </p>
+              {!provider.configured && provider.envVars.length > 0 ? (
+                <p className="small" style={{ margin: "0 0 6px" }}>
+                  Set {provider.envVars.join(", ")} on the server to enable.
+                </p>
+              ) : null}
               <button
                 type="button"
                 className="btn btn-sm btn-primary"
                 style={{ marginTop: 8 }}
+                disabled={!provider.configured}
+                title={provider.configured ? undefined : "Configure the integration credentials on the server first"}
                 onClick={async () => {
                   try {
                     await api.post(`/api/workspaces/${props.workspaceId}/integrations`, {
@@ -1112,7 +1120,13 @@ export function IntegrationsTab(props: { workspaceId: string }) {
             <div key={connection.id} className="item-row">
               <div style={{ flex: 1 }}>
                 <strong>{connection.name}</strong>
-                <div className="small">{connection.status}</div>
+                <div className="small">
+                  {connection.status === "connected"
+                    ? "Connected"
+                    : connection.status === "error"
+                      ? "Connection error"
+                      : "Disconnected"}
+                </div>
               </div>
               <button
                 type="button"
