@@ -9008,3 +9008,117 @@ a.inline-page-mention:focus-visible {
 .suggestion-diff.single {
   grid-template-columns: 1fr;
 }
+
+.access-rule-list {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-base);
+  overflow: hidden;
+}
+
+.access-rule-row {
+  flex-wrap: wrap;
+}
+
+.access-rule-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: var(--color-accent-subtle);
+  color: var(--color-accent-subtle-text);
+}
+
+.access-rule-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 180px;
+  overflow-wrap: anywhere;
+}
+
+.access-rule-builder {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-sunken);
+}
+
+.access-rule-builder-grid {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(160px, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+
+@media (max-width: 640px) {
+  .access-rule-builder-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.record-dependencies {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  margin-bottom: 12px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+}
+
+.record-dependency-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.record-dependency-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.record-dependency-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.record-dependency-row .record-subitem-link,
+.record-dependency-label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-primary);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.record-dependency-row a.record-subitem-link:hover {
+  background: var(--color-surface-hover);
+}
+
+.record-dependency-remove {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+}
+
+.record-dependency-add .select-menu {
+  width: 100%;
+}

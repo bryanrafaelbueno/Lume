@@ -911,6 +911,197 @@ describe("API - databases, relations, rollup, formulas, views and forms (VFY-TC-
       payload: { dependsOnRecordId: project2 },
     });
     expect(cycle.statusCode).toBe(400);
+    const projectDeps = await built.app.inject({
+      method: "GET",
+      url: `/api/records/${projectId}/dependencies`,
+      headers: { cookie: session.cookie },
+    });
+    expect(projectDeps.statusCode, projectDeps.body).toBe(200);
+    const projectDepsBody = projectDeps.json() as {
+      blockedBy: Array<{ id: string; title: string; dataSourceId: string; pageId: string | null }>;
+      blocking: Array<{ id: string; title: string; dataSourceId: string }>;
+    };
+    expect(projectDepsBody.blockedBy.find((item) => item.id === taskId)).toMatchObject({
+      title: "Design",
+      dataSourceId: tasksDsId,
+    });
+    expect(projectDepsBody.blockedBy.find((item) => item.id === taskId)?.pageId).toBeTruthy();
+    expect(projectDepsBody.blocking.find((item) => item.id === project2)?.title).toBe("Gemini");
+    const taskDeps = await built.app.inject({
+      method: "GET",
+      url: `/api/records/${taskId}/dependencies`,
+      headers: { cookie: session.cookie },
+    });
+    expect(taskDeps.statusCode, taskDeps.body).toBe(200);
+    expect(
+      (taskDeps.json() as { blocking: Array<{ id: string }> }).blocking.some((item) => item.id === projectId),
+    ).toBe(true);
+    const removeDep = await built.app.inject({
+      method: "DELETE",
+      url: `/api/records/${projectId}/dependencies/${taskId}`,
+      headers: authHeaders(session),
+    });
+    expect(removeDep.statusCode, removeDep.body).toBe(200);
+    const projectDepsAfter = await built.app.inject({
+      method: "GET",
+      url: `/api/records/${projectId}/dependencies`,
+      headers: { cookie: session.cookie },
+    });
+    expect(
+      (projectDepsAfter.json() as { blockedBy: Array<{ id: string }> }).blockedBy.some((item) => item.id === taskId),
+    ).toBe(false);
+  });
+
+  it("manages property access rules and grants record access to named people", async () => {
+    const stamp = Date.now();
+    const memberEmail = `rules-member-${stamp}@example.com`;
+    const owner = await register(`rules-owner-${stamp}@example.com`, "Rules Owner");
+    const member = await register(memberEmail, "Rules Member");
+    const workspace = await createWorkspace(owner, `Rules WS ${stamp}`);
+    const invite = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/invitations`,
+      headers: authHeaders(owner),
+      payload: { email: memberEmail, role: "member" },
+    });
+    expect(invite.statusCode, invite.body).toBe(201);
+    const accept = await built.app.inject({
+      method: "POST",
+      url: `/api/invitations/${(invite.json() as { inviteToken: string }).inviteToken}/accept`,
+      headers: authHeaders(member),
+      payload: {},
+    });
+    expect(accept.statusCode, accept.body).toBe(200);
+    const database = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/databases`,
+      headers: authHeaders(owner),
+      payload: {
+        name: "Rules Database",
+        properties: [
+          { name: "Name", type: "title" },
+          { name: "Owner", type: "people" },
+          { name: "Creator", type: "created_by" },
+        ],
+      },
+    });
+    expect(database.statusCode, database.body).toBe(201);
+    const databaseId = (database.json() as { database: { database: { id: string } } }).database.database.id;
+    const dsResponse = await built.app.inject({
+      method: "GET",
+      url: `/api/databases/${databaseId}`,
+      headers: { cookie: owner.cookie },
+    });
+    const dsBundle = dsResponse.json() as { database: { dataSources: Array<{ id: string }> }; page: { id: string } };
+    const dataSourceId = dsBundle.database.dataSources[0]!.id;
+    const dbPageId = dsBundle.page.id;
+    const share = await built.app.inject({
+      method: "PUT",
+      url: `/api/pages/${dbPageId}/access`,
+      headers: authHeaders(owner),
+      payload: {
+        entries: [{ principalKind: "user", principalId: member.userId, level: "view" }],
+      },
+    });
+    expect(share.statusCode, share.body).toBe(200);
+    const record = await built.app.inject({
+      method: "POST",
+      url: `/api/data-sources/${dataSourceId}/records`,
+      headers: authHeaders(owner),
+      payload: { properties: { Name: "Rule Task", Owner: [member.userId] } },
+    });
+    expect(record.statusCode, record.body).toBe(201);
+    const recordId = (record.json() as { record: { id: string } }).record.id;
+
+    const initialRead = await built.app.inject({
+      method: "GET",
+      url: `/api/records/${recordId}`,
+      headers: { cookie: member.cookie },
+    });
+    expect(initialRead.statusCode, initialRead.body).toBe(200);
+    expect((initialRead.json() as { accessLevel: string }).accessLevel).toBe("view");
+
+    const invalidRule = await built.app.inject({
+      method: "POST",
+      url: `/api/data-sources/${dataSourceId}/access-rules`,
+      headers: authHeaders(owner),
+      payload: { propertyId: "Name", level: "edit" },
+    });
+    expect(invalidRule.statusCode, invalidRule.body).toBe(400);
+
+    const createdRule = await built.app.inject({
+      method: "POST",
+      url: `/api/data-sources/${dataSourceId}/access-rules`,
+      headers: authHeaders(owner),
+      payload: { propertyId: "Owner", level: "edit" },
+    });
+    expect(createdRule.statusCode, createdRule.body).toBe(201);
+    const ruleId = (createdRule.json() as { rule: { id: string } }).rule.id;
+    const creatorRule = await built.app.inject({
+      method: "POST",
+      url: `/api/data-sources/${dataSourceId}/access-rules`,
+      headers: authHeaders(owner),
+      payload: { propertyId: "Creator", level: "comment" },
+    });
+    expect(creatorRule.statusCode, creatorRule.body).toBe(201);
+    const listed = await built.app.inject({
+      method: "GET",
+      url: `/api/data-sources/${dataSourceId}/access-rules`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(listed.statusCode, listed.body).toBe(200);
+    const listedBody = listed.json() as {
+      rules: Array<{ id: string; propertyId: string; level: string }>;
+      canManage: boolean;
+    };
+    expect(listedBody.canManage).toBe(true);
+    expect(listedBody.rules.find((rule) => rule.id === ruleId)).toMatchObject({
+      propertyId: "Owner",
+      level: "edit",
+    });
+
+    const grantedRead = await built.app.inject({
+      method: "GET",
+      url: `/api/records/${recordId}`,
+      headers: { cookie: member.cookie },
+    });
+    expect(grantedRead.statusCode, grantedRead.body).toBe(200);
+    expect((grantedRead.json() as { accessLevel: string }).accessLevel).toBe("edit");
+    const grantedEdit = await built.app.inject({
+      method: "PATCH",
+      url: `/api/records/${recordId}`,
+      headers: authHeaders(member),
+      payload: { properties: { Name: "Updated by rule" } },
+    });
+    expect(grantedEdit.statusCode, grantedEdit.body).toBe(200);
+
+    const memberRules = await built.app.inject({
+      method: "GET",
+      url: `/api/data-sources/${dataSourceId}/access-rules`,
+      headers: { cookie: member.cookie },
+    });
+    expect(memberRules.statusCode, memberRules.body).toBe(200);
+    expect((memberRules.json() as { canManage: boolean }).canManage).toBe(false);
+    const forbidden = await built.app.inject({
+      method: "DELETE",
+      url: `/api/data-sources/${dataSourceId}/access-rules/${ruleId}`,
+      headers: authHeaders(member),
+    });
+    expect(forbidden.statusCode).toBe(403);
+
+    const removed = await built.app.inject({
+      method: "DELETE",
+      url: `/api/data-sources/${dataSourceId}/access-rules/${ruleId}`,
+      headers: authHeaders(owner),
+    });
+    expect(removed.statusCode, removed.body).toBe(200);
+    const afterRemove = await built.app.inject({
+      method: "GET",
+      url: `/api/records/${recordId}`,
+      headers: { cookie: member.cookie },
+    });
+    expect(afterRemove.statusCode, afterRemove.body).toBe(200);
+    expect((afterRemove.json() as { accessLevel: string }).accessLevel).toBe("view");
   });
 
   it("creates public form view and records anonymous submission", async () => {

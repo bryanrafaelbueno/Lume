@@ -306,6 +306,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
   const [propertyModal, setPropertyModal] = useState(false);
   const [viewSettingsOpen, setViewSettingsOpen] = useState(false);
   const [templatesModalOpen, setTemplatesModalOpen] = useState(false);
+  const [accessRulesOpen, setAccessRulesOpen] = useState(false);
   const [dangerRecord, setDangerRecord] = useState<string | null>(null);
   const [templates, setTemplates] = useState<RecordTemplate[]>([]);
   const [selectedTemplate, setSelectedTemplate] = useState("");
@@ -939,6 +940,15 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
                 </div>
               ) : null}
             </div>
+            <button
+              type="button"
+              className="icon-btn db-icon-action"
+              aria-label="Access rules"
+              title="Access rules"
+              onClick={() => setAccessRulesOpen(true)}
+            >
+              <Icon name="shield" size={16} />
+            </button>
             <Link
               to={`/app/automations?databaseId=${encodeURIComponent(bundle.database.id)}`}
               className="icon-btn db-icon-action"
@@ -1391,6 +1401,14 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           canEdit={capabilities.canEditContent}
           onClose={() => setTemplatesModalOpen(false)}
           onChanged={reloadTemplates}
+        />
+      ) : null}
+      {accessRulesOpen && activeDs ? (
+        <AccessRulesModal
+          dataSourceId={activeDs.id}
+          dataSourceName={activeDs.name}
+          properties={properties}
+          onClose={() => setAccessRulesOpen(false)}
         />
       ) : null}
       {viewSettingsOpen && activeView ? (
@@ -2928,6 +2946,40 @@ export function PublicFormEmbed(props: { viewId: string }) {
   );
 }
 
+interface RecordDependency {
+  id: string;
+  title: string;
+  dataSourceId?: string;
+  pageId?: string | null;
+  properties?: Record<string, unknown>;
+}
+
+function SelectorDependencyField(props: {
+  value: Array<{ id: string; title: string }>;
+  disabled: boolean;
+  onSelect: (recordId: string) => void;
+}) {
+  return (
+    <div className="field" style={{ marginBottom: 0 }}>
+      <span className="label">Add blocked by</span>
+      <SelectMenu
+        value=""
+        options={[
+          {
+            value: "",
+            label: props.value.length > 0 ? "Choose a record…" : "No other records available",
+            icon: "search",
+          },
+          ...props.value.map((record) => ({ value: record.id, label: record.title, icon: "file-text" as const })),
+        ]}
+        onChange={props.onSelect}
+        ariaLabel="Add dependency"
+        disabled={props.disabled}
+      />
+    </div>
+  );
+}
+
 export function RecordPeek(props: {
   recordId: string;
   properties: PropertyDef[];
@@ -2952,6 +3004,12 @@ export function RecordPeek(props: {
   const [values, setValues] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [filling, setFilling] = useState<string | null>(null);
+  const [dependencies, setDependencies] = useState<{
+    blockedBy: RecordDependency[];
+    blocking: RecordDependency[];
+  }>({ blockedBy: [], blocking: [] });
+  const [dependencyCandidates, setDependencyCandidates] = useState<Array<{ id: string; title: string }>>([]);
+  const [dependencyBusy, setDependencyBusy] = useState(false);
   useEffect(() => {
     setCurrentId(props.recordId);
   }, [props.recordId]);
@@ -2968,6 +3026,47 @@ export function RecordPeek(props: {
   useEffect(() => {
     void load().catch((caught) => notify(errorMessage(caught), "error"));
   }, [load, notify]);
+  const loadDependencies = useCallback(async () => {
+    try {
+      const response = await api.get<{ blockedBy: RecordDependency[]; blocking: RecordDependency[] }>(
+        `/api/records/${currentId}/dependencies`,
+      );
+      setDependencies(response);
+    } catch {
+      // Keep the current dependency lists on transient errors.
+    }
+  }, [currentId]);
+  useEffect(() => {
+    void loadDependencies();
+  }, [loadDependencies]);
+  useEffect(() => {
+    if (!props.canEdit || !data) {
+      setDependencyCandidates([]);
+      return;
+    }
+    let cancelled = false;
+    const titleProperty = props.properties.find((property) => property.type === "title");
+    api
+      .get<{ records?: Array<{ id: string; properties?: Record<string, unknown> }> }>(
+        `/api/data-sources/${data.record.dataSourceId}/records?limit=100`,
+      )
+      .then((response) => {
+        if (cancelled) return;
+        setDependencyCandidates(
+          (response.records ?? [])
+            .filter((record) => record.id !== currentId)
+            .map((record) => ({
+              id: record.id,
+              title: titleProperty ? valueToText(record.properties?.[titleProperty.name]) || "Untitled" : "Untitled",
+            }))
+            .sort((left, right) => left.title.localeCompare(right.title, "en-US")),
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [currentId, data, props.canEdit, props.properties]);
   if (!data)
     return (
       <aside className="record-peek">
@@ -2981,6 +3080,54 @@ export function RecordPeek(props: {
       </aside>
     );
   const titleProp = props.properties.find((property) => property.type === "title");
+  const availableDependencies = dependencyCandidates.filter(
+    (candidate) => !dependencies.blockedBy.some((dependency) => dependency.id === candidate.id),
+  );
+  async function addDependency(targetId: string) {
+    if (!targetId || dependencyBusy) return;
+    setDependencyBusy(true);
+    try {
+      await api.post(`/api/records/${currentId}/dependencies`, { dependsOnRecordId: targetId });
+      notify("Dependency added.");
+      await loadDependencies();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setDependencyBusy(false);
+    }
+  }
+  async function removeDependency(sourceId: string, dependsOnId: string) {
+    if (dependencyBusy) return;
+    setDependencyBusy(true);
+    try {
+      await api.delete(`/api/records/${sourceId}/dependencies/${dependsOnId}`);
+      notify("Dependency removed.");
+      await loadDependencies();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setDependencyBusy(false);
+    }
+  }
+  const currentDataSourceId = data.record.dataSourceId;
+  function renderDependencyRecord(record: RecordDependency) {
+    if (record.dataSourceId && record.dataSourceId !== currentDataSourceId) {
+      return record.pageId ? (
+        <Link className="record-subitem-link" to={`/app/page/${record.pageId}`}>
+          <span>{record.title}</span>
+          <Icon name="arrow-right" size={13} />
+        </Link>
+      ) : (
+        <span className="record-dependency-label">{record.title}</span>
+      );
+    }
+    return (
+      <button type="button" className="record-subitem-link" onClick={() => setCurrentId(record.id)}>
+        <span>{record.title}</span>
+        <Icon name="chevron-right" size={13} />
+      </button>
+    );
+  }
   return (
     <aside className="record-peek" aria-label="Record details">
       <div className="record-peek-header">
@@ -3025,6 +3172,74 @@ export function RecordPeek(props: {
             ))}
           </div>
         ) : null}
+        <div className="record-dependencies">
+          <div className="row-between">
+            <strong>Dependencies</strong>
+            <span className="badge badge-muted">{dependencies.blockedBy.length + dependencies.blocking.length}</span>
+          </div>
+          {dependencies.blockedBy.length === 0 && dependencies.blocking.length === 0 ? (
+            <p className="small muted" style={{ margin: 0 }}>
+              No dependencies yet.
+            </p>
+          ) : null}
+          {dependencies.blockedBy.length > 0 ? (
+            <div className="record-dependency-group">
+              <span className="label">Blocked by</span>
+              <div className="record-dependency-list">
+                {dependencies.blockedBy.map((dependency) => (
+                  <div key={dependency.id} className="record-dependency-row">
+                    {renderDependencyRecord(dependency)}
+                    {props.canEdit ? (
+                      <button
+                        type="button"
+                        className="icon-btn record-dependency-remove"
+                        aria-label={`Remove dependency on ${dependency.title}`}
+                        title="Remove dependency"
+                        disabled={dependencyBusy}
+                        onClick={() => void removeDependency(currentId, dependency.id)}
+                      >
+                        <Icon name="x" size={13} />
+                      </button>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {dependencies.blocking.length > 0 ? (
+            <div className="record-dependency-group">
+              <span className="label">Blocking</span>
+              <div className="record-dependency-list">
+                {dependencies.blocking.map((dependency) => (
+                  <div key={dependency.id} className="record-dependency-row">
+                    {renderDependencyRecord(dependency)}
+                    {props.canEdit ? (
+                      <button
+                        type="button"
+                        className="icon-btn record-dependency-remove"
+                        aria-label={`Remove blocking dependency for ${dependency.title}`}
+                        title="Remove dependency"
+                        disabled={dependencyBusy}
+                        onClick={() => void removeDependency(dependency.id, currentId)}
+                      >
+                        <Icon name="x" size={13} />
+                      </button>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {props.canEdit ? (
+            <div className="record-dependency-add">
+              <SelectorDependencyField
+                value={availableDependencies}
+                disabled={dependencyBusy || availableDependencies.length === 0}
+                onSelect={(value) => void addDependency(value)}
+              />
+            </div>
+          ) : null}
+        </div>
         {props.properties.map((property) => (
           <div key={property.id} className="field">
             <div className="row-between">
@@ -4794,6 +5009,221 @@ function calculationOptions(type: string): Array<[string, string]> {
     ["percent_not_empty", "Percent not empty"],
     ["unique", "Unique"],
   ];
+}
+
+type PropertyAccessLevel = "view" | "comment" | "edit" | "full";
+
+interface AccessRule {
+  id: string;
+  propertyId: string;
+  level: PropertyAccessLevel;
+}
+
+const ACCESS_LEVEL_OPTIONS: SelectMenuOption[] = [
+  { value: "view", label: "Can view", icon: "file-text", description: "Open the record page and read its content" },
+  {
+    value: "comment",
+    label: "Can comment",
+    icon: "message-circle",
+    description: "View and add comments or suggestions",
+  },
+  { value: "edit", label: "Can edit", icon: "type", description: "Edit record properties and page content" },
+  { value: "full", label: "Full access", icon: "shield", description: "Edit, share and manage the record page" },
+];
+
+function accessLevelLabel(level: string): string {
+  return ACCESS_LEVEL_OPTIONS.find((option) => option.value === level)?.label ?? level;
+}
+
+function accessLevelDescription(level: string): string {
+  return ACCESS_LEVEL_OPTIONS.find((option) => option.value === level)?.description ?? "";
+}
+
+function AccessRulesModal(props: {
+  dataSourceId: string;
+  dataSourceName: string;
+  properties: PropertyDef[];
+  onClose: () => void;
+}) {
+  const { notify } = useToast();
+  const confirm = useConfirm();
+  const [rules, setRules] = useState<AccessRule[]>([]);
+  const [canManage, setCanManage] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [selectedProperty, setSelectedProperty] = useState("");
+  const [selectedLevel, setSelectedLevel] = useState<PropertyAccessLevel>("view");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const response = await api.get<{ rules: AccessRule[]; canManage: boolean }>(
+        `/api/data-sources/${props.dataSourceId}/access-rules`,
+      );
+      setRules(response.rules);
+      setCanManage(response.canManage);
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setLoading(false);
+    }
+  }, [props.dataSourceId, notify]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const eligibleProperties = props.properties.filter(
+    (property) =>
+      ["people", "created_by"].includes(property.type) &&
+      !rules.some((rule) => rule.propertyId === property.name || rule.propertyId === property.id),
+  );
+  const propertyName = (rule: AccessRule) => {
+    const property = props.properties.find((item) => item.name === rule.propertyId || item.id === rule.propertyId);
+    return property?.name ?? rule.propertyId;
+  };
+
+  async function addRule() {
+    if (!selectedProperty || saving) return;
+    setSaving(true);
+    try {
+      await api.post(`/api/data-sources/${props.dataSourceId}/access-rules`, {
+        propertyId: selectedProperty,
+        level: selectedLevel,
+      });
+      notify("Access rule added.");
+      setSelectedProperty("");
+      await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removeRule(rule: AccessRule) {
+    const label = propertyName(rule);
+    if (
+      !(await confirm({
+        title: "Remove access rule",
+        message: `Remove ${accessLevelLabel(rule.level)} access for "${label}"?`,
+        confirmLabel: "Remove",
+        danger: true,
+      }))
+    )
+      return;
+    try {
+      await api.delete(`/api/data-sources/${props.dataSourceId}/access-rules/${rule.id}`);
+      notify("Access rule removed.");
+      await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
+  return (
+    <Modal title="Access rules" onClose={props.onClose} wide>
+      <p className="small" style={{ marginTop: 0 }}>
+        Grant automatic access to record pages in <strong>{props.dataSourceName}</strong> based on a person property.
+        When someone is listed in the selected property, they receive that level on the matching record page.
+      </p>
+      {loading ? (
+        <LoadingBlock />
+      ) : (
+        <div className="stack">
+          {rules.length === 0 ? (
+            <EmptyState
+              title="No access rules"
+              hint="Use a People or Created by property to give named people automatic access to record pages."
+            />
+          ) : (
+            <div className="access-rule-list">
+              {rules.map((rule) => (
+                <div key={rule.id} className="item-row access-rule-row">
+                  <span className="access-rule-icon" aria-hidden="true">
+                    <Icon name="shield" size={16} />
+                  </span>
+                  <div className="access-rule-copy">
+                    <strong>{propertyName(rule)}</strong>
+                    <span className="small">
+                      {props.properties.find((item) => item.name === rule.propertyId)?.type === "created_by"
+                        ? "Record creator in this property"
+                        : "People listed in this property"}{" "}
+                      get {accessLevelLabel(rule.level).toLowerCase()} access.
+                    </span>
+                  </div>
+                  <span
+                    className={`badge ${rule.level === "full" ? "badge-success" : rule.level === "edit" ? "badge-warning" : "badge-muted"}`}
+                  >
+                    {accessLevelLabel(rule.level)}
+                  </span>
+                  {canManage ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger"
+                      aria-label={`Remove access rule for ${propertyName(rule)}`}
+                      onClick={() => void removeRule(rule)}
+                    >
+                      Remove
+                    </button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          )}
+          {canManage ? (
+            <div className="access-rule-builder">
+              <div className="access-rule-builder-grid">
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <span className="label">Person property</span>
+                  <SelectMenu
+                    value={selectedProperty}
+                    options={[
+                      { value: "", label: "Choose a property", icon: "user" },
+                      ...eligibleProperties.map((property) => ({
+                        value: property.name,
+                        label: property.name,
+                        icon: propertyIcon(property.type),
+                      })),
+                    ]}
+                    onChange={setSelectedProperty}
+                    ariaLabel="Rule person property"
+                    disabled={eligibleProperties.length === 0}
+                  />
+                </div>
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <span className="label">Access level</span>
+                  <SelectMenu
+                    value={selectedLevel}
+                    options={ACCESS_LEVEL_OPTIONS}
+                    onChange={(value) => setSelectedLevel(value as PropertyAccessLevel)}
+                    ariaLabel="Rule access level"
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={!selectedProperty || saving}
+                  onClick={() => void addRule()}
+                >
+                  {saving ? <Spinner /> : "Add access rule"}
+                </button>
+              </div>
+              <p className="small" style={{ marginBottom: 0 }}>
+                {eligibleProperties.length === 0
+                  ? "Add a People property in Properties first, or remove an existing rule to reuse its property."
+                  : accessLevelDescription(selectedLevel)}
+              </p>
+            </div>
+          ) : (
+            <p className="small" style={{ marginBottom: 0 }}>
+              Only workspace owners and admins with sharing permission can change access rules.
+            </p>
+          )}
+        </div>
+      )}
+    </Modal>
+  );
 }
 
 function TemplatesManagerModal(props: {

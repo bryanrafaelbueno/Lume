@@ -1642,27 +1642,37 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
   app.get("/api/records/:recordId/dependencies", async (request) => {
     const { recordId } = z.object({ recordId: z.string() }).parse(request.params);
     await requireRecordPageAccess(ctx, request, recordId, "view");
-    const blockedBy = await db.query<{
+    type DependencyRow = {
       id: string;
       title: string;
       properties: Record<string, unknown>;
-    }>(
-      `SELECT r.id, COALESCE(p.title, 'Untitled') AS title, r.properties FROM record_dependencies rd
+      data_source_id: string;
+      page_id: string | null;
+    };
+    const toDependency = (row: DependencyRow) => ({
+      id: row.id,
+      title: row.title,
+      properties: row.properties,
+      dataSourceId: row.data_source_id,
+      pageId: row.page_id,
+    });
+    const blockedBy = await db.query<DependencyRow>(
+      `SELECT r.id, COALESCE(p.title, 'Untitled') AS title, r.properties, r.data_source_id, r.page_id FROM record_dependencies rd
        JOIN records r ON r.id = rd.depends_on_record_id LEFT JOIN pages p ON p.id = r.page_id
        WHERE rd.record_id = $1 AND r.deleted_at IS NULL`,
       [recordId],
     );
-    const blocking = await db.query<{
-      id: string;
-      title: string;
-      properties: Record<string, unknown>;
-    }>(
-      `SELECT r.id, COALESCE(p.title, 'Untitled') AS title, r.properties FROM record_dependencies rd
+    const blocking = await db.query<DependencyRow>(
+      `SELECT r.id, COALESCE(p.title, 'Untitled') AS title, r.properties, r.data_source_id, r.page_id FROM record_dependencies rd
        JOIN records r ON r.id = rd.record_id LEFT JOIN pages p ON p.id = r.page_id
        WHERE rd.depends_on_record_id = $1 AND r.deleted_at IS NULL`,
       [recordId],
     );
-    return { recordId, blockedBy: blockedBy.rows, blocking: blocking.rows };
+    return {
+      recordId,
+      blockedBy: blockedBy.rows.map(toDependency),
+      blocking: blocking.rows.map(toDependency),
+    };
   });
 
   app.post("/api/records/:recordId/dependencies", async (request, reply) => {
