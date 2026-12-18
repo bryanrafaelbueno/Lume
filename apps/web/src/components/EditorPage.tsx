@@ -2540,9 +2540,17 @@ export function EditorPage(props: {
       try {
         const [first, ...rest] = parsed;
         if (!first) return;
+        const firstSpans = first.richText ?? [];
+        const firstText = spansPlainText(firstSpans);
+        const firstElement = editableRefs.current.get(block.id);
+        if (firstElement) {
+          firstElement.innerHTML = richTextToEditableHtml(firstSpans, firstText);
+          syncLocalBlockText(block.id, firstText);
+          placeCaretAtEnd(firstElement);
+        }
         await updateBlock(block, {
           type: first.type,
-          richText: first.richText ?? [],
+          richText: firstSpans,
           content: first.content ?? {},
         });
         let afterId = block.id;

@@ -910,6 +910,57 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
     }
   });
 
+  test("multi-block Markdown paste fills the current block and inserts the rest", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as {
+      workspaces: Array<{ id: string }>;
+    };
+    const created = await apiPost<{ page: { id: string } }>(
+      page.request,
+      `/api/workspaces/${ws.workspaces[0]!.id}/pages`,
+      { title: "Paste Markdown E2E" },
+      session.csrfToken,
+    );
+    const pageId = created.page.id;
+    try {
+      await page.goto(`/app/page/${pageId}`);
+      const first = page.locator(".block-editable").first();
+      await first.click();
+      await page.evaluate(() => {
+        const element = document.querySelector(".block-editable");
+        const transfer = new DataTransfer();
+        transfer.setData("text/plain", "# Pasted Title\n\nPasted paragraph\n\n1. First step\n2. Second step");
+        element?.dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData: transfer, bubbles: true, cancelable: true }),
+        );
+      });
+      await expect(page.locator('[aria-label="Block heading_1"]')).toContainText("Pasted Title");
+      await expect(page.locator('[aria-label="Block paragraph"]')).toContainText("Pasted paragraph");
+      await expect(page.locator('[aria-label="Block numbered_list_item"]')).toHaveCount(2);
+      await expect(page.locator(".block-number-marker").first()).toHaveText("1.");
+      await expect(page.locator(".block-number-marker").nth(1)).toHaveText("2.");
+      await expect(page.locator(".block-editable")).toHaveCount(4);
+      await page.reload();
+      await expect(page.locator('[aria-label="Block heading_1"]')).toContainText("Pasted Title");
+      await expect(page.locator('[aria-label="Block paragraph"]')).toContainText("Pasted paragraph");
+      await expect(page.locator('[aria-label="Block numbered_list_item"]')).toHaveCount(2);
+      const detail = (await (await page.request.get(`/api/pages/${pageId}`)).json()) as {
+        blocks: Array<{ type: string; richText?: Array<{ text: string }> }>;
+      };
+      expect(detail.blocks.map((block) => block.type)).toEqual([
+        "heading_1",
+        "paragraph",
+        "numbered_list_item",
+        "numbered_list_item",
+      ]);
+      expect(detail.blocks[0]?.richText?.map((span) => span.text).join("")).toBe("Pasted Title");
+    } finally {
+      await page.request.delete(`/api/pages/${pageId}/permanent`, {
+        headers: { "x-csrf-token": session.csrfToken },
+      });
+    }
+  });
+
   test("columns layout and synced block copies", async ({ page }) => {
     const session = await openDemoApp(page);
     const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
