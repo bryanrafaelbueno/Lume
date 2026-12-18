@@ -20,6 +20,7 @@ import {
   serializeSelectOptionDrafts,
 } from "./SelectOptionsEditor";
 import { normalizeSelectOptions, optionColor, StatusPill, StatusPillSelect } from "./StatusPillSelect";
+import { arrangeSubitemRows, type OrderedSubitemRow, readSubitemDisplayMode } from "./subitems";
 import { useColumnLayout } from "./tableLayout";
 import {
   ConfirmDialog,
@@ -1560,6 +1561,19 @@ function TableView(props: {
     extraColumnsWidth: (showAddProperty ? 140 : 0) + 36,
   });
   const colorRules = readColorRules(props.viewConfig?.colorRules);
+  const subitemDisplayMode = readSubitemDisplayMode(props.viewConfig);
+  const [collapsedSubitems, setCollapsedSubitems] = useState<Set<string>>(() => new Set());
+  function toggleSubitems(recordId: string) {
+    setCollapsedSubitems((current) => {
+      const next = new Set(current);
+      if (next.has(recordId)) next.delete(recordId);
+      else next.add(recordId);
+      return next;
+    });
+  }
+  function orderedRows(list: RecordRow[]): OrderedSubitemRow[] {
+    return arrangeSubitemRows(list, subitemDisplayMode, collapsedSubitems);
+  }
   const placeholderRows = props.canEdit ? Math.max(0, 4 - props.records.length) : 0;
   const groupPropertyName = typeof props.viewConfig?.groupBy === "string" ? props.viewConfig.groupBy : "";
   const groupProperty = groupPropertyName
@@ -1587,7 +1601,8 @@ function TableView(props: {
     return left.label.localeCompare(right.label, "en-US", { numeric: true, sensitivity: "base" });
   });
 
-  function renderRecordRow(record: RecordRow) {
+  function renderRecordRow(row: OrderedSubitemRow) {
+    const { record } = row;
     const rowTone = recordColorTone(record, colorRules, props.properties);
     return (
       <tr key={record.id} className={rowTone ? `db-row-color status-tone-${rowTone}` : undefined}>
@@ -1609,7 +1624,20 @@ function TableView(props: {
             const titleText = valueToText(value);
             return (
               <td key={property.id} className="db-title-cell">
-                <div className="db-title-cell-wrap">
+                <div className="db-title-cell-wrap" style={row.depth > 0 ? { paddingLeft: row.depth * 18 } : undefined}>
+                  {row.hasChildren && subitemDisplayMode === "nested" ? (
+                    <button
+                      type="button"
+                      className="icon-btn db-subitem-toggle"
+                      aria-label={`${collapsedSubitems.has(record.id) ? "Expand" : "Collapse"} sub-items of ${props.titleOf(record)}`}
+                      aria-expanded={!collapsedSubitems.has(record.id)}
+                      onClick={() => toggleSubitems(record.id)}
+                    >
+                      <Icon name={collapsedSubitems.has(record.id) ? "chevron-right" : "chevron-down"} size={12} />
+                    </button>
+                  ) : row.depth > 0 ? (
+                    <span className="db-subitem-spacer" aria-hidden="true" />
+                  ) : null}
                   {record.pageIcon ? <PageIcon icon={record.pageIcon} size={16} /> : null}
                   {layout.wrapText ? (
                     <textarea
@@ -1964,10 +1992,10 @@ function TableView(props: {
                       </span>
                     </td>
                   </tr>
-                  {group.records.map((record) => renderRecordRow(record))}
+                  {orderedRows(group.records).map((row) => renderRecordRow(row))}
                 </Fragment>
               ))
-            : props.records.map((record) => renderRecordRow(record))}
+            : orderedRows(props.records).map((row) => renderRecordRow(row))}
           {Array.from({ length: placeholderRows }, (_, rowIndex) => (
             <tr key={`db-empty-row-${rowIndex}`} className="db-empty-row">
               {props.properties.map((property) => (
@@ -2884,17 +2912,23 @@ export function RecordPeek(props: {
 }) {
   const { notify } = useToast();
   const prompt = usePrompt();
+  const [currentId, setCurrentId] = useState(props.recordId);
   const [data, setData] = useState<{
     record: RecordRow;
     properties: Record<string, unknown>;
     errors: Array<{ property: string; code: string; message: string }>;
+    parent?: { id: string; title: string } | null;
+    subitems?: Array<{ id: string; title: string }>;
     page: { id: string; title: string } | null;
   } | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [filling, setFilling] = useState<string | null>(null);
+  useEffect(() => {
+    setCurrentId(props.recordId);
+  }, [props.recordId]);
   const load = useCallback(async () => {
-    const response = await api.get<NonNullable<typeof data>>(`/api/records/${props.recordId}`);
+    const response = await api.get<NonNullable<typeof data>>(`/api/records/${currentId}`);
     setData(response);
     const initial: Record<string, string> = {};
     for (const property of props.properties)
@@ -2902,7 +2936,7 @@ export function RecordPeek(props: {
         response.record.properties?.[property.name] ?? response.properties?.[property.name],
       );
     setValues(initial);
-  }, [props.recordId, props.properties]);
+  }, [currentId, props.properties]);
   useEffect(() => {
     void load().catch((caught) => notify(errorMessage(caught), "error"));
   }, [load, notify]);
@@ -2940,6 +2974,29 @@ export function RecordPeek(props: {
             {data.errors.map((item) => `${item.property}: ${item.code} - ${item.message}`).join(" · ")}
           </div>
         ) : null}
+        {data.parent ? (
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost record-parent-link"
+            onClick={() => setCurrentId(data.parent!.id)}
+          >
+            <Icon name="arrow-left" size={13} /> Parent: {data.parent.title}
+          </button>
+        ) : null}
+        {data.subitems && data.subitems.length > 0 ? (
+          <div className="record-subitems">
+            <div className="row-between">
+              <strong>Sub-items</strong>
+              <span className="badge badge-muted">{data.subitems.length}</span>
+            </div>
+            {data.subitems.map((item) => (
+              <button key={item.id} type="button" className="record-subitem-link" onClick={() => setCurrentId(item.id)}>
+                <span>{item.title}</span>
+                <Icon name="chevron-right" size={13} />
+              </button>
+            ))}
+          </div>
+        ) : null}
         {props.properties.map((property) => (
           <div key={property.id} className="field">
             <div className="row-between">
@@ -2969,7 +3026,7 @@ export function RecordPeek(props: {
                   onClick={async () => {
                     setFilling(property.name);
                     try {
-                      const result = await api.post<{ value: unknown }>(`/api/records/${props.recordId}/ai/autofill`, {
+                      const result = await api.post<{ value: unknown }>(`/api/records/${currentId}/ai/autofill`, {
                         property: property.name,
                       });
                       setValues((current) => ({ ...current, [property.name]: valueToText(result.value) }));
@@ -2997,7 +3054,7 @@ export function RecordPeek(props: {
                   ariaLabel={`Select ${property.name}`}
                   onChange={async (next) => {
                     try {
-                      await api.patch(`/api/records/${props.recordId}`, { properties: { [property.name]: next } });
+                      await api.patch(`/api/records/${currentId}`, { properties: { [property.name]: next } });
                       notify("Linked item updated.");
                       await load();
                       props.onChanged();
@@ -3083,7 +3140,7 @@ export function RecordPeek(props: {
                     if (valueToText(next) !== previous) changed[property.name] = next;
                   }
                   if (Object.keys(changed).length > 0)
-                    await api.patch(`/api/records/${props.recordId}`, { properties: changed });
+                    await api.patch(`/api/records/${currentId}`, { properties: changed });
                   notify("Record saved.");
                   await load();
                   props.onChanged();
@@ -3137,10 +3194,7 @@ export function RecordPeek(props: {
               className="btn btn-sm"
               onClick={async () => {
                 try {
-                  const result = await api.post<{ record: { id: string } }>(
-                    `/api/records/${props.recordId}/duplicate`,
-                    {},
-                  );
+                  const result = await api.post<{ record: { id: string } }>(`/api/records/${currentId}/duplicate`, {});
                   notify("Record duplicated.");
                   props.onChanged();
                   await load();
@@ -3152,7 +3206,7 @@ export function RecordPeek(props: {
             >
               <Icon name="copy" size={14} /> Duplicate
             </button>
-            <button type="button" className="btn btn-sm btn-danger" onClick={() => props.onDelete(props.recordId)}>
+            <button type="button" className="btn btn-sm btn-danger" onClick={() => props.onDelete(currentId)}>
               <Icon name="trash" size={14} /> Delete
             </button>
           </div>
@@ -3165,12 +3219,11 @@ export function RecordPeek(props: {
               try {
                 const result = await api.post<{ record: { id: string } }>(
                   `/api/data-sources/${data.record.dataSourceId}/records`,
-                  { properties: {}, parentRecordId: props.recordId },
+                  { properties: {}, parentRecordId: currentId },
                 );
                 notify("Sub-item created.");
-                await load();
                 props.onChanged();
-                setData(await api.get(`/api/records/${result.record.id}`));
+                setCurrentId(result.record.id);
               } catch (caught) {
                 notify(errorMessage(caught), "error");
               }
@@ -4767,6 +4820,13 @@ export function ViewSettingsModal(props: {
   });
 
   const [groupBy, setGroupBy] = useState(() => (typeof config.groupBy === "string" ? config.groupBy : ""));
+  const [subitemFilterScope, setSubitemFilterScope] = useState(() => {
+    const configured = config.subitemFilterScope;
+    return configured === "parents_only" || configured === "subitems_only" ? configured : "parents_and_subitems";
+  });
+  const [subitemDisplayMode, setSubitemDisplayMode] = useState(() =>
+    config.subitemDisplayMode === "flattened" ? "flattened" : "nested",
+  );
   const groupProperties = props.properties.filter(
     (property) => property.type === "select" || property.type === "status",
   );
@@ -4861,6 +4921,41 @@ export function ViewSettingsModal(props: {
     { value: "max", label: "Max", icon: "sigma" },
   ];
 
+  const subitemScopeOptions: SelectMenuOption[] = [
+    {
+      value: "parents_and_subitems",
+      label: "Parents and sub-items",
+      icon: "list",
+      description: "Show top-level rows together with their sub-items",
+    },
+    {
+      value: "parents_only",
+      label: "Top-level only",
+      icon: "list",
+      description: "Hide sub-items in this view",
+    },
+    {
+      value: "subitems_only",
+      label: "Sub-items only",
+      icon: "list",
+      description: "Show only child rows in this view",
+    },
+  ];
+  const subitemDisplayOptions: SelectMenuOption[] = [
+    {
+      value: "nested",
+      label: "Nested under parent",
+      icon: "list",
+      description: "Indent sub-items and allow expanding or collapsing them",
+    },
+    {
+      value: "flattened",
+      label: "Flat list",
+      icon: "list",
+      description: "Show sub-items as ordinary rows",
+    },
+  ];
+
   async function save() {
     if (saving || !props.canEditContent) return;
     setSaving(true);
@@ -4873,6 +4968,8 @@ export function ViewSettingsModal(props: {
           .filter((sort) => sort.property)
           .map((sort) => ({ property: sort.property, direction: sort.direction })),
         calculations: Object.fromEntries(Object.entries(calculations).filter(([, value]) => value !== "")),
+        subitemFilterScope,
+        subitemDisplayMode,
       };
       if (props.canEditStructure) {
         if (viewType !== props.view.type) nextConfig.type = viewType;
@@ -5256,6 +5353,41 @@ export function ViewSettingsModal(props: {
               </div>
             </section>
           ) : null}
+
+          <section>
+            <h3 style={{ fontSize: "var(--text-md)", marginBottom: 6 }}>Sub-items</h3>
+            <p className="small muted" style={{ marginTop: 0 }}>
+              Choose how child records created with Sub-item appear in this view.
+            </p>
+            <div className={viewType === "table" ? "db-settings-grid" : undefined}>
+              <div className="field">
+                <span className="label">Show</span>
+                <SelectMenu
+                  value={subitemFilterScope}
+                  options={subitemScopeOptions}
+                  onChange={(value) =>
+                    setSubitemFilterScope(
+                      value === "parents_only" || value === "subitems_only" ? value : "parents_and_subitems",
+                    )
+                  }
+                  ariaLabel="Sub-item scope"
+                  disabled={!props.canEditContent}
+                />
+              </div>
+              {viewType === "table" ? (
+                <div className="field">
+                  <span className="label">Display</span>
+                  <SelectMenu
+                    value={subitemDisplayMode}
+                    options={subitemDisplayOptions}
+                    onChange={(value) => setSubitemDisplayMode(value === "flattened" ? "flattened" : "nested")}
+                    ariaLabel="Sub-item display"
+                    disabled={!props.canEditContent}
+                  />
+                </div>
+              ) : null}
+            </div>
+          </section>
 
           <section>
             <h3 style={{ fontSize: "var(--text-md)", marginBottom: 6 }}>Visible properties</h3>

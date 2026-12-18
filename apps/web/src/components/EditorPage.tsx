@@ -41,6 +41,7 @@ import {
   type QueryResult,
   RecordPeek,
   TimelineView,
+  ViewSettingsModal,
 } from "./DatabasePage";
 import { DateField } from "./DateField";
 import { propertyIcon } from "./databaseIcons";
@@ -62,6 +63,7 @@ import { PageAiDrawer } from "./PageAiDrawer";
 import { RelationCell } from "./RelationCell";
 import { SelectMenu, type SelectMenuOption } from "./SelectMenu";
 import { optionColor, StatusPill, StatusPillSelect } from "./StatusPillSelect";
+import { arrangeSubitemRows, type OrderedSubitemRow, readSubitemDisplayMode } from "./subitems";
 import { useColumnLayout } from "./tableLayout";
 import {
   Avatar,
@@ -5192,12 +5194,14 @@ function InlineDatabase(props: InlineDatabaseProps) {
   const [dbIcon, setDbIcon] = useState<string | null>(null);
   const [runningButton, setRunningButton] = useState<string | null>(null);
   const [propertyManagerOpen, setPropertyManagerOpen] = useState(false);
+  const [viewSettingsOpen, setViewSettingsOpen] = useState(false);
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
   const [rowSearch, setRowSearch] = useState("");
   const [filterProperty, setFilterProperty] = useState("");
   const [filterValue, setFilterValue] = useState("");
   const [sortProperty, setSortProperty] = useState("");
   const [sortDirection, setSortDirection] = useState<"ascending" | "descending">("ascending");
+  const [collapsedSubitems, setCollapsedSubitems] = useState<Set<string>>(() => new Set());
   const filterPanelRef = useRef<HTMLDivElement | null>(null);
   const [peekRecordId, setPeekRecordId] = useState<string | null>(null);
   const [formPreview, setFormPreview] = useState(false);
@@ -5377,6 +5381,15 @@ function InlineDatabase(props: InlineDatabaseProps) {
     }
   }
 
+  function toggleInlineSubitems(recordId: string) {
+    setCollapsedSubitems((current) => {
+      const next = new Set(current);
+      if (next.has(recordId)) next.delete(recordId);
+      else next.add(recordId);
+      return next;
+    });
+  }
+
   async function runButton(record: RecordRow, property: PropertyDef) {
     const key = `${record.id}:${property.id}`;
     setRunningButton(key);
@@ -5406,6 +5419,9 @@ function InlineDatabase(props: InlineDatabaseProps) {
   }
 
   function renderInlineTable() {
+    const subitemDisplayMode = readSubitemDisplayMode(activeView?.config);
+    const orderedInlineRows = (list: RecordRow[]): OrderedSubitemRow[] =>
+      arrangeSubitemRows(list, subitemDisplayMode, collapsedSubitems);
     const inlineGroupBy = typeof activeView?.config.groupBy === "string" ? activeView.config.groupBy : "";
     const inlineGroupProperty = inlineGroupBy
       ? visibleProperties.find((property) => property.name === inlineGroupBy)
@@ -5434,7 +5450,8 @@ function InlineDatabase(props: InlineDatabaseProps) {
       return left.label.localeCompare(right.label, "en-US", { numeric: true, sensitivity: "base" });
     });
 
-    function renderInlineRow(record: RecordRow) {
+    function renderInlineRow(row: OrderedSubitemRow) {
+      const { record } = row;
       return (
         <tr key={record.id}>
           {visibleProperties.map((property) => {
@@ -5470,7 +5487,23 @@ function InlineDatabase(props: InlineDatabaseProps) {
               const titleText = inlineDatabaseValueText(value);
               return (
                 <td key={property.id} className="db-title-cell">
-                  <div className="db-title-cell-wrap">
+                  <div
+                    className="db-title-cell-wrap"
+                    style={row.depth > 0 ? { paddingLeft: row.depth * 18 } : undefined}
+                  >
+                    {row.hasChildren && subitemDisplayMode === "nested" ? (
+                      <button
+                        type="button"
+                        className="icon-btn db-subitem-toggle"
+                        aria-label={`${collapsedSubitems.has(record.id) ? "Expand" : "Collapse"} sub-items of ${titleOf(record)}`}
+                        aria-expanded={!collapsedSubitems.has(record.id)}
+                        onClick={() => toggleInlineSubitems(record.id)}
+                      >
+                        <Icon name={collapsedSubitems.has(record.id) ? "chevron-right" : "chevron-down"} size={12} />
+                      </button>
+                    ) : row.depth > 0 ? (
+                      <span className="db-subitem-spacer" aria-hidden="true" />
+                    ) : null}
                     {record.pageIcon ? <PageIcon icon={record.pageIcon} size={15} /> : null}
                     {inlineLayout.wrapText ? (
                       <textarea
@@ -5760,10 +5793,10 @@ function InlineDatabase(props: InlineDatabaseProps) {
                         </span>
                       </td>
                     </tr>
-                    {group.records.map((record) => renderInlineRow(record))}
+                    {orderedInlineRows(group.records).map((row) => renderInlineRow(row))}
                   </Fragment>
                 ))
-              : visibleRecords.map((record) => renderInlineRow(record))}
+              : orderedInlineRows(visibleRecords).map((row) => renderInlineRow(row))}
           </tbody>
         </table>
       </div>
@@ -5881,9 +5914,19 @@ function InlineDatabase(props: InlineDatabaseProps) {
               </div>
             ) : null}
           </div>
+          {editableStructure && activeView ? (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              aria-label="View settings"
+              onClick={() => setViewSettingsOpen(true)}
+            >
+              <Icon name="settings" size={13} /> Settings
+            </button>
+          ) : null}
           {editableStructure ? (
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPropertyManagerOpen(true)}>
-              <Icon name="settings" size={13} /> Properties
+              <Icon name="type" size={13} /> Properties
             </button>
           ) : null}
           {editableContent && activeView?.type !== "form" ? (
@@ -6039,6 +6082,25 @@ function InlineDatabase(props: InlineDatabaseProps) {
         >
           <Icon name="plus" size={14} /> New page
         </button>
+      ) : null}
+      {viewSettingsOpen && activeView ? (
+        <ViewSettingsModal
+          view={activeView}
+          properties={layoutAllProperties}
+          canEditContent={editableContent}
+          canEditStructure={editableStructure}
+          canDelete={bundle.views.length > 1}
+          onClose={() => setViewSettingsOpen(false)}
+          onSaved={async () => {
+            setViewSettingsOpen(false);
+            await load();
+          }}
+          onDeleted={() => {
+            setViewSettingsOpen(false);
+            setActiveViewId("");
+            props.onUpdate?.({ content: { ...props.block.content, viewId: "" } });
+          }}
+        />
       ) : null}
       {propertyManagerOpen ? (
         <PropertyManager

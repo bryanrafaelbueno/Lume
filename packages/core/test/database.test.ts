@@ -441,6 +441,18 @@ describe("Databases - VFY-TC-023 view configuration and validation", () => {
     expect(validateViewConfig({ type: "form", form: { fields: [] } }, viewProps)).toContain(
       "Form requires at least one field",
     );
+    expect(
+      validateViewConfig(
+        { type: "table", subitemFilterScope: "parents_only", subitemDisplayMode: "flattened" },
+        viewProps,
+      ),
+    ).toEqual([]);
+    expect(validateViewConfig({ type: "table", subitemFilterScope: "invalid" as never }, viewProps)).toContain(
+      "Invalid subitemFilterScope",
+    );
+    expect(validateViewConfig({ type: "table", subitemDisplayMode: "grid" as never }, viewProps)).toContain(
+      "Invalid subitemDisplayMode",
+    );
     expect(validateViewConfig({ type: "unknown" as never }, viewProps)[0]).toContain("Invalid view type");
   });
 });

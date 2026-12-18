@@ -393,7 +393,14 @@ export async function queryDataSource(
         )
       : source.records
   ).map((record) => dataById.get(record.id)!);
-  const sortedData = applySorts(filtered, sorts, definitionProperties, source.rendered);
+  const subitemFilterScope = String(viewConfig.subitemFilterScope ?? "parents_and_subitems");
+  const scoped =
+    subitemFilterScope === "parents_only"
+      ? filtered.filter((record) => !recordById.get(record.id)?.parent_record_id)
+      : subitemFilterScope === "subitems_only"
+        ? filtered.filter((record) => Boolean(recordById.get(record.id)?.parent_record_id))
+        : filtered;
+  const sortedData = applySorts(scoped, sorts, definitionProperties, source.rendered);
   const total = sortedData.length;
   const offset = input.cursor ? decodeDbCursor(input.cursor) : 0;
   if (offset < 0) throw errors.validation("Invalid cursor");

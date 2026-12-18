@@ -1082,6 +1082,8 @@ export interface ViewConfig {
   form?: { fields?: string[]; submitLabel?: string; successMessage?: string; public?: boolean };
   boardGroupProperty?: string;
   cardSize?: "small" | "medium" | "large";
+  subitemFilterScope?: "parents_and_subitems" | "parents_only" | "subitems_only";
+  subitemDisplayMode?: "nested" | "flattened";
   [key: string]: unknown;
 }
 
@@ -1144,6 +1146,15 @@ export function validateViewConfig(config: Partial<ViewConfig>, properties: read
   if (!config.type || !VIEW_TYPES.includes(config.type)) {
     errors.push(`Invalid view type: ${String(config.type)}`);
     return errors;
+  }
+  if (
+    config.subitemFilterScope !== undefined &&
+    !["parents_and_subitems", "parents_only", "subitems_only"].includes(config.subitemFilterScope)
+  ) {
+    errors.push("Invalid subitemFilterScope");
+  }
+  if (config.subitemDisplayMode !== undefined && !["nested", "flattened"].includes(config.subitemDisplayMode)) {
+    errors.push("Invalid subitemDisplayMode");
   }
   const propertyByName = new Map(properties.map((property) => [property.name, property]));
   const validateProperty = (name: string | null | undefined, allowedTypes: PropertyType[], label: string): void => {

@@ -1192,10 +1192,30 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     const computed = await computeSourceRows(db, record.workspace_id, record.data_source_id);
     const blocks = record.page_id ? await listBlocksFlat(db, record.page_id) : [];
     const page = record.page_id ? await getPageRow(db, record.page_id) : null;
+    const titleProperty = computed.properties.find((property) => property.type === "title");
+    const titleOfRecord = (recordId: string): string => {
+      const rendered = computed.rendered.get(recordId) ?? {};
+      const own = computed.records.find((item) => item.id === recordId);
+      const value = titleProperty
+        ? rendered[titleProperty.name]
+        : titleProperty === undefined
+          ? own?.properties[Object.keys(own.properties)[0] ?? ""]
+          : "";
+      const text = value == null ? "" : String(Array.isArray(value) ? value.join(", ") : value).trim();
+      return text || "Untitled";
+    };
+    const subitems = computed.records
+      .filter((item) => item.parent_record_id === record.id)
+      .map((item) => ({ id: item.id, title: titleOfRecord(item.id) }));
+    const parentRecord = record.parent_record_id
+      ? computed.records.find((item) => item.id === record.parent_record_id)
+      : null;
     return {
       record: recordJson(record, page),
       properties: computed.rendered.get(record.id) ?? record.properties,
       errors: computed.errors.get(record.id) ?? [],
+      parent: parentRecord ? { id: parentRecord.id, title: titleOfRecord(parentRecord.id) } : null,
+      subitems,
       schema: source
         ? {
             dataSource: { id: source.id, name: source.name, databaseId: source.database_id },

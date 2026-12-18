@@ -817,6 +817,76 @@ describe("API - databases, relations, rollup, formulas, views and forms (VFY-TC-
       payload: { properties: { Name: "Subproject" }, parentRecordId: projectId },
     });
     expect(subitem.statusCode).toBe(201);
+    const subitemId = (subitem.json() as { record: { id: string } }).record.id;
+    const parentRead = await built.app.inject({
+      method: "GET",
+      url: `/api/records/${projectId}`,
+      headers: { cookie: session.cookie },
+    });
+    expect(parentRead.statusCode, parentRead.body).toBe(200);
+    expect((parentRead.json() as { subitems: Array<{ id: string; title: string }> }).subitems).toContainEqual({
+      id: subitemId,
+      title: "Subproject",
+    });
+    const childRead = await built.app.inject({
+      method: "GET",
+      url: `/api/records/${subitemId}`,
+      headers: { cookie: session.cookie },
+    });
+    expect(childRead.statusCode, childRead.body).toBe(200);
+    expect((childRead.json() as { parent: { id: string; title: string } }).parent).toEqual({
+      id: projectId,
+      title: "Apollo",
+    });
+    const subitemView = await built.app.inject({
+      method: "POST",
+      url: `/api/databases/${projectsDb.database.id}/views`,
+      headers: authHeaders(session),
+      payload: {
+        name: "Sub-items filter test",
+        type: "table",
+        dataSourceId: projectDsId,
+        config: { subitemFilterScope: "parents_only", subitemDisplayMode: "flattened" },
+      },
+    });
+    expect(subitemView.statusCode, subitemView.body).toBe(201);
+    const subitemViewId = (subitemView.json() as { view: { id: string } }).view.id;
+    const querySubitemView = async () => {
+      const response = await built.app.inject({
+        method: "GET",
+        url: `/api/views/${subitemViewId}/query?limit=100`,
+        headers: { cookie: session.cookie },
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      return (response.json() as { records: Array<{ id: string }> }).records.map((record) => record.id);
+    };
+    const parentOnlyIds = await querySubitemView();
+    expect(parentOnlyIds).toContain(projectId);
+    expect(parentOnlyIds).not.toContain(subitemId);
+    const subitemOnlyPatch = await built.app.inject({
+      method: "PATCH",
+      url: `/api/views/${subitemViewId}`,
+      headers: authHeaders(session),
+      payload: { config: { subitemFilterScope: "subitems_only" } },
+    });
+    expect(subitemOnlyPatch.statusCode, subitemOnlyPatch.body).toBe(200);
+    const subitemOnlyIds = await querySubitemView();
+    expect(subitemOnlyIds).toEqual([subitemId]);
+    const allPatch = await built.app.inject({
+      method: "PATCH",
+      url: `/api/views/${subitemViewId}`,
+      headers: authHeaders(session),
+      payload: { config: { subitemFilterScope: "parents_and_subitems", subitemDisplayMode: "nested" } },
+    });
+    expect(allPatch.statusCode, allPatch.body).toBe(200);
+    const allIds = await querySubitemView();
+    expect(allIds).toContain(projectId);
+    expect(allIds).toContain(subitemId);
+    await built.app.inject({
+      method: "DELETE",
+      url: `/api/views/${subitemViewId}`,
+      headers: authHeaders(session),
+    });
     const dependency = await built.app.inject({
       method: "POST",
       url: `/api/records/${projectId}/dependencies`,
