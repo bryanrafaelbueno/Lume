@@ -16,7 +16,7 @@ packages/
 ├── sdk/         TypeScript SDK
 └── cli/         `lume` CLI
 api/             OpenAPI 3.1 + Vercel proxy
-infra/           reversible SQL migrations (0001 init, 0002 Yjs, 0003 Mail, 0004 Yjs revision, 0005 public edit, 0006 storage, 0007 Google OAuth, 0008 live mail only)
+infra/           reversible SQL migrations (0001 init, 0002 Yjs, 0003 Mail, 0004 Yjs revision, 0005 public edit, 0006 storage, 0007 Google OAuth, 0008 live mail only, 0009 profile icon)
 scripts/         OpenAPI, contrast, SVG icon, text, DR/PITR, screenshot checks
 tests/e2e/       Playwright + axe + visual baseline
 vercel.json      web/PWA deploy + API proxy
@@ -30,8 +30,8 @@ pnpm lint            # Biome
 pnpm check:icons     # forbids character/emoji icons; everything uses our own SVG
 pnpm check:text      # forbids em-dash/en-dash in project text
 pnpm typecheck       # strict TypeScript across the whole monorepo
-pnpm test            # 122 Vitest tests (core + integration/API/security/Yjs/mail)
-pnpm test:e2e        # 51 Playwright + axe + visual tests
+pnpm test            # 123 Vitest tests (core + integration/API/security/Yjs/mail)
+pnpm test:e2e        # 52 Playwright + axe + visual tests
 pnpm build           # web/PWA + server + SDK + CLI (+ legacy client builds)
 pnpm exec tsx scripts/validate-openapi.ts
 pnpm exec tsx scripts/check-contrast.ts

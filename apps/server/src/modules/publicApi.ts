@@ -54,7 +54,7 @@ function requireApiToken(request: FastifyRequest, versions: readonly string[] = 
   const auth = requireAuth(request);
   if (auth.kind !== "token") throw errors.unauthorized("Public API requires a Bearer token (PAT/OAuth/service)");
   if (!auth.workspaceId) throw errors.validation("Token must be linked to a workspace to use the public API");
-  const header = request.headers["notion-version"] ?? request.headers["x-lume-version"];
+  const header = request.headers["lume-version"] ?? request.headers["x-lume-version"];
   const version = (Array.isArray(header) ? header[0] : header) ?? DEFAULT_API_VERSION;
   if (typeof version !== "string" || !versions.includes(version)) {
     throw new AppError(
@@ -552,11 +552,11 @@ function richTextFromInput(value: unknown): RichTextSpan[] {
   return spans;
 }
 
-function translateNotionFilter(filter: unknown): Record<string, unknown> | null {
+function translateApiFilter(filter: unknown): Record<string, unknown> | null {
   if (!filter || typeof filter !== "object") return null;
   const node = filter as Record<string, unknown>;
-  if (Array.isArray(node.and)) return { and: node.and.map((item) => translateNotionFilter(item)).filter(Boolean) };
-  if (Array.isArray(node.or)) return { or: node.or.map((item) => translateNotionFilter(item)).filter(Boolean) };
+  if (Array.isArray(node.and)) return { and: node.and.map((item) => translateApiFilter(item)).filter(Boolean) };
+  if (Array.isArray(node.or)) return { or: node.or.map((item) => translateApiFilter(item)).filter(Boolean) };
   const property = typeof node.property === "string" ? node.property : null;
   if (!property) return null;
   const operatorKeys = Object.keys(node).filter((key) => key !== "property");
@@ -602,7 +602,7 @@ function translateNotionFilter(filter: unknown): Record<string, unknown> | null 
   return null;
 }
 
-function translateNotionSorts(
+function translateApiSorts(
   sorts: unknown,
 ): Array<{ property: string; direction: "ascending" | "descending" }> | undefined {
   if (!Array.isArray(sorts)) return undefined;
@@ -1275,7 +1275,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         has_more: hasMore,
       };
     }
-    // Allow using a page id as block id (Notion convention: page's children are blocks with parent=page).
+    // Allow using a page id as block id (page children are blocks with parent=page).
     const page = await getPageRow(db, blockId, workspaceId);
     await requirePageView(db, { workspaceId, auth, pageId: blockId });
     const offset = decodeCursor(query.start_cursor);
@@ -1323,18 +1323,17 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
           text: z.string().optional(),
         })
         .parse(raw);
-      // Accept Notion-shaped payloads such as {paragraph: {rich_text: [...]}}.
+      // Accept property-shaped payloads such as {paragraph: {rich_text: [...]}}.
       const type = input.type ?? block.type;
-      const notionPayload = (raw[type] ?? {}) as Record<string, unknown>;
+      const rawPayload = (raw[type] ?? {}) as Record<string, unknown>;
       const richTextInput =
-        input.richText ?? notionPayload.rich_text ?? (input.text !== undefined ? input.text : undefined);
+        input.richText ?? rawPayload.rich_text ?? (input.text !== undefined ? input.text : undefined);
       const contentPatch: Record<string, unknown> = { ...(input.content ?? {}) };
-      if (type === "to_do" && notionPayload.checked !== undefined) contentPatch.checked = notionPayload.checked;
-      if (type === "code" && notionPayload.language !== undefined) contentPatch.language = notionPayload.language;
-      if (type === "equation" && notionPayload.expression !== undefined)
-        contentPatch.expression = notionPayload.expression;
-      if (["image", "video", "audio", "file", "pdf"].includes(type) && notionPayload.external)
-        contentPatch.url = (notionPayload.external as { url?: string }).url;
+      if (type === "to_do" && rawPayload.checked !== undefined) contentPatch.checked = rawPayload.checked;
+      if (type === "code" && rawPayload.language !== undefined) contentPatch.language = rawPayload.language;
+      if (type === "equation" && rawPayload.expression !== undefined) contentPatch.expression = rawPayload.expression;
+      if (["image", "video", "audio", "file", "pdf"].includes(type) && rawPayload.external)
+        contentPatch.url = (rawPayload.external as { url?: string }).url;
       const patch: {
         content?: Record<string, unknown>;
         richText?: RichTextSpan[];
@@ -1450,7 +1449,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
   // -------------------------------------------------------------------------
   // Databases & data sources
   // -------------------------------------------------------------------------
-  function notionPropertiesToLume(
+  function propertiesToLume(
     properties: Record<string, unknown>,
   ): Array<{ name: string; type: string; config: Record<string, unknown> }> {
     const result = [];
@@ -1572,7 +1571,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         const member = await getMembership(db, workspaceId, auth.userId);
         if (!member || ["guest", "restricted"].includes(member.role)) throw errors.forbidden();
       }
-      const properties = notionPropertiesToLume(input.properties);
+      const properties = propertiesToLume(input.properties);
       const bundle = await createDatabaseInternal(ctx, {
         workspaceId,
         name,
@@ -1670,7 +1669,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       action: "edit_structure",
     });
     const name = extractTextFromRichText(input.title) || "Data source";
-    const properties = notionPropertiesToLume(input.properties);
+    const properties = propertiesToLume(input.properties);
     return runIdempotent(db, request, reply, workspaceId, async () => {
       const dsId = newId("ds");
       const count = await db.query<{ count: string }>(
@@ -1802,7 +1801,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
               [existing.id, dataSourceId, JSON.stringify(config)],
             );
           } else {
-            const specs = notionPropertiesToLume({ [name]: rawProperty });
+            const specs = propertiesToLume({ [name]: rawProperty });
             const spec = specs[0]!;
             const maxPos = await db.query<{ max: number | null }>(
               "SELECT max(position) AS max FROM database_properties WHERE data_source_id = $1",
@@ -1864,8 +1863,8 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     const { database, properties } = await loadDataSource(db, dataSourceId, workspaceId);
     if (!database.page_id) throw errors.notFound("Data source not found");
     await requirePageView(db, { workspaceId, auth, pageId: database.page_id });
-    const filter = translateNotionFilter(input.filter);
-    const sorts = translateNotionSorts(input.sorts);
+    const filter = translateApiFilter(input.filter);
+    const sorts = translateApiSorts(input.sorts);
     const result = await queryDataSource(db, {
       workspaceId,
       dataSourceId,
@@ -2063,8 +2062,8 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     ]);
     if (!database.rows[0]?.page_id) throw errors.notFound("View not found");
     await requirePageView(db, { workspaceId, auth, pageId: database.rows[0].page_id });
-    const filter = translateNotionFilter(input.filter);
-    const sorts = translateNotionSorts(input.sorts);
+    const filter = translateApiFilter(input.filter);
+    const sorts = translateApiSorts(input.sorts);
     const result = await queryView(db, {
       workspaceId,
       viewId,

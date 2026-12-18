@@ -1175,9 +1175,11 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       resource_id: string;
       level: string;
       title: string | null;
+      icon: string | null;
     }>(
-      `SELECT a.id, a.resource_id, a.level, p.title FROM acl a LEFT JOIN pages p ON p.id = a.resource_id
-       WHERE a.workspace_id = $1 AND a.principal_kind = 'agent' AND a.principal_id = $2 AND a.denied = false`,
+      `SELECT a.id, a.resource_id, a.level, p.title, p.icon FROM acl a LEFT JOIN pages p ON p.id = a.resource_id
+       WHERE a.workspace_id = $1 AND a.principal_kind = 'agent' AND a.principal_id = $2 AND a.denied = false
+       ORDER BY a.created_at ASC`,
       [existing.rows[0].workspace_id, agentId],
     );
     return {
@@ -1186,6 +1188,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         pageId: row.resource_id,
         level: row.level,
         title: row.title,
+        icon: row.icon,
       })),
     };
   });
@@ -1226,6 +1229,38 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       metadata: { pageId: input.pageId, level: input.level },
     });
     reply.code(201);
+    return { ok: true };
+  });
+
+  app.delete("/api/ai/agents/:agentId/grants/:grantId", async (request) => {
+    const { agentId, grantId } = z.object({ agentId: z.string(), grantId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const existing = await db.query<{ workspace_id: string }>("SELECT workspace_id FROM ai_agents WHERE id = $1", [
+      agentId,
+    ]);
+    if (!existing.rows[0]) throw errors.notFound("Agent not found");
+    const workspaceId = existing.rows[0].workspace_id;
+    const grant = await db.query<{ resource_id: string }>(
+      `SELECT resource_id FROM acl
+       WHERE id = $1 AND workspace_id = $2 AND resource_type = 'page' AND principal_kind = 'agent' AND principal_id = $3`,
+      [grantId, workspaceId, agentId],
+    );
+    if (!grant.rows[0]) throw errors.notFound("Grant not found");
+    await requirePageAccess(db, {
+      workspaceId,
+      auth,
+      pageId: grant.rows[0].resource_id,
+      action: "share",
+    });
+    await db.query("DELETE FROM acl WHERE id = $1", [grantId]);
+    await recordAudit(db, {
+      workspaceId,
+      actorId: auth.userId,
+      action: "ai.agent_grant_removed",
+      resourceType: "agent",
+      resourceId: agentId,
+      metadata: { grantId, pageId: grant.rows[0].resource_id },
+    });
     return { ok: true };
   });
 

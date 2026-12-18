@@ -4,7 +4,7 @@ Date: 2026-12-17 · Status: accepted
 
 ## Context
 
-The extended blueprint catalog kept `FUN-095` (Notion Mail) as `UNVERIFIED`/`NOT APPLICABLE` in the Clean Room. The product owner requested resolving `FUN-095` as a real Lume feature.
+The extended blueprint catalog kept `FUN-095` (Mail) as `UNVERIFIED`/`NOT APPLICABLE` in the Clean Room. The product owner requested resolving `FUN-095` as a real Lume feature.
 
 ## Decision
 

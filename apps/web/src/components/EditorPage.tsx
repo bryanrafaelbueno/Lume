@@ -697,7 +697,7 @@ export function EditorPage(props: {
   }>({ blockId: null, text: "", tab: "ask", instruction: "" });
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [presence, setPresence] = useState<
-    Array<{ userId: string; name: string; color: string; cursor?: { blockId?: string } }>
+    Array<{ userId: string; name: string; color: string; icon?: string | null; cursor?: { blockId?: string } }>
   >([]);
   const [online, setOnline] = useState(navigator.onLine);
   const [queue, setQueue] = useState<Array<Record<string, unknown>>>(() => {
@@ -3114,6 +3114,7 @@ export function EditorPage(props: {
                   key={item.userId}
                   name={item.name}
                   color={item.color}
+                  icon={item.icon}
                   className="presence-avatar"
                   title={`${item.name} is on this page`}
                 />
@@ -5393,6 +5394,8 @@ function CommentsPanel(props: {
       id: string;
       authorName: string;
       authorId: string | null;
+      authorColor?: string;
+      authorIcon?: string | null;
       content: string;
       resolved: boolean;
       createdAt: string;
@@ -5469,6 +5472,7 @@ function CommentsPanel(props: {
         {comments.map((comment) => (
           <article key={comment.id} className={`comment${comment.resolved ? " resolved" : ""}`}>
             <div className="comment-meta">
+              <Avatar name={comment.authorName} color={comment.authorColor} icon={comment.authorIcon} size={22} />
               <strong>{comment.authorName}</strong>
               <span>{formatDate(comment.createdAt)}</span>
               {comment.blockId ? <span className="chip">block {comment.blockId.slice(-6)}</span> : null}

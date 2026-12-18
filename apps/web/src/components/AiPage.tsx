@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { formatDate } from "../i18n";
 import { Link } from "../navigation";
-import { Icon } from "./Icon";
-import { EmptyState, errorMessage, LoadingBlock, Spinner, useToast } from "./ui";
+import { Icon, PageIcon } from "./Icon";
+import { EmptyState, errorMessage, LoadingBlock, Modal, Spinner, useToast } from "./ui";
 
 const TABS = [
   ["chat", "Chat & Q&A"],
@@ -271,24 +271,31 @@ function ChatTab(props: { workspaceId: string }) {
         ) : null}
       </aside>
       <section className="card stack">
-        <div className="row">
-          <label className="label" htmlFor="ai-agent">
-            Agent
-          </label>
-          <select
-            id="ai-agent"
-            className="select"
-            style={{ width: "auto" }}
-            value={agentId}
-            onChange={(event) => setAgentId(event.target.value)}
-          >
-            <option value="">Personal AI (user permissions)</option>
-            {agents.map((agent) => (
-              <option key={agent.id} value={agent.id}>
-                Agent: {agent.name}
-              </option>
-            ))}
-          </select>
+        <div className="field" style={{ marginBottom: 0 }}>
+          <div className="row">
+            <label className="label" htmlFor="ai-agent">
+              Agent
+            </label>
+            <select
+              id="ai-agent"
+              className="select"
+              style={{ width: "auto" }}
+              value={agentId}
+              onChange={(event) => setAgentId(event.target.value)}
+            >
+              <option value="">Personal AI (user permissions)</option>
+              {agents.map((agent) => (
+                <option key={agent.id} value={agent.id}>
+                  Agent: {agent.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          {agentId ? (
+            <p className="small" style={{ margin: 0 }}>
+              This agent only uses pages granted to it in the Agents tab (Page access).
+            </p>
+          ) : null}
         </div>
         <div className="stack" style={{ minHeight: 220, maxHeight: 440, overflowY: "auto" }}>
           {messages.length === 0 ? (
@@ -524,6 +531,211 @@ function MeetingsTab(props: { workspaceId: string }) {
   );
 }
 
+const GRANT_LEVELS: Array<[string, string]> = [
+  ["view", "Can view"],
+  ["comment", "Can comment"],
+  ["edit", "Can edit"],
+  ["full", "Full access"],
+];
+
+interface AgentPageGrant {
+  id: string;
+  pageId: string;
+  level: string;
+  title: string | null;
+  icon?: string | null;
+}
+
+function AgentAccessModal(props: { workspaceId: string; agent: { id: string; name: string }; onClose: () => void }) {
+  const { notify } = useToast();
+  const [grants, setGrants] = useState<AgentPageGrant[]>([]);
+  const [pages, setPages] = useState<Array<{ id: string; title: string; icon: string | null }>>([]);
+  const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [level, setLevel] = useState("view");
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      const [grantResult, pageResult] = await Promise.all([
+        api.get<{ grants: AgentPageGrant[] }>(`/api/ai/agents/${props.agent.id}/grants`),
+        api.get<{ pages: Array<{ id: string; title: string; icon: string | null }> }>(
+          `/api/workspaces/${props.workspaceId}/pages`,
+        ),
+      ]);
+      setGrants(grantResult.grants);
+      setPages(
+        pageResult.pages.map((page) => ({
+          id: page.id,
+          title: page.title || "Untitled",
+          icon: page.icon ?? null,
+        })),
+      );
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setLoading(false);
+    }
+  }, [notify, props.agent.id, props.workspaceId]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const grantedIds = new Set(grants.map((grant) => grant.pageId));
+  const normalizedQuery = query.trim().toLowerCase();
+  const available = pages.filter((page) => {
+    if (grantedIds.has(page.id)) return false;
+    return !normalizedQuery || page.title.toLowerCase().includes(normalizedQuery);
+  });
+  async function grantPages(pageIds: string[]) {
+    if (pageIds.length === 0 || busy) return;
+    setBusy(true);
+    try {
+      for (const pageId of pageIds) {
+        await api.post(`/api/ai/agents/${props.agent.id}/grants`, { pageId, level });
+      }
+      setSelected([]);
+      setQuery("");
+      notify(pageIds.length === 1 ? "Page access granted." : "Page access granted to selected pages.");
+      await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function updateGrant(grant: AgentPageGrant, nextLevel: string) {
+    try {
+      await api.post(`/api/ai/agents/${props.agent.id}/grants`, { pageId: grant.pageId, level: nextLevel });
+      await load();
+      notify("Agent permission updated.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+      await load();
+    }
+  }
+  async function removeGrant(grant: AgentPageGrant) {
+    try {
+      await api.delete(`/api/ai/agents/${props.agent.id}/grants/${grant.id}`);
+      await load();
+      notify("Agent permission removed.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+  return (
+    <Modal title={`Page access for ${props.agent.name}`} onClose={props.onClose} wide>
+      <div className="stack">
+        <p className="small" style={{ margin: 0 }}>
+          This agent only uses the pages granted here. It does not inherit permissions from its creator or from the
+          people chatting with it.
+        </p>
+        <section>
+          <h3 style={{ fontSize: "var(--text-md)", marginBottom: 6 }}>Granted pages ({grants.length})</h3>
+          {loading ? (
+            <LoadingBlock />
+          ) : grants.length === 0 ? (
+            <p className="small" style={{ margin: 0 }}>
+              No pages granted yet. Choose pages below to give this agent access.
+            </p>
+          ) : (
+            <div className="stack" style={{ gap: 0 }}>
+              {grants.map((grant) => (
+                <div key={grant.id} className="item-row agent-grant-row">
+                  <span className="agent-grant-page">
+                    <PageIcon icon={grant.icon} size={18} />
+                    <strong>{grant.title || "Untitled"}</strong>
+                  </span>
+                  <select
+                    className="select input-sm"
+                    style={{ width: "auto" }}
+                    aria-label={`Permission for ${grant.title || "Untitled"}`}
+                    value={grant.level}
+                    onChange={(event) => void updateGrant(grant, event.target.value)}
+                  >
+                    {GRANT_LEVELS.map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    aria-label={`Remove access to ${grant.title || "Untitled"}`}
+                    onClick={() => void removeGrant(grant)}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+        <section>
+          <h3 style={{ fontSize: "var(--text-md)", marginBottom: 6 }}>Add pages</h3>
+          <div className="row" style={{ marginBottom: 8 }}>
+            <input
+              className="input"
+              style={{ flex: 1 }}
+              placeholder="Search pages…"
+              aria-label="Search pages to grant"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            <select
+              className="select"
+              style={{ width: "auto" }}
+              aria-label="Permission level"
+              value={level}
+              onChange={(event) => setLevel(event.target.value)}
+            >
+              {GRANT_LEVELS.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={selected.length === 0 || busy}
+              onClick={() => void grantPages(selected)}
+            >
+              Grant selected{selected.length > 0 ? ` (${selected.length})` : ""}
+            </button>
+          </div>
+          {loading ? null : available.length === 0 ? (
+            <p className="small" style={{ margin: 0 }}>
+              {pages.length === 0 ? "No pages available." : "No pages match this search."}
+            </p>
+          ) : (
+            <div className="agent-page-list">
+              {available.map((page) => {
+                const checked = selected.includes(page.id);
+                return (
+                  <label key={page.id} className="agent-page-option checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(event) =>
+                        setSelected((current) =>
+                          event.target.checked ? [...current, page.id] : current.filter((id) => id !== page.id),
+                        )
+                      }
+                    />
+                    <PageIcon icon={page.icon} size={16} />
+                    <span>{page.title}</span>
+                  </label>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+    </Modal>
+  );
+}
+
 function AgentsTab(props: { workspaceId: string }) {
   const { notify } = useToast();
   const [agents, setAgents] = useState<
@@ -538,6 +750,7 @@ function AgentsTab(props: { workspaceId: string }) {
   >([]);
   const [name, setName] = useState("");
   const [instructions, setInstructions] = useState("");
+  const [accessAgent, setAccessAgent] = useState<{ id: string; name: string } | null>(null);
   const load = useCallback(async () => {
     setAgents((await api.get<{ agents: typeof agents }>(`/api/workspaces/${props.workspaceId}/ai/agents`)).agents);
   }, [props.workspaceId]);
@@ -549,8 +762,8 @@ function AgentsTab(props: { workspaceId: string }) {
       <section className="card">
         <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>New Custom Agent</h2>
         <p className="small" style={{ marginBottom: 8 }}>
-          Agents have their own permissions (explicit per-page grants); they do not automatically inherit the creator's
-          access. Use Lume AI chat by selecting the agent and grant pages via the /api/ai/agents/:id/grants API.
+          Agents have their own permissions: grant access to specific pages with the Page access button on each agent.
+          They never automatically inherit the creator's access.
         </p>
         <div className="field">
           <label className="label" htmlFor="agent-name">
@@ -598,7 +811,7 @@ function AgentsTab(props: { workspaceId: string }) {
         ) : (
           agents.map((agent) => (
             <div key={agent.id} className="item-row">
-              <div style={{ flex: 1 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
                 <strong>{agent.name}</strong>{" "}
                 <span className={`badge ${agent.enabled ? "badge-success" : "badge-muted"}`}>
                   {agent.enabled ? "active" : "paused"}
@@ -607,6 +820,14 @@ function AgentsTab(props: { workspaceId: string }) {
                   {agent.description || agent.instructions.slice(0, 140) || "No instructions"}
                 </div>
               </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                aria-label={`Page access for ${agent.name}`}
+                onClick={() => setAccessAgent({ id: agent.id, name: agent.name })}
+              >
+                <Icon name="shield" size={14} /> Page access
+              </button>
               <button
                 type="button"
                 className="btn btn-sm"
@@ -632,6 +853,9 @@ function AgentsTab(props: { workspaceId: string }) {
           ))
         )}
       </section>
+      {accessAgent ? (
+        <AgentAccessModal workspaceId={props.workspaceId} agent={accessAgent} onClose={() => setAccessAgent(null)} />
+      ) : null}
     </div>
   );
 }

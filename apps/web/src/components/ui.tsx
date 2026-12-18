@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { Icon } from "./Icon";
+import { Icon, PageIcon } from "./Icon";
 
 export interface ToastMessage {
   id: number;
@@ -69,7 +69,14 @@ export function ErrorBanner(props: { message: string | null; onRetry?: () => voi
   );
 }
 
-export function Avatar(props: { name: string; color?: string; size?: number; title?: string; className?: string }) {
+export function Avatar(props: {
+  name: string;
+  color?: string;
+  icon?: string | null;
+  size?: number;
+  title?: string;
+  className?: string;
+}) {
   const initials =
     props.name
       .split(/\s+/)
@@ -78,11 +85,12 @@ export function Avatar(props: { name: string; color?: string; size?: number; tit
       .map((part) => part[0]?.toUpperCase() ?? "")
       .join("") || "?";
   const size = props.size ?? 26;
+  const hasIcon = Boolean(props.icon);
   return (
     <span
-      className={`avatar${props.className ? ` ${props.className}` : ""}`}
+      className={`avatar${hasIcon ? " avatar-with-icon" : ""}${props.className ? ` ${props.className}` : ""}`}
       style={{
-        background: props.color ?? "#2352D8",
+        background: hasIcon ? undefined : (props.color ?? "#2352D8"),
         width: size,
         height: size,
         fontSize: Math.max(9, size * 0.38),
@@ -90,7 +98,7 @@ export function Avatar(props: { name: string; color?: string; size?: number; tit
       title={props.title ?? props.name}
       aria-hidden="true"
     >
-      {initials}
+      {hasIcon ? <PageIcon icon={props.icon} size={Math.max(12, Math.round(size * 0.62))} /> : initials}
     </span>
   );
 }

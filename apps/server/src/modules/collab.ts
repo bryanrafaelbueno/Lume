@@ -103,9 +103,10 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       updated_at: string;
       author_name: string | null;
       author_color: string | null;
+      author_icon: string | null;
     }>(
       `SELECT c.id, c.block_id, c.parent_id, c.author_id, c.content, c.resolved, c.resolved_by, c.created_at, c.updated_at,
-         u.name AS author_name, u.avatar_color AS author_color
+         u.name AS author_name, u.avatar_color AS author_color, u.avatar_icon AS author_icon
        FROM comments c LEFT JOIN users u ON u.id = c.author_id
        WHERE c.page_id = $1 AND c.workspace_id = $2 AND c.deleted_at IS NULL
          ${query.includeResolved ? "" : "AND c.resolved = false"}
@@ -142,6 +143,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
         authorId: row.author_id,
         authorName: row.author_name ?? "User",
         authorColor: row.author_color ?? "#2352D8",
+        authorIcon: row.author_icon ?? null,
         content: row.content,
         resolved: row.resolved,
         resolvedBy: row.resolved_by,
@@ -997,11 +999,12 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
         workspaceId: workspaceId!,
         pageId: pageId!,
         color: palette[hash % palette.length]!,
+        icon: null,
         alive: true,
       };
     } else {
-      const userRow = await db.query<{ name: string; avatar_color: string }>(
-        "SELECT name, avatar_color FROM users WHERE id = $1",
+      const userRow = await db.query<{ name: string; avatar_color: string; avatar_icon: string | null }>(
+        "SELECT name, avatar_color, avatar_icon FROM users WHERE id = $1",
         [auth!.userId],
       );
       client = {
@@ -1011,6 +1014,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
         workspaceId: workspaceId!,
         pageId: pageId!,
         color: userRow.rows[0]?.avatar_color ?? "#2352D8",
+        icon: userRow.rows[0]?.avatar_icon ?? null,
         alive: true,
       };
     }

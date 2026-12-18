@@ -36,6 +36,7 @@ export interface UserRow {
   name: string;
   password_hash: string;
   avatar_color: string;
+  avatar_icon: string | null;
   locale: string;
   theme: string;
   timezone: string;

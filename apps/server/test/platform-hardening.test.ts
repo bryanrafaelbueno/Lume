@@ -64,7 +64,7 @@ describe("Platform - PAT/internal/service/mcp tokens and revocation (VFY-TC-040)
     const meBefore = await built.app.inject({
       method: "GET",
       url: "/v1/users/me",
-      headers: { authorization: `Bearer ${pat.token}`, "notion-version": "2026-12-01" },
+      headers: { authorization: `Bearer ${pat.token}`, "lume-version": "2026-12-01" },
     });
     expect(meBefore.statusCode, meBefore.body).toBe(200);
     const revoke = await built.app.inject({
@@ -76,7 +76,7 @@ describe("Platform - PAT/internal/service/mcp tokens and revocation (VFY-TC-040)
     const meAfter = await built.app.inject({
       method: "GET",
       url: "/v1/users/me",
-      headers: { authorization: `Bearer ${pat.token}`, "notion-version": "2026-12-01" },
+      headers: { authorization: `Bearer ${pat.token}`, "lume-version": "2026-12-01" },
     });
     expect(meAfter.statusCode).toBe(401);
     // Is revocation idempotent? second DELETE returns 404 (token already revoked).

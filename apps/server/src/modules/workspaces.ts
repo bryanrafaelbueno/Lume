@@ -281,8 +281,9 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
       name: string;
       email: string;
       avatar_color: string;
+      avatar_icon: string | null;
     }>(
-      `SELECT wm.user_id, wm.role, wm.status, wm.joined_at, wm.expires_at, u.name, u.email, u.avatar_color
+      `SELECT wm.user_id, wm.role, wm.status, wm.joined_at, wm.expires_at, u.name, u.email, u.avatar_color, u.avatar_icon
        FROM workspace_members wm JOIN users u ON u.id = wm.user_id
        WHERE wm.workspace_id = $1 ORDER BY wm.created_at ASC`,
       [wid],
@@ -309,6 +310,7 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
         name: row.name,
         email: row.email,
         avatarColor: row.avatar_color,
+        avatarIcon: row.avatar_icon ?? null,
       })),
       invitations: pending.rows.map((row) => ({
         id: row.id,

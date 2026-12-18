@@ -301,6 +301,7 @@ const ACTIVITY_VERBS: Record<string, string> = {
   "ai.meeting_notes_created": "generated meeting notes with AI",
   "ai.agent_created": "created an AI agent",
   "ai.agent_grant_added": "added a permission to an AI agent",
+  "ai.agent_grant_removed": "removed a permission from an AI agent",
   "ai.autofill_applied": "applied AI autofill",
   "export.completed": "exported workspace content",
   "import.completed": "imported content into the workspace",

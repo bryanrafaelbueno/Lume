@@ -5,7 +5,7 @@ info:
   description: |
     Independent, compatible Lume Workspace API (open source edition, MIT license).
     Bearer token authentication (PAT, internal connection, service token, OAuth 2.1) and cookie session for /api routes.
-    Accepted Notion-Version header values: 2026-12-01 (default), 2026-03-11, 2025-09-03.
+    Accepted Lume-Version header values: 2026-12-01 (default), 2026-03-11, 2025-09-03.
   license:
     name: MIT
 servers:
@@ -37,8 +37,8 @@ components:
       in: cookie
       name: lume_session
   parameters:
-    NotionVersion:
-      name: Notion-Version
+    LumeVersion:
+      name: Lume-Version
       in: header
       required: false
       schema:
@@ -181,7 +181,7 @@ components:
         type: { type: string }
     Filter:
       type: object
-      description: Notion-style filter or Lume AST (and/or/not/property+operator).
+      description: Property filter or Lume AST (and/or/not/property+operator).
       additionalProperties: true
     Sort:
       type: object
@@ -222,7 +222,7 @@ paths:
     get:
       tags: [Auth]
       summary: Token user
-      parameters: [{ $ref: "#/components/parameters/NotionVersion" }]
+      parameters: [{ $ref: "#/components/parameters/LumeVersion" }]
       responses:
         "200": { description: User }
         "401": { description: Unauthenticated, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
@@ -230,14 +230,14 @@ paths:
     get:
       tags: [Auth]
       summary: Lists workspace users (requires user info capability)
-      parameters: [{ $ref: "#/components/parameters/NotionVersion" }, { $ref: "#/components/parameters/PageSize" }, { $ref: "#/components/parameters/StartCursor" }]
+      parameters: [{ $ref: "#/components/parameters/LumeVersion" }, { $ref: "#/components/parameters/PageSize" }, { $ref: "#/components/parameters/StartCursor" }]
       responses:
         "200": { description: List, content: { application/json: { schema: { $ref: "#/components/schemas/ListResponse" } } } }
   /v1/search:
     post:
       tags: [Search]
       summary: Searches accessible pages and databases by title
-      parameters: [{ $ref: "#/components/parameters/NotionVersion" }]
+      parameters: [{ $ref: "#/components/parameters/LumeVersion" }]
       requestBody:
         required: false
         content:
@@ -256,7 +256,7 @@ paths:
     post:
       tags: [Pages]
       summary: Creates a page or record
-      parameters: [{ $ref: "#/components/parameters/NotionVersion" }, { $ref: "#/components/parameters/IdempotencyKey" }]
+      parameters: [{ $ref: "#/components/parameters/LumeVersion" }, { $ref: "#/components/parameters/IdempotencyKey" }]
       requestBody:
         required: true
         content:
@@ -666,9 +666,9 @@ paths:
   /api/workspaces/{wid}/export:
     get:
       tags: [Pages]
-      summary: Exports a page/database/workspace as json, notion-export, html, markdown, pdf, csv
+      summary: Exports a page/database/workspace as json, zip, html, markdown, pdf, csv
       parameters:
-        - { name: format, in: query, schema: { type: string, enum: [json, notion-export, html, markdown, pdf, csv] } }
+        - { name: format, in: query, schema: { type: string, enum: [json, zip, html, markdown, pdf, csv] } }
         - { name: pageId, in: query, schema: { type: string } }
         - { name: databaseId, in: query, schema: { type: string } }
       responses:
@@ -676,7 +676,7 @@ paths:
   /api/workspaces/{wid}/import:
     post:
       tags: [Pages]
-      summary: Imports markdown, html, csv, portable json or ZIP (notion-export) with idempotency
+      summary: Imports markdown, html, csv, portable json or ZIP with idempotency
       responses:
         "201": { description: Import completed }
   /api/workspaces/{wid}/ai/chat:

@@ -97,14 +97,14 @@ describe("Platform - public API /v1, OAuth 2.1 PKCE, idempotency and ETag (VFY-T
     const invalidVersion = await built.app.inject({
       method: "GET",
       url: "/v1/users/me",
-      headers: { authorization: `Bearer ${token}`, "notion-version": "1999-01-01" },
+      headers: { authorization: `Bearer ${token}`, "lume-version": "1999-01-01" },
     });
     expect(invalidVersion.statusCode).toBe(400);
     for (const version of ["2025-09-03", "2026-03-11", "2026-12-01"]) {
       const response = await built.app.inject({
         method: "GET",
         url: "/v1/users/me",
-        headers: { authorization: `Bearer ${token}`, "notion-version": version },
+        headers: { authorization: `Bearer ${token}`, "lume-version": version },
       });
       expect(response.statusCode, version).toBe(200);
       expect((response.json() as { person: { email: string } }).person.email).toBe("dev@example.com");
@@ -789,6 +789,19 @@ describe("Webhooks, jobs, search, AI, admin, MCP, workers and integrations", () 
       payload: { pageId, level: "view" },
     });
     expect(grant.statusCode, grant.body).toBe(201);
+    const listedGrants = await built.app.inject({
+      method: "GET",
+      url: `/api/ai/agents/${agentId}/grants`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(listedGrants.statusCode, listedGrants.body).toBe(200);
+    const agentGrants = (
+      listedGrants.json() as {
+        grants: Array<{ id: string; pageId: string; level: string; title: string | null; icon: string | null }>;
+      }
+    ).grants;
+    expect(agentGrants.some((entry) => entry.pageId === pageId && entry.title === "Product document")).toBe(true);
+    const agentGrantId = agentGrants.find((entry) => entry.pageId === pageId)!.id;
     const withGrant = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/ai/chat`,
@@ -801,6 +814,20 @@ describe("Webhooks, jobs, search, AI, admin, MCP, workers and integrations", () 
         (citation) => citation.pageId === pageId,
       ),
     ).toBe(true);
+    const revokeGrant = await built.app.inject({
+      method: "DELETE",
+      url: `/api/ai/agents/${agentId}/grants/${agentGrantId}`,
+      headers: headers(owner),
+    });
+    expect(revokeGrant.statusCode, revokeGrant.body).toBe(200);
+    const afterRevoke = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/ai/chat`,
+      headers: headers(owner),
+      payload: { message: "What is in the roadmap?", agentId },
+    });
+    expect(afterRevoke.statusCode, afterRevoke.body).toBe(201);
+    expect((afterRevoke.json() as { citations: unknown[] }).citations).toHaveLength(0);
     const skill = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/ai/skills`,
@@ -1268,6 +1295,72 @@ describe("Webhooks, jobs, search, AI, admin, MCP, workers and integrations", () 
     expect(heartbeat.statusCode, heartbeat.body).toBe(200);
     const cron = await built.app.inject({ method: "GET", url: "/api/cron/tick" });
     expect(cron.statusCode, cron.body).toBe(200);
+  });
+
+  it("updates the profile icon, exposes it in workspace members and comments and validates icon payloads", async () => {
+    const update = await built.app.inject({
+      method: "PATCH",
+      url: "/api/users/me",
+      headers: headers(owner),
+      payload: { avatarIcon: "user" },
+    });
+    expect(update.statusCode, update.body).toBe(200);
+    expect((update.json() as { user: { avatarIcon: string | null } }).user.avatarIcon).toBe("user");
+    const me = await built.app.inject({
+      method: "GET",
+      url: "/api/auth/me",
+      headers: { cookie: owner.cookie },
+    });
+    expect((me.json() as { user: { avatarIcon: string | null } }).user.avatarIcon).toBe("user");
+    const members = await built.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspace.id}/members`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(
+      (members.json() as { members: Array<{ userId: string; avatarIcon?: string | null }> }).members.find(
+        (member) => member.userId === owner.userId,
+      )?.avatarIcon,
+    ).toBe("user");
+    const comment = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/comments`,
+      headers: headers(owner),
+      payload: { content: "Profile icon check" },
+    });
+    expect(comment.statusCode, comment.body).toBe(201);
+    const comments = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageId}/comments`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(
+      (comments.json() as { comments: Array<{ authorIcon?: string | null }> }).comments.some(
+        (entry) => entry.authorIcon === "user",
+      ),
+    ).toBe(true);
+    const custom = await built.app.inject({
+      method: "PATCH",
+      url: "/api/users/me",
+      headers: headers(owner),
+      payload: { avatarIcon: "custom:fil_Abc12345" },
+    });
+    expect(custom.statusCode, custom.body).toBe(200);
+    const invalid = await built.app.inject({
+      method: "PATCH",
+      url: "/api/users/me",
+      headers: headers(owner),
+      payload: { avatarIcon: "javascript:alert(1)" },
+    });
+    expect(invalid.statusCode).toBe(400);
+    const cleared = await built.app.inject({
+      method: "PATCH",
+      url: "/api/users/me",
+      headers: headers(owner),
+      payload: { avatarIcon: null },
+    });
+    expect(cleared.statusCode, cleared.body).toBe(200);
+    expect((cleared.json() as { user: { avatarIcon: string | null } }).user.avatarIcon).toBeNull();
   });
 
   it("covers import/export, templates, calendar, clipper and open source entitlements (VFY-TC-017/054/056)", async () => {

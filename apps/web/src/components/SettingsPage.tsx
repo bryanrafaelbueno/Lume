@@ -5,7 +5,7 @@ import type { PageSummary, UserSummary, Workspace } from "../types";
 import type { CurrentUser } from "./Auth";
 import { Icon, PageIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
-import { EmptyState, errorMessage, LoadingBlock, useToast } from "./ui";
+import { Avatar, EmptyState, errorMessage, LoadingBlock, useToast } from "./ui";
 
 const TABS = [
   ["profile", "Profile and account"],
@@ -56,7 +56,9 @@ export function SettingsPage(props: {
           ))}
         </nav>
         <div className="settings-content">
-          {tab === "profile" ? <ProfileTab user={props.user} onUserUpdate={props.onUserUpdate} /> : null}
+          {tab === "profile" ? (
+            <ProfileTab workspaceId={props.workspaceId} user={props.user} onUserUpdate={props.onUserUpdate} />
+          ) : null}
           {tab === "workspace" ? (
             <WorkspaceTab
               workspace={props.workspace}
@@ -79,10 +81,12 @@ export function SettingsPage(props: {
   );
 }
 
-function ProfileTab(props: { user: CurrentUser; onUserUpdate: (user: CurrentUser) => void }) {
+function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdate: (user: CurrentUser) => void }) {
   const { notify } = useToast();
   const [name, setName] = useState(props.user.name);
   const [timezone, setTimezone] = useState(props.user.timezone || "UTC");
+  const [avatarIcon, setAvatarIcon] = useState<string | null>(props.user.avatarIcon ?? null);
+  const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [mfaSetup, setMfaSetup] = useState<{ secret: string; otpauthUrl: string } | null>(null);
   const [mfaCode, setMfaCode] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
@@ -106,6 +110,19 @@ function ProfileTab(props: { user: CurrentUser; onUserUpdate: (user: CurrentUser
   useEffect(() => {
     void loadSessions();
   }, [loadSessions]);
+  useEffect(() => {
+    setAvatarIcon(props.user.avatarIcon ?? null);
+  }, [props.user.avatarIcon]);
+  async function applyProfileIcon(value: string | null) {
+    try {
+      const result = await api.patch<{ user: CurrentUser }>("/api/users/me", { avatarIcon: value });
+      setAvatarIcon(result.user.avatarIcon ?? null);
+      props.onUserUpdate(result.user);
+      notify(value ? "Profile icon updated." : "Profile icon reset.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
   async function saveProfile() {
     try {
       const result = await api.patch<{ user: CurrentUser }>("/api/users/me", {
@@ -119,193 +136,224 @@ function ProfileTab(props: { user: CurrentUser; onUserUpdate: (user: CurrentUser
     }
   }
   return (
-    <div className="stack">
-      <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Profile</h2>
-        <div className="field">
-          <label className="label" htmlFor="profile-name">
-            Name
-          </label>
-          <input id="profile-name" className="input" value={name} onChange={(event) => setName(event.target.value)} />
-        </div>
-        <div className="field">
-          <label className="label" htmlFor="profile-tz">
-            Time zone (IANA)
-          </label>
-          <input
-            id="profile-tz"
-            className="input"
-            value={timezone}
-            onChange={(event) => setTimezone(event.target.value)}
-            placeholder="America/Sao_Paulo"
-          />
-        </div>
-        <div className="field">
-          <label className="label">Email</label>
-          <div className="panel">{props.user.email}</div>
-        </div>
-      </section>
-      <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Two-factor authentication (TOTP)</h2>
-        <p className="small" style={{ marginBottom: 8 }}>
-          Status: {props.user.mfaEnabled ? "enabled" : "disabled"}.
-        </p>
-        {!props.user.mfaEnabled ? (
-          !mfaSetup ? (
-            <button
-              type="button"
-              className="btn"
-              onClick={async () => {
-                try {
-                  setMfaSetup(await api.post<{ secret: string; otpauthUrl: string }>("/api/auth/mfa/setup", {}));
-                } catch (caught) {
-                  notify(errorMessage(caught), "error");
-                }
-              }}
-            >
-              Set up MFA
-            </button>
-          ) : (
-            <div className="stack">
+    <>
+      <div className="stack">
+        <section className="card">
+          <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Profile</h2>
+          <div className="profile-icon-setting">
+            <Avatar name={props.user.name} color={props.user.avatarColor} icon={avatarIcon} size={56} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <strong>Profile icon</strong>
               <p className="small">
-                Add this to your authenticator app: <code className="code-block">{mfaSetup.otpauthUrl}</code>
+                Shown next to your name in the sidebar, comments, and presence. Choose a Lume icon, emoji, brand icon,
+                or upload a custom image.
               </p>
-              <div className="row">
-                <input
-                  className="input"
-                  style={{ maxWidth: 160 }}
-                  inputMode="numeric"
-                  maxLength={6}
-                  placeholder="6-digit code"
-                  aria-label="MFA code"
-                  value={mfaCode}
-                  onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, ""))}
-                />
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={async () => {
-                    try {
-                      await api.post("/api/auth/mfa/verify", { code: mfaCode });
-                      props.onUserUpdate({ ...props.user, mfaEnabled: true });
-                      setMfaSetup(null);
-                      notify("MFA enabled.");
-                    } catch (caught) {
-                      notify(errorMessage(caught), "error");
-                    }
-                  }}
-                >
-                  Enable MFA
-                </button>
-              </div>
             </div>
-          )
-        ) : (
-          <div className="row">
-            <input
-              className="input"
-              style={{ maxWidth: 160 }}
-              inputMode="numeric"
-              maxLength={6}
-              placeholder="6-digit code"
-              aria-label="MFA code to disable"
-              value={mfaCode}
-              onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, ""))}
-            />
-            <button
-              type="button"
-              className="btn btn-danger"
-              onClick={async () => {
-                try {
-                  await api.post("/api/auth/mfa/disable", { code: mfaCode });
-                  props.onUserUpdate({ ...props.user, mfaEnabled: false });
-                  notify("MFA disabled.");
-                } catch (caught) {
-                  notify(errorMessage(caught), "error");
-                }
-              }}
-            >
-              Disable MFA
-            </button>
-          </div>
-        )}
-      </section>
-      <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Password</h2>
-        <div className="field">
-          <label className="label" htmlFor="pwd-current">
-            Current password
-          </label>
-          <input
-            id="pwd-current"
-            className="input"
-            type="password"
-            autoComplete="current-password"
-            value={currentPassword}
-            onChange={(event) => setCurrentPassword(event.target.value)}
-          />
-        </div>
-        <div className="field">
-          <label className="label" htmlFor="pwd-new">
-            New password
-          </label>
-          <input
-            id="pwd-new"
-            className="input"
-            type="password"
-            autoComplete="new-password"
-            value={newPassword}
-            onChange={(event) => setNewPassword(event.target.value)}
-          />
-        </div>
-        <button
-          type="button"
-          className="btn"
-          disabled={!currentPassword || !newPassword}
-          onClick={async () => {
-            try {
-              await api.post("/api/users/me/password", { currentPassword, newPassword });
-              setCurrentPassword("");
-              setNewPassword("");
-              notify("Password changed; other sessions were revoked.");
-              await loadSessions();
-            } catch (caught) {
-              notify(errorMessage(caught), "error");
-            }
-          }}
-        >
-          Change password
-        </button>
-      </section>
-      <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Active sessions</h2>
-        <div className="stack">
-          {sessions.map((session) => (
-            <div key={session.id} className="item-row">
-              <div style={{ flex: 1 }}>
-                <strong>{session.current ? "Current session" : "Session"}</strong>
-                <div className="small">
-                  {session.ip ?? "Unknown IP"} · {formatDate(session.createdAt)}
-                </div>
-              </div>
-              {!session.current ? (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-danger"
-                  onClick={async () => {
-                    await api.delete(`/api/auth/sessions/${session.id}`);
-                    await loadSessions();
-                  }}
-                >
-                  Revoke
+            <div className="row">
+              <button type="button" className="btn" onClick={() => setIconPickerOpen(true)}>
+                Change profile icon
+              </button>
+              {avatarIcon ? (
+                <button type="button" className="btn btn-ghost" onClick={() => void applyProfileIcon(null)}>
+                  Reset profile icon
                 </button>
               ) : null}
             </div>
-          ))}
-        </div>
-      </section>
-      <SaveSettingsBar onClick={() => void saveProfile()} />
-    </div>
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="profile-name">
+              Name
+            </label>
+            <input id="profile-name" className="input" value={name} onChange={(event) => setName(event.target.value)} />
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="profile-tz">
+              Time zone (IANA)
+            </label>
+            <input
+              id="profile-tz"
+              className="input"
+              value={timezone}
+              onChange={(event) => setTimezone(event.target.value)}
+              placeholder="America/Sao_Paulo"
+            />
+          </div>
+          <div className="field">
+            <label className="label">Email</label>
+            <div className="panel">{props.user.email}</div>
+          </div>
+        </section>
+        <section className="card">
+          <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Two-factor authentication (TOTP)</h2>
+          <p className="small" style={{ marginBottom: 8 }}>
+            Status: {props.user.mfaEnabled ? "enabled" : "disabled"}.
+          </p>
+          {!props.user.mfaEnabled ? (
+            !mfaSetup ? (
+              <button
+                type="button"
+                className="btn"
+                onClick={async () => {
+                  try {
+                    setMfaSetup(await api.post<{ secret: string; otpauthUrl: string }>("/api/auth/mfa/setup", {}));
+                  } catch (caught) {
+                    notify(errorMessage(caught), "error");
+                  }
+                }}
+              >
+                Set up MFA
+              </button>
+            ) : (
+              <div className="stack">
+                <p className="small">
+                  Add this to your authenticator app: <code className="code-block">{mfaSetup.otpauthUrl}</code>
+                </p>
+                <div className="row">
+                  <input
+                    className="input"
+                    style={{ maxWidth: 160 }}
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="6-digit code"
+                    aria-label="MFA code"
+                    value={mfaCode}
+                    onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, ""))}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={async () => {
+                      try {
+                        await api.post("/api/auth/mfa/verify", { code: mfaCode });
+                        props.onUserUpdate({ ...props.user, mfaEnabled: true });
+                        setMfaSetup(null);
+                        notify("MFA enabled.");
+                      } catch (caught) {
+                        notify(errorMessage(caught), "error");
+                      }
+                    }}
+                  >
+                    Enable MFA
+                  </button>
+                </div>
+              </div>
+            )
+          ) : (
+            <div className="row">
+              <input
+                className="input"
+                style={{ maxWidth: 160 }}
+                inputMode="numeric"
+                maxLength={6}
+                placeholder="6-digit code"
+                aria-label="MFA code to disable"
+                value={mfaCode}
+                onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, ""))}
+              />
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={async () => {
+                  try {
+                    await api.post("/api/auth/mfa/disable", { code: mfaCode });
+                    props.onUserUpdate({ ...props.user, mfaEnabled: false });
+                    notify("MFA disabled.");
+                  } catch (caught) {
+                    notify(errorMessage(caught), "error");
+                  }
+                }}
+              >
+                Disable MFA
+              </button>
+            </div>
+          )}
+        </section>
+        <section className="card">
+          <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Password</h2>
+          <div className="field">
+            <label className="label" htmlFor="pwd-current">
+              Current password
+            </label>
+            <input
+              id="pwd-current"
+              className="input"
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(event) => setCurrentPassword(event.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="pwd-new">
+              New password
+            </label>
+            <input
+              id="pwd-new"
+              className="input"
+              type="password"
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+            />
+          </div>
+          <button
+            type="button"
+            className="btn"
+            disabled={!currentPassword || !newPassword}
+            onClick={async () => {
+              try {
+                await api.post("/api/users/me/password", { currentPassword, newPassword });
+                setCurrentPassword("");
+                setNewPassword("");
+                notify("Password changed; other sessions were revoked.");
+                await loadSessions();
+              } catch (caught) {
+                notify(errorMessage(caught), "error");
+              }
+            }}
+          >
+            Change password
+          </button>
+        </section>
+        <section className="card">
+          <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Active sessions</h2>
+          <div className="stack">
+            {sessions.map((session) => (
+              <div key={session.id} className="item-row">
+                <div style={{ flex: 1 }}>
+                  <strong>{session.current ? "Current session" : "Session"}</strong>
+                  <div className="small">
+                    {session.ip ?? "Unknown IP"} · {formatDate(session.createdAt)}
+                  </div>
+                </div>
+                {!session.current ? (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    onClick={async () => {
+                      await api.delete(`/api/auth/sessions/${session.id}`);
+                      await loadSessions();
+                    }}
+                  >
+                    Revoke
+                  </button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </section>
+        <SaveSettingsBar onClick={() => void saveProfile()} />
+      </div>
+      {iconPickerOpen ? (
+        <IconPicker
+          value={avatarIcon}
+          title="Choose profile icon"
+          workspaceId={props.workspaceId}
+          onSelect={applyProfileIcon}
+          onClose={() => setIconPickerOpen(false)}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -1103,7 +1151,7 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
         for (let index = 0; index < bytes.length; index += 0x8000)
           binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
         body = {
-          format: "notion-export",
+          format: "zip",
           base64: btoa(binary),
           filename: file.name,
           title: title || file.name,
@@ -1161,7 +1209,7 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
                 <option value="html">HTML</option>
                 <option value="csv">CSV</option>
                 <option value="json">Portable JSON (Lume export)</option>
-                <option value="notion-export">ZIP (Markdown/HTML/CSV - Notion-like export)</option>
+                <option value="zip">ZIP (Markdown/HTML/CSV archive)</option>
               </select>
             </div>
             <div className="field">
@@ -1175,7 +1223,7 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
                 onChange={(event) => setTitle(event.target.value)}
               />
             </div>
-            {!["notion-export"].includes(format) ? (
+            {!["zip"].includes(format) ? (
               <div className="field">
                 <label className="label" htmlFor="imp-content">
                   Content
@@ -1197,7 +1245,7 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
                 </div>
               </div>
             ) : null}
-            {!["notion-export"].includes(format) ? (
+            {!["zip"].includes(format) ? (
               <button
                 type="button"
                 className="btn btn-primary"
@@ -1234,7 +1282,7 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
           <div className="panel">
             <h3 style={{ fontSize: "var(--text-md)", marginBottom: 8 }}>Upload file</h3>
             <p className="small" style={{ marginBottom: 8 }}>
-              Supports .md, .html, .csv, .json, and .zip (Notion-like export). Limit: 20 MiB.
+              Supports .md, .html, .csv, .json, and .zip archives. Limit: 20 MiB.
             </p>
             <input
               type="file"
@@ -1264,7 +1312,7 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
           Full export requires the owner role. Includes pages in Markdown, databases in CSV, and portable JSON.
         </p>
         <div className="row">
-          {(["json", "notion-export", "html", "markdown", "pdf"] as const).map((item) => (
+          {(["json", "zip", "html", "markdown", "pdf"] as const).map((item) => (
             <a
               key={item}
               className="btn"
@@ -1272,7 +1320,7 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
               target="_blank"
               rel="noopener noreferrer"
             >
-              Export {item === "notion-export" ? "ZIP" : item.toUpperCase()}
+              Export {item === "zip" ? "ZIP" : item.toUpperCase()}
             </a>
           ))}
         </div>

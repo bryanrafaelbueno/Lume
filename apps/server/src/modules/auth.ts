@@ -18,6 +18,7 @@ import {
 import { AppError, errors } from "../lib/errors";
 import { recordAudit } from "../lib/events";
 import { newId, newToken, normalizeEmail, sha256 } from "../lib/ids";
+import { isAllowedIconUrl } from "./icons";
 
 const registerSchema = z.object({
   email: z.string().email(),
@@ -31,11 +32,46 @@ const loginSchema = z.object({
   mfaCode: z.string().optional(),
 });
 
+function normalizeAvatarIcon(raw: string): string | null {
+  const value = raw.trim();
+  if (!value) return null;
+  if (value.length > 1000) throw errors.validation("Profile icon is too long");
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code < 0x20 || code === 0x7f) throw errors.validation("Invalid profile icon");
+  }
+  if (value.startsWith("custom:")) {
+    if (!/^custom:fil_[A-Za-z0-9]+$/.test(value)) throw errors.validation("Invalid custom profile icon");
+    return value;
+  }
+  if (value.startsWith("brand:")) {
+    const rest = value.slice("brand:".length);
+    const separator = rest.lastIndexOf("|");
+    const hasTint = separator > 0 && /^#[0-9a-fA-F]{6}$/.test(rest.slice(separator + 1));
+    let url: string;
+    try {
+      url = decodeURIComponent(hasTint ? rest.slice(0, separator) : rest);
+    } catch {
+      throw errors.validation("Invalid brand profile icon");
+    }
+    if (!isAllowedIconUrl(url)) throw errors.validation("Brand profile icon host is not allowed");
+    return value;
+  }
+  if (value.startsWith("emoji:")) {
+    const emoji = value.slice("emoji:".length).trim();
+    if (!emoji || Array.from(emoji).length > 8) throw errors.validation("Invalid emoji profile icon");
+    return `emoji:${emoji}`;
+  }
+  if (!/^(?:#[0-9a-fA-F]{6}\|)?[a-z0-9-]{1,60}$/.test(value)) throw errors.validation("Invalid profile icon");
+  return value;
+}
+
 export function publicUser(row: {
   id: string;
   email: string;
   name: string;
   avatar_color: string;
+  avatar_icon: string | null;
   locale: string;
   theme: string;
   timezone: string;
@@ -47,6 +83,7 @@ export function publicUser(row: {
     email: row.email,
     name: row.name,
     avatarColor: row.avatar_color,
+    avatarIcon: row.avatar_icon ?? null,
     locale: row.locale,
     theme: row.theme,
     timezone: row.timezone,
@@ -135,6 +172,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
       email: string;
       name: string;
       avatar_color: string;
+      avatar_icon: string | null;
       locale: string;
       theme: string;
       timezone: string;
@@ -163,6 +201,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
           .string()
           .regex(/^#[0-9a-fA-F]{6}$/)
           .optional(),
+        avatarIcon: z.string().max(1000).nullable().optional(),
       })
       .parse(request.body);
     const current = await db.query<{
@@ -170,6 +209,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
       email: string;
       name: string;
       avatar_color: string;
+      avatar_icon: string | null;
       locale: string;
       theme: string;
       timezone: string;
@@ -185,9 +225,13 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
         throw errors.validation("Invalid timezone");
       }
     }
+    const hasAvatarIcon = input.avatarIcon !== undefined;
+    const avatarIcon =
+      input.avatarIcon === undefined || input.avatarIcon === null ? null : normalizeAvatarIcon(input.avatarIcon);
     const updated = await db.query<typeof user>(
       `UPDATE users SET name = COALESCE($2, name), locale = COALESCE($3, locale), theme = COALESCE($4, theme),
-        timezone = COALESCE($5, timezone), avatar_color = COALESCE($6, avatar_color), updated_at = now()
+        timezone = COALESCE($5, timezone), avatar_color = COALESCE($6, avatar_color),
+        avatar_icon = CASE WHEN $7::boolean THEN $8::text ELSE avatar_icon END, updated_at = now()
        WHERE id = $1 RETURNING *`,
       [
         userId,
@@ -196,6 +240,8 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
         input.theme ?? null,
         input.timezone ?? null,
         input.avatarColor ?? null,
+        hasAvatarIcon,
+        avatarIcon,
       ],
     );
     return { user: publicUser(updated.rows[0]!) };

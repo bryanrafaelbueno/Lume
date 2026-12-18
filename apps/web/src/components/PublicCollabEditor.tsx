@@ -110,7 +110,7 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
     }
   }, []);
   const [presence, setPresence] = useState<
-    Array<{ userId: string; name: string; color: string; cursor?: { blockId?: string } }>
+    Array<{ userId: string; name: string; color: string; icon?: string | null; cursor?: { blockId?: string } }>
   >([]);
   const [selfUserId, setSelfUserId] = useState(identity.userId);
   const [connection, setConnection] = useState<"connecting" | "online" | "offline" | "forbidden">("connecting");
@@ -524,6 +524,7 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
                   key={peer.userId}
                   name={peer.name}
                   color={peer.color}
+                  icon={peer.icon}
                   className="presence-avatar"
                   title={`${peer.name} is editing`}
                 />

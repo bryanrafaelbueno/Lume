@@ -52,9 +52,14 @@ test.describe("VFY-TC-053/056/057/059/062/065 - Search, AI, templates, calendar,
     await new Promise<void>((resolve) => fakeProvider.listen(0, "127.0.0.1", () => resolve()));
     const addr = fakeProvider.address();
     if (!addr || typeof addr === "string") throw new Error("Fake provider has no port");
+    let csrfToken = "";
+    let workspaceId = "";
+    let createdAgentId: string | null = null;
     try {
       const me = (await (await page.request.get("/api/auth/me")).json()) as { csrfToken: string };
+      csrfToken = me.csrfToken;
       const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
+      workspaceId = ws.workspaces[0]!.id;
       const configured = await page.request.put(`/api/workspaces/${ws.workspaces[0]!.id}/ai/config`, {
         headers: { "x-csrf-token": me.csrfToken },
         data: {
@@ -78,6 +83,52 @@ test.describe("VFY-TC-053/056/057/059/062/065 - Search, AI, templates, calendar,
           .filter({ hasText: "Lume AI" })
           .getByRole("link", { name: /Welcome to Lume/ }),
       ).toBeVisible();
+      // Custom agent page permissions
+      await page.getByRole("tab", { name: "Agents", exact: true }).click();
+      await page.locator("#agent-name").fill("Page Scoped Agent");
+      await page.locator("#agent-instructions").fill("Only answer from granted pages.");
+      await page.getByRole("button", { name: "Create agent" }).click();
+      await expect(page.getByText("Agent created.")).toBeVisible();
+      const agentRow = page.locator(".item-row", { hasText: "Page Scoped Agent" });
+      await expect(agentRow).toBeVisible();
+      const agentsResponse = await page.request.get(`/api/workspaces/${workspaceId}/ai/agents`);
+      const agentsBody = (await agentsResponse.json()) as { agents: Array<{ id: string; name: string }> };
+      createdAgentId = agentsBody.agents.find((agent) => agent.name === "Page Scoped Agent")?.id ?? null;
+      await agentRow.getByRole("button", { name: "Page access for Page Scoped Agent" }).click();
+      const accessDialog = page.getByRole("dialog", { name: "Page access for Page Scoped Agent" });
+      await expect(accessDialog).toBeVisible();
+      await expect(accessDialog.getByText(/This agent only uses the pages granted here/)).toBeVisible();
+      await accessDialog.getByLabel("Search pages to grant").fill("Welcome to Lume");
+      await accessDialog.getByRole("checkbox", { name: /Welcome to Lume/ }).check();
+      await accessDialog.getByRole("button", { name: /Grant selected \(1\)/ }).click();
+      await expect(page.getByText("Page access granted.")).toBeVisible();
+      await expect(accessDialog.getByText("Granted pages (1)")).toBeVisible();
+      const permissionSelect = accessDialog.getByLabel("Permission for Welcome to Lume");
+      await expect(permissionSelect).toHaveValue("view");
+      await permissionSelect.selectOption("edit");
+      await expect(page.getByText("Agent permission updated.")).toBeVisible();
+      await expect(permissionSelect).toHaveValue("edit");
+      await accessDialog.getByRole("button", { name: "Remove access to Welcome to Lume" }).click();
+      await expect(page.getByText("Agent permission removed.")).toBeVisible();
+      await expect(accessDialog.getByText("Granted pages (0)")).toBeVisible();
+      await accessDialog.getByRole("checkbox", { name: /Welcome to Lume/ }).check();
+      await accessDialog.getByRole("button", { name: /Grant selected \(1\)/ }).click();
+      await expect(accessDialog.getByText("Granted pages (1)")).toBeVisible();
+      await accessDialog.getByRole("button", { name: "Close" }).click();
+      await expect(accessDialog).toBeHidden();
+      await page.getByRole("tab", { name: "Chat & Q&A" }).click();
+      await page.locator("#ai-agent").selectOption(createdAgentId!);
+      await expect(page.getByText(/This agent only uses pages granted to it/)).toBeVisible();
+      const agentChatInput = page.getByLabel("Message to Lume AI");
+      await agentChatInput.fill("What does the Welcome to Lume page say?");
+      await page.getByRole("button", { name: "Send" }).click();
+      await expect(
+        page
+          .locator(".comment")
+          .filter({ hasText: "Lume AI" })
+          .last()
+          .getByRole("link", { name: /Welcome to Lume/ }),
+      ).toBeVisible();
       // Writing
       await page.getByRole("tab", { name: "Writing" }).click();
       await page.getByLabel("Text").fill("Contact: person@example.com needs to review the text.");
@@ -90,6 +141,11 @@ test.describe("VFY-TC-053/056/057/059/062/065 - Search, AI, templates, calendar,
       await expect(page.getByText(/Provider costs are the user's responsibility/)).toBeVisible();
       await expect(page.getByText("external provider configured")).toBeVisible();
     } finally {
+      if (createdAgentId && csrfToken) {
+        await page.request.delete(`/api/ai/agents/${createdAgentId}`, {
+          headers: { "x-csrf-token": csrfToken },
+        });
+      }
       await new Promise<void>((resolve) => fakeProvider.close(() => resolve()));
     }
   });

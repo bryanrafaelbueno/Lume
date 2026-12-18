@@ -159,7 +159,7 @@ function TokensTab(props: { workspaceId: string }) {
         <p className="small" style={{ marginTop: 8 }}>
           Example:{" "}
           <code>
-            curl -H "Authorization: Bearer YOUR_TOKEN" -H "Notion-Version: 2026-12-01" {window.location.origin}
+            curl -H "Authorization: Bearer YOUR_TOKEN" -H "Lume-Version: 2026-12-01" {window.location.origin}
             /v1/users/me
           </code>
         </p>
@@ -877,7 +877,7 @@ function DocsTab() {
           <a href="/openapi.yaml" target="_blank" rel="noopener noreferrer">
             /openapi.yaml
           </a>
-          . Headers: <code>Authorization: Bearer …</code>, <code>Notion-Version: 2026-12-01</code> (also 2026-03-11,
+          . Headers: <code>Authorization: Bearer …</code>, <code>Lume-Version: 2026-12-01</code> (also 2026-03-11,
           2025-09-03), <code>Idempotency-Key</code>, <code>If-Match</code>.
         </p>
       </section>

@@ -48,7 +48,7 @@ export class LumeClient {
     }
     const headers: Record<string, string> = {
       authorization: `Bearer ${this.token}`,
-      "notion-version": this.version,
+      "lume-version": this.version,
       ...(options.body !== undefined ? { "content-type": "application/json" } : {}),
       ...(options.headers ?? {}),
     };

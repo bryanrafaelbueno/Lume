@@ -101,6 +101,54 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
     }
   });
 
+  test("profile icon uploads update the sidebar and can be reset", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const me = (await (await page.request.get("/api/auth/me")).json()) as {
+      user: { avatarIcon?: string | null };
+    };
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    );
+    try {
+      await page.goto("/app/settings");
+      await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+      await page.getByRole("button", { name: "Change profile icon" }).click();
+      const dialog = page.getByRole("dialog", { name: "Choose profile icon" });
+      await expect(dialog).toBeVisible();
+      await dialog
+        .getByLabel("Upload custom icon")
+        .setInputFiles({ name: "avatar.png", mimeType: "image/png", buffer: png });
+      await expect(dialog.locator(".icon-picker-preview .page-custom-icon")).toBeVisible();
+      await dialog.getByRole("button", { name: "Use icon" }).click();
+      await expect(dialog).toBeHidden();
+      await expect(page.getByText("Profile icon updated.")).toBeVisible();
+      const sidebarAvatar = page.locator(".sidebar-footer .avatar");
+      await expect(sidebarAvatar).toHaveClass(/avatar-with-icon/);
+      const sidebarImage = sidebarAvatar.locator("img.page-custom-icon");
+      await expect(sidebarImage).toBeVisible();
+      await expect.poll(() => sidebarImage.getAttribute("src")).toContain("/api/icons/file/");
+      await expect
+        .poll(() => sidebarImage.evaluate((element: HTMLImageElement) => element.naturalWidth))
+        .toBeGreaterThan(0);
+      await page.reload();
+      const persisted = page.locator(".sidebar-footer .avatar img.page-custom-icon");
+      await expect(persisted).toBeVisible();
+      await expect
+        .poll(() => persisted.evaluate((element: HTMLImageElement) => element.naturalWidth))
+        .toBeGreaterThan(0);
+      await page.goto("/app/settings");
+      await page.getByRole("button", { name: "Reset profile icon" }).click();
+      await expect(page.getByText("Profile icon reset.")).toBeVisible();
+      await expect(page.locator(".sidebar-footer .avatar.avatar-with-icon")).toHaveCount(0);
+    } finally {
+      await page.request.patch("/api/users/me", {
+        headers: { "x-csrf-token": session.csrfToken },
+        data: { avatarIcon: me.user.avatarIcon ?? null },
+      });
+    }
+  });
+
   test("admin: all enterprise sections and test IdP", async ({ page }) => {
     await openDemoApp(page);
     await page.goto("/app/admin");

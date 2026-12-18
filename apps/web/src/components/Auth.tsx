@@ -10,6 +10,7 @@ export interface CurrentUser {
   email: string;
   name: string;
   avatarColor: string;
+  avatarIcon?: string | null;
   locale: "pt-BR" | "en-US" | "es-ES";
   theme: "light" | "dark" | "system";
   timezone: string;

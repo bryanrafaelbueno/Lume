@@ -7,6 +7,7 @@ export interface RealtimeClient {
   workspaceId: string;
   pageId: string;
   color: string;
+  icon?: string | null;
   cursor?: { blockId?: string; offset?: number };
   alive: boolean;
 }
@@ -20,6 +21,7 @@ export interface RealtimeHubLike {
     userId: string;
     name: string;
     color: string;
+    icon: string | null;
     cursor?: { blockId?: string; offset?: number };
   }>;
   kickPage(pageId: string): void;
@@ -62,6 +64,7 @@ export class RealtimeHub implements RealtimeHubLike {
     userId: string;
     name: string;
     color: string;
+    icon: string | null;
     cursor?: { blockId?: string; offset?: number };
   }> {
     const set = this.pages.get(pageId);
@@ -72,6 +75,7 @@ export class RealtimeHub implements RealtimeHubLike {
         userId: string;
         name: string;
         color: string;
+        icon: string | null;
         cursor?: { blockId?: string; offset?: number };
       }
     >();
@@ -84,6 +88,7 @@ export class RealtimeHub implements RealtimeHubLike {
         userId: client.userId,
         name: client.userName,
         color: client.color,
+        icon: client.icon ?? null,
         ...(client.cursor ? { cursor: client.cursor } : {}),
       });
     }

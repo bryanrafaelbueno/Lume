@@ -731,7 +731,7 @@ export function Shell(props: {
               aria-expanded={userMenu}
               onClick={() => setUserMenu((open) => !open)}
             >
-              <Avatar name={props.user.name} color={props.user.avatarColor} />
+              <Avatar name={props.user.name} color={props.user.avatarColor} icon={props.user.avatarIcon} />
               <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis" }}>{props.user.name}</span>
               <Icon name="more-horizontal" size={15} />
             </button>

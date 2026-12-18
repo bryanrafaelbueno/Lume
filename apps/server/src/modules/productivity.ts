@@ -415,7 +415,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
     if (membership.role === "guest" || membership.role === "restricted") throw errors.forbidden();
     const input = z
       .object({
-        format: z.enum(["markdown", "html", "csv", "json", "notion-export", "zip"]),
+        format: z.enum(["markdown", "html", "csv", "json", "zip"]),
         content: z
           .string()
           .max(20 * 1024 * 1024)
@@ -656,7 +656,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
         }
       }
     } else {
-      // notion-export / zip: archive with Markdown/HTML/CSV files.
+      // zip: archive with Markdown/HTML/CSV files.
       let files: Record<string, Uint8Array>;
       try {
         files = unzipSync(new Uint8Array(Buffer.from(input.base64 ?? "", "base64")));
@@ -783,7 +783,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
     const { workspace, membership } = await requireWorkspaceMember(db, wid, auth.userId);
     const query = z
       .object({
-        format: z.enum(["html", "markdown", "csv", "pdf", "json", "notion-export"]).default("json"),
+        format: z.enum(["html", "markdown", "csv", "pdf", "json", "zip"]).default("json"),
         pageId: z.string().optional(),
         databaseId: z.string().optional(),
         dataSourceId: z.string().optional(),
@@ -861,7 +861,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
         reply.header("content-disposition", `attachment; filename="${slugify(page.title || "page")}.json"`);
         return exportData;
       }
-      if (query.format === "notion-export") {
+      if (query.format === "zip") {
         const zip = zipSync({
           [`${slugify(page.title || "page")}.md`]: strToU8(`# ${page.title}\n\n${blocksToMarkdown(blocks)}`),
         });
@@ -957,7 +957,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
       reply.header("content-disposition", `attachment; filename="${slugify(workspace.name)}-export.json"`);
       return exportData;
     }
-    if (query.format === "notion-export") {
+    if (query.format === "zip") {
       files["manifest.json"] = strToU8(
         JSON.stringify(
           {

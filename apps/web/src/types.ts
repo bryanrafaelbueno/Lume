@@ -157,4 +157,5 @@ export interface UserSummary {
   name: string;
   email: string;
   avatarColor?: string;
+  avatarIcon?: string | null;
 }
