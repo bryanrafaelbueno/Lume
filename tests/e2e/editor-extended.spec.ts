@@ -1168,6 +1168,54 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
     }
   });
 
+  test("selection toolbar stays inside the viewport when Turn into expands near the bottom", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as {
+      workspaces: Array<{ id: string }>;
+    };
+    const content = Array.from({ length: 9 }, (_, index) => ({
+      type: "paragraph",
+      richText: [{ text: index === 8 ? "Simulador 3D de reparo de videogames" : `Filler block ${index + 1}` }],
+    }));
+    const created = await apiPost<{ page: { id: string } }>(
+      page.request,
+      `/api/workspaces/${ws.workspaces[0]!.id}/pages`,
+      { title: "Selection viewport E2E", content },
+      session.csrfToken,
+    );
+    const pageId = created.page.id;
+    try {
+      await page.setViewportSize({ width: 1000, height: 620 });
+      await page.goto(`/app/page/${pageId}`);
+      const target = page.locator(".block-editable").last();
+      await target.scrollIntoViewIfNeeded();
+      await target.click();
+      await page.keyboard.press("End");
+      await target.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        document.dispatchEvent(new Event("selectionchange"));
+      });
+      const toolbar = page.getByRole("toolbar", { name: "Selection menu" });
+      await expect(toolbar).toBeVisible();
+      await toolbar.getByRole("button", { name: /Turn into/ }).click();
+      await expect(page.getByRole("menuitem", { name: "Heading 1", exact: true })).toBeVisible();
+      const box = await toolbar.boundingBox();
+      expect(box).toBeTruthy();
+      expect(box!.y).toBeGreaterThanOrEqual(8);
+      expect(box!.y + box!.height).toBeLessThanOrEqual(612);
+      await page.getByRole("menuitem", { name: "Heading 1", exact: true }).click();
+      await expect(page.locator('[aria-label="Block heading_1"]')).toContainText("Simulador");
+    } finally {
+      await page.request.delete(`/api/pages/${pageId}/permanent`, {
+        headers: { "x-csrf-token": session.csrfToken },
+      });
+    }
+  });
+
   test("plus button adds blocks, block menu closes on field click, and image blocks accept links and uploads", async ({
     page,
   }) => {

@@ -566,6 +566,8 @@ export function EditorPage(props: {
   const [selectionColorOpen, setSelectionColorOpen] = useState(false);
   const [selectionAiPrompt, setSelectionAiPrompt] = useState("");
   const [selectionAiBusy, setSelectionAiBusy] = useState<string | null>(null);
+  const [selectionToolbarHeight, setSelectionToolbarHeight] = useState(0);
+  const selectionToolbarRef = useRef<HTMLDivElement | null>(null);
   const [slash, setSlash] = useState<{
     blockId: string;
     query: string;
@@ -611,6 +613,21 @@ export function EditorPage(props: {
   const selectionAiInputRef = useRef<HTMLInputElement | null>(null);
   selectionMenuRef.current = selectionMenu;
   selectionModeRef.current = selectionMode;
+
+  useLayoutEffect(() => {
+    if (!selectionMenu || selectionMode === "ai") return;
+    const element = selectionToolbarRef.current;
+    if (!element) return;
+    const measure = () => setSelectionToolbarHeight(element.scrollHeight);
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(element);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [selectionMenu, selectionMode]);
 
   // While a block is being dragged, prevent the browser from dropping its
   // payload as text into contenteditable blocks or any other field.
@@ -2508,14 +2525,22 @@ export function EditorPage(props: {
   const selectionBlock = selectionMenu
     ? (flat.find((item) => item.block.id === selectionMenu.blockId)?.block ?? null)
     : null;
+  const toolbarWidth = Math.min(316, window.innerWidth - 24);
   const selectionMenuLeft = selectionMenu
-    ? Math.min(Math.max(selectionMenu.left - 4, 12), Math.max(12, window.innerWidth - 332))
+    ? Math.min(Math.max(selectionMenu.left - 4, 12), Math.max(12, window.innerWidth - toolbarWidth - 12))
     : 0;
-  const selectionMenuBelow = selectionMenu ? selectionMenu.top < 420 : false;
+  const toolbarSafeTop = 64;
+  const naturalToolbarHeight = selectionToolbarHeight || 340;
+  const spaceAbove = selectionMenu ? selectionMenu.top - 10 - toolbarSafeTop : 0;
+  const spaceBelow = selectionMenu ? window.innerHeight - 12 - (selectionMenu.bottom + 10) : 0;
+  const selectionMenuAbove = selectionMenu ? naturalToolbarHeight <= spaceAbove || spaceAbove >= spaceBelow : false;
+  const selectionToolbarMaxHeight = selectionMenu
+    ? Math.max(120, Math.min(naturalToolbarHeight, selectionMenuAbove ? spaceAbove : spaceBelow))
+    : undefined;
   const selectionMenuTop = selectionMenu
-    ? selectionMenuBelow
-      ? selectionMenu.bottom + 10
-      : selectionMenu.top - 10
+    ? selectionMenuAbove
+      ? selectionMenu.top - 10
+      : selectionMenu.bottom + 10
     : 0;
   const selectionAiBelow = selectionMenu ? selectionMenu.bottom + 88 < window.innerHeight : true;
   const selectionAiTop = selectionMenu ? (selectionAiBelow ? selectionMenu.bottom + 8 : selectionMenu.top - 8) : 0;
@@ -3163,13 +3188,16 @@ export function EditorPage(props: {
           </div>
         ) : (
           <div
+            ref={selectionToolbarRef}
             className="selection-toolbar"
             role="toolbar"
             aria-label="Selection menu"
             style={{
               left: selectionMenuLeft,
               top: selectionMenuTop,
-              transform: selectionMenuBelow ? undefined : "translateY(-100%)",
+              width: toolbarWidth,
+              maxHeight: selectionToolbarMaxHeight,
+              transform: selectionMenuAbove ? "translateY(-100%)" : undefined,
             }}
             onMouseDown={(event) => event.preventDefault()}
           >
