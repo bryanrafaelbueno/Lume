@@ -2,7 +2,7 @@ import type { IconName } from "./Icon";
 
 export function propertyIcon(type: string): IconName {
   if (type === "title" || type === "rich_text") return "type";
-  if (type === "number") return "hash";
+  if (type === "number" || type === "unique_id") return "hash";
   if (type === "select" || type === "status") return "circle-dot";
   if (type === "multi_select") return "list";
   if (type === "date" || type === "created_time" || type === "last_edited_time") return "calendar";

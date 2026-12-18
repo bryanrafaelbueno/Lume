@@ -25,6 +25,7 @@ const SELECT_COLORS = new Set([
 export interface NormalizedSelectOption {
   value: string;
   color?: string;
+  group?: string;
 }
 
 export function normalizeSelectOptions(options: unknown): NormalizedSelectOption[] {
@@ -34,15 +35,17 @@ export function normalizeSelectOptions(options: unknown): NormalizedSelectOption
   for (const option of options) {
     let value = "";
     let color: string | undefined;
+    let group: string | undefined;
     if (typeof option === "string") value = option;
     else if (option && typeof option === "object") {
       const record = option as Record<string, unknown>;
       value = String(record.value ?? record.name ?? record.label ?? "").trim();
       if (typeof record.color === "string") color = record.color.trim().toLowerCase();
+      if (typeof record.group === "string" && record.group.trim()) group = record.group.trim().toLowerCase();
     }
     if (!value || seen.has(value)) continue;
     seen.add(value);
-    result.push(color ? { value, color } : { value });
+    result.push({ value, ...(color ? { color } : {}), ...(group ? { group } : {}) });
   }
   return result;
 }
@@ -216,6 +219,27 @@ export function StatusPillSelect(props: {
     }
   }
 
+  function renderOption(option: NormalizedSelectOption) {
+    const selected = option.value === props.value;
+    return (
+      <button
+        key={option.value}
+        type="button"
+        role="option"
+        aria-selected={selected}
+        className="status-pill-option"
+        onClick={() => choose(option.value)}
+      >
+        <StatusPill value={option.value} color={option.color} />
+        {selected ? (
+          <span className="status-pill-option-check" aria-hidden="true">
+            <Icon name="check" size={13} />
+          </span>
+        ) : null}
+      </button>
+    );
+  }
+
   const tone = statusTone(props.value, currentColor);
   return (
     <>
@@ -249,26 +273,30 @@ export function StatusPillSelect(props: {
               style={menuStyle}
               onKeyDown={handleMenuKeyDown}
             >
-              {normalized.map((option) => {
-                const selected = option.value === props.value;
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    role="option"
-                    aria-selected={selected}
-                    className="status-pill-option"
-                    onClick={() => choose(option.value)}
-                  >
-                    <StatusPill value={option.value} color={option.color} />
-                    {selected ? (
-                      <span className="status-pill-option-check" aria-hidden="true">
-                        <Icon name="check" size={13} />
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })}
+              {normalized.some((option) => option.group)
+                ? [
+                    ["todo", "To do"],
+                    ["in_progress", "In progress"],
+                    ["complete", "Complete"],
+                    ["", "Other"],
+                  ].map(([groupValue, groupLabel]) => {
+                    const groupOptions = normalized.filter((option) => (option.group ?? "") === groupValue);
+                    if (groupOptions.length === 0) return null;
+                    return (
+                      <div
+                        key={groupValue || "other"}
+                        className="status-pill-group"
+                        role="group"
+                        aria-label={groupLabel}
+                      >
+                        <span className="status-pill-group-label" aria-hidden="true">
+                          {groupLabel}
+                        </span>
+                        {groupOptions.map((option) => renderOption(option))}
+                      </div>
+                    );
+                  })
+                : normalized.map((option) => renderOption(option))}
               {props.value ? (
                 <button
                   type="button"

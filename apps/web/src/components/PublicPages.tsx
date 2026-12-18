@@ -5,7 +5,7 @@ import { Link, navigate } from "../navigation";
 import type { Block, RichTextSpan } from "../types";
 import { PublicFormEmbed } from "./DatabasePage";
 import { Icon, LumeLogo, PageIcon } from "./Icon";
-import { imageWidthPercent, MAX_IMAGE_WIDTH_PERCENT } from "./imageDisplay";
+import { imageCropRatio, imageWidthPercent, MAX_IMAGE_WIDTH_PERCENT } from "./imageDisplay";
 import { PublicCollabEditor, type PublicPageData } from "./PublicCollabEditor";
 import { ErrorBanner, errorMessage, LoadingBlock } from "./ui";
 
@@ -107,25 +107,33 @@ function PublicBlocks(props: { blocks: Block[]; depth?: number }) {
           );
         if (block.type === "image" && typeof block.content.url === "string") {
           const widthPercent = imageWidthPercent(block.content);
+          const cropRatio = imageCropRatio(block.content);
           const caption = String(block.content.caption ?? "");
           return (
             <figure
               key={block.id}
-              className="public-image-figure"
+              className={`public-image-figure${cropRatio ? " cropped" : ""}`}
               style={{
                 ...common.style,
-                ...(widthPercent < MAX_IMAGE_WIDTH_PERCENT ? { width: `${widthPercent}%` } : {}),
+                ...(widthPercent < MAX_IMAGE_WIDTH_PERCENT || cropRatio ? { width: `${widthPercent}%` } : {}),
               }}
             >
-              <img
-                src={block.content.url}
-                alt={caption || "Image"}
-                style={{
-                  maxWidth: "100%",
-                  width: widthPercent < MAX_IMAGE_WIDTH_PERCENT ? "100%" : undefined,
-                  borderRadius: 8,
-                }}
-              />
+              <div
+                className={`public-image-crop-frame${cropRatio ? " cropped" : ""}`}
+                style={cropRatio ? { aspectRatio: cropRatio } : undefined}
+              >
+                <img
+                  src={block.content.url}
+                  alt={caption || "Image"}
+                  style={{
+                    maxWidth: "100%",
+                    width: widthPercent < MAX_IMAGE_WIDTH_PERCENT || cropRatio ? "100%" : undefined,
+                    height: cropRatio ? "100%" : undefined,
+                    objectFit: cropRatio ? "cover" : undefined,
+                    borderRadius: 8,
+                  }}
+                />
+              </div>
               {caption ? <figcaption className="small">{caption}</figcaption> : null}
             </figure>
           );

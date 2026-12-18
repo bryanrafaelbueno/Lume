@@ -12,12 +12,12 @@ import { MultiSelectCell } from "./MultiSelectCell";
 import { RelationCell } from "./RelationCell";
 import { SelectMenu, type SelectMenuOption } from "./SelectMenu";
 import {
-  normalizeSelectOptions,
-  optionColor,
-  parseSelectOptionInput,
-  StatusPill,
-  StatusPillSelect,
-} from "./StatusPillSelect";
+  type SelectOptionDraft,
+  SelectOptionsEditor,
+  selectOptionDraftsFromConfig,
+  serializeSelectOptionDrafts,
+} from "./SelectOptionsEditor";
+import { normalizeSelectOptions, optionColor, StatusPill, StatusPillSelect } from "./StatusPillSelect";
 import { useColumnLayout } from "./tableLayout";
 import {
   ConfirmDialog,
@@ -62,6 +62,11 @@ const PROPERTY_TYPES = [
   "formula",
   "relation",
   "rollup",
+  "created_time",
+  "created_by",
+  "last_edited_time",
+  "last_edited_by",
+  "unique_id",
   "place",
   "button",
   "verification",
@@ -1338,13 +1343,14 @@ function TableView(props: {
   workspaceId: string;
 }) {
   const [runningButton, setRunningButton] = useState<string | null>(null);
+  const showAddProperty = Boolean(props.canEditStructure && props.onManageProperties);
   const layout = useColumnLayout({
     properties: props.properties,
     viewConfig: props.viewConfig ?? {},
     canEdit: props.canEdit,
     onUpdate: props.onUpdateViewConfig,
+    extraColumnsWidth: (showAddProperty ? 140 : 0) + 36,
   });
-  const showAddProperty = Boolean(props.canEditStructure && props.onManageProperties);
   const placeholderRows = props.canEdit ? Math.max(0, 4 - props.records.length) : 0;
   const groupPropertyName = typeof props.viewConfig?.groupBy === "string" ? props.viewConfig.groupBy : "";
   const groupProperty = groupPropertyName
@@ -1395,18 +1401,34 @@ function TableView(props: {
               <td key={property.id} className="db-title-cell">
                 <div className="db-title-cell-wrap">
                   {record.pageIcon ? <PageIcon icon={record.pageIcon} size={16} /> : null}
-                  <input
-                    className="cell-input cell-title-input"
-                    aria-label={`${property.name} of ${props.titleOf(record)}`}
-                    defaultValue={titleText}
-                    key={`${key}:${titleText}`}
-                    disabled={!props.canEdit}
-                    onBlur={(event) => {
-                      const raw = event.target.value;
-                      if (raw === titleText) return;
-                      props.onUpdate(record, property, raw || null);
-                    }}
-                  />
+                  {layout.wrapText ? (
+                    <textarea
+                      className="cell-input cell-title-input cell-textarea"
+                      rows={2}
+                      aria-label={`${property.name} of ${props.titleOf(record)}`}
+                      defaultValue={titleText}
+                      key={`${key}:${titleText}`}
+                      disabled={!props.canEdit}
+                      onBlur={(event) => {
+                        const raw = event.target.value;
+                        if (raw === titleText) return;
+                        props.onUpdate(record, property, raw || null);
+                      }}
+                    />
+                  ) : (
+                    <input
+                      className="cell-input cell-title-input"
+                      aria-label={`${property.name} of ${props.titleOf(record)}`}
+                      defaultValue={titleText}
+                      key={`${key}:${titleText}`}
+                      disabled={!props.canEdit}
+                      onBlur={(event) => {
+                        const raw = event.target.value;
+                        if (raw === titleText) return;
+                        props.onUpdate(record, property, raw || null);
+                      }}
+                    />
+                  )}
                 </div>
               </td>
             );
@@ -1512,6 +1534,25 @@ function TableView(props: {
                   onChange={(next) => props.onUpdate(record, property, next)}
                   ariaLabel={`${property.name} of ${props.titleOf(record)}`}
                   disabled={!props.canEdit}
+                />
+              </td>
+            );
+          }
+          if (layout.wrapText && property.type === "rich_text") {
+            return (
+              <td key={property.id}>
+                <textarea
+                  className="cell-input cell-textarea"
+                  rows={2}
+                  aria-label={`${property.name} of ${props.titleOf(record)}`}
+                  disabled={!props.canEdit}
+                  defaultValue={valueToText(value)}
+                  key={`${key}:${valueToText(value)}`}
+                  onBlur={(event) => {
+                    const raw = event.target.value;
+                    if (raw === valueToText(value)) return;
+                    props.onUpdate(record, property, raw);
+                  }}
                 />
               </td>
             );
@@ -1631,6 +1672,9 @@ function TableView(props: {
                     </button>
                     <button type="button" role="menuitem" onClick={() => layout.resetWidth(property)}>
                       <Icon name="refresh" size={13} /> Reset width
+                    </button>
+                    <button type="button" role="menuitem" onClick={() => void layout.toggleWrapText()}>
+                      <Icon name="type" size={13} /> {layout.wrapText ? "Unwrap text" : "Wrap text"}
                     </button>
                   </div>
                 ) : null}
@@ -1758,9 +1802,11 @@ export function BoardView(props: {
     );
   }
   const configuredOptions = Array.isArray(groupProperty.config.options)
-    ? (groupProperty.config.options as Array<string | { name?: string }>).map((option) =>
-        typeof option === "string" ? option : (option.name ?? ""),
-      )
+    ? (groupProperty.config.options as Array<string | { name?: string; value?: string; label?: string }>)
+        .map((option) =>
+          typeof option === "string" ? option : String(option.value ?? option.name ?? option.label ?? ""),
+        )
+        .filter(Boolean)
     : [];
   const values = new Set<string>(configuredOptions);
   for (const record of props.records) {
@@ -2404,7 +2450,8 @@ export function FormView(props: {
                       )
                     }
                   />
-                  {property.name} <span className="small">({property.type})</span>
+                  {property.name}{" "}
+                  <span className="small">({PROPERTY_TYPE_LABELS[property.type] ?? property.type})</span>
                 </label>
               ))}
           </fieldset>
@@ -2899,8 +2946,11 @@ export function PropertyManager(props: {
   const confirm = useConfirm();
   const [name, setName] = useState("");
   const [type, setType] = useState("rich_text");
-  const [options, setOptions] = useState("");
+  const [optionDrafts, setOptionDrafts] = useState<SelectOptionDraft[]>([]);
   const [defaultOption, setDefaultOption] = useState("");
+  const [editingOptionsId, setEditingOptionsId] = useState<string | null>(null);
+  const [optionEditDrafts, setOptionEditDrafts] = useState<SelectOptionDraft[]>([]);
+  const [optionDefaultDraft, setOptionDefaultDraft] = useState("");
   const [workspaceSources, setWorkspaceSources] = useState<Array<{ id: string; name: string; databaseName: string }>>(
     [],
   );
@@ -2964,10 +3014,12 @@ export function PropertyManager(props: {
   }, [props.workspaceId]);
   async function addProperty() {
     const config: Record<string, unknown> = {};
-    if (type === "select" || type === "status" || type === "multi_select")
-      config.options = parseSelectOptionInput(options);
-    if ((type === "select" || type === "status") && defaultOption.trim()) {
-      config.defaultOption = defaultOption.trim();
+    if (type === "select" || type === "status" || type === "multi_select") {
+      const serialized = serializeSelectOptionDrafts(optionDrafts, type);
+      if (serialized.length > 0) config.options = serialized;
+      if ((type === "select" || type === "status") && serialized.some((option) => option.value === defaultOption)) {
+        config.defaultOption = defaultOption;
+      }
     }
     if (type === "formula") {
       config.expression = expression;
@@ -3000,7 +3052,7 @@ export function PropertyManager(props: {
       });
       notify("Property created.");
       setName("");
-      setOptions("");
+      setOptionDrafts([]);
       setDefaultOption("");
       setExpression("");
       setFormulaProgress(false);
@@ -3159,7 +3211,101 @@ export function PropertyManager(props: {
                 }}
               />
             </div>
-            <span className="badge badge-muted">{property.type}</span>
+            <span className="badge badge-muted">{PROPERTY_TYPE_LABELS[property.type] ?? property.type}</span>
+            {["select", "status", "multi_select"].includes(property.type) ? (
+              editingOptionsId === property.id ? (
+                <div className="option-edit-panel">
+                  <SelectOptionsEditor
+                    options={optionEditDrafts}
+                    onChange={setOptionEditDrafts}
+                    propertyType={property.type}
+                    ariaLabel={`Options for ${property.name}`}
+                    disabled={!props.canEdit}
+                  />
+                  {property.type === "select" || property.type === "status" ? (
+                    <div className="field" style={{ marginBottom: 0 }}>
+                      <span className="label">Default option</span>
+                      <SelectMenu
+                        value={
+                          optionEditDrafts.some((option) => option.value.trim() === optionDefaultDraft)
+                            ? optionDefaultDraft
+                            : ""
+                        }
+                        options={[
+                          { value: "", label: "No default", icon: "x" },
+                          ...[...new Set(optionEditDrafts.map((option) => option.value.trim()).filter(Boolean))].map(
+                            (value) => ({
+                              value,
+                              label: value,
+                              icon: "circle-dot" as const,
+                            }),
+                          ),
+                        ]}
+                        onChange={setOptionDefaultDraft}
+                        ariaLabel={`Default option for ${property.name}`}
+                        disabled={!props.canEdit}
+                      />
+                    </div>
+                  ) : null}
+                  <div className="formula-edit-actions">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      disabled={!props.canEdit}
+                      onClick={async () => {
+                        const serialized = serializeSelectOptionDrafts(optionEditDrafts, property.type);
+                        const config: Record<string, unknown> = { options: serialized };
+                        if (property.type === "select" || property.type === "status") {
+                          config.defaultOption = serialized.some((option) => option.value === optionDefaultDraft)
+                            ? optionDefaultDraft
+                            : null;
+                        }
+                        try {
+                          await api.patch(`/api/database-properties/${property.id}`, { config });
+                          notify("Options updated.");
+                          setEditingOptionsId(null);
+                          props.onChanged();
+                        } catch (caught) {
+                          notify(errorMessage(caught), "error");
+                        }
+                      }}
+                    >
+                      Save
+                    </button>
+                    <button type="button" className="btn btn-sm" onClick={() => setEditingOptionsId(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <span className="option-summary">
+                    {normalizeSelectOptions(property.config.options).length === 0 ? (
+                      <span className="small muted">No options</span>
+                    ) : (
+                      normalizeSelectOptions(property.config.options).map((option) => (
+                        <StatusPill key={option.value} value={option.value} color={option.color} />
+                      ))
+                    )}
+                  </span>
+                  {props.canEdit ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      aria-label={`Edit options ${property.name}`}
+                      onClick={() => {
+                        const config = props.activeDs.properties.find((item) => item.id === property.id)?.config ?? {};
+                        setEditingOptionsId(property.id);
+                        setOptionEditDrafts(selectOptionDraftsFromConfig(config.options));
+                        setOptionDefaultDraft(typeof config.defaultOption === "string" ? config.defaultOption : "");
+                      }}
+                    >
+                      Edit options
+                    </button>
+                  ) : null}
+                </>
+              )
+            ) : null}
             {property.type === "formula" ? (
               editingFormulaId === property.id ? (
                 <div className="formula-edit-panel">
@@ -3506,27 +3652,35 @@ export function PropertyManager(props: {
               />
             </div>
           </div>
-          {type === "select" || type === "status" ? (
+          {["select", "status", "multi_select"].includes(type) ? (
             <div className="field" style={{ marginTop: 8 }}>
-              <label className="label" htmlFor="prop-options">
-                Options (comma-separated, optional Name:color)
-              </label>
-              <input
-                id="prop-options"
-                className="input"
-                value={options}
-                onChange={(event) => setOptions(event.target.value)}
-                placeholder="To do:red, In progress:blue, Done:green"
+              <span className="label">Options</span>
+              <SelectOptionsEditor
+                options={optionDrafts}
+                onChange={setOptionDrafts}
+                propertyType={type}
+                ariaLabel="Property options"
+                disabled={!props.canEdit}
               />
               {type === "select" || type === "status" ? (
-                <input
-                  className="input"
-                  style={{ marginTop: 6 }}
-                  aria-label="Default option"
-                  placeholder="Default option (optional)"
-                  value={defaultOption}
-                  onChange={(event) => setDefaultOption(event.target.value)}
-                />
+                <div className="field" style={{ marginTop: 8, marginBottom: 0, maxWidth: 260 }}>
+                  <span className="label">Default option</span>
+                  <SelectMenu
+                    value={optionDrafts.some((option) => option.value.trim() === defaultOption) ? defaultOption : ""}
+                    options={[
+                      { value: "", label: "No default", icon: "x" },
+                      ...[...new Set(optionDrafts.map((option) => option.value.trim()).filter(Boolean))].map(
+                        (value) => ({
+                          value,
+                          label: value,
+                          icon: "circle-dot" as const,
+                        }),
+                      ),
+                    ]}
+                    onChange={setDefaultOption}
+                    ariaLabel="Default option"
+                  />
+                </div>
               ) : null}
             </div>
           ) : null}

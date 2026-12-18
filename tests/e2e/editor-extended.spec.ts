@@ -1720,10 +1720,17 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await page.getByRole("button", { name: "Small", exact: true }).click();
       await expect(imageFrame).toHaveAttribute("data-width-percent", "50");
       await expect(page.getByRole("button", { name: "Small", exact: true })).toHaveAttribute("aria-pressed", "true");
+      await chooseSelectMenu(page, page, "Image crop", "16:9");
+      await expect(imageFrame).toHaveAttribute("data-crop-aspect", "16:9");
+      await expect(imageFrame).toHaveClass(/cropped/);
+      await expect(imageFrame).toHaveCSS("aspect-ratio", "16 / 9");
+      await expect(page.locator(".block-image-frame img")).toHaveCSS("object-fit", "cover");
 
       await page.reload();
       const reloadedFrame = page.locator(".block-image-frame");
       await expect(reloadedFrame).toHaveAttribute("data-width-percent", "50");
+      await expect(reloadedFrame).toHaveAttribute("data-crop-aspect", "16:9");
+      await expect(reloadedFrame).toHaveClass(/cropped/);
       await expect(page.getByLabel("Image caption")).toHaveValue("Study diagram");
       await expect(page.locator(".block-image-frame img")).toHaveAttribute("alt", "Study diagram");
 
@@ -1737,8 +1744,13 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       const publicPage = await page.context().newPage();
       await publicPage.goto(publicUrl);
       const publicFigure = publicPage.locator(".public-image-figure");
+      await expect(publicFigure).toHaveClass(/cropped/);
       await expect(publicFigure).toHaveAttribute("style", /width:\s*50%/);
+      const publicCropFrame = publicFigure.locator(".public-image-crop-frame");
+      await expect(publicCropFrame).toHaveClass(/cropped/);
+      await expect(publicCropFrame).toHaveAttribute("style", /aspect-ratio:\s*16\s*\/\s*9/);
       await expect(publicFigure.locator("img")).toHaveAttribute("alt", "Study diagram");
+      await expect(publicFigure.locator("img")).toHaveCSS("object-fit", "cover");
       await expect(publicFigure.locator("figcaption")).toHaveText("Study diagram");
       await publicPage.close();
       await shareDialog.getByRole("button", { name: "Close" }).click();

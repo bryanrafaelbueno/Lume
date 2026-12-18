@@ -47,7 +47,9 @@ import { Icon, type IconName, PageIcon, REACTION_EMOJIS, ReactionIcon } from "./
 import { IconPicker } from "./IconPicker";
 import {
   clampImageWidth,
+  IMAGE_CROP_PRESETS,
   IMAGE_WIDTH_STEP,
+  imageCropPreset,
   imageWidthPercent,
   MAX_IMAGE_WIDTH_PERCENT,
   MIN_IMAGE_WIDTH_PERCENT,
@@ -4540,8 +4542,10 @@ function MediaBlock(props: {
   const [editing, setEditing] = useState(() => Boolean(props.editable && !url && !fileId));
   const blockCaption = typeof props.block.content.caption === "string" ? props.block.content.caption : "";
   const savedWidthPercent = imageWidthPercent(props.block.content);
+  const savedCropAspect = imageCropPreset(props.block.content);
   const [captionDraft, setCaptionDraft] = useState(blockCaption);
   const [widthPercent, setWidthPercent] = useState(savedWidthPercent);
+  const [cropAspect, setCropAspect] = useState(savedCropAspect);
   const imageFrameRef = useRef<HTMLDivElement | null>(null);
   const imageResizeRef = useRef<{
     startX: number;
@@ -4561,6 +4565,10 @@ function MediaBlock(props: {
   useEffect(() => {
     setWidthPercent(savedWidthPercent);
   }, [savedWidthPercent]);
+
+  useEffect(() => {
+    setCropAspect(savedCropAspect);
+  }, [savedCropAspect]);
 
   useEffect(() => {
     if (url || fileId) setEditing(false);
@@ -4599,6 +4607,13 @@ function MediaBlock(props: {
     const clamped = clampImageWidth(next);
     setWidthPercent(clamped);
     if (clamped !== savedWidthPercent) props.onUpdate({ content: { widthPercent: clamped } });
+  }
+
+  function applyImageCrop(next: string) {
+    if (!props.editable) return;
+    const allowed = IMAGE_CROP_PRESETS.some((preset) => preset.value === next) ? next : "";
+    setCropAspect(allowed);
+    if (allowed !== savedCropAspect) props.onUpdate({ content: { cropAspect: allowed || null } });
   }
 
   function startImageResize(event: ReactPointerEvent<HTMLSpanElement>) {
@@ -4672,16 +4687,26 @@ function MediaBlock(props: {
           ) : (
             <div
               ref={imageFrameRef}
-              className="block-image-frame"
-              style={{ width: `${widthPercent}%` }}
+              className={`block-image-frame${cropAspect ? " cropped" : ""}`}
+              style={{
+                width: `${widthPercent}%`,
+                ...(cropAspect ? { aspectRatio: cropAspect.replace(":", " / ") } : {}),
+              }}
               data-width-percent={widthPercent}
+              data-crop-aspect={cropAspect}
             >
               <img
                 className="block-media-clean block-image-clean"
                 src={resolvedUrl}
                 alt={blockCaption || "Image"}
                 loading="lazy"
-                style={widthPercent < MAX_IMAGE_WIDTH_PERCENT ? { width: "100%" } : undefined}
+                style={
+                  cropAspect
+                    ? { width: "100%", height: "100%", objectFit: "cover" }
+                    : widthPercent < MAX_IMAGE_WIDTH_PERCENT
+                      ? { width: "100%" }
+                      : undefined
+                }
                 onError={() => setLoadError(true)}
               />
               {props.editable ? (
@@ -4783,6 +4808,20 @@ function MediaBlock(props: {
                 Full width
               </button>
               <span className="small muted">{widthPercent}%</span>
+              <span className="block-image-controls-divider" aria-hidden="true" />
+              <span className="small muted">Crop</span>
+              <div className="block-image-crop-menu">
+                <SelectMenu
+                  value={cropAspect}
+                  options={IMAGE_CROP_PRESETS.map((preset) => ({
+                    value: preset.value,
+                    label: preset.label,
+                    icon: preset.icon,
+                  }))}
+                  onChange={applyImageCrop}
+                  ariaLabel="Image crop"
+                />
+              </div>
             </div>
             <input
               className="block-image-caption-input"
@@ -5278,18 +5317,34 @@ function InlineDatabase(props: InlineDatabaseProps) {
                 <td key={property.id} className="db-title-cell">
                   <div className="db-title-cell-wrap">
                     {record.pageIcon ? <PageIcon icon={record.pageIcon} size={15} /> : null}
-                    <input
-                      key={`${record.id}:${property.id}:${record.updatedAt}:${titleText}`}
-                      className="cell-input cell-title-input"
-                      aria-label={`${property.name} row ${record.id.slice(-4)}`}
-                      defaultValue={titleText}
-                      disabled={!editableContent}
-                      onBlur={(event) => {
-                        const raw = event.target.value;
-                        if (raw === titleText) return;
-                        void updateCell(record, property, raw || null);
-                      }}
-                    />
+                    {inlineLayout.wrapText ? (
+                      <textarea
+                        key={`${record.id}:${property.id}:${record.updatedAt}:${titleText}`}
+                        className="cell-input cell-title-input cell-textarea"
+                        rows={2}
+                        aria-label={`${property.name} row ${record.id.slice(-4)}`}
+                        defaultValue={titleText}
+                        disabled={!editableContent}
+                        onBlur={(event) => {
+                          const raw = event.target.value;
+                          if (raw === titleText) return;
+                          void updateCell(record, property, raw || null);
+                        }}
+                      />
+                    ) : (
+                      <input
+                        key={`${record.id}:${property.id}:${record.updatedAt}:${titleText}`}
+                        className="cell-input cell-title-input"
+                        aria-label={`${property.name} row ${record.id.slice(-4)}`}
+                        defaultValue={titleText}
+                        disabled={!editableContent}
+                        onBlur={(event) => {
+                          const raw = event.target.value;
+                          if (raw === titleText) return;
+                          void updateCell(record, property, raw || null);
+                        }}
+                      />
+                    )}
                   </div>
                 </td>
               );
@@ -5387,6 +5442,25 @@ function InlineDatabase(props: InlineDatabaseProps) {
                   : property.type === "url"
                     ? "url"
                     : "text";
+            if (inlineLayout.wrapText && property.type === "rich_text") {
+              return (
+                <td key={property.id}>
+                  <textarea
+                    key={`${record.id}:${property.id}:${record.updatedAt}:${inputText}`}
+                    className="cell-input cell-textarea"
+                    rows={2}
+                    aria-label={`${property.name} row ${record.id.slice(-4)}`}
+                    defaultValue={inputText}
+                    disabled={!editableContent}
+                    onBlur={(event) => {
+                      const raw = event.target.value;
+                      if (raw === inputText) return;
+                      void updateCell(record, property, raw || null);
+                    }}
+                  />
+                </td>
+              );
+            }
             return (
               <td key={property.id}>
                 <input
@@ -5479,6 +5553,9 @@ function InlineDatabase(props: InlineDatabaseProps) {
                       </button>
                       <button type="button" role="menuitem" onClick={() => inlineLayout.resetWidth(property)}>
                         <Icon name="refresh" size={13} /> Reset width
+                      </button>
+                      <button type="button" role="menuitem" onClick={() => void inlineLayout.toggleWrapText()}>
+                        <Icon name="type" size={13} /> {inlineLayout.wrapText ? "Unwrap text" : "Wrap text"}
                       </button>
                     </div>
                   ) : null}

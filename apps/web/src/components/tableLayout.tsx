@@ -31,6 +31,7 @@ export function useColumnLayout(options: {
   viewConfig: Record<string, unknown>;
   canEdit: boolean;
   onUpdate?: (patch: Record<string, unknown>) => void | Promise<void>;
+  extraColumnsWidth?: number;
 }) {
   const [widths, setWidths] = useState<Record<string, number>>(() => widthsFromConfig(options.viewConfig));
   const widthsRef = useRef(widths);
@@ -38,20 +39,27 @@ export function useColumnLayout(options: {
   const [frozenColumn, setFrozenColumn] = useState<string>(() =>
     typeof options.viewConfig?.frozenColumn === "string" ? options.viewConfig.frozenColumn : "",
   );
+  const [wrapText, setWrapText] = useState(() => options.viewConfig?.wrapText === true);
   const [menuProperty, setMenuProperty] = useState<string | null>(null);
   const tableRef = useRef<HTMLTableElement | null>(null);
   const resizingRef = useRef<{ property: string; startX: number; startWidth: number; lastWidth: number } | null>(null);
   const configKey = JSON.stringify({
     columnWidths: options.viewConfig?.columnWidths ?? null,
     frozenColumn: options.viewConfig?.frozenColumn ?? null,
+    wrapText: options.viewConfig?.wrapText === true,
   });
 
   useEffect(() => {
-    const parsed = JSON.parse(configKey) as { columnWidths?: Record<string, unknown> | null; frozenColumn?: unknown };
+    const parsed = JSON.parse(configKey) as {
+      columnWidths?: Record<string, unknown> | null;
+      frozenColumn?: unknown;
+      wrapText?: unknown;
+    };
     const nextWidths = widthsFromConfig({ columnWidths: parsed.columnWidths ?? undefined });
     setWidths(nextWidths);
     widthsRef.current = nextWidths;
     setFrozenColumn(typeof parsed.frozenColumn === "string" ? parsed.frozenColumn : "");
+    setWrapText(parsed.wrapText === true);
   }, [configKey]);
 
   useEffect(() => {
@@ -137,6 +145,14 @@ export function useColumnLayout(options: {
     });
   }
 
+  async function toggleWrapText() {
+    if (!options.canEdit) return;
+    const next = !wrapText;
+    setWrapText(next);
+    setMenuProperty(null);
+    await options.onUpdate?.({ wrapText: next });
+  }
+
   function resetWidth(property: PropertyDef) {
     if (!options.canEdit) return;
     const next = { ...widthsRef.current };
@@ -204,9 +220,17 @@ export function useColumnLayout(options: {
     left += widths[property.name] ?? DEFAULT_COLUMN_WIDTH;
   }
   const hasWidths = Object.keys(widths).length > 0;
+  if (hasWidths) {
+    const cellsWidth = options.properties.reduce(
+      (total, property) => total + (widths[property.name] ?? DEFAULT_COLUMN_WIDTH),
+      0,
+    );
+    styleVars.minWidth = `${cellsWidth + (options.extraColumnsWidth ?? 0)}px`;
+  }
   const tableClass = [
     hasWidths ? "has-custom-widths" : "",
     frozenCount > 0 ? `has-frozen-columns freeze-cols-${frozenCount}` : "",
+    wrapText ? "wrap-text" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -224,6 +248,8 @@ export function useColumnLayout(options: {
     toggleColumnMenu: (name: string) => setMenuProperty((current) => (current === name ? null : name)),
     closeColumnMenu: () => setMenuProperty(null),
     toggleFreeze,
+    toggleWrapText,
+    wrapText,
     resetWidth,
     resizeHandleProps,
     columnWidth: (name: string) => widths[name],

@@ -208,7 +208,7 @@ test.describe("Notion dashboard parity - inline views, colored statuses, progres
       await expect(page.locator(".db-group-row", { hasText: "Atingiu a Meta" })).toBeVisible();
       await expect(page.locator(".db-group-row", { hasText: "Não Iniciou" })).toBeVisible();
       await page.getByRole("button", { name: "Filter and sort" }).click();
-      await page.getByRole("button", { name: "Properties" }).click();
+      await page.getByRole("button", { name: "Properties", exact: true }).click();
       const properties = page.getByRole("dialog", { name: /Properties - / });
       await expect(properties).toBeVisible();
       await properties.getByRole("button", { name: "Edit formula Progress" }).click();
@@ -372,7 +372,7 @@ test.describe("Notion dashboard parity - inline views, colored statuses, progres
         .click();
       await expect(page).toHaveURL(/\/app\/db\//);
       await page.getByRole("button", { name: "Filter and sort" }).click();
-      await page.getByRole("button", { name: "Properties" }).click();
+      await page.getByRole("button", { name: "Properties", exact: true }).click();
       const properties = page.getByRole("dialog", { name: /Properties - / });
       await expect(properties).toBeVisible();
       await properties.getByLabel("New property name").fill("Outra");
@@ -591,6 +591,187 @@ test.describe("Notion dashboard parity - inline views, colored statuses, progres
       await expect(reopenedSettings.getByLabel("Filter value 2-1")).toHaveValue("Matemática");
       await expect(reopenedSettings.getByLabel("Filter operator 2-2")).toContainText("<");
       await expect(reopenedSettings.getByLabel("Filter value 2-2")).toHaveValue("1");
+    } finally {
+      if (pageId) {
+        await page.request.delete(`/api/pages/${pageId}/permanent`, { headers: { "x-csrf-token": session.csrfToken } });
+      }
+      if (databaseId) {
+        await page.request.delete(`/api/databases/${databaseId}`, {
+          headers: { "x-csrf-token": session.csrfToken },
+        });
+      }
+    }
+  });
+
+  test("edits select and status options visually, creates system properties and wraps table text", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
+    const workspaceId = ws.workspaces[0]!.id;
+    let pageId = "";
+    let databaseId = "";
+    try {
+      const pageCreate = await apiPost<{ page: { id: string } }>(
+        page.request,
+        `/api/workspaces/${workspaceId}/pages`,
+        { title: "Visual options and system properties" },
+        session.csrfToken,
+      );
+      pageId = pageCreate.page.id;
+      const created = await createDatabase(page, workspaceId, session.csrfToken, {
+        name: "Properties Lab",
+        parentPageId: pageId,
+        properties: [
+          { name: "Name", type: "title" },
+          { name: "Notes", type: "rich_text" },
+        ],
+      });
+      databaseId = created.database.id;
+      const sourceId = created.dataSources[0]!.id;
+      const tableView = created.views.find((view) => view.type === "table") ?? created.views[0]!;
+      await apiPost(
+        page.request,
+        `/api/data-sources/${sourceId}/records`,
+        { properties: { Name: "Alpha", Notes: "Long note text" } },
+        session.csrfToken,
+      );
+      await apiPost(
+        page.request,
+        `/api/pages/${pageId}/blocks`,
+        {
+          type: "child_database",
+          content: { databaseId, dataSourceId: sourceId, viewId: tableView.id, title: "Properties Lab" },
+        },
+        session.csrfToken,
+      );
+
+      await page.goto(`/app/db/${databaseId}`);
+      await expect(page.locator(".db-table")).toBeVisible();
+      await page.getByRole("button", { name: "Filter and sort" }).click();
+      await page.getByRole("button", { name: "Properties", exact: true }).click();
+      const properties = page.getByRole("dialog", { name: /Properties - / });
+      await expect(properties).toBeVisible();
+
+      await properties.getByLabel("New property name").fill("Progress");
+      await chooseSelectMenu(page, properties, "Property type", "Status");
+      const optionEditor = properties.getByRole("group", { name: "Property options" });
+      for (const name of ["To do", "In progress", "Finished"]) {
+        await optionEditor.getByRole("button", { name: "Add option" }).click();
+        const index = ["To do", "In progress", "Finished"].indexOf(name) + 1;
+        await optionEditor.getByLabel(`Option ${index} name`).fill(name);
+      }
+      await chooseSelectMenu(page, optionEditor, "Option 1 color", "Red");
+      await chooseSelectMenu(page, optionEditor, "Option 1 group", "To do");
+      await chooseSelectMenu(page, optionEditor, "Option 2 color", "Blue");
+      await chooseSelectMenu(page, optionEditor, "Option 2 group", "In progress");
+      await chooseSelectMenu(page, optionEditor, "Option 3 color", "Green");
+      await chooseSelectMenu(page, optionEditor, "Option 3 group", "Complete");
+      await chooseSelectMenu(page, properties, "Default option", "To do");
+      await properties.getByRole("button", { name: "Add property" }).click();
+      await expect(properties.getByLabel("Rename Progress")).toBeVisible();
+      await expect(properties.getByRole("button", { name: "Edit options Progress" })).toBeVisible();
+      await expect(properties.locator(".option-summary").first().locator(".status-pill")).toHaveCount(3);
+
+      await properties.getByRole("button", { name: "Edit options Progress" }).click();
+      const editGroup = properties.getByRole("group", { name: "Options for Progress" });
+      await expect(editGroup).toBeVisible();
+      await editGroup.getByLabel("Option 2 name").fill("Doing");
+      await editGroup.getByRole("button", { name: "Add option" }).click();
+      await editGroup.getByLabel("Option 4 name").fill("Blocked");
+      await chooseSelectMenu(page, editGroup, "Option 4 color", "Orange");
+      await chooseSelectMenu(page, editGroup, "Option 4 group", "To do");
+      await chooseSelectMenu(page, properties, "Default option for Progress", "Doing");
+      await properties.locator(".option-edit-panel").getByRole("button", { name: "Save", exact: true }).click();
+      await expect(page.getByText("Options updated.")).toBeVisible();
+      await expect(properties.locator(".option-summary").first().locator(".status-pill")).toHaveCount(4);
+      await expect(properties.locator(".option-summary").first()).toContainText("Blocked");
+
+      const systemProperties: Array<[string, string]> = [
+        ["Created time", "Created time"],
+        ["Creator", "Created by"],
+        ["Edited time", "Last edited time"],
+        ["Editor", "Last edited by"],
+        ["Record ID", "Unique ID"],
+      ];
+      for (const [propertyName, typeLabel] of systemProperties) {
+        await properties.getByLabel("New property name").fill(propertyName);
+        await chooseSelectMenu(page, properties, "Property type", typeLabel);
+        await properties.getByRole("button", { name: "Add property" }).click();
+        await expect(properties.getByLabel(`Rename ${propertyName}`)).toBeVisible();
+      }
+      await properties.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(properties).toBeHidden();
+
+      const beta = await apiPost<{ record: { id: string } }>(
+        page.request,
+        `/api/data-sources/${sourceId}/records`,
+        { properties: { Name: "Beta" } },
+        session.csrfToken,
+      );
+      const betaDetail = (await (await page.request.get(`/api/records/${beta.record.id}`)).json()) as {
+        record?: { properties?: Record<string, unknown> };
+        properties?: Record<string, unknown>;
+      };
+      const betaProperties = betaDetail.record?.properties ?? betaDetail.properties ?? {};
+      expect(betaProperties.Progress).toBe("Doing");
+
+      await page.getByRole("combobox", { name: "Progress of Alpha" }).click();
+      const progressMenu = page.getByRole("listbox", { name: "Progress of Alpha" });
+      await expect(progressMenu.getByRole("group", { name: "To do" })).toContainText("Blocked");
+      await expect(progressMenu.getByRole("group", { name: "In progress" })).toContainText("Doing");
+      await expect(progressMenu.getByRole("group", { name: "Complete" })).toContainText("Finished");
+      await page.keyboard.press("Escape");
+      await expect(progressMenu).toBeHidden();
+
+      await apiPost(
+        page.request,
+        `/api/databases/${databaseId}/views`,
+        { name: "Progress Board", type: "board", config: { boardGroupProperty: "Progress" } },
+        session.csrfToken,
+      );
+      await page.goto(`/app/db/${databaseId}`);
+      await page.getByRole("tab", { name: "Progress Board", exact: true }).click();
+      await expect(page.locator('.kanban-column[aria-label="Column To do"]')).toBeVisible();
+      await expect(page.locator('.kanban-column[aria-label="Column Doing"]')).toContainText("Beta");
+      await expect(page.locator('.kanban-column[aria-label="Column Finished"]')).toBeVisible();
+      await expect(page.locator('.kanban-column[aria-label="Column Blocked"]')).toBeVisible();
+      await expect(page.locator('.kanban-column[aria-label="Column "]')).toHaveCount(0);
+      await expect(page.locator('.kanban-column[aria-label="Column No value"]')).toContainText("Alpha");
+      await page.getByRole("tab", { name: "Table", exact: true }).click();
+      await expect(page.locator(".db-table")).toBeVisible();
+
+      await expect(page.locator(".db-table thead")).toContainText("Created time");
+      await expect(page.locator(".db-table thead")).toContainText("Creator");
+      await expect(page.locator(".db-table thead")).toContainText("Record ID");
+      await expect(page.locator(".db-table tbody tr").first()).toBeVisible();
+
+      await page.getByRole("button", { name: "Column options Name", exact: true }).click();
+      await page.getByRole("menu", { name: "Options for Name" }).getByRole("menuitem", { name: "Wrap text" }).click();
+      await expect(page.locator(".db-table")).toHaveClass(/wrap-text/);
+      await expect(page.locator(".db-table textarea.cell-title-input").first()).toHaveValue("Alpha");
+      await expect
+        .poll(async () => {
+          const response = await page.request.get(`/api/databases/${databaseId}`);
+          const body = (await response.json()) as {
+            database: { views: Array<{ id: string; config: { wrapText?: boolean } }> };
+          };
+          return body.database.views.find((view) => view.id === tableView.id)?.config.wrapText;
+        })
+        .toBe(true);
+
+      await page.goto(`/app/page/${pageId}`);
+      const inline = page.locator(".inline-database");
+      const inlineTable = inline.locator(".inline-database-table");
+      await expect(inlineTable).toHaveClass(/wrap-text/);
+      await expect(inlineTable.locator("textarea.cell-title-input").first()).toHaveValue("Alpha");
+      await inline.getByRole("button", { name: "Column options Notes", exact: true }).click();
+      await inline
+        .getByRole("menu", { name: "Options for Notes" })
+        .getByRole("menuitem", { name: "Wrap text" })
+        .click();
+      await expect(inlineTable).not.toHaveClass(/wrap-text/);
+      await page.reload();
+      await expect(page.locator(".inline-database-table")).not.toHaveClass(/wrap-text/);
+      await expect(page.locator(".inline-database-table textarea.cell-title-input")).toHaveCount(0);
     } finally {
       if (pageId) {
         await page.request.delete(`/api/pages/${pageId}/permanent`, { headers: { "x-csrf-token": session.csrfToken } });
