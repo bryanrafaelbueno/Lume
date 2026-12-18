@@ -650,6 +650,13 @@ test.describe("Notion dashboard parity - inline views, colored statuses, progres
 
       await page.goto(`/app/db/${databaseId}`);
       await expect(page.locator(".db-table")).toBeVisible();
+      await expect(
+        page.locator(".db-view-actions").getByRole("link", { name: "Automations", exact: true }),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "Search records", exact: true }).click();
+      await expect(page.locator("#db-search-records")).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog", { name: "Filter and sort" })).toBeHidden();
       await page.getByRole("button", { name: "Filter and sort" }).click();
       await page.getByRole("button", { name: "Properties", exact: true }).click();
       const properties = page.getByRole("dialog", { name: /Properties - / });

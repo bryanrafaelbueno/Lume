@@ -296,6 +296,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
   const [newSourceName, setNewSourceName] = useState("");
   const [newSourceBusy, setNewSourceBusy] = useState(false);
   const viewPanelRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const newMenuRef = useRef<HTMLDivElement | null>(null);
   const viewPickerRef = useRef<HTMLDivElement | null>(null);
 
@@ -647,6 +648,19 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
             <div className="db-menu-wrapper" ref={viewPanelRef}>
               <button
                 type="button"
+                className="icon-btn db-icon-action"
+                aria-label="Search records"
+                title="Search records"
+                onClick={() => {
+                  setViewPanelOpen(true);
+                  setNewMenuOpen(false);
+                  window.requestAnimationFrame(() => searchInputRef.current?.focus());
+                }}
+              >
+                <Icon name="search" size={16} />
+              </button>
+              <button
+                type="button"
                 className={`icon-btn db-icon-action${viewPanelOpen ? " active" : ""}`}
                 aria-label="Filter and sort"
                 title="Filter and sort"
@@ -666,6 +680,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
                       Search
                     </label>
                     <input
+                      ref={searchInputRef}
                       id="db-search-records"
                       className="input input-sm"
                       placeholder="Search records…"
@@ -835,6 +850,14 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
                 </div>
               ) : null}
             </div>
+            <Link
+              to="/app/automations"
+              className="icon-btn db-icon-action"
+              aria-label="Automations"
+              title="Automations"
+            >
+              <Icon name="play" size={16} />
+            </Link>
             {capabilities.canEditContent ? (
               <div className="db-new-split" ref={newMenuRef}>
                 <button

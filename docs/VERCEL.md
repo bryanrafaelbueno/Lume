@@ -21,7 +21,7 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 3. Persistent state (users, sessions, workspaces, pages, databases, comments, mail, audit) lives in Neon PostgreSQL. The `LUME_SIGNING_SECRET` secret lives in Vercel Environment Variables and encrypts AI secrets/credentials.
 4. Public page links default to the `edit` level so shared links open the live Yjs collaborative editor; view-only links remain read-only when explicitly selected.
 5. AI is optional: `LUME_AI_PROVIDER=none` by default; the user configures their own API in Settings -> AI (optional) in the workspace. Audio transcription for meeting notes is configured separately in Settings -> AI -> Audio transcription (or `LUME_TRANSCRIPTION_*`) and does not require text AI credentials.
-6. AI provider calls support OpenAI-compatible base URL normalization: a base URL without `/chat/completions` has that path appended, while full `/chat/completions` URLs are used as-is. For OpenCode endpoints on `opencode.ai`, requests send an `x-opencode-session` header and, when the configured `/inference/openai` gateway fails, the API retries against the Go subscriber endpoint `/inference/go/openai` before reporting the provider error.
+6. AI provider calls support OpenAI-compatible base URL normalization: a base URL without `/chat/completions` has that path appended, while full `/chat/completions` URLs are used as-is. For OpenCode endpoints on `opencode.ai`, requests send an `x-opencode-session` header and, when the configured `/inference/openai` gateway fails, the API retries against the Go subscriber endpoint `/inference/go/openai` before reporting the provider error. Audio transcription is configured by each workspace in Settings -> AI -> Audio transcription with an OpenAI-compatible Whisper endpoint/key/model; no server operator credentials are required.
 
 ## Environment variables
 
@@ -44,7 +44,7 @@ Configured in the project (Production, Preview and Development):
 
 By default (`LUME_MAIL_PROVIDER=none`), invitations are created and the UI shows a copyable link without sending email. To deliver invitation and password reset emails, configure one provider in Vercel Production and redeploy:
 
-- **Resend (recommended on Vercel):** `LUME_MAIL_PROVIDER=resend`, `LUME_RESEND_API_KEY=re_...`, `LUME_MAIL_FROM="Lume Workspace <noreply@your-verified-domain.com>"`. Verify the sender domain in the Resend dashboard before sending to external recipients.
+- **Resend (recommended on Vercel):** `LUME_MAIL_PROVIDER=resend`, `LUME_RESEND_API_KEY=re_...`, and optionally `LUME_MAIL_FROM`. Without a verified domain, Resend uses `Lume Workspace <onboarding@resend.dev>` and can deliver only to the Resend account owner's email address; the invite UI shows a clear testing-mode message and keeps the manual invite link available. To email arbitrary external recipients, verify a sender domain in the Resend dashboard and set `LUME_MAIL_FROM="Lume Workspace <noreply@your-domain.com>"`. Transactional sending does not receive replies; inbound mail is handled separately by Lume Mail (IMAP or Gmail).
 - **SMTP:** `LUME_MAIL_PROVIDER=smtp`, `LUME_SMTP_HOST`, `LUME_SMTP_PORT` (default 587), `LUME_SMTP_SECURE` (0 or 1), `LUME_SMTP_USER`, `LUME_SMTP_PASS`, `LUME_MAIL_FROM`.
 
 Invitations still get created if delivery fails; the API returns `email.sent=false` with the provider error and the UI shows the link for manual sharing.
@@ -55,7 +55,7 @@ Invitations still get created if delivery fails; the API returns `email.sent=fal
 - Add the authorized redirect URI `https://lume-workspace.vercel.app/api/oauth/google/callback` (or `<LUME_WEB_ORIGIN>/api/oauth/google/callback`).
 - Set `LUME_GOOGLE_CLIENT_ID` and `LUME_GOOGLE_CLIENT_SECRET` in Vercel Production. Tokens are encrypted at rest with `LUME_SIGNING_SECRET` in the `oauth_connections` table (migration `0007_oauth_connections.sql`).
 - Users connect from **Lume Mail** or **Calendar**; the consent screen requests Gmail, Calendar and read-only Drive access. Once connected, Lume Mail can sync the Gmail inbox and send messages as the user, and Calendar can import primary Google Calendar events. The read-only Drive scope is included in the consent for Google Workspace access.
-- To test with a personal account before Google verification, add the account as a Test user on the OAuth consent screen.
+- The app may remain published as unverified while no custom domain is available; add the accounts that need access as Test users on the OAuth consent screen. Google verification requires a domain and is outside the current scope.
 
 ## Serverless parity
 

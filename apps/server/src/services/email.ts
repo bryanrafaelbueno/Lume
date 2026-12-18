@@ -64,6 +64,14 @@ export async function sendEmail(config: AppConfig, message: EmailMessage): Promi
       const body = await response.text();
       if (!response.ok) {
         const detail = providerError(body).replace(/\s+/g, " ").slice(0, 300);
+        if (response.status === 403 && /only send testing emails to your own email address/i.test(detail)) {
+          return {
+            sent: false,
+            provider: "resend",
+            error:
+              "Resend is in testing mode because no sending domain is verified. Emails can currently be sent only to the Resend account owner's address. Share the invite link manually, or verify a domain in Resend to email other recipients.",
+          };
+        }
         return { sent: false, provider: "resend", error: `Resend error (${response.status}): ${detail}` };
       }
       let id: string | undefined;
