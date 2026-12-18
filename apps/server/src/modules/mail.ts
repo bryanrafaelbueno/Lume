@@ -8,6 +8,7 @@ import { requireAuth } from "../lib/auth";
 import { errors } from "../lib/errors";
 import { recordAudit } from "../lib/events";
 import { newId, sha256 } from "../lib/ids";
+import { decodeMailBody, encodeMailBody, htmlToText } from "../lib/mailBody";
 import { decryptSecret, encryptSecret } from "../lib/secrets";
 import { googleAccessTokenForUser, revokeGoogleTokens } from "../services/googleOAuth";
 import {
@@ -95,28 +96,32 @@ const accountJson = (row: AccountRow) => {
   };
 };
 
-const messageJson = (row: MessageRow) => ({
-  id: row.id,
-  workspaceId: row.workspace_id,
-  accountId: row.account_id,
-  threadId: row.thread_id,
-  folder: row.folder,
-  direction: row.direction,
-  from: { email: row.from_email, name: row.from_name },
-  to: row.to_emails,
-  cc: row.cc_emails,
-  bcc: row.bcc_emails,
-  subject: row.subject,
-  body: row.body,
-  snippet: row.snippet,
-  isRead: row.is_read,
-  isStarred: row.is_starred,
-  labels: row.labels,
-  hasAttachments: row.has_attachments,
-  sentAt: row.sent_at,
-  createdAt: row.created_at,
-  updatedAt: row.updated_at,
-});
+const messageJson = (row: MessageRow) => {
+  const body = decodeMailBody(row.body);
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    accountId: row.account_id,
+    threadId: row.thread_id,
+    folder: row.folder,
+    direction: row.direction,
+    from: { email: row.from_email, name: row.from_name },
+    to: row.to_emails,
+    cc: row.cc_emails,
+    bcc: row.bcc_emails,
+    subject: row.subject,
+    body: body.text,
+    bodyHtml: body.html,
+    snippet: row.snippet,
+    isRead: row.is_read,
+    isStarred: row.is_starred,
+    labels: row.labels,
+    hasAttachments: row.has_attachments,
+    sentAt: row.sent_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+};
 
 function cleanTransportError(error: unknown, password?: string): string {
   let message = error instanceof Error ? error.message : String(error);
@@ -149,32 +154,28 @@ function imapServerConfigs(
   };
 }
 
-function decodeGmailBody(payload: unknown): string {
-  if (!payload || typeof payload !== "object") return "";
-  const node = payload as {
-    mimeType?: string;
-    body?: { data?: string };
-    parts?: unknown[];
+function decodeGmailPayload(payload: unknown): { text: string; html: string } {
+  let text = "";
+  let html = "";
+  const walk = (value: unknown) => {
+    if (!value || typeof value !== "object") return;
+    const node = value as {
+      mimeType?: string;
+      body?: { data?: string };
+      parts?: unknown[];
+    };
+    const mime = String(node.mimeType ?? "").toLowerCase();
+    if (mime === "text/plain" && node.body?.data && !text) {
+      text = Buffer.from(node.body.data, "base64url").toString("utf8");
+    }
+    if (mime === "text/html" && node.body?.data && !html) {
+      html = Buffer.from(node.body.data, "base64url").toString("utf8");
+    }
+    for (const part of node.parts ?? []) walk(part);
   };
-  if (node.mimeType === "text/plain" && node.body?.data) {
-    return Buffer.from(node.body.data, "base64url").toString("utf8");
-  }
-  for (const part of node.parts ?? []) {
-    const text = decodeGmailBody(part);
-    if (text) return text;
-  }
-  if (node.mimeType === "text/html" && node.body?.data) {
-    return Buffer.from(node.body.data, "base64url")
-      .toString("utf8")
-      .replace(/<[^>]+>/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-  }
-  for (const part of node.parts ?? []) {
-    const text = decodeGmailBody(part);
-    if (text) return text;
-  }
-  return "";
+  walk(payload);
+  if (!text && html) text = htmlToText(html);
+  return { text: text.trim(), html: html.trim() };
 }
 
 function parseAddressHeader(value: string): { name: string; email: string } {
@@ -441,12 +442,21 @@ export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void 
             .map((value) => parseAddressHeader(value).email)
             .filter(Boolean);
           const subject = headers.get("subject") ?? "(no subject)";
-          const body = decodeGmailBody(message.payload) || message.snippet || "";
+          const decoded = decodeGmailPayload(message.payload);
+          const bodyText = (decoded.text || message.snippet || "").trim();
+          const storedBody = encodeMailBody(bodyText, decoded.html || undefined);
+          const snippet = (bodyText || message.snippet || "").replace(/\s+/g, " ").slice(0, 180);
           const sentAt = headers.get("date") ? new Date(headers.get("date")!) : null;
           const result = await db.query(
             `INSERT INTO mail_messages (id, workspace_id, account_id, user_id, thread_id, folder, direction, from_email, from_name, to_emails, subject, body, snippet, labels, sent_at)
              VALUES ($1,$2,$3,$4,$5,'inbox','inbound',$6,$7,$8::jsonb,$9,$10,$11,$12::jsonb,$13)
-             ON CONFLICT (id) DO NOTHING`,
+             ON CONFLICT (id) DO UPDATE SET
+               body = EXCLUDED.body, snippet = EXCLUDED.snippet, subject = EXCLUDED.subject,
+               from_email = EXCLUDED.from_email, from_name = EXCLUDED.from_name, to_emails = EXCLUDED.to_emails,
+               labels = EXCLUDED.labels, sent_at = COALESCE(EXCLUDED.sent_at, mail_messages.sent_at), updated_at = now()
+             WHERE mail_messages.body IS DISTINCT FROM EXCLUDED.body
+                OR mail_messages.subject IS DISTINCT FROM EXCLUDED.subject
+                OR mail_messages.snippet IS DISTINCT FROM EXCLUDED.snippet`,
             [
               `gml_${message.id}`,
               wid,
@@ -457,8 +467,8 @@ export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void 
               from.name,
               JSON.stringify(to),
               subject,
-              body,
-              message.snippet ?? body.slice(0, 160),
+              storedBody,
+              snippet,
               JSON.stringify((message.labelIds ?? []).map((label) => label.toLowerCase())),
               sentAt && !Number.isNaN(sentAt.getTime()) ? sentAt.toISOString() : null,
             ],
@@ -487,12 +497,20 @@ export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void 
       for (const item of fetched) {
         const stable = item.messageId ?? `uid:${item.uid}`;
         const id = `imap_${sha256(`${account.id}:${stable}`).slice(0, 32)}`;
+        const storedBody = encodeMailBody(item.body, item.htmlBody);
         const result = await db.query(
           `INSERT INTO mail_messages
              (id, workspace_id, account_id, user_id, thread_id, folder, direction, from_email, from_name,
               to_emails, cc_emails, bcc_emails, subject, body, snippet, labels, is_read, is_starred, sent_at)
            VALUES ($1,$2,$3,$4,$5,'inbox','inbound',$6,$7,$8::jsonb,$9::jsonb,$10::jsonb,$11,$12,$13,$14::jsonb,$15,$16,$17)
-           ON CONFLICT (id) DO NOTHING`,
+           ON CONFLICT (id) DO UPDATE SET
+             body = EXCLUDED.body, snippet = EXCLUDED.snippet, subject = EXCLUDED.subject,
+             from_email = EXCLUDED.from_email, from_name = EXCLUDED.from_name,
+             to_emails = EXCLUDED.to_emails, cc_emails = EXCLUDED.cc_emails, bcc_emails = EXCLUDED.bcc_emails,
+             labels = EXCLUDED.labels, updated_at = now()
+           WHERE mail_messages.body IS DISTINCT FROM EXCLUDED.body
+              OR mail_messages.subject IS DISTINCT FROM EXCLUDED.subject
+              OR mail_messages.snippet IS DISTINCT FROM EXCLUDED.snippet`,
           [
             id,
             wid,
@@ -505,7 +523,7 @@ export function registerMailRoutes(app: FastifyInstance, ctx: AppContext): void 
             JSON.stringify(item.cc),
             JSON.stringify(item.bcc),
             item.subject,
-            item.body,
+            storedBody,
             item.snippet,
             JSON.stringify(item.labels),
             item.isRead,

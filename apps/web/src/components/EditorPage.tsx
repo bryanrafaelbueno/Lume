@@ -70,19 +70,11 @@ function coverImageStyle(url: string): { backgroundImage: string } {
 const TEXT_COLORS = ["default", "gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"] as const;
 type TextColor = (typeof TEXT_COLORS)[number];
 
-interface PageLayoutOption {
-  value: string;
-  label: string;
-  detail: string;
-  glyph: "sans" | "serif" | "small" | "wide";
-}
-
-const PAGE_LAYOUT_OPTIONS: PageLayoutOption[] = [
-  { value: "sans|normal|narrow", label: "Default font", detail: "Normal text", glyph: "sans" },
-  { value: "serif|normal|narrow", label: "Serif font", detail: "Classic reading style", glyph: "serif" },
-  { value: "sans|small|narrow", label: "Small text", detail: "Compact typography", glyph: "small" },
-  { value: "sans|normal|wide", label: "Full width", detail: "Wider page content", glyph: "wide" },
-];
+const PAGE_FONT_OPTIONS = [
+  { value: "sans", label: "Default" },
+  { value: "serif", label: "Serif" },
+  { value: "mono", label: "Mono" },
+] as const;
 
 const ACCESS_LEVEL_LABELS: Record<string, string> = {
   view: "Can view",
@@ -90,11 +82,6 @@ const ACCESS_LEVEL_LABELS: Record<string, string> = {
   edit: "Can edit",
   full: "Full access",
 };
-
-function PageLayoutGlyph(props: { glyph: PageLayoutOption["glyph"] }) {
-  if (props.glyph === "wide") return <Icon name="panel-left" size={15} />;
-  return <span className={`page-layout-glyph page-layout-glyph-${props.glyph}`}>Aa</span>;
-}
 
 function isTextColor(value: string | undefined): value is TextColor {
   return Boolean(value && (TEXT_COLORS as readonly string[]).includes(value));
@@ -448,6 +435,32 @@ function selectionPointAt(x: number, y: number): { node: Node; offset: number } 
   return { node: range.startContainer, offset: range.startOffset };
 }
 
+function selectWordAtPoint(x: number, y: number): boolean {
+  const point = caretFromPoint(x, y);
+  if (!point || point.node.nodeType !== Node.TEXT_NODE) return false;
+  const node = point.node;
+  const text = node.textContent ?? "";
+  if (!text) return false;
+  const isWordChar = (char: string) => /[\p{L}\p{N}_'’-]/u.test(char);
+  let index = Math.min(Math.max(point.offset, 0), text.length - 1);
+  if (index < 0) return false;
+  if (!isWordChar(text[index]!) && index > 0 && isWordChar(text[index - 1]!)) index -= 1;
+  if (!isWordChar(text[index]!)) return false;
+  let start = index;
+  while (start > 0 && isWordChar(text[start - 1]!)) start -= 1;
+  let end = index + 1;
+  while (end < text.length && isWordChar(text[end]!)) end += 1;
+  if (start === end) return false;
+  const range = document.createRange();
+  range.setStart(node, start);
+  range.setEnd(node, end);
+  const selection = window.getSelection();
+  if (!selection) return false;
+  selection.removeAllRanges();
+  selection.addRange(range);
+  return true;
+}
+
 function transformRichTextRange(
   spans: RichTextSpan[],
   start: number,
@@ -664,6 +677,7 @@ export function EditorPage(props: {
     startY: number;
     moved: boolean;
   } | null>(null);
+  const wordSelectionRef = useRef(false);
   const [slash, setSlash] = useState<{
     blockId: string;
     query: string;
@@ -1172,14 +1186,45 @@ export function EditorPage(props: {
   const pageLocked = Boolean(detail?.page.isLocked && detail?.page.accessLevel !== "full");
   useEffect(() => {
     if (!canEdit || pageLocked) return;
+    let lastPointerDown = { time: 0, x: 0, y: 0, count: 0 };
     const onPointerDown = (event: PointerEvent) => {
       dragSelectionRef.current = null;
-      if (event.button !== 0 || event.pointerType === "touch" || event.detail > 1) return;
+      if (event.button !== 0 || event.pointerType === "touch") return;
+      const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+      const repeated =
+        lastPointerDown.count > 0 &&
+        now - lastPointerDown.time < 450 &&
+        Math.hypot(event.clientX - lastPointerDown.x, event.clientY - lastPointerDown.y) < 5;
+      const clickCount = repeated ? lastPointerDown.count + 1 : 1;
+      lastPointerDown = { time: now, x: event.clientX, y: event.clientY, count: Math.min(clickCount, 3) };
       const target = event.target;
       if (!(target instanceof Element)) return;
       if (target.closest(".selection-toolbar, .selection-ai-bar, button, input, textarea, select, a")) return;
       const editable = target.closest(".block-editable[data-block-id]") as HTMLElement | null;
-      if (!editable || editable.getAttribute("contenteditable") !== "true") return;
+      if (!editable) return;
+      if (clickCount >= 2) {
+        wordSelectionRef.current = true;
+        event.preventDefault();
+        editable.focus({ preventScroll: true });
+        const selection = window.getSelection();
+        if (clickCount >= 3) {
+          const blockRange = document.createRange();
+          blockRange.selectNodeContents(editable);
+          selection?.removeAllRanges();
+          selection?.addRange(blockRange);
+        } else if (!selectWordAtPoint(event.clientX, event.clientY)) {
+          const point = selectionPointAt(event.clientX, event.clientY);
+          if (point && selection) {
+            const range = document.createRange();
+            range.setStart(point.node, point.offset);
+            range.collapse(true);
+            selection.removeAllRanges();
+            selection.addRange(range);
+          }
+        }
+        return;
+      }
+      if (editable.getAttribute("contenteditable") !== "true") return;
       const point = selectionPointAt(event.clientX, event.clientY);
       if (!point) return;
       const anchorEditable = editableFromSelectionNode(point.node) ?? editable;
@@ -1238,13 +1283,14 @@ export function EditorPage(props: {
       event.preventDefault();
     };
     const onMouseDown = (event: MouseEvent) => {
-      if (dragSelectionRef.current) event.preventDefault();
+      if (dragSelectionRef.current || wordSelectionRef.current) event.preventDefault();
     };
     const onSelectStart = (event: Event) => {
       if (dragSelectionRef.current) event.preventDefault();
     };
     const finishDrag = () => {
       dragSelectionRef.current = null;
+      wordSelectionRef.current = false;
     };
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("mousedown", onMouseDown, true);
@@ -1560,17 +1606,12 @@ export function EditorPage(props: {
     }
   }
 
-  function applyPageLayout(value: string) {
+  function updatePageLayout(patch: Record<string, unknown>) {
     if (!detail) return;
-    const [nextFont, size, width] = value.split("|");
-    setLayoutOpen(false);
-    setMoreOpen(false);
     void patchPage({
       layout: {
         ...(detail.page.layout ?? {}),
-        font: nextFont,
-        smallText: size === "small",
-        fullWidth: width === "wide",
+        ...patch,
       },
     });
   }
@@ -2813,9 +2854,8 @@ export function EditorPage(props: {
   const smallText = Boolean(detail.page.layout?.smallText);
   const fullWidth = Boolean(detail.page.layout?.fullWidth);
   const locked = isLocked && detail.page.accessLevel !== "full";
-  const layoutValue = `${font}|${smallText ? "small" : "normal"}|${fullWidth ? "wide" : "narrow"}`;
-  const currentLayoutOption =
-    PAGE_LAYOUT_OPTIONS.find((option) => option.value === layoutValue) ?? PAGE_LAYOUT_OPTIONS[0]!;
+  const normalizedFont = font === "serif" || font === "mono" ? font : "sans";
+  const currentFontLabel = PAGE_FONT_OPTIONS.find((option) => option.value === normalizedFont)?.label ?? "Default";
   function isInsideTabContainer(blockId: string): boolean {
     let current = flat.find((item) => item.block.id === blockId)?.block;
     const visited = new Set<string>();
@@ -2970,7 +3010,8 @@ export function EditorPage(props: {
       className={`editor-page${fullWidth ? "" : ""}`}
       style={{
         maxWidth: fullWidth ? "1120px" : "760px",
-        fontFamily: font === "serif" ? "var(--font-serif)" : undefined,
+        fontFamily:
+          normalizedFont === "serif" ? "var(--font-serif)" : normalizedFont === "mono" ? "var(--font-mono)" : undefined,
         fontSize: smallText ? "0.9rem" : undefined,
       }}
     >
@@ -3144,7 +3185,11 @@ export function EditorPage(props: {
             <Icon name="more-horizontal" size={16} />
           </button>
           {moreOpen ? (
-            <div className="editor-more-menu" role="menu" aria-label="More page actions">
+            <div
+              className={`editor-more-menu${layoutOpen ? " layout-open" : ""}`}
+              role="menu"
+              aria-label="More page actions"
+            >
               <button
                 type="button"
                 className="btn btn-sm btn-ghost"
@@ -3250,16 +3295,17 @@ export function EditorPage(props: {
                     role="menuitem"
                     aria-haspopup="menu"
                     aria-expanded={layoutOpen}
-                    aria-label={`Layout settings: ${currentLayoutOption.label} · ${currentLayoutOption.detail}`}
+                    aria-label={`Appearance and layout: ${currentFontLabel}, ${smallText ? "Small text" : "Normal text"}, ${fullWidth ? "Full width" : "Default width"}`}
                     onClick={() => setLayoutOpen((open) => !open)}
                   >
                     <span className="page-layout-trigger-icon" aria-hidden="true">
-                      <PageLayoutGlyph glyph={currentLayoutOption.glyph} />
+                      <span className={`page-font-sample page-font-${normalizedFont}`}>Ag</span>
                     </span>
                     <span className="page-layout-trigger-text">
-                      <span className="page-layout-caption">Page layout</span>
+                      <span className="page-layout-caption">Appearance and layout</span>
                       <span className="page-layout-current">
-                        {currentLayoutOption.label} · {currentLayoutOption.detail}
+                        {currentFontLabel} · {smallText ? "Small text" : "Normal"} ·{" "}
+                        {fullWidth ? "Full width" : "Default"}
                       </span>
                     </span>
                     <span className={`page-layout-chevron${layoutOpen ? " open" : ""}`} aria-hidden="true">
@@ -3267,34 +3313,65 @@ export function EditorPage(props: {
                     </span>
                   </button>
                   {layoutOpen ? (
-                    <div className="page-layout-options" role="menu" aria-label="Page layout">
-                      {PAGE_LAYOUT_OPTIONS.map((option) => {
-                        const selected = option.value === layoutValue;
-                        return (
-                          <button
-                            key={option.value}
-                            type="button"
-                            role="menuitemradio"
-                            aria-checked={selected}
-                            aria-label={`${option.label} · ${option.detail}`}
-                            className={`page-layout-option${selected ? " selected" : ""}`}
-                            onClick={() => applyPageLayout(option.value)}
-                          >
-                            <span className="page-layout-option-icon" aria-hidden="true">
-                              <PageLayoutGlyph glyph={option.glyph} />
-                            </span>
-                            <span className="page-layout-option-copy">
-                              <span className="page-layout-option-label">{option.label}</span>
-                              <span className="page-layout-option-detail">{option.detail}</span>
-                            </span>
-                            {selected ? (
-                              <span className="page-layout-option-check" aria-hidden="true">
-                                <Icon name="check" size={14} />
+                    <div className="page-layout-panel" role="group" aria-label="Appearance and layout">
+                      <div className="page-layout-section-label">Font style</div>
+                      <div className="page-font-grid" role="radiogroup" aria-label="Font style">
+                        {PAGE_FONT_OPTIONS.map((option) => {
+                          const selected = normalizedFont === option.value;
+                          return (
+                            <button
+                              key={option.value}
+                              type="button"
+                              role="radio"
+                              aria-checked={selected}
+                              aria-label={`${option.label} font`}
+                              className={`page-font-card${selected ? " selected" : ""}`}
+                              onClick={() => updatePageLayout({ font: option.value })}
+                            >
+                              <span className={`page-font-sample page-font-${option.value}`} aria-hidden="true">
+                                Ag
                               </span>
-                            ) : null}
-                          </button>
-                        );
-                      })}
+                              <span className="page-font-label">{option.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="page-layout-divider" />
+                      <div className="page-layout-section-label">Appearance</div>
+                      <div className="page-layout-toggles">
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={smallText}
+                          aria-label="Small text"
+                          className="page-layout-toggle-row"
+                          onClick={() => updatePageLayout({ smallText: !smallText })}
+                        >
+                          <span className="page-layout-row-icon" aria-hidden="true">
+                            <Icon name="type" size={15} />
+                          </span>
+                          <span className="page-layout-row-title">Small text</span>
+                          <span className={`page-layout-switch${smallText ? " on" : ""}`} aria-hidden="true">
+                            <span />
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={fullWidth}
+                          aria-label="Full width"
+                          className="page-layout-toggle-row"
+                          onClick={() => updatePageLayout({ fullWidth: !fullWidth })}
+                        >
+                          <span className="page-layout-row-icon" aria-hidden="true">
+                            <Icon name="panel-left" size={15} />
+                          </span>
+                          <span className="page-layout-row-title">Full width</span>
+                          <span className={`page-layout-switch${fullWidth ? " on" : ""}`} aria-hidden="true">
+                            <span />
+                          </span>
+                        </button>
+                      </div>
                     </div>
                   ) : null}
                 </div>

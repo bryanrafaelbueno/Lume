@@ -21,6 +21,8 @@ const SAMPLE_MESSAGES: FetchedImapMessage[] = [
     bcc: [],
     subject: "Welcome to Lume Mail",
     body: "Your IMAP mailbox is connected and syncing.",
+    htmlBody:
+      '<p>Your IMAP mailbox is <strong>connected</strong> and <a href="https://example.test/start" onclick="alert(1)">start here</a>.</p><script>alert("xss")</script>',
     snippet: "Your IMAP mailbox is connected and syncing.",
     sentAt: "2026-12-16T10:00:00.000Z",
     labels: ["inbox"],
@@ -177,7 +179,14 @@ describe("Lume Mail - IMAP/SMTP accounts, sync, folders, send, draft and trash",
     });
     expect(inbox.statusCode, inbox.body).toBe(200);
     const inboxBody = inbox.json() as {
-      messages: Array<{ id: string; subject: string; isRead: boolean; isStarred: boolean }>;
+      messages: Array<{
+        id: string;
+        subject: string;
+        body: string;
+        bodyHtml?: string | null;
+        isRead: boolean;
+        isStarred: boolean;
+      }>;
       folders: Record<string, { total: number; unread: number }>;
     };
     expect(inboxBody.messages).toHaveLength(3);
@@ -185,6 +194,11 @@ describe("Lume Mail - IMAP/SMTP accounts, sync, folders, send, draft and trash",
     const roadmap = inboxBody.messages.find((message) => message.subject === "Quarterly roadmap review");
     expect(roadmap?.isStarred).toBe(true);
     const first = inboxBody.messages.find((message) => message.subject === "Welcome to Lume Mail")!;
+    expect(first.body).toBe("Your IMAP mailbox is connected and syncing.");
+    expect(first.bodyHtml).toContain('href="https://example.test/start"');
+    expect(first.bodyHtml).toContain("<strong>connected</strong>");
+    expect(first.bodyHtml).not.toContain("<script");
+    expect(first.bodyHtml).not.toContain("onclick");
     const search = await built.app.inject({
       method: "GET",
       url: `/api/workspaces/${workspace.id}/mail/messages?folder=inbox&q=roadmap`,

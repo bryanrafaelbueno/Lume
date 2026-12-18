@@ -63,6 +63,14 @@ test.describe("Lume Mail - IMAP/SMTP account (backend + UI + axe)", () => {
     await page.getByText("Welcome to Lume Mail").first().click();
     const dialog = page.getByRole("dialog", { name: "Welcome to Lume Mail" });
     await expect(dialog).toBeVisible();
+    const emailFrame = dialog.frameLocator('iframe[title="Email HTML content"]');
+    await expect(emailFrame.getByRole("heading", { name: "Welcome to Lume Mail" })).toBeVisible();
+    await expect(emailFrame.getByRole("link", { name: "Start here" })).toHaveAttribute(
+      "href",
+      "https://example.test/start",
+    );
+    await expect(dialog.locator(".mail-html-frame")).toHaveAttribute("sandbox", /allow-same-origin/);
+    await expect(dialog.locator(".mail-html-frame")).not.toHaveAttribute("sandbox", /allow-scripts/);
     await dialog.getByRole("button", { name: "Star", exact: true }).click();
     await expect(dialog.getByRole("button", { name: "Unstar", exact: true })).toBeVisible();
     await dialog.getByRole("button", { name: /Archive/ }).click();

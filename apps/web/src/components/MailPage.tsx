@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { formatDate } from "../i18n";
 import { Icon } from "./Icon";
@@ -35,6 +35,7 @@ interface MailMessage {
   bcc: string[];
   subject: string;
   body: string;
+  bodyHtml?: string | null;
   snippet: string;
   isRead: boolean;
   isStarred: boolean;
@@ -51,6 +52,74 @@ const FOLDERS: Array<[folder: string, label: string]> = [
   ["archive", "Archive"],
   ["trash", "Trash"],
 ];
+
+function buildEmailHtmlDocument(html: string): string {
+  return `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<base target="_blank">
+<style>
+  html, body { margin: 0; padding: 0; }
+  body {
+    box-sizing: border-box;
+    padding: 14px 16px;
+    background: #ffffff;
+    color: #1f2328;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+  a { color: #1a5fd0; }
+  img { max-width: 100%; height: auto; }
+  table { border-collapse: collapse; max-width: 100%; }
+  pre { white-space: pre-wrap; }
+  blockquote { margin: 8px 0; padding-left: 10px; border-left: 3px solid #d0d5dd; color: #555; }
+</style>
+</head>
+<body>${html}</body>
+</html>`;
+}
+
+function EmailHtmlFrame(props: { html: string }) {
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const [height, setHeight] = useState(320);
+  const measure = useCallback(() => {
+    const frame = frameRef.current;
+    if (!frame) return;
+    try {
+      const doc = frame.contentDocument;
+      if (!doc?.documentElement) return;
+      const contentHeight = Math.max(doc.documentElement.scrollHeight, doc.body?.scrollHeight ?? 0);
+      setHeight(Math.max(180, Math.min(640, Math.ceil(contentHeight))));
+    } catch {
+      // The frame may still be loading; onLoad retries the measurement.
+    }
+  }, []);
+  useEffect(() => {
+    setHeight(320);
+    const timers = [window.setTimeout(measure, 150), window.setTimeout(measure, 600)];
+    return () => {
+      for (const timer of timers) window.clearTimeout(timer);
+    };
+  }, [props.html, measure]);
+  return (
+    <iframe
+      ref={frameRef}
+      title="Email HTML content"
+      className="mail-html-frame"
+      sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+      style={{ height }}
+      srcDoc={buildEmailHtmlDocument(props.html)}
+      onLoad={() => {
+        measure();
+        window.setTimeout(measure, 200);
+      }}
+    />
+  );
+}
 
 export function MailPage(props: { workspaceId: string; userEmail?: string }) {
   const { notify } = useToast();
@@ -496,7 +565,11 @@ export function MailPage(props: { workspaceId: string; userEmail?: string }) {
               <br />
               {formatDate(selected.sentAt ?? selected.createdAt)}
             </div>
-            <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.65 }}>{selected.body}</p>
+            {selected.bodyHtml ? (
+              <EmailHtmlFrame html={selected.bodyHtml} />
+            ) : (
+              <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.65 }}>{selected.body}</p>
+            )}
           </div>
         </Modal>
       ) : null}

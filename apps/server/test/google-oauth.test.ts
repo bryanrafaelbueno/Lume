@@ -66,8 +66,22 @@ beforeAll(async () => {
                 { name: "Subject", value: "Gmail Subject" },
                 { name: "Date", value: "Sat, 19 Dec 2026 12:00:00 +0000" },
               ],
-              mimeType: "text/plain",
-              body: { data: Buffer.from("Hello from Gmail body", "utf8").toString("base64url") },
+              mimeType: "multipart/alternative",
+              parts: [
+                {
+                  mimeType: "text/plain",
+                  body: { data: Buffer.from("Hello from Gmail body", "utf8").toString("base64url") },
+                },
+                {
+                  mimeType: "text/html",
+                  body: {
+                    data: Buffer.from(
+                      '<p>Hello from <strong>Gmail</strong> <a href="https://example.test">body</a></p>',
+                      "utf8",
+                    ).toString("base64url"),
+                  },
+                },
+              ],
             },
           }),
         );
@@ -256,6 +270,8 @@ describe("Google OAuth, Gmail and Calendar integration", () => {
     expect(inbox.statusCode, inbox.body).toBe(200);
     expect(JSON.stringify(inbox.json())).toContain("Gmail Subject");
     expect(JSON.stringify(inbox.json())).toContain("Hello from Gmail body");
+    expect(JSON.stringify(inbox.json())).toContain("bodyHtml");
+    expect(JSON.stringify(inbox.json())).toContain("<strong>Gmail</strong>");
 
     const sent = await built.app.inject({
       method: "POST",

@@ -20,6 +20,8 @@ const RAW_MESSAGES = [
     date: "Wed, 16 Dec 2026 10:00:00 +0000",
     messageId: "<welcome@example.test>",
     body: "Your mailbox is connected and messages sync with your email provider.",
+    htmlBody:
+      '<div style="font-family:sans-serif"><h2>Welcome to Lume Mail</h2><p>Your mailbox is <strong>connected</strong> and messages sync with your email provider.</p><p><a href="https://example.test/start">Start here</a></p></div>',
   },
   {
     uid: 2,
@@ -40,6 +42,21 @@ const RAW_MESSAGES = [
     body: "Here is the monthly summary for the team review.",
   },
 ].map((message) => {
+  const htmlBody = "htmlBody" in message && typeof message.htmlBody === "string" ? message.htmlBody : "";
+  const boundary = "lume-e2e-boundary";
+  const bodyContent = htmlBody
+    ? [
+        `--${boundary}`,
+        'Content-Type: text/plain; charset="utf-8"',
+        "",
+        message.body,
+        `--${boundary}`,
+        'Content-Type: text/html; charset="utf-8"',
+        "",
+        htmlBody,
+        `--${boundary}--`,
+      ].join("\r\n")
+    : message.body;
   const raw = [
     `From: ${message.from}`,
     "To: e2e-mail@example.test",
@@ -47,9 +64,11 @@ const RAW_MESSAGES = [
     `Date: ${message.date}`,
     `Message-ID: ${message.messageId}`,
     "MIME-Version: 1.0",
-    'Content-Type: text/plain; charset="utf-8"',
+    htmlBody
+      ? `Content-Type: multipart/alternative; boundary="${boundary}"`
+      : 'Content-Type: text/plain; charset="utf-8"',
     "",
-    message.body,
+    bodyContent,
   ].join("\r\n");
   return { ...message, raw, rawBytes: Buffer.from(raw, "utf8") };
 });
