@@ -27,10 +27,10 @@ try {
   await db.transaction(async (tx) => {
     await tx.query(
       "INSERT INTO users (id, email, name, password_hash, avatar_color, email_verified, locale) VALUES ($1, $2, $3, $4, '#2352D8', true, 'en-US')",
-      [userId, email, "Demo User", hashPassword(password)],
+      [userId, email, "Lume User", hashPassword(password)],
     );
     await tx.query(
-      "INSERT INTO workspaces (id, name, slug, icon, plan, created_by, settings) VALUES ($1, 'Lume Demo', 'lume-demo', '✦', 'community', $2, $3::jsonb)",
+      "INSERT INTO workspaces (id, name, slug, icon, plan, created_by, settings) VALUES ($1, 'Lume Workspace', 'lume-workspace', '✦', 'community', $2, $3::jsonb)",
       [
         workspaceId,
         userId,
@@ -78,7 +78,7 @@ try {
         {},
         [
           {
-            text: "This is an open source demo workspace. Explore the block editor, databases, views, AI, automations and the API.",
+            text: "Welcome to your Lume workspace. Explore the block editor, databases, views, AI, automations and the API.",
           },
         ],
       ],
@@ -89,7 +89,7 @@ try {
       ],
       ["heading_2", {}, [{ text: "What to try" }]],
       ["to_do", { checked: false }, [{ text: "Create a subpage and organize blocks with the slash menu" }]],
-      ["to_do", { checked: false }, [{ text: "Open the Projects database and test the views" }]],
+      ["to_do", { checked: false }, [{ text: "Open the Projects database and explore the views" }]],
       ["to_do", { checked: false }, [{ text: "Chat with Lume AI in the AI tab" }]],
       [
         "code",
@@ -358,7 +358,7 @@ try {
       email,
       password,
       workspaceId,
-      workspaceSlug: "lume-demo",
+      workspaceSlug: "lume-workspace",
       pageIds,
       plan: PLANS.community?.name,
     }),

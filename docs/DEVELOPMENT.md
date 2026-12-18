@@ -16,7 +16,7 @@ packages/
 ├── sdk/         TypeScript SDK
 └── cli/         `lume` CLI
 api/             OpenAPI 3.1 + Vercel proxy
-infra/           reversible SQL migrations (0001 init, 0002 Yjs, 0003 Mail, 0004 Yjs revision, 0005 public edit, 0006 storage, 0007 Google OAuth, 0008 live mail only, 0009 profile icon, 0010 integrations cleanup, 0011 remove unconfigured integrations)
+infra/           reversible SQL migrations (0001 init, 0002 Yjs, 0003 Mail, 0004 Yjs revision, 0005 public edit, 0006 storage, 0007 Google OAuth, 0008 live mail only, 0009 profile icon, 0010 finalize integrations, 0011 remove unconfigured integrations)
 scripts/         OpenAPI, contrast, SVG icon, text, DR/PITR, screenshot checks
 tests/e2e/       Playwright + axe + visual baseline
 vercel.json      web/PWA deploy + API proxy

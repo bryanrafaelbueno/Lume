@@ -59,6 +59,11 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   const smtpHost = process.env.LUME_SMTP_HOST ?? null;
   const smtpPort = Number(process.env.LUME_SMTP_PORT ?? 587);
   const detectedMailProvider = resendApiKey ? "resend" : smtpHost ? "smtp" : "none";
+  const requestedAiProvider = process.env.LUME_AI_PROVIDER;
+  const aiProvider: AppConfig["aiProvider"] =
+    requestedAiProvider === "openai" || requestedAiProvider === "anthropic" || requestedAiProvider === "ollama"
+      ? requestedAiProvider
+      : "none";
   const requestedMailProvider = process.env.LUME_MAIL_PROVIDER;
   const mailProvider: AppConfig["mailProvider"] =
     requestedMailProvider === "resend" || requestedMailProvider === "smtp"
@@ -73,7 +78,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     publicUrl: process.env.LUME_PUBLIC_URL ?? "http://localhost:8787",
     webOrigin: process.env.LUME_WEB_ORIGIN ?? "http://localhost:5173",
     sessionTtlDays: Number(process.env.LUME_SESSION_TTL_DAYS ?? 30),
-    aiProvider: (process.env.LUME_AI_PROVIDER ?? "none") as AppConfig["aiProvider"],
+    aiProvider,
     aiApiKey: process.env.LUME_AI_API_KEY ?? null,
     aiBaseUrl: process.env.LUME_AI_BASE_URL ?? null,
     aiModel: process.env.LUME_AI_MODEL ?? "",

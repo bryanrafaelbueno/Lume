@@ -494,69 +494,68 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
     return { ok: true };
   });
 
-  app.post("/api/workspaces/:wid/admin/sso/configure-test-idp", async (request) => {
-    const { wid } = z.object({ wid: z.string() }).parse(request.params);
-    const { auth } = await requireAdmin(wid, request, ["owner"]);
-    if (config.nodeEnv === "production" && config.aiProvider !== "stub") {
-      // Test IdP exists only for dev/test; production must configure a real IdP certificate.
-      throw errors.forbidden("Test IdP unavailable in production");
-    }
-    const key = getTestIdpKey();
-    const ssoUrl = `${config.publicUrl}/api/auth/saml/${wid}/test-idp`;
-    const existing = await db.query<{ id: string }>(
-      "SELECT id FROM sso_configs WHERE workspace_id = $1 ORDER BY updated_at DESC LIMIT 1",
-      [wid],
-    );
-    if (existing.rows[0]) {
-      await db.query(
-        "UPDATE sso_configs SET provider = 'saml', entity_id = $2, sso_url = $3, certificate = $4, enabled = true, metadata = '{\"testMode\":true}'::jsonb, updated_at = now() WHERE id = $1",
-        [existing.rows[0].id, `lume-test-idp:${wid}`, ssoUrl, key.publicKeyPem],
+  if (config.nodeEnv !== "production") {
+    app.post("/api/workspaces/:wid/admin/sso/configure-test-idp", async (request) => {
+      const { wid } = z.object({ wid: z.string() }).parse(request.params);
+      const { auth } = await requireAdmin(wid, request, ["owner"]);
+      if (config.nodeEnv === "production") throw errors.forbidden("Not available");
+      const key = getTestIdpKey();
+      const ssoUrl = `${config.publicUrl}/api/auth/saml/${wid}/test-idp`;
+      const existing = await db.query<{ id: string }>(
+        "SELECT id FROM sso_configs WHERE workspace_id = $1 ORDER BY updated_at DESC LIMIT 1",
+        [wid],
       );
-    } else {
-      await db.query(
-        "INSERT INTO sso_configs (id, workspace_id, provider, entity_id, sso_url, certificate, enabled, metadata) VALUES ($1, $2, 'saml', $3, $4, $5, true, '{\"testMode\":true}'::jsonb)",
-        [newId("sso"), wid, `lume-test-idp:${wid}`, ssoUrl, key.publicKeyPem],
-      );
-    }
-    await recordAudit(db, {
-      workspaceId: wid,
-      actorId: auth.userId,
-      action: "sso.test_idp_configured",
-      resourceType: "sso",
-      resourceId: wid,
+      if (existing.rows[0]) {
+        await db.query(
+          "UPDATE sso_configs SET provider = 'saml', entity_id = $2, sso_url = $3, certificate = $4, enabled = true, metadata = '{\"testMode\":true}'::jsonb, updated_at = now() WHERE id = $1",
+          [existing.rows[0].id, `lume-test-idp:${wid}`, ssoUrl, key.publicKeyPem],
+        );
+      } else {
+        await db.query(
+          "INSERT INTO sso_configs (id, workspace_id, provider, entity_id, sso_url, certificate, enabled, metadata) VALUES ($1, $2, 'saml', $3, $4, $5, true, '{\"testMode\":true}'::jsonb)",
+          [newId("sso"), wid, `lume-test-idp:${wid}`, ssoUrl, key.publicKeyPem],
+        );
+      }
+      await recordAudit(db, {
+        workspaceId: wid,
+        actorId: auth.userId,
+        action: "sso.provider_configured",
+        resourceType: "sso",
+        resourceId: wid,
+      });
+      return {
+        ok: true,
+        testMode: true,
+        issuer: `lume-test-idp:${wid}`,
+        ssoUrl,
+        serviceProvider: { entityId: spEntityId(wid), acsUrl: acsUrl(wid) },
+      };
     });
-    return {
-      ok: true,
-      testMode: true,
-      issuer: `lume-test-idp:${wid}`,
-      ssoUrl,
-      serviceProvider: { entityId: spEntityId(wid), acsUrl: acsUrl(wid) },
-    };
-  });
 
-  app.post("/api/workspaces/:wid/admin/sso/test-assertion", async (request) => {
-    const { wid } = z.object({ wid: z.string() }).parse(request.params);
-    await requireAdmin(wid, request, ["owner"]);
-    const sso = await db.query<{ metadata: Record<string, unknown>; enabled: boolean }>(
-      "SELECT metadata, enabled FROM sso_configs WHERE workspace_id = $1 ORDER BY updated_at DESC LIMIT 1",
-      [wid],
-    );
-    if (!sso.rows[0]?.enabled || sso.rows[0].metadata.testMode !== true)
-      throw errors.forbidden("Test IdP not configured");
-    const input = z.object({ email: z.string().email(), name: z.string().max(120).optional() }).parse(request.body);
-    const assertion = createSignedTestAssertion({
-      issuer: `lume-test-idp:${wid}`,
-      audience: spEntityId(wid),
-      email: input.email,
-      ...(input.name ? { name: input.name } : {}),
+    app.post("/api/workspaces/:wid/admin/sso/test-assertion", async (request) => {
+      const { wid } = z.object({ wid: z.string() }).parse(request.params);
+      await requireAdmin(wid, request, ["owner"]);
+      const sso = await db.query<{ metadata: Record<string, unknown>; enabled: boolean }>(
+        "SELECT metadata, enabled FROM sso_configs WHERE workspace_id = $1 ORDER BY updated_at DESC LIMIT 1",
+        [wid],
+      );
+      if (!sso.rows[0]?.enabled || sso.rows[0].metadata.testMode !== true)
+        throw errors.forbidden("SSO identity provider not configured");
+      const input = z.object({ email: z.string().email(), name: z.string().max(120).optional() }).parse(request.body);
+      const assertion = createSignedTestAssertion({
+        issuer: `lume-test-idp:${wid}`,
+        audience: spEntityId(wid),
+        email: input.email,
+        ...(input.name ? { name: input.name } : {}),
+      });
+      return {
+        samlResponse: Buffer.from(assertion).toString("base64"),
+        acsUrl: acsUrl(wid),
+        audience: spEntityId(wid),
+        issuer: `lume-test-idp:${wid}`,
+      };
     });
-    return {
-      samlResponse: Buffer.from(assertion).toString("base64"),
-      acsUrl: acsUrl(wid),
-      audience: spEntityId(wid),
-      issuer: `lume-test-idp:${wid}`,
-    };
-  });
+  }
 
   app.get("/api/auth/saml/:wid/metadata", async (request, reply) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);

@@ -45,7 +45,7 @@ const c = new pg.Client({connectionString: process.env.DATABASE_URL});
 await c.connect();
 const pages = await c.query("SELECT count(*)::int AS n FROM pages WHERE deleted_at IS NULL");
 const users = await c.query("SELECT count(*)::int AS n FROM users");
-const workspace = await c.query("SELECT slug FROM workspaces WHERE slug = \x27lume-demo\x27");
+const workspace = await c.query("SELECT slug FROM workspaces WHERE slug = \x27lume-workspace\x27");
 const migrations = await c.query("SELECT version FROM schema_migrations ORDER BY version");
 await c.end();
 if (pages.rows[0].n < 3 || users.rows[0].n < 1 || workspace.rows.length !== 1) throw new Error("invalid restored state");

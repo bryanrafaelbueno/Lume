@@ -1204,7 +1204,7 @@ function AiSettingsTab(props: { workspaceId: string }) {
       `/api/workspaces/${props.workspaceId}/ai/config`,
     );
     setConfig(result.config);
-    setProvider(result.config.provider === "stub" ? "none" : result.config.provider);
+    setProvider(["openai", "anthropic", "ollama"].includes(result.config.provider) ? result.config.provider : "none");
     setBaseUrl(result.config.baseUrl ?? "");
     setModel(result.config.model ?? "");
   }, [props.workspaceId]);

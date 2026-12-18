@@ -708,12 +708,6 @@ export function Shell(props: {
             </span>{" "}
             {t("nav.developers")}
           </Link>
-          <Link to="/app/styleguide" className={`sidebar-link${isActive("/app/styleguide") ? " active" : ""}`}>
-            <span className="sidebar-icon">
-              <Icon name="palette" size={15} />
-            </span>{" "}
-            Lume Styleguide
-          </Link>
         </nav>
 
         <div className="sidebar-footer">
@@ -874,9 +868,6 @@ export function Shell(props: {
         <main id="main-content" className="content-scroll" tabIndex={-1}>
           {props.children}
         </main>
-        <Link to="/app/styleguide" className="help-fab" aria-label="Help and shortcuts">
-          <Icon name="help" size={17} />
-        </Link>
       </div>
       {databaseModal ? (
         <Modal

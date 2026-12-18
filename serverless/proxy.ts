@@ -20,7 +20,12 @@ async function getApp() {
         signingSecret: process.env.LUME_SIGNING_SECRET ?? "missing-signing-secret-configure-env",
         publicUrl: process.env.LUME_PUBLIC_URL ?? "https://lume-workspace.vercel.app",
         webOrigin: process.env.LUME_WEB_ORIGIN ?? "https://lume-workspace.vercel.app",
-        aiProvider: (process.env.LUME_AI_PROVIDER as "none" | "stub" | "openai" | "anthropic" | "ollama") ?? "none",
+        aiProvider:
+          process.env.LUME_AI_PROVIDER === "openai" ||
+          process.env.LUME_AI_PROVIDER === "anthropic" ||
+          process.env.LUME_AI_PROVIDER === "ollama"
+            ? process.env.LUME_AI_PROVIDER
+            : "none",
         aiApiKey: process.env.LUME_AI_API_KEY ?? null,
         aiBaseUrl: process.env.LUME_AI_BASE_URL ?? null,
         aiModel: process.env.LUME_AI_MODEL ?? "",

@@ -901,14 +901,14 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       const comments = page.getByRole("dialog", { name: "Comments" });
       await expect(comments).toBeVisible();
       const commentBox = comments.getByLabel("New comment");
-      await commentBox.fill("@Dem");
+      await commentBox.fill("@Lum");
       const suggestions = comments.getByRole("listbox", { name: "Mention suggestions" });
       await expect(suggestions).toBeVisible();
-      await suggestions.getByRole("option", { name: /Demo User/ }).click();
-      await expect(commentBox).toHaveValue("@Demo User ");
+      await suggestions.getByRole("option", { name: /Lume User/ }).click();
+      await expect(commentBox).toHaveValue("@Lume User ");
       await page.keyboard.type("please review");
       await comments.getByRole("button", { name: "Comment", exact: true }).click();
-      await expect(comments.getByText("@Demo User please review")).toBeVisible();
+      await expect(comments.getByText("@Lume User please review")).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(comments).toBeHidden();
 

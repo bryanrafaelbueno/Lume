@@ -78,7 +78,7 @@ def get(path):
 pages = get(f"/api/workspaces/{ws['id']}/pages")["pages"]
 search = get(f"/api/workspaces/{ws['id']}/search?q=welcome&limit=5")
 assert login["user"]["email"] == __import__("os").environ["LUME_SEED_EMAIL"], "invalid login"
-assert ws["slug"] == "lume-demo", "demo workspace missing"
+assert ws["slug"] == "lume-workspace", "seeded workspace missing"
 assert len(pages) >= 3, f"insufficient pages after restore: {len(pages)}"
 assert search["total"] >= 1, "search returned no results after restore"
 print(json.dumps({"stage": label, "ready": True, "workspace": ws["slug"], "pages": len(pages), "searchTotal": search["total"]}))

@@ -45,7 +45,7 @@ test.describe("VFY-TC-073/132/135 - Mobile responsiveness, touch, English UI and
     await expect(page.locator("html")).toHaveAttribute("lang", /en-US/);
     await page.getByRole("button", { name: "Open menu" }).tap();
     await expect(page.locator(".sidebar")).toHaveClass(/open/);
-    await page.getByRole("button", { name: /Demo User/ }).tap();
+    await page.getByRole("button", { name: /Lume User/ }).tap();
     await expect(page.getByRole("menuitem", { name: "Settings" })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Sign out" })).toBeVisible();
     await page.keyboard.press("Escape");

@@ -1019,7 +1019,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         name: z.string().trim().min(1).max(100),
         description: z.string().max(1000).default(""),
         instructions: z.string().max(10_000).default(""),
-        model: z.string().max(80).default("stub"),
+        model: z.string().max(80).default("default"),
         tools: z.array(z.string().max(60)).default([]),
         triggers: z.array(z.string().max(60)).default([]),
         enabled: z.boolean().default(true),

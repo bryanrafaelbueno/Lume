@@ -21,7 +21,7 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
     }
 
     await page.locator(".settings-nav").getByRole("button", { name: "Profile and account" }).click();
-    await page.locator("#profile-name").fill("Demo User");
+    await page.locator("#profile-name").fill("Lume User");
     await page.locator(".settings-save-bar").getByRole("button", { name: "Save settings" }).click();
     await expect(page.getByText("Profile updated.")).toBeVisible();
 
