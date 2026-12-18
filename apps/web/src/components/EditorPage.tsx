@@ -10,6 +10,7 @@ import {
   Fragment,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
+  type PointerEvent as ReactPointerEvent,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -22,7 +23,7 @@ import * as Y from "yjs";
 import { api } from "../api";
 import { formatDate, useLocale } from "../i18n";
 import { Link, navigate } from "../navigation";
-import type { Block, DatabaseBundle, PageSummary, PropertyDef, RecordRow, RichTextSpan } from "../types";
+import type { Block, DatabaseBundle, PageSummary, PropertyDef, RecordRow, RichTextSpan, ViewDef } from "../types";
 import { CoverPicker } from "./CoverPicker";
 import {
   BoardView,
@@ -44,12 +45,20 @@ import { propertyIcon } from "./databaseIcons";
 import { FormulaProgressCell, formatFormulaValue, formulaDisplaySettings } from "./formulaDisplay";
 import { Icon, type IconName, PageIcon, REACTION_EMOJIS, ReactionIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
+import {
+  clampImageWidth,
+  IMAGE_WIDTH_STEP,
+  imageWidthPercent,
+  MAX_IMAGE_WIDTH_PERCENT,
+  MIN_IMAGE_WIDTH_PERCENT,
+} from "./imageDisplay";
 import { MarkdownView } from "./MarkdownView";
 import { MultiSelectCell } from "./MultiSelectCell";
 import { PageAiDrawer } from "./PageAiDrawer";
 import { RelationCell } from "./RelationCell";
 import { SelectMenu, type SelectMenuOption } from "./SelectMenu";
 import { optionColor, StatusPill, StatusPillSelect } from "./StatusPillSelect";
+import { useColumnLayout } from "./tableLayout";
 import {
   Avatar,
   ConfirmDialog,
@@ -4529,10 +4538,29 @@ function MediaBlock(props: {
   const [uploading, setUploading] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [editing, setEditing] = useState(() => Boolean(props.editable && !url && !fileId));
+  const blockCaption = typeof props.block.content.caption === "string" ? props.block.content.caption : "";
+  const savedWidthPercent = imageWidthPercent(props.block.content);
+  const [captionDraft, setCaptionDraft] = useState(blockCaption);
+  const [widthPercent, setWidthPercent] = useState(savedWidthPercent);
+  const imageFrameRef = useRef<HTMLDivElement | null>(null);
+  const imageResizeRef = useRef<{
+    startX: number;
+    startPercent: number;
+    containerWidth: number;
+    lastPercent: number;
+  } | null>(null);
 
   useEffect(() => {
     setUrlDraft(url);
   }, [url]);
+
+  useEffect(() => {
+    setCaptionDraft(blockCaption);
+  }, [blockCaption]);
+
+  useEffect(() => {
+    setWidthPercent(savedWidthPercent);
+  }, [savedWidthPercent]);
 
   useEffect(() => {
     if (url || fileId) setEditing(false);
@@ -4558,6 +4586,56 @@ function MediaBlock(props: {
       cancelled = true;
     };
   }, [url, fileId]);
+
+  function commitCaption() {
+    if (!props.editable) return;
+    const next = captionDraft.trim();
+    if (next === blockCaption) return;
+    props.onUpdate({ content: { caption: next } });
+  }
+
+  function applyImageWidth(next: number) {
+    if (!props.editable) return;
+    const clamped = clampImageWidth(next);
+    setWidthPercent(clamped);
+    if (clamped !== savedWidthPercent) props.onUpdate({ content: { widthPercent: clamped } });
+  }
+
+  function startImageResize(event: ReactPointerEvent<HTMLSpanElement>) {
+    if (!props.editable) return;
+    const containerWidth = imageFrameRef.current?.parentElement?.getBoundingClientRect().width ?? 0;
+    if (containerWidth <= 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    imageResizeRef.current = {
+      startX: event.clientX,
+      startPercent: widthPercent,
+      containerWidth,
+      lastPercent: widthPercent,
+    };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    document.body.classList.add("is-resizing-image");
+  }
+
+  function moveImageResize(event: ReactPointerEvent<HTMLSpanElement>) {
+    const state = imageResizeRef.current;
+    if (!state) return;
+    const raw = state.startPercent + ((event.clientX - state.startX) / state.containerWidth) * 100;
+    const next = clampImageWidth(raw);
+    state.lastPercent = next;
+    setWidthPercent(next);
+  }
+
+  function finishImageResize(event?: ReactPointerEvent<HTMLSpanElement>) {
+    const state = imageResizeRef.current;
+    if (!state) return;
+    imageResizeRef.current = null;
+    document.body.classList.remove("is-resizing-image");
+    if (event) event.currentTarget.releasePointerCapture?.(event.pointerId);
+    if (state.lastPercent !== savedWidthPercent) {
+      props.onUpdate({ content: { widthPercent: state.lastPercent } });
+    }
+  }
 
   function applyUrl() {
     const trimmed = urlDraft.trim();
@@ -4585,20 +4663,70 @@ function MediaBlock(props: {
   const showEditor = props.editable && (editing || !hasMedia);
   const cleanPreview =
     hasMedia && !showEditor ? (
-      <div className="block-media-clean-wrap">
+      <div className={isImage ? "block-media-clean-wrap block-media-image-wrap" : "block-media-clean-wrap"}>
         {isImage ? (
           loadError ? (
             <p className="small" style={{ margin: 0 }}>
               Could not load this image. Use Change to try another link or upload the file.
             </p>
           ) : (
-            <img
-              className="block-media-clean"
-              src={resolvedUrl}
-              alt={String(props.block.content.caption || "Image")}
-              loading="lazy"
-              onError={() => setLoadError(true)}
-            />
+            <div
+              ref={imageFrameRef}
+              className="block-image-frame"
+              style={{ width: `${widthPercent}%` }}
+              data-width-percent={widthPercent}
+            >
+              <img
+                className="block-media-clean block-image-clean"
+                src={resolvedUrl}
+                alt={blockCaption || "Image"}
+                loading="lazy"
+                style={widthPercent < MAX_IMAGE_WIDTH_PERCENT ? { width: "100%" } : undefined}
+                onError={() => setLoadError(true)}
+              />
+              {props.editable ? (
+                <>
+                  <button
+                    type="button"
+                    className="block-media-change"
+                    aria-label="Change image"
+                    onClick={() => setEditing(true)}
+                  >
+                    Change
+                  </button>
+                  <span
+                    role="slider"
+                    tabIndex={0}
+                    className="block-image-resize-handle"
+                    aria-label="Resize image"
+                    aria-valuemin={MIN_IMAGE_WIDTH_PERCENT}
+                    aria-valuemax={MAX_IMAGE_WIDTH_PERCENT}
+                    aria-valuenow={widthPercent}
+                    title="Drag or use arrow keys to resize"
+                    onPointerDown={startImageResize}
+                    onPointerMove={moveImageResize}
+                    onPointerUp={finishImageResize}
+                    onPointerCancel={finishImageResize}
+                    onKeyDown={(event) => {
+                      let next: number | null = null;
+                      if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
+                        next = widthPercent - IMAGE_WIDTH_STEP;
+                      } else if (event.key === "ArrowRight" || event.key === "ArrowUp") {
+                        next = widthPercent + IMAGE_WIDTH_STEP;
+                      } else if (event.key === "Home") {
+                        next = MIN_IMAGE_WIDTH_PERCENT;
+                      } else if (event.key === "End") {
+                        next = MAX_IMAGE_WIDTH_PERCENT;
+                      }
+                      if (next === null) return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      applyImageWidth(next);
+                    }}
+                  />
+                </>
+              ) : null}
+            </div>
           )
         ) : null}
         {props.block.type === "video" && resolvedUrl ? (
@@ -4617,7 +4745,7 @@ function MediaBlock(props: {
             <Icon name="paperclip" size={15} /> {String(props.block.content.caption || "Open file")}
           </a>
         ) : null}
-        {props.editable ? (
+        {!isImage && props.editable ? (
           <button
             type="button"
             className="block-media-change"
@@ -4626,6 +4754,55 @@ function MediaBlock(props: {
           >
             Change
           </button>
+        ) : null}
+        {isImage && props.editable && !loadError ? (
+          <>
+            <div className="block-image-controls" role="group" aria-label="Image size">
+              <button
+                type="button"
+                className={`btn btn-sm${widthPercent === 50 ? " btn-primary" : " btn-ghost"}`}
+                aria-pressed={widthPercent === 50}
+                onClick={() => applyImageWidth(50)}
+              >
+                Small
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm${widthPercent === 75 ? " btn-primary" : " btn-ghost"}`}
+                aria-pressed={widthPercent === 75}
+                onClick={() => applyImageWidth(75)}
+              >
+                Medium
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm${widthPercent === 100 ? " btn-primary" : " btn-ghost"}`}
+                aria-pressed={widthPercent === 100}
+                onClick={() => applyImageWidth(100)}
+              >
+                Full width
+              </button>
+              <span className="small muted">{widthPercent}%</span>
+            </div>
+            <input
+              className="block-image-caption-input"
+              aria-label="Image caption"
+              placeholder="Add a caption..."
+              value={captionDraft}
+              maxLength={500}
+              onChange={(event) => setCaptionDraft(event.target.value)}
+              onBlur={commitCaption}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  event.currentTarget.blur();
+                }
+              }}
+            />
+          </>
+        ) : null}
+        {isImage && !props.editable && blockCaption ? (
+          <p className="block-image-caption-display small">{blockCaption}</p>
         ) : null}
       </div>
     ) : null;
@@ -4901,6 +5078,46 @@ function InlineDatabase(props: InlineDatabaseProps) {
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [filterPanelOpen]);
+
+  const layoutView = bundle
+    ? (bundle.views.find((item) => item.id === activeViewId) ??
+      bundle.views.find((item) => item.id === props.block.content.viewId) ??
+      bundle.views.find((item) => item.type === "table") ??
+      bundle.views[0])
+    : undefined;
+  const layoutDataSource = bundle
+    ? (bundle.dataSources.find((item) => item.id === layoutView?.dataSourceId) ?? bundle.dataSources[0])
+    : undefined;
+  const layoutAllProperties = layoutDataSource?.properties ?? [];
+  const layoutConfiguredVisible = layoutView?.config.visibleProperties;
+  const layoutVisibleProperties =
+    Array.isArray(layoutConfiguredVisible) && layoutConfiguredVisible.length > 0
+      ? layoutAllProperties.filter((property) =>
+          (layoutConfiguredVisible as unknown[]).map(String).includes(property.name),
+        )
+      : layoutAllProperties;
+  async function updateInlineViewConfig(patch: Record<string, unknown>) {
+    if (!layoutView) return;
+    try {
+      const response = await api.patch<{ view: ViewDef }>(`/api/views/${layoutView.id}`, { config: patch });
+      setBundle((current) =>
+        current
+          ? {
+              ...current,
+              views: current.views.map((view) => (view.id === layoutView.id ? response.view : view)),
+            }
+          : current,
+      );
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+  const inlineLayout = useColumnLayout({
+    properties: layoutVisibleProperties,
+    viewConfig: layoutView?.config ?? {},
+    canEdit: props.editable && canEditStructure,
+    onUpdate: updateInlineViewConfig,
+  });
 
   if (!databaseId) return <div className="panel small">Inline database unavailable.</div>;
   if (loading && !bundle) return <div className="panel small">Loading database...</div>;
@@ -5195,15 +5412,76 @@ function InlineDatabase(props: InlineDatabaseProps) {
 
     return (
       <div className="table-scroll db-table-scroll inline-table-scroll">
-        <table className="data-table db-table inline-database-table">
+        <table
+          ref={inlineLayout.tableRef}
+          className={`data-table db-table inline-database-table${inlineLayout.tableClass ? ` ${inlineLayout.tableClass}` : ""}`}
+          style={inlineLayout.tableStyle}
+        >
+          {inlineLayout.hasWidths ? (
+            <colgroup>
+              {visibleProperties.map((property) => (
+                <col
+                  key={property.id}
+                  style={{
+                    width: inlineLayout.columnWidth(property.name)
+                      ? `${inlineLayout.columnWidth(property.name)}px`
+                      : undefined,
+                  }}
+                />
+              ))}
+            </colgroup>
+          ) : null}
           <thead>
             <tr>
               {visibleProperties.map((property) => (
-                <th key={property.id} scope="col">
-                  <span className="db-th-content">
-                    <Icon name={propertyIcon(property.type)} size={13} />
-                    <span>{property.name}</span>
-                  </span>
+                <th
+                  key={property.id}
+                  scope="col"
+                  style={
+                    inlineLayout.columnWidth(property.name)
+                      ? {
+                          width: `${inlineLayout.columnWidth(property.name)}px`,
+                          minWidth: `${inlineLayout.columnWidth(property.name)}px`,
+                          maxWidth: `${inlineLayout.columnWidth(property.name)}px`,
+                        }
+                      : undefined
+                  }
+                >
+                  <div className="db-th-cell">
+                    <span className="db-th-content">
+                      <Icon name={propertyIcon(property.type)} size={13} />
+                      <span>{property.name}</span>
+                    </span>
+                    {editableStructure ? (
+                      <>
+                        <button
+                          type="button"
+                          className="db-col-menu-btn"
+                          aria-label={`Column options ${property.name}`}
+                          aria-haspopup="menu"
+                          aria-expanded={inlineLayout.menuProperty === property.name}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            inlineLayout.toggleColumnMenu(property.name);
+                          }}
+                        >
+                          <Icon name="more-horizontal" size={14} />
+                        </button>
+                        <span className="col-resize-handle" {...inlineLayout.resizeHandleProps(property)} />
+                      </>
+                    ) : null}
+                  </div>
+                  {inlineLayout.menuProperty === property.name ? (
+                    <div className="db-col-menu" role="menu" aria-label={`Options for ${property.name}`}>
+                      <button type="button" role="menuitem" onClick={() => void inlineLayout.toggleFreeze(property)}>
+                        <Icon name="lock" size={13} />{" "}
+                        {inlineLayout.isFrozen(property.name) ? "Unfreeze column" : "Freeze column"}
+                      </button>
+                      <button type="button" role="menuitem" onClick={() => inlineLayout.resetWidth(property)}>
+                        <Icon name="refresh" size={13} /> Reset width
+                      </button>
+                    </div>
+                  ) : null}
                 </th>
               ))}
             </tr>

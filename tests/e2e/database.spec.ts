@@ -136,7 +136,7 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
       await settings.getByLabel("View settings name").fill("Roadmap E2E");
       await settings.getByLabel("Show Owner").uncheck();
 
-      await settings.getByRole("button", { name: "Add filter" }).click();
+      await settings.getByRole("button", { name: "Add filter", exact: true }).click();
       await chooseSelectMenu(page, settings, "Filter property 1", "Status");
       await chooseSelectMenu(page, settings, "Filter operator 1", "contains");
       await settings.getByLabel("Filter value 1").fill("Done");

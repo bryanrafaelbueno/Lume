@@ -404,4 +404,202 @@ test.describe("Notion dashboard parity - inline views, colored statuses, progres
       }
     }
   });
+
+  test("supports nested filter groups and frozen resizable columns in inline and full tables", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
+    const workspaceId = ws.workspaces[0]!.id;
+    let pageId = "";
+    let databaseId = "";
+    try {
+      const pageCreate = await apiPost<{ page: { id: string } }>(
+        page.request,
+        `/api/workspaces/${workspaceId}/pages`,
+        { title: "Filter and column studio" },
+        session.csrfToken,
+      );
+      pageId = pageCreate.page.id;
+      const created = await createDatabase(page, workspaceId, session.csrfToken, {
+        name: "Study Plan",
+        parentPageId: pageId,
+        properties: [
+          { name: "Name", type: "title" },
+          { name: "Score", type: "number" },
+        ],
+      });
+      databaseId = created.database.id;
+      const sourceId = created.dataSources[0]!.id;
+      const tableView = created.views.find((view) => view.type === "table") ?? created.views[0]!;
+      await apiPost(
+        page.request,
+        `/api/data-sources/${sourceId}/records`,
+        { properties: { Name: "Matemática", Score: 10 } },
+        session.csrfToken,
+      );
+      await apiPost(
+        page.request,
+        `/api/data-sources/${sourceId}/records`,
+        { properties: { Name: "Química", Score: 0 } },
+        session.csrfToken,
+      );
+      await apiPost(
+        page.request,
+        `/api/pages/${pageId}/blocks`,
+        {
+          type: "child_database",
+          content: {
+            databaseId,
+            dataSourceId: sourceId,
+            viewId: tableView.id,
+            title: "Study Plan",
+          },
+        },
+        session.csrfToken,
+      );
+      await page.goto(`/app/page/${pageId}`);
+      const inline = page.locator(".inline-database");
+      const inlineTable = inline.locator(".inline-database-table");
+      await expect(inlineTable).toBeVisible();
+
+      await inline.getByRole("button", { name: "Column options Name", exact: true }).click();
+      const inlineMenu = page.getByRole("menu", { name: "Options for Name" });
+      await inlineMenu.getByRole("menuitem", { name: "Freeze column" }).click();
+      await expect(inlineTable).toHaveClass(/has-frozen-columns/);
+      await expect(inlineTable).toHaveClass(/freeze-cols-1/);
+      await expect(inline.locator("thead th").first()).toHaveCSS("position", "sticky");
+
+      const inlineResizeHandle = inline.getByRole("separator", { name: "Resize column Name" });
+      const measuredWidth = Number(await inlineResizeHandle.getAttribute("aria-valuenow"));
+      expect(measuredWidth).toBeGreaterThanOrEqual(80);
+      await inlineResizeHandle.focus();
+      await page.keyboard.press("ArrowRight");
+      const keyResizedWidth = measuredWidth + 10;
+      await expect(inlineResizeHandle).toHaveAttribute("aria-valuenow", String(keyResizedWidth));
+      await expect
+        .poll(async () => {
+          const response = await page.request.get(`/api/databases/${databaseId}`);
+          const body = (await response.json()) as {
+            database: {
+              views: Array<{ id: string; config: { columnWidths?: Record<string, number>; frozenColumn?: string } }>;
+            };
+          };
+          const view = body.database.views.find((item) => item.id === tableView.id);
+          return `${view?.config.frozenColumn}:${view?.config.columnWidths?.Name}`;
+        })
+        .toBe(`Name:${keyResizedWidth}`);
+
+      await page.reload();
+      const reloadedInline = page.locator(".inline-database");
+      const reloadedInlineTable = reloadedInline.locator(".inline-database-table");
+      await expect(reloadedInlineTable).toHaveClass(/freeze-cols-1/);
+      await expect(reloadedInline.locator("thead th").first()).toHaveCSS("width", `${keyResizedWidth}px`);
+
+      await reloadedInline.getByRole("link", { name: /Open full database/ }).click();
+      await expect(page).toHaveURL(new RegExp(`/app/db/${databaseId}`));
+      const fullTable = page.locator(".db-table");
+      await expect(fullTable).toHaveClass(/freeze-cols-1/);
+      await expect(page.locator(".db-table thead th").first()).toHaveCSS("position", "sticky");
+      await page.getByRole("button", { name: "Column options Score", exact: true }).click();
+      await page
+        .getByRole("menu", { name: "Options for Score" })
+        .getByRole("menuitem", { name: "Freeze column" })
+        .click();
+      await expect(fullTable).toHaveClass(/freeze-cols-2/);
+      const nameHeader = page.locator(".db-table thead th").first();
+      const beforeDrag = (await nameHeader.boundingBox())!.width;
+      const dragHandle = page.getByRole("separator", { name: "Resize column Name" });
+      const handleBox = (await dragHandle.boundingBox())!;
+      await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(handleBox.x + handleBox.width / 2 + 40, handleBox.y + handleBox.height / 2, { steps: 5 });
+      await page.mouse.up();
+      await expect.poll(async () => (await nameHeader.boundingBox())!.width).toBeGreaterThan(beforeDrag + 25);
+      await expect
+        .poll(async () => {
+          const response = await page.request.get(`/api/databases/${databaseId}`);
+          const body = (await response.json()) as {
+            database: {
+              views: Array<{ id: string; config: { frozenColumn?: string; columnWidths?: Record<string, number> } }>;
+            };
+          };
+          const view = body.database.views.find((item) => item.id === tableView.id);
+          return view?.config.frozenColumn ?? "";
+        })
+        .toBe("Score");
+      const persistedNameWidth = await (async () => {
+        const response = await page.request.get(`/api/databases/${databaseId}`);
+        const body = (await response.json()) as {
+          database: {
+            views: Array<{ id: string; config: { columnWidths?: Record<string, number> } }>;
+          };
+        };
+        return body.database.views.find((item) => item.id === tableView.id)?.config.columnWidths?.Name ?? 0;
+      })();
+      expect(persistedNameWidth).toBeGreaterThan(Math.round(beforeDrag) + 25);
+
+      await page.reload();
+      await expect(page.locator(".db-table")).toHaveClass(/freeze-cols-2/);
+      await expect(page.locator(".db-table thead th").first()).toHaveCSS("width", `${persistedNameWidth}px`);
+      const frozenScoreHeader = page.locator(".db-table thead th").nth(1);
+      await expect(frozenScoreHeader).toHaveCSS("position", "sticky");
+      await expect(frozenScoreHeader).toHaveCSS("left", `${persistedNameWidth}px`);
+      const firstScoreCell = page
+        .locator(".db-table tbody tr:not(.db-new-page-row):not(.db-empty-row):not(.db-group-row)")
+        .first()
+        .locator("td")
+        .nth(1);
+      await expect(firstScoreCell).toHaveCSS("position", "sticky");
+      await expect(firstScoreCell).toHaveCSS("left", `${persistedNameWidth}px`);
+
+      await page.getByRole("button", { name: "Filter and sort" }).click();
+      await page.getByRole("button", { name: "View settings" }).click();
+      const viewSettings = page.getByRole("dialog", { name: /View settings - / });
+      await expect(viewSettings).toBeVisible();
+      const filters = viewSettings.getByRole("group", { name: "Filters" });
+      await filters.getByRole("button", { name: "Add filter", exact: true }).click();
+      await chooseSelectMenu(page, viewSettings, "Filter property 1", "Score");
+      await chooseSelectMenu(page, viewSettings, "Filter operator 1", ">=");
+      await viewSettings.getByLabel("Filter value 1").fill("5");
+      await filters.getByRole("button", { name: "Add filter group" }).click();
+      await chooseSelectMenu(page, viewSettings, "Match filters group 2", "Any filter (OR)");
+      await viewSettings.getByLabel("Filter value 2-1").fill("Matemática");
+      const nestedGroup = viewSettings.getByRole("group", { name: "Filter group 2" });
+      await nestedGroup.getByRole("button", { name: "Add filter", exact: true }).click();
+      await chooseSelectMenu(page, viewSettings, "Filter property 2-2", "Score");
+      await chooseSelectMenu(page, viewSettings, "Filter operator 2-2", "<");
+      await viewSettings.getByLabel("Filter value 2-2").fill("1");
+      await viewSettings.getByRole("button", { name: "Save view" }).click();
+      await expect(viewSettings).toBeHidden();
+      const recordRows = page.locator(".db-table tbody tr:not(.db-new-page-row):not(.db-empty-row):not(.db-group-row)");
+      await expect(recordRows).toHaveCount(1);
+      await expect(recordRows.first().getByLabel("Name of Matemática")).toHaveValue("Matemática");
+      await expect(page.getByLabel("Name of Química")).toHaveCount(0);
+
+      await page.reload();
+      await expect(recordRows).toHaveCount(1);
+      await expect(recordRows.first().getByLabel("Name of Matemática")).toHaveValue("Matemática");
+      await expect(page.getByLabel("Name of Química")).toHaveCount(0);
+      await page.getByRole("button", { name: "Filter and sort" }).click();
+      await page.getByRole("button", { name: "View settings" }).click();
+      const reopenedSettings = page.getByRole("dialog", { name: /View settings - / });
+      await expect(reopenedSettings.getByRole("group", { name: "Filter group 2" })).toBeVisible();
+      await expect(reopenedSettings.getByRole("combobox", { name: "Match filters group 2" })).toContainText(
+        "Any filter (OR)",
+      );
+      await expect(reopenedSettings.getByLabel("Filter operator 1")).toContainText(">=");
+      await expect(reopenedSettings.getByLabel("Filter value 1")).toHaveValue("5");
+      await expect(reopenedSettings.getByLabel("Filter value 2-1")).toHaveValue("Matemática");
+      await expect(reopenedSettings.getByLabel("Filter operator 2-2")).toContainText("<");
+      await expect(reopenedSettings.getByLabel("Filter value 2-2")).toHaveValue("1");
+    } finally {
+      if (pageId) {
+        await page.request.delete(`/api/pages/${pageId}/permanent`, { headers: { "x-csrf-token": session.csrfToken } });
+      }
+      if (databaseId) {
+        await page.request.delete(`/api/databases/${databaseId}`, {
+          headers: { "x-csrf-token": session.csrfToken },
+        });
+      }
+    }
+  });
 });

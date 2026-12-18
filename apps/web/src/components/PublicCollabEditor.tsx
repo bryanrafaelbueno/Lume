@@ -4,6 +4,7 @@ import * as Y from "yjs";
 import { Link } from "../navigation";
 import type { Block, RichTextSpan } from "../types";
 import { Icon, LumeLogo, PageIcon } from "./Icon";
+import { imageWidthPercent, MAX_IMAGE_WIDTH_PERCENT } from "./imageDisplay";
 import { Avatar } from "./ui";
 
 export interface PublicPageData {
@@ -575,17 +576,31 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
           {flatBlocks.map(({ block, depth }) => {
             const style = { marginLeft: depth * 20 };
             if (block.type === "divider") return <hr key={block.id} style={style} />;
-            if (block.type === "image" && typeof block.content.url === "string")
+            if (block.type === "image" && typeof block.content.url === "string") {
+              const widthPercent = imageWidthPercent(block.content);
+              const caption = String(block.content.caption ?? "");
               return (
-                <figure key={block.id} style={style}>
+                <figure
+                  key={block.id}
+                  className="public-image-figure"
+                  style={{
+                    ...style,
+                    ...(widthPercent < MAX_IMAGE_WIDTH_PERCENT ? { width: `${widthPercent}%` } : {}),
+                  }}
+                >
                   <img
                     src={block.content.url}
-                    alt={String(block.content.caption ?? "")}
-                    style={{ maxWidth: "100%", borderRadius: 8 }}
+                    alt={caption || "Image"}
+                    style={{
+                      maxWidth: "100%",
+                      width: widthPercent < MAX_IMAGE_WIDTH_PERCENT ? "100%" : undefined,
+                      borderRadius: 8,
+                    }}
                   />
-                  <figcaption className="small">{String(block.content.caption ?? "")}</figcaption>
+                  {caption ? <figcaption className="small">{caption}</figcaption> : null}
                 </figure>
               );
+            }
             if (block.type === "bookmark" || block.type === "embed" || block.type === "link_preview")
               return (
                 <p key={block.id} style={style}>

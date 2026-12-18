@@ -1705,6 +1705,43 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
         .poll(() => persisted.evaluate((element: HTMLImageElement) => element.naturalWidth))
         .toBeGreaterThan(0);
       await expect(page.locator(".block-media-host").getByLabel("Media URL")).toHaveCount(0);
+
+      const caption = page.getByLabel("Image caption");
+      await caption.fill("Study diagram");
+      await caption.press("Enter");
+      await expect(page.locator(".block-image-frame img")).toHaveAttribute("alt", "Study diagram");
+      await page.getByRole("button", { name: "Medium", exact: true }).click();
+      const imageFrame = page.locator(".block-image-frame");
+      await expect(imageFrame).toHaveAttribute("data-width-percent", "75");
+      const imageResizeHandle = page.getByRole("slider", { name: "Resize image" });
+      await imageResizeHandle.focus();
+      await page.keyboard.press("ArrowRight");
+      await expect(imageFrame).toHaveAttribute("data-width-percent", "80");
+      await page.getByRole("button", { name: "Small", exact: true }).click();
+      await expect(imageFrame).toHaveAttribute("data-width-percent", "50");
+      await expect(page.getByRole("button", { name: "Small", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+      await page.reload();
+      const reloadedFrame = page.locator(".block-image-frame");
+      await expect(reloadedFrame).toHaveAttribute("data-width-percent", "50");
+      await expect(page.getByLabel("Image caption")).toHaveValue("Study diagram");
+      await expect(page.locator(".block-image-frame img")).toHaveAttribute("alt", "Study diagram");
+
+      await page.getByRole("button", { name: /Share/ }).click();
+      const shareDialog = page.getByRole("dialog", { name: "Share page" });
+      await expect(shareDialog).toBeVisible();
+      await chooseSelectMenu(page, shareDialog, "General access", "Anyone with the link");
+      const publicCode = shareDialog.locator("code").first();
+      await expect(publicCode).toContainText("/p/");
+      const publicUrl = (await publicCode.textContent())!.trim();
+      const publicPage = await page.context().newPage();
+      await publicPage.goto(publicUrl);
+      const publicFigure = publicPage.locator(".public-image-figure");
+      await expect(publicFigure).toHaveAttribute("style", /width:\s*50%/);
+      await expect(publicFigure.locator("img")).toHaveAttribute("alt", "Study diagram");
+      await expect(publicFigure.locator("figcaption")).toHaveText("Study diagram");
+      await publicPage.close();
+      await shareDialog.getByRole("button", { name: "Close" }).click();
     } finally {
       await page.request.delete(`/api/pages/${pageId}/permanent`, {
         headers: { "x-csrf-token": session.csrfToken },

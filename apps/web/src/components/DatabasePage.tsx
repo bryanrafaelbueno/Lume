@@ -18,6 +18,7 @@ import {
   StatusPill,
   StatusPillSelect,
 } from "./StatusPillSelect";
+import { useColumnLayout } from "./tableLayout";
 import {
   ConfirmDialog,
   EmptyState,
@@ -478,6 +479,20 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
     }
   }
 
+  async function updateViewConfig(patch: Record<string, unknown>) {
+    if (!activeView) return;
+    try {
+      const response = await api.patch<{ view: ViewDef }>(`/api/views/${activeView.id}`, { config: patch });
+      setBundle((current) =>
+        current
+          ? { ...current, views: current.views.map((view) => (view.id === activeView.id ? response.view : view)) }
+          : current,
+      );
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
   async function createView(type: string) {
     if (!bundle || !activeDs || creatingView) return;
     setCreatingView(type);
@@ -908,6 +923,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           viewConfig={activeView.config}
           canEditStructure={capabilities.canEditStructure}
           onManageProperties={() => setPropertyModal(true)}
+          onUpdateViewConfig={updateViewConfig}
           workspaceId={props.workspaceId}
         />
       ) : null}
@@ -1318,9 +1334,16 @@ function TableView(props: {
   onAdd: () => void;
   canEditStructure?: boolean;
   onManageProperties?: () => void;
+  onUpdateViewConfig?: (patch: Record<string, unknown>) => void | Promise<void>;
   workspaceId: string;
 }) {
   const [runningButton, setRunningButton] = useState<string | null>(null);
+  const layout = useColumnLayout({
+    properties: props.properties,
+    viewConfig: props.viewConfig ?? {},
+    canEdit: props.canEdit,
+    onUpdate: props.onUpdateViewConfig,
+  });
   const showAddProperty = Boolean(props.canEditStructure && props.onManageProperties);
   const placeholderRows = props.canEdit ? Math.max(0, 4 - props.records.length) : 0;
   const groupPropertyName = typeof props.viewConfig?.groupBy === "string" ? props.viewConfig.groupBy : "";
@@ -1541,15 +1564,76 @@ function TableView(props: {
 
   return (
     <div className="table-scroll db-table-scroll">
-      <table className="data-table db-table">
+      <table
+        ref={layout.tableRef}
+        className={`data-table db-table${layout.tableClass ? ` ${layout.tableClass}` : ""}`}
+        style={layout.tableStyle}
+      >
+        {layout.hasWidths ? (
+          <colgroup>
+            {props.properties.map((property) => (
+              <col
+                key={property.id}
+                style={{
+                  width: layout.columnWidth(property.name) ? `${layout.columnWidth(property.name)}px` : undefined,
+                }}
+              />
+            ))}
+            {showAddProperty ? <col /> : null}
+            <col style={{ width: 36 }} />
+          </colgroup>
+        ) : null}
         <thead>
           <tr>
             {props.properties.map((property) => (
-              <th key={property.id} scope="col">
-                <span className="db-th-content">
-                  <Icon name={propertyIcon(property.type)} size={13} />
-                  <span>{property.name}</span>
-                </span>
+              <th
+                key={property.id}
+                scope="col"
+                style={
+                  layout.columnWidth(property.name)
+                    ? {
+                        width: `${layout.columnWidth(property.name)}px`,
+                        minWidth: `${layout.columnWidth(property.name)}px`,
+                        maxWidth: `${layout.columnWidth(property.name)}px`,
+                      }
+                    : undefined
+                }
+              >
+                <div className="db-th-cell">
+                  <span className="db-th-content">
+                    <Icon name={propertyIcon(property.type)} size={13} />
+                    <span>{property.name}</span>
+                  </span>
+                  {props.canEdit ? (
+                    <>
+                      <button
+                        type="button"
+                        className="db-col-menu-btn"
+                        aria-label={`Column options ${property.name}`}
+                        aria-haspopup="menu"
+                        aria-expanded={layout.menuProperty === property.name}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          layout.toggleColumnMenu(property.name);
+                        }}
+                      >
+                        <Icon name="more-horizontal" size={14} />
+                      </button>
+                      <span className="col-resize-handle" {...layout.resizeHandleProps(property)} />
+                    </>
+                  ) : null}
+                </div>
+                {layout.menuProperty === property.name ? (
+                  <div className="db-col-menu" role="menu" aria-label={`Options for ${property.name}`}>
+                    <button type="button" role="menuitem" onClick={() => void layout.toggleFreeze(property)}>
+                      <Icon name="lock" size={13} />{" "}
+                      {layout.isFrozen(property.name) ? "Unfreeze column" : "Freeze column"}
+                    </button>
+                    <button type="button" role="menuitem" onClick={() => layout.resetWidth(property)}>
+                      <Icon name="refresh" size={13} /> Reset width
+                    </button>
+                  </div>
+                ) : null}
               </th>
             ))}
             {showAddProperty ? (
@@ -3655,9 +3739,51 @@ export function PropertyManager(props: {
 }
 
 interface FilterRuleDraft {
+  id: string;
+  kind: "rule";
   property: string;
   operator: string;
   value: string;
+}
+
+interface FilterGroupDraft {
+  id: string;
+  kind: "group";
+  logic: "and" | "or";
+  children: FilterNodeDraft[];
+}
+
+type FilterNodeDraft = FilterRuleDraft | FilterGroupDraft;
+
+let filterDraftSequence = 0;
+
+function nextFilterDraftId(prefix: string): string {
+  filterDraftSequence += 1;
+  return `${prefix}-${filterDraftSequence}`;
+}
+
+function defaultFilterOperator(property?: PropertyDef): string {
+  return filterOperatorsFor(property)[0]?.[0] ?? "contains";
+}
+
+function newFilterRule(properties: PropertyDef[]): FilterRuleDraft {
+  const first = properties[0];
+  return {
+    id: nextFilterDraftId("filter"),
+    kind: "rule",
+    property: first?.name ?? "",
+    operator: defaultFilterOperator(first),
+    value: "",
+  };
+}
+
+function newFilterGroup(properties: PropertyDef[]): FilterGroupDraft {
+  return {
+    id: nextFilterDraftId("group"),
+    kind: "group",
+    logic: "and",
+    children: [newFilterRule(properties)],
+  };
 }
 
 function filterOperatorsFor(property?: PropertyDef): Array<[string, string]> {
@@ -3703,52 +3829,255 @@ function filterOperatorsFor(property?: PropertyDef): Array<[string, string]> {
   ];
 }
 
-function readFilterDraft(filters: unknown): { logic: "and" | "or"; rules: FilterRuleDraft[] } {
-  if (!filters || typeof filters !== "object") return { logic: "and", rules: [] };
-  const node = filters as Record<string, unknown>;
-  let logic: "and" | "or" = "and";
-  let children: unknown[] = [];
-  if (Array.isArray(node.and)) children = node.and;
-  else if (Array.isArray(node.or)) {
-    logic = "or";
-    children = node.or;
-  } else if (!("not" in node)) children = [node];
-  const rules: FilterRuleDraft[] = [];
-  for (const child of children) {
-    if (!child || typeof child !== "object") continue;
-    const leaf = child as Record<string, unknown>;
-    if (typeof leaf.property !== "string") continue;
-    const entry = Object.entries(leaf).find(([key]) => key !== "property");
-    const [operator, value] = entry ?? ["contains", ""];
-    rules.push({
-      property: leaf.property,
-      operator,
-      value: typeof value === "boolean" ? String(value) : value === null || value === undefined ? "" : String(value),
-    });
+function parseFilterNode(node: unknown, depth: number): FilterNodeDraft | null {
+  if (!node || typeof node !== "object" || depth > 3) return null;
+  const record = node as Record<string, unknown>;
+  if (Array.isArray(record.and) || Array.isArray(record.or)) {
+    const logic = Array.isArray(record.or) ? "or" : "and";
+    const rawChildren: unknown[] = Array.isArray(record.and) ? record.and : Array.isArray(record.or) ? record.or : [];
+    const children = rawChildren
+      .map((child) => parseFilterNode(child, depth + 1))
+      .filter((child): child is FilterNodeDraft => child !== null);
+    return {
+      id: nextFilterDraftId("group"),
+      kind: "group",
+      logic,
+      children,
+    };
   }
-  return { logic, rules };
+  if ("not" in record) {
+    const wrapped = parseFilterNode(record.not, depth + 1);
+    if (!wrapped) return null;
+    return {
+      id: nextFilterDraftId("group"),
+      kind: "group",
+      logic: "and",
+      children: [wrapped],
+    };
+  }
+  if (typeof record.property !== "string") return null;
+  const entry = Object.entries(record).find(([key]) => key !== "property");
+  const [operator, value] = entry ?? ["contains", ""];
+  return {
+    id: nextFilterDraftId("filter"),
+    kind: "rule",
+    property: record.property,
+    operator,
+    value:
+      typeof value === "boolean"
+        ? String(value)
+        : value === null || value === undefined
+          ? ""
+          : Array.isArray(value)
+            ? value.map(String).join(", ")
+            : String(value),
+  };
 }
 
-function buildFilterConfig(
-  rules: FilterRuleDraft[],
-  logic: "and" | "or",
-  properties: PropertyDef[],
-): Record<string, unknown> | null {
-  const leaves = rules
-    .filter((rule) => rule.property && rule.operator)
-    .map((rule) => {
-      const property = properties.find((item) => item.name === rule.property);
-      let value: unknown = rule.value;
-      if (rule.operator === "is_empty" || rule.operator === "is_not_empty") value = true;
-      else if (property?.type === "checkbox") value = rule.value === "true" || rule.value === "1";
-      else if (["number", "formula", "rollup"].includes(property?.type ?? "")) {
-        value = rule.value.trim() === "" ? null : Number(rule.value);
-      }
-      return { property: rule.property, [rule.operator]: value };
-    });
-  if (leaves.length === 0) return null;
-  if (leaves.length === 1) return leaves[0]!;
-  return logic === "and" ? { and: leaves } : { or: leaves };
+function readFilterGroup(filters: unknown): FilterGroupDraft {
+  if (!filters || typeof filters !== "object") {
+    return { id: nextFilterDraftId("group"), kind: "group", logic: "and", children: [] };
+  }
+  const record = filters as Record<string, unknown>;
+  if (Array.isArray(record.and) || Array.isArray(record.or)) {
+    const parsed = parseFilterNode(filters, 0);
+    if (parsed && parsed.kind === "group") return parsed;
+  }
+  const single = parseFilterNode(filters, 0);
+  return {
+    id: nextFilterDraftId("group"),
+    kind: "group",
+    logic: "and",
+    children: single ? [single] : [],
+  };
+}
+
+function buildFilterNode(node: FilterNodeDraft, properties: PropertyDef[]): Record<string, unknown> | null {
+  if (node.kind === "rule") {
+    if (!node.property || !node.operator) return null;
+    const property = properties.find((item) => item.name === node.property);
+    let value: unknown = node.value;
+    if (node.operator === "is_empty" || node.operator === "is_not_empty") value = true;
+    else if (property?.type === "checkbox") value = node.value === "true" || node.value === "1";
+    else if (["number", "formula", "rollup"].includes(property?.type ?? "")) {
+      value = node.value.trim() === "" ? null : Number(node.value);
+    }
+    return { property: node.property, [node.operator]: value };
+  }
+  const children = node.children
+    .map((child) => buildFilterNode(child, properties))
+    .filter((child): child is Record<string, unknown> => child !== null);
+  if (children.length === 0) return null;
+  if (children.length === 1) return children[0]!;
+  return node.logic === "and" ? { and: children } : { or: children };
+}
+
+function buildFilterGroup(group: FilterGroupDraft, properties: PropertyDef[]): Record<string, unknown> | null {
+  return buildFilterNode(group, properties);
+}
+
+const FILTER_LOGIC_OPTIONS: SelectMenuOption[] = [
+  { value: "and", label: "All filters (AND)", icon: "check" },
+  { value: "or", label: "Any filter (OR)", icon: "list" },
+];
+
+function FilterGroupEditor(props: {
+  group: FilterGroupDraft;
+  path: string;
+  depth: number;
+  properties: PropertyDef[];
+  canEdit: boolean;
+  onChange: (next: FilterGroupDraft) => void;
+  onRemove?: () => void;
+}) {
+  function updateChildren(children: FilterNodeDraft[]) {
+    props.onChange({ ...props.group, children });
+  }
+
+  function addRule() {
+    updateChildren([...props.group.children, newFilterRule(props.properties)]);
+  }
+
+  function addGroup() {
+    updateChildren([...props.group.children, newFilterGroup(props.properties)]);
+  }
+
+  const logicLabel = props.path ? `Match filters group ${props.path}` : "Match filters";
+
+  return (
+    <div
+      className={`filter-group${props.depth > 0 ? " nested" : ""}`}
+      role="group"
+      aria-label={props.depth === 0 ? "Filters" : `Filter group ${props.path}`}
+    >
+      {(props.group.children.length > 1 || props.depth > 0) && props.group.children.length > 0 ? (
+        <div className="filter-group-logic">
+          <SelectMenu
+            value={props.group.logic}
+            options={FILTER_LOGIC_OPTIONS}
+            onChange={(value) => props.onChange({ ...props.group, logic: value === "or" ? "or" : "and" })}
+            ariaLabel={logicLabel}
+            disabled={!props.canEdit}
+          />
+        </div>
+      ) : null}
+      {props.group.children.length === 0 ? (
+        <p className="small muted" style={{ margin: 0 }}>
+          {props.depth === 0 ? "No saved filters for this view." : "Empty group. Add a condition."}
+        </p>
+      ) : null}
+      <div className="filter-group-children">
+        {props.group.children.map((child, index) => {
+          if (child.kind === "group") {
+            const childPath = `${props.path ? `${props.path}-` : ""}${index + 1}`;
+            return (
+              <FilterGroupEditor
+                key={child.id}
+                group={child}
+                path={childPath}
+                depth={props.depth + 1}
+                properties={props.properties}
+                canEdit={props.canEdit}
+                onChange={(next) =>
+                  updateChildren(props.group.children.map((item, itemIndex) => (itemIndex === index ? next : item)))
+                }
+                onRemove={() => updateChildren(props.group.children.filter((_, itemIndex) => itemIndex !== index))}
+              />
+            );
+          }
+          const labelSuffix = props.path ? `${props.path}-${index + 1}` : `${index + 1}`;
+          const property = props.properties.find((item) => item.name === child.property);
+          const operators = filterOperatorsFor(property);
+          const isCheckbox = property?.type === "checkbox";
+          const needsNoValue = child.operator === "is_empty" || child.operator === "is_not_empty";
+          const replaceChild = (next: FilterRuleDraft) =>
+            updateChildren(props.group.children.map((item, itemIndex) => (itemIndex === index ? next : item)));
+          return (
+            <div key={child.id} className="db-settings-row filter-rule-row">
+              <SelectMenu
+                value={child.property}
+                options={props.properties.map((item) => ({
+                  value: item.name,
+                  label: item.name,
+                  icon: propertyIcon(item.type),
+                  description: item.type.replace(/_/g, " "),
+                }))}
+                onChange={(value) => {
+                  const nextProperty = props.properties.find((item) => item.name === value);
+                  const nextOperators = filterOperatorsFor(nextProperty);
+                  const operator = nextOperators.some(([operatorValue]) => operatorValue === child.operator)
+                    ? child.operator
+                    : (nextOperators[0]?.[0] ?? "contains");
+                  replaceChild({ ...child, property: value, operator });
+                }}
+                ariaLabel={`Filter property ${labelSuffix}`}
+                disabled={!props.canEdit}
+              />
+              <SelectMenu
+                value={child.operator}
+                options={operators.map(([value, label]) => ({ value, label, icon: "sliders" as const }))}
+                onChange={(value) => replaceChild({ ...child, operator: value })}
+                ariaLabel={`Filter operator ${labelSuffix}`}
+                disabled={!props.canEdit}
+              />
+              {needsNoValue ? null : isCheckbox ? (
+                <SelectMenu
+                  value={child.value === "true" ? "true" : "false"}
+                  options={[
+                    { value: "true", label: "Checked", icon: "check-circle" },
+                    { value: "false", label: "Unchecked", icon: "x" },
+                  ]}
+                  onChange={(value) => replaceChild({ ...child, value })}
+                  ariaLabel={`Filter value ${labelSuffix}`}
+                  disabled={!props.canEdit}
+                />
+              ) : (
+                <input
+                  className="input input-sm"
+                  style={{ flex: 1, minWidth: 120 }}
+                  aria-label={`Filter value ${labelSuffix}`}
+                  placeholder="Value"
+                  value={child.value}
+                  disabled={!props.canEdit}
+                  onChange={(event) => replaceChild({ ...child, value: event.target.value })}
+                />
+              )}
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                aria-label={`Remove filter ${labelSuffix}`}
+                disabled={!props.canEdit}
+                onClick={() => updateChildren(props.group.children.filter((_, itemIndex) => itemIndex !== index))}
+              >
+                Remove
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <div className="filter-group-actions">
+        <button type="button" className="btn btn-sm" disabled={!props.canEdit} onClick={addRule}>
+          <Icon name="plus" size={13} /> Add filter
+        </button>
+        {props.depth < 3 ? (
+          <button type="button" className="btn btn-sm" disabled={!props.canEdit} onClick={addGroup}>
+            <Icon name="plus" size={13} /> Add filter group
+          </button>
+        ) : null}
+        {props.depth > 0 && props.onRemove ? (
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            disabled={!props.canEdit}
+            aria-label={`Remove filter group ${props.path}`}
+            onClick={props.onRemove}
+          >
+            Remove group
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
 }
 
 function calculationOptions(type: string): Array<[string, string]> {
@@ -3855,7 +4184,7 @@ type DashboardWidgetDraft = {
   aggregate: string;
 };
 
-function ViewSettingsModal(props: {
+export function ViewSettingsModal(props: {
   view: ViewDef;
   properties: PropertyDef[];
   canEditContent: boolean;
@@ -3867,15 +4196,13 @@ function ViewSettingsModal(props: {
 }) {
   const { notify } = useToast();
   const config = props.view.config ?? {};
-  const initialFilter = readFilterDraft(config.filters);
+  const [filterGroup, setFilterGroup] = useState<FilterGroupDraft>(() => readFilterGroup(config.filters));
   const [name, setName] = useState(props.view.name);
   const [visible, setVisible] = useState<string[]>(() => {
     const configured = config.visibleProperties;
     if (Array.isArray(configured) && configured.length > 0) return configured.map(String);
     return props.properties.map((property) => property.name);
   });
-  const [filterLogic, setFilterLogic] = useState<"and" | "or">(initialFilter.logic);
-  const [filterRules, setFilterRules] = useState<FilterRuleDraft[]>(initialFilter.rules);
   const [sorts, setSorts] = useState<Array<{ property: string; direction: "ascending" | "descending" }>>(() => {
     const configured = config.sorts;
     if (!Array.isArray(configured)) return [];
@@ -3975,10 +4302,6 @@ function ViewSettingsModal(props: {
     { value: "donut", label: "Donut chart", icon: "circle-dot" },
     { value: "number", label: "Indicator", icon: "hash" },
   ];
-  const filterLogicOptions: SelectMenuOption[] = [
-    { value: "and", label: "All filters (AND)", icon: "check" },
-    { value: "or", label: "Any filter (OR)", icon: "list" },
-  ];
   const sortDirectionOptions: SelectMenuOption[] = [
     { value: "ascending", label: "Ascending", icon: "arrow-up" },
     { value: "descending", label: "Descending", icon: "arrow-down" },
@@ -4002,7 +4325,7 @@ function ViewSettingsModal(props: {
     try {
       const nextConfig: Record<string, unknown> = {
         visibleProperties: visible.length > 0 ? visible : props.properties.map((property) => property.name),
-        filters: buildFilterConfig(filterRules, filterLogic, props.properties),
+        filters: buildFilterGroup(filterGroup, props.properties),
         sorts: sorts
           .filter((sort) => sort.property)
           .map((sort) => ({ property: sort.property, direction: sort.direction })),
@@ -4386,122 +4709,15 @@ function ViewSettingsModal(props: {
           </section>
 
           <section>
-            <div className="row-between" style={{ marginBottom: 6 }}>
-              <h3 style={{ fontSize: "var(--text-md)" }}>Filters</h3>
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={!props.canEditContent}
-                onClick={() => {
-                  const first = props.properties[0];
-                  if (!first) return;
-                  const operator = filterOperatorsFor(first)[0]?.[0] ?? "contains";
-                  setFilterRules((current) => [...current, { property: first.name, operator, value: "" }]);
-                }}
-              >
-                <Icon name="plus" size={13} /> Add filter
-              </button>
-            </div>
-            {filterRules.length > 1 ? (
-              <div className="field" style={{ marginBottom: 8 }}>
-                <span className="label">Match</span>
-                <SelectMenu
-                  value={filterLogic}
-                  options={filterLogicOptions}
-                  onChange={(value) => setFilterLogic(value === "or" ? "or" : "and")}
-                  ariaLabel="Match filters"
-                  disabled={!props.canEditContent}
-                />
-              </div>
-            ) : null}
-            {filterRules.length === 0 ? <p className="small muted">No saved filters for this view.</p> : null}
-            <div className="stack" style={{ gap: 6 }}>
-              {filterRules.map((rule, index) => {
-                const property = props.properties.find((item) => item.name === rule.property);
-                const operators = filterOperatorsFor(property);
-                const isCheckbox = property?.type === "checkbox";
-                const needsNoValue = rule.operator === "is_empty" || rule.operator === "is_not_empty";
-                return (
-                  <div key={index} className="db-settings-row">
-                    <SelectMenu
-                      value={rule.property}
-                      options={propertyOptions(props.properties)}
-                      onChange={(value) => {
-                        const nextProperty = props.properties.find((item) => item.name === value);
-                        const nextOperators = filterOperatorsFor(nextProperty);
-                        setFilterRules((current) =>
-                          current.map((item, itemIndex) => {
-                            if (itemIndex !== index) return item;
-                            const operator = nextOperators.some(([operatorValue]) => operatorValue === item.operator)
-                              ? item.operator
-                              : (nextOperators[0]?.[0] ?? "contains");
-                            return { ...item, property: value, operator };
-                          }),
-                        );
-                      }}
-                      ariaLabel={`Filter property ${index + 1}`}
-                      disabled={!props.canEditContent}
-                    />
-                    <SelectMenu
-                      value={rule.operator}
-                      options={operators.map(([value, label]) => ({
-                        value,
-                        label,
-                        icon: "sliders" as const,
-                      }))}
-                      onChange={(value) =>
-                        setFilterRules((current) =>
-                          current.map((item, itemIndex) => (itemIndex === index ? { ...item, operator: value } : item)),
-                        )
-                      }
-                      ariaLabel={`Filter operator ${index + 1}`}
-                      disabled={!props.canEditContent}
-                    />
-                    {needsNoValue ? null : isCheckbox ? (
-                      <SelectMenu
-                        value={rule.value === "true" ? "true" : "false"}
-                        options={[
-                          { value: "true", label: "Checked", icon: "check-circle" },
-                          { value: "false", label: "Unchecked", icon: "x" },
-                        ]}
-                        onChange={(value) =>
-                          setFilterRules((current) =>
-                            current.map((item, itemIndex) => (itemIndex === index ? { ...item, value } : item)),
-                          )
-                        }
-                        ariaLabel={`Filter value ${index + 1}`}
-                        disabled={!props.canEditContent}
-                      />
-                    ) : (
-                      <input
-                        className="input input-sm"
-                        style={{ flex: 1, minWidth: 120 }}
-                        aria-label={`Filter value ${index + 1}`}
-                        placeholder="Value"
-                        value={rule.value}
-                        disabled={!props.canEditContent}
-                        onChange={(event) =>
-                          setFilterRules((current) =>
-                            current.map((item, itemIndex) =>
-                              itemIndex === index ? { ...item, value: event.target.value } : item,
-                            ),
-                          )
-                        }
-                      />
-                    )}
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-ghost"
-                      aria-label={`Remove filter ${index + 1}`}
-                      disabled={!props.canEditContent}
-                      onClick={() => setFilterRules((current) => current.filter((_, itemIndex) => itemIndex !== index))}
-                    >
-                      Remove
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
+            <h3 style={{ fontSize: "var(--text-md)", marginBottom: 6 }}>Filters</h3>
+            <FilterGroupEditor
+              group={filterGroup}
+              path=""
+              depth={0}
+              properties={props.properties}
+              canEdit={props.canEditContent}
+              onChange={setFilterGroup}
+            />
           </section>
 
           <section>

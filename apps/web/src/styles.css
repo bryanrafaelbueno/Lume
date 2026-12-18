@@ -7514,3 +7514,344 @@ input[type="checkbox"]:disabled {
     right: -60px;
   }
 }
+
+.filter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.filter-group.nested {
+  padding: 8px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-sunken);
+}
+
+.filter-group-logic {
+  max-width: 220px;
+}
+
+.filter-group-children {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.filter-group-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Resizable and freezeable database columns */
+.db-table.has-custom-widths {
+  table-layout: fixed;
+}
+
+.db-th-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.db-th-cell .db-th-content {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.db-col-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.db-table th:hover .db-col-menu-btn,
+.db-col-menu-btn:focus-visible,
+.db-col-menu-btn[aria-expanded="true"] {
+  opacity: 1;
+}
+
+.db-col-menu-btn:hover,
+.db-col-menu-btn:focus-visible {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.col-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  z-index: 4;
+  width: 8px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.col-resize-handle:hover,
+.is-resizing-column .col-resize-handle:active {
+  background: color-mix(in srgb, var(--color-accent-default) 45%, transparent);
+}
+
+body.is-resizing-column,
+body.is-resizing-column * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+.db-col-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 190px;
+  padding: 6px;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-lg);
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 400;
+  color: var(--color-text-primary);
+}
+
+.db-col-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.db-col-menu button:hover,
+.db-col-menu button:focus-visible {
+  background: var(--color-surface-hover);
+}
+
+.db-table.has-frozen-columns td,
+.db-table.has-frozen-columns th {
+  background: var(--color-surface-base);
+}
+
+.db-table.has-frozen-columns th {
+  background: var(--color-surface-sunken);
+}
+
+.db-table.has-frozen-columns.freeze-cols-1 > :not(colgroup) > tr > :nth-child(-n + 1),
+.db-table.has-frozen-columns.freeze-cols-2 > :not(colgroup) > tr > :nth-child(-n + 2),
+.db-table.has-frozen-columns.freeze-cols-3 > :not(colgroup) > tr > :nth-child(-n + 3),
+.db-table.has-frozen-columns.freeze-cols-4 > :not(colgroup) > tr > :nth-child(-n + 4),
+.db-table.has-frozen-columns.freeze-cols-5 > :not(colgroup) > tr > :nth-child(-n + 5),
+.db-table.has-frozen-columns.freeze-cols-6 > :not(colgroup) > tr > :nth-child(-n + 6),
+.db-table.has-frozen-columns.freeze-cols-7 > :not(colgroup) > tr > :nth-child(-n + 7),
+.db-table.has-frozen-columns.freeze-cols-8 > :not(colgroup) > tr > :nth-child(-n + 8),
+.db-table.has-frozen-columns.freeze-cols-9 > :not(colgroup) > tr > :nth-child(-n + 9),
+.db-table.has-frozen-columns.freeze-cols-10 > :not(colgroup) > tr > :nth-child(-n + 10),
+.db-table.has-frozen-columns.freeze-cols-11 > :not(colgroup) > tr > :nth-child(-n + 11),
+.db-table.has-frozen-columns.freeze-cols-12 > :not(colgroup) > tr > :nth-child(-n + 12) {
+  position: sticky;
+  z-index: 3;
+}
+
+.db-table.has-frozen-columns thead th:nth-child(1) {
+  left: 0;
+  z-index: 5;
+}
+.db-table.has-frozen-columns :not(thead) > tr > :nth-child(2),
+.db-table.has-frozen-columns thead th:nth-child(2) {
+  left: var(--freeze-left-2, 0px);
+}
+.db-table.has-frozen-columns :not(thead) > tr > :nth-child(3),
+.db-table.has-frozen-columns thead th:nth-child(3) {
+  left: var(--freeze-left-3, 0px);
+}
+.db-table.has-frozen-columns :not(thead) > tr > :nth-child(4),
+.db-table.has-frozen-columns thead th:nth-child(4) {
+  left: var(--freeze-left-4, 0px);
+}
+.db-table.has-frozen-columns :not(thead) > tr > :nth-child(5),
+.db-table.has-frozen-columns thead th:nth-child(5) {
+  left: var(--freeze-left-5, 0px);
+}
+.db-table.has-frozen-columns :not(thead) > tr > :nth-child(6),
+.db-table.has-frozen-columns thead th:nth-child(6) {
+  left: var(--freeze-left-6, 0px);
+}
+.db-table.has-frozen-columns :not(thead) > tr > :nth-child(7),
+.db-table.has-frozen-columns thead th:nth-child(7) {
+  left: var(--freeze-left-7, 0px);
+}
+.db-table.has-frozen-columns :not(thead) > tr > :nth-child(8),
+.db-table.has-frozen-columns thead th:nth-child(8) {
+  left: var(--freeze-left-8, 0px);
+}
+.db-table.has-frozen-columns :not(thead) > tr > :nth-child(9),
+.db-table.has-frozen-columns thead th:nth-child(9) {
+  left: var(--freeze-left-9, 0px);
+}
+.db-table.has-frozen-columns :not(thead) > tr > :nth-child(10),
+.db-table.has-frozen-columns thead th:nth-child(10) {
+  left: var(--freeze-left-10, 0px);
+}
+.db-table.has-frozen-columns :not(thead) > tr > :nth-child(11),
+.db-table.has-frozen-columns thead th:nth-child(11) {
+  left: var(--freeze-left-11, 0px);
+}
+.db-table.has-frozen-columns :not(thead) > tr > :nth-child(12),
+.db-table.has-frozen-columns thead th:nth-child(12) {
+  left: var(--freeze-left-12, 0px);
+}
+
+.db-table.has-frozen-columns :not(thead) > tr > :nth-child(1) {
+  left: 0;
+}
+
+.db-table.has-frozen-columns .db-group-row .db-group-cell {
+  position: static;
+}
+
+/* Image caption, width controls and resize handle */
+.block-media-image-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.block-image-frame {
+  position: relative;
+  display: block;
+  max-width: 100%;
+  border-radius: var(--radius-md);
+  transition: box-shadow 0.15s ease;
+}
+
+.block-image-frame:hover,
+.block-image-frame:focus-within {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent-default) 55%, transparent);
+}
+
+.block-image-frame .block-media-change {
+  top: 8px;
+  right: 8px;
+}
+
+.block-image-resize-handle {
+  position: absolute;
+  top: 50%;
+  right: -5px;
+  z-index: 5;
+  width: 10px;
+  height: 42px;
+  max-height: 50%;
+  transform: translateY(-50%);
+  border: 2px solid var(--color-surface-base);
+  border-radius: 999px;
+  background: var(--color-accent-default);
+  box-shadow: var(--shadow-md);
+  cursor: ew-resize;
+  touch-action: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.block-image-frame:hover .block-image-resize-handle,
+.block-image-frame:focus-within .block-image-resize-handle,
+.block-image-resize-handle:focus-visible {
+  opacity: 1;
+}
+
+.block-image-resize-handle:focus-visible {
+  outline: 2px solid var(--color-accent-default);
+  outline-offset: 2px;
+}
+
+body.is-resizing-image,
+body.is-resizing-image * {
+  cursor: ew-resize !important;
+  user-select: none !important;
+}
+
+.block-image-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.block-image-caption-input {
+  width: 100%;
+  max-width: 100%;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  padding: 3px 2px;
+}
+
+.block-image-caption-input::placeholder {
+  color: var(--color-text-tertiary);
+}
+
+.block-image-caption-input:hover {
+  border-bottom-color: var(--color-border-subtle);
+}
+
+.block-image-caption-input:focus {
+  outline: none;
+  border-bottom-color: var(--color-accent-default);
+  color: var(--color-text-primary);
+}
+
+.block-image-caption-display {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.public-image-figure {
+  margin: 0;
+  max-width: 100%;
+}
+
+.public-image-figure img {
+  display: block;
+  height: auto;
+  border-radius: 8px;
+}
+
+.col-resize-handle:focus-visible {
+  outline: 2px solid var(--color-accent-default);
+  outline-offset: 1px;
+  background: color-mix(in srgb, var(--color-accent-default) 45%, transparent);
+}
