@@ -941,24 +941,30 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await labelInput.fill("Say hello");
       await labelInput.blur();
       await buttonBlock.getByRole("button", { name: "Add action" }).click();
-      const actionTypeSelect = buttonBlock.getByLabel("Button action type 1");
-      await expect(actionTypeSelect).toBeVisible();
-      const actionTypeOptions = await actionTypeSelect.locator("option").allTextContents();
-      expect(actionTypeOptions).toEqual(
-        expect.arrayContaining([
-          "Insert blocks",
-          "Add page to",
-          "Edit pages in",
-          "Send notification to",
-          "Send mail to",
-          "Send webhook",
-          "Send Slack notification to",
-          "Show confirmation",
-          "Open page",
-          "Open URL",
-          "Define variables",
-        ]),
-      );
+      const actionTypeTrigger = buttonBlock.getByLabel("Button action type 1");
+      await expect(actionTypeTrigger).toBeVisible();
+      await expect(actionTypeTrigger.locator(".select-menu-trigger-icon svg")).toBeVisible();
+      await actionTypeTrigger.click();
+      const actionMenu = buttonBlock.getByRole("listbox", { name: "Button action type 1" });
+      await expect(actionMenu).toBeVisible();
+      await expect(actionMenu.locator(".select-menu-option-icon svg").first()).toBeVisible();
+      for (const label of [
+        "Insert blocks",
+        "Add page to",
+        "Edit pages in",
+        "Send notification to",
+        "Send mail to",
+        "Send webhook",
+        "Show confirmation",
+        "Open page",
+        "Open URL",
+        "Define variables",
+      ]) {
+        await expect(actionMenu.getByRole("option", { name: new RegExp(label) })).toBeVisible();
+      }
+      await expect(actionMenu).not.toContainText("Slack");
+      await page.keyboard.press("Escape");
+      await expect(actionMenu).toBeHidden();
       const actionValue = buttonBlock.getByLabel("Button action value 1");
       await actionValue.fill("Hello from button");
       await actionValue.blur();

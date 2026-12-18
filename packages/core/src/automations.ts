@@ -247,7 +247,6 @@ export interface ButtonAction {
     | "send_notification"
     | "send_mail"
     | "send_webhook"
-    | "send_slack"
     | "define_variables";
   config: Record<string, unknown>;
 }

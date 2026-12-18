@@ -1079,27 +1079,6 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext):
             results.push({ type: action.type, result: { ok: true, status: response.status, body: responseText } });
             break;
           }
-          case "send_slack": {
-            const token = process.env.LUME_SLACK_BOT_TOKEN?.trim();
-            if (!token) {
-              throw errors.validation("Slack is not configured on the server (LUME_SLACK_BOT_TOKEN)");
-            }
-            const channel = String(config.channel ?? "").trim() || "#general";
-            const text = String(config.message ?? "").trim();
-            if (!text) throw errors.validation("Slack notification message is required");
-            const response = await fetch("https://slack.com/api/chat.postMessage", {
-              method: "POST",
-              headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-              body: JSON.stringify({ channel, text }),
-              signal: AbortSignal.timeout(15_000),
-            });
-            const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-            if (!response.ok || data.ok !== true) {
-              throw errors.validation(`Slack returned an error: ${String(data.error ?? `HTTP ${response.status}`)}`);
-            }
-            results.push({ type: action.type, result: { ok: true, channel, ts: data.ts ?? null } });
-            break;
-          }
           case "duplicate_page": {
             const copyId = newId("pg");
             await db.query(

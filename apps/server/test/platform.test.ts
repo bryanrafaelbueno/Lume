@@ -740,7 +740,7 @@ describe("Webhooks, jobs, search, AI, admin, MCP, workers and integrations", () 
       method: "POST",
       url: `/api/workspaces/${workspace.id}/ai/connectors`,
       headers: headers(owner),
-      payload: { provider: "slack", name: "Team Slack", config: { channel: "#product" } },
+      payload: { provider: "github", name: "Team GitHub", config: { repo: "team/repo" } },
     });
     expect(connector.statusCode).toBe(400);
     const search = await built.app.inject({
@@ -752,7 +752,7 @@ describe("Webhooks, jobs, search, AI, admin, MCP, workers and integrations", () 
     expect(search.statusCode, search.body).toBe(200);
     expect(
       (search.json() as { sources: Array<{ connector: string | null }> }).sources.every(
-        (source) => source.connector !== "slack",
+        (source) => source.connector !== "github",
       ),
     ).toBe(true);
     const consentFail = await built.app.inject({
@@ -1216,19 +1216,19 @@ describe("Webhooks, jobs, search, AI, admin, MCP, workers and integrations", () 
     const catalogProviders = (catalog.json() as { providers: Array<{ id: string }> }).providers.map(
       (provider) => provider.id,
     );
-    expect(catalogProviders).toEqual(["slack", "github"]);
-    const unconfiguredSlack = await built.app.inject({
+    expect(catalogProviders).toEqual(["github"]);
+    const unconfiguredGithub = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/integrations`,
       headers: headers(owner),
-      payload: { provider: "slack", config: { channel: "#general" } },
+      payload: { provider: "github", config: { repo: "team/repo" } },
     });
-    expect(unconfiguredSlack.statusCode).toBe(400);
-    const previousSlackToken = process.env.LUME_SLACK_BOT_TOKEN;
-    process.env.LUME_SLACK_BOT_TOKEN = "xoxb-test-token";
+    expect(unconfiguredGithub.statusCode).toBe(400);
+    const previousGithubToken = process.env.LUME_GITHUB_TOKEN;
+    process.env.LUME_GITHUB_TOKEN = "ghp-test-token";
     const previousFetch = globalThis.fetch;
     globalThis.fetch = (async () =>
-      new Response(JSON.stringify({ ok: true, ts: "1700000000.000100" }), {
+      new Response(JSON.stringify({ number: 42, html_url: "https://github.com/team/repo/issues/42" }), {
         status: 200,
         headers: { "content-type": "application/json" },
       })) as typeof fetch;
@@ -1237,25 +1237,25 @@ describe("Webhooks, jobs, search, AI, admin, MCP, workers and integrations", () 
         method: "POST",
         url: `/api/workspaces/${workspace.id}/integrations`,
         headers: headers(owner),
-        payload: { provider: "slack", config: { channel: "#general" } },
+        payload: { provider: "github", config: { repo: "team/repo" } },
       });
       expect(connection.statusCode, connection.body).toBe(201);
       const connectionId = (connection.json() as { connection: { id: string } }).connection.id;
-      const slackAction = await built.app.inject({
+      const githubAction = await built.app.inject({
         method: "POST",
-        url: `/api/workspaces/${workspace.id}/integrations/${connectionId}/actions/post_message`,
+        url: `/api/workspaces/${workspace.id}/integrations/${connectionId}/actions/create_issue`,
         headers: headers(owner),
-        payload: { payload: { text: "Hello Slack" } },
+        payload: { payload: { title: "Hello GitHub", body: "Issue body" } },
       });
-      expect(slackAction.statusCode, slackAction.body).toBe(200);
-      expect((slackAction.json() as { result: { ok: boolean; ts: string } }).result).toMatchObject({
+      expect(githubAction.statusCode, githubAction.body).toBe(200);
+      expect((githubAction.json() as { result: { ok: boolean; number: number } }).result).toMatchObject({
         ok: true,
-        ts: "1700000000.000100",
+        number: 42,
       });
     } finally {
       globalThis.fetch = previousFetch;
-      if (previousSlackToken === undefined) delete process.env.LUME_SLACK_BOT_TOKEN;
-      else process.env.LUME_SLACK_BOT_TOKEN = previousSlackToken;
+      if (previousGithubToken === undefined) delete process.env.LUME_GITHUB_TOKEN;
+      else process.env.LUME_GITHUB_TOKEN = previousGithubToken;
     }
     const previousIntegrationSecret = process.env.LUME_INTEGRATION_SECRET;
     process.env.LUME_INTEGRATION_SECRET = "platform-test-integration-secret";

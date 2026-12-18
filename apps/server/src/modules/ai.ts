@@ -32,13 +32,11 @@ import {
   rebuildPageDerivedData,
 } from "../services/pageService";
 
-const AI_PROVIDERS = ["slack", "google_drive", "github", "gmail", "calendar"] as const;
+const AI_PROVIDERS = ["google_drive", "github", "gmail", "calendar"] as const;
 
 function connectorConfigured(provider: string): boolean {
   const env = process.env;
   switch (provider) {
-    case "slack":
-      return Boolean(env.LUME_SLACK_BOT_TOKEN);
     case "github":
       return Boolean(env.LUME_GITHUB_TOKEN);
     case "google_drive":
@@ -96,24 +94,6 @@ async function connectorDocuments(provider: string, query: string): Promise<Arra
           title: `#${item.number ?? ""} ${item.title ?? "GitHub item"}`.trim(),
           content: `${item.body ?? ""}\n${item.html_url ?? ""}`.trim(),
         }));
-      }
-    }
-    if (provider === "slack" && process.env.LUME_SLACK_BOT_TOKEN?.startsWith("xoxp-")) {
-      const response = await fetch(`https://slack.com/api/search.messages?query=${encodeURIComponent(query)}&count=3`, {
-        headers: { authorization: `Bearer ${process.env.LUME_SLACK_BOT_TOKEN}` },
-        signal: AbortSignal.timeout(8000),
-      });
-      if (response.ok) {
-        const data = (await response.json()) as {
-          ok?: boolean;
-          messages?: { matches?: Array<{ text?: string; channel?: { name?: string } }> };
-        };
-        if (data.ok) {
-          return (data.messages?.matches ?? []).slice(0, 3).map((item) => ({
-            title: `Slack #${item.channel?.name ?? "channel"}`,
-            content: item.text ?? "",
-          }));
-        }
       }
     }
     if (provider === "google_drive") {

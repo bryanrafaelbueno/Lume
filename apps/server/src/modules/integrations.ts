@@ -20,15 +20,6 @@ interface IntegrationProvider {
 
 export const INTEGRATION_CATALOG: IntegrationProvider[] = [
   {
-    id: "slack",
-    name: "Slack",
-    category: "communication",
-    description: "Send messages to Slack channels from Lume actions and automations.",
-    actions: ["post_message"],
-    events: ["message.posted", "link.shared", "slash_command"],
-    envVars: ["LUME_SLACK_BOT_TOKEN", "LUME_SLACK_SIGNING_SECRET"],
-  },
-  {
     id: "github",
     name: "GitHub",
     category: "developer",
@@ -41,7 +32,6 @@ export const INTEGRATION_CATALOG: IntegrationProvider[] = [
 
 export function providerConfigured(provider: IntegrationProvider): boolean {
   const env = process.env;
-  if (provider.id === "slack") return Boolean(env.LUME_SLACK_BOT_TOKEN);
   if (provider.id === "github") return Boolean(env.LUME_GITHUB_TOKEN);
   return false;
 }
@@ -230,24 +220,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
     const payload = input.payload;
     let result: Record<string, unknown>;
 
-    if (provider.id === "slack") {
-      const channel = String(payload.channel ?? connection.config.channel ?? "#general");
-      const text = String(payload.text ?? "Message from Lume");
-      const response = await fetch("https://slack.com/api/chat.postMessage", {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${process.env.LUME_SLACK_BOT_TOKEN ?? ""}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({ channel, text }),
-        signal: AbortSignal.timeout(8000),
-      });
-      const data = (await response.json()) as Record<string, unknown>;
-      if (!response.ok || !data.ok) {
-        throw errors.validation(`Slack returned an error: ${String(data.error ?? `HTTP ${response.status}`)}`);
-      }
-      result = { ok: true, channel, ts: data.ts, message: text };
-    } else {
+    {
       const repo = String(payload.repo ?? connection.config.repo ?? "");
       if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw errors.validation("A GitHub repository (owner/repo) is required");
       const title = String(payload.title ?? "Issue created by Lume");
@@ -299,16 +272,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
       const value = request.headers[name];
       return Array.isArray(value) ? value[0] : value;
     };
-    if (provider === "slack" && process.env.LUME_SLACK_SIGNING_SECRET) {
-      const timestamp = header("x-slack-request-timestamp") ?? "";
-      const signature = header("x-slack-signature") ?? "";
-      const expected = `v0=${createHmac("sha256", process.env.LUME_SLACK_SIGNING_SECRET)
-        .update(`v0:${timestamp}:${rawBody.toString("utf8")}`)
-        .digest("hex")}`;
-      const a = Buffer.from(expected);
-      const b = Buffer.from(signature);
-      verified = a.length === b.length && timingSafeEqual(a, b);
-    } else if (provider === "github" && process.env.LUME_GITHUB_WEBHOOK_SECRET) {
+    if (provider === "github" && process.env.LUME_GITHUB_WEBHOOK_SECRET) {
       const signature = header("x-hub-signature-256") ?? "";
       const expected = `sha256=${createHmac("sha256", process.env.LUME_GITHUB_WEBHOOK_SECRET).update(rawBody).digest("hex")}`;
       const a = Buffer.from(expected);
@@ -328,10 +292,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
     if (!workspaceId) throw errors.validation("workspaceId is required in inbound events");
     const workspace = await db.query("SELECT 1 FROM workspaces WHERE id = $1 AND deleted_at IS NULL", [workspaceId]);
     if (!workspace.rows[0]) throw errors.notFound("Workspace not found");
-    const eventType =
-      typeof body.type === "string"
-        ? body.type
-        : (header("x-github-event") ?? header("x-slack-event-type") ?? "inbound.event");
+    const eventType = typeof body.type === "string" ? body.type : (header("x-github-event") ?? "inbound.event");
     const eventId = newId("iev");
     await db.query(
       "INSERT INTO integration_events (id, workspace_id, provider, direction, event_type, payload, status) VALUES ($1, $2, $3, 'inbound', $4, $5::jsonb, 'processed')",

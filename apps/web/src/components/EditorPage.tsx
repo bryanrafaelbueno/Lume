@@ -28,6 +28,7 @@ import { Icon, type IconName, PageIcon, REACTION_EMOJIS, ReactionIcon } from "./
 import { IconPicker } from "./IconPicker";
 import { MarkdownView } from "./MarkdownView";
 import { PageAiDrawer } from "./PageAiDrawer";
+import { SelectMenu, type SelectMenuOption } from "./SelectMenu";
 import {
   Avatar,
   ConfirmDialog,
@@ -5185,6 +5186,58 @@ function TabGroupBlock(props: {
   );
 }
 
+const ACTION_TYPE_ICONS: Record<string, IconName> = {
+  insert_blocks: "plus",
+  add_page: "file-text",
+  edit_pages: "settings",
+  send_notification: "bell",
+  send_mail: "mail",
+  send_webhook: "plug",
+  show_confirmation: "shield",
+  open_page: "file-text",
+  open_url: "globe",
+  define_variables: "sigma",
+  duplicate_page: "copy",
+  add_record: "database",
+  run_automation: "zap",
+  archive_page: "archive",
+  delete_page: "trash",
+  edit_properties: "settings",
+};
+
+const ACTION_TYPE_DESCRIPTIONS: Record<string, string> = {
+  insert_blocks: "Add Markdown blocks to this page",
+  add_page: "Create a page in a database",
+  edit_pages: "Update pages matching filters",
+  send_notification: "Notify workspace members",
+  send_mail: "Send email from your connected account",
+  send_webhook: "POST JSON to a webhook URL",
+  show_confirmation: "Ask for confirmation before running",
+  open_page: "Open a page in Lume",
+  open_url: "Open an external URL",
+  define_variables: "Create reusable template or formula variables",
+  duplicate_page: "Duplicate this page",
+  add_record: "Add a record to a database",
+  run_automation: "Run a workspace automation",
+};
+
+function propertyTypeIcon(type: string): IconName {
+  if (type === "title" || type === "rich_text") return "type";
+  if (type === "number") return "hash";
+  if (type === "select" || type === "status") return "circle-dot";
+  if (type === "multi_select") return "list";
+  if (type === "date" || type === "created_time" || type === "last_edited_time") return "calendar";
+  if (type === "checkbox") return "check-circle";
+  if (type === "url" || type === "relation") return "link";
+  if (type === "email") return "mail";
+  if (type === "people" || type === "created_by" || type === "last_edited_by") return "user";
+  if (type === "files") return "paperclip";
+  if (type === "formula") return "sigma";
+  if (type === "rollup") return "trending-up";
+  if (type === "button") return "play";
+  return "file-text";
+}
+
 function ButtonBlock(props: {
   block: Block;
   pageId: string;
@@ -5264,7 +5317,6 @@ function ButtonBlock(props: {
     ["send_notification", "Send notification to"],
     ["send_mail", "Send mail to"],
     ["send_webhook", "Send webhook"],
-    ["send_slack", "Send Slack notification to"],
     ["show_confirmation", "Show confirmation"],
     ["open_page", "Open page"],
     ["open_url", "Open URL"],
@@ -5283,7 +5335,6 @@ function ButtonBlock(props: {
     run_automation: "automationId",
     send_notification: "message",
     send_webhook: "url",
-    send_slack: "message",
   };
   const valuePlaceholder: Record<string, string> = {
     insert_blocks: "Text inserted by the button",
@@ -5295,7 +5346,6 @@ function ButtonBlock(props: {
     run_automation: "Automation ID",
     send_notification: "Notification message",
     send_webhook: "https://example.com/webhook",
-    send_slack: "Slack message",
   };
   const valueLabel: Record<string, string> = {
     insert_blocks: "Text",
@@ -5307,7 +5357,6 @@ function ButtonBlock(props: {
     run_automation: "Automation",
     send_notification: "Message",
     send_webhook: "URL",
-    send_slack: "Message",
   };
   function defaultConfig(type: string): Record<string, unknown> {
     if (type === "insert_blocks") return { text: "Text inserted by button", placement: "below" };
@@ -5341,7 +5390,6 @@ function ButtonBlock(props: {
         replyTo: "",
       };
     if (type === "send_webhook") return { url: "https://example.com/webhook", payload: "{}" };
-    if (type === "send_slack") return { channel: "#general", message: "Message from {{button.label}}" };
     if (type === "define_variables") return { variables: [{ name: "variable_1", value: "", formula: false }] };
     return {};
   }
@@ -5411,28 +5459,25 @@ function ButtonBlock(props: {
   }
   function databaseSelect(action: { type: string; config?: Record<string, unknown> }, index: number) {
     const databaseId = String(action.config?.databaseId ?? "");
+    const options: SelectMenuOption[] = [
+      { value: "", label: "Select database…", icon: "database" },
+      ...databases.map((database) => ({ value: database.id, label: database.name, icon: "database" as IconName })),
+    ];
+    if (databaseId && !databases.some((database) => database.id === databaseId)) {
+      options.push({ value: databaseId, label: "Current database", icon: "database" });
+    }
     return (
       <div className="button-action-field">
         <label className="label" htmlFor={`button-db-${props.block.id}-${index}`}>
           Database
         </label>
-        <select
+        <SelectMenu
           id={`button-db-${props.block.id}-${index}`}
-          className="select input-sm"
-          aria-label={`Button action database ${index + 1}`}
           value={databaseId}
-          onChange={(event) => setActionConfig(index, { databaseId: event.target.value })}
-        >
-          <option value="">Select database…</option>
-          {databases.map((database) => (
-            <option key={database.id} value={database.id}>
-              {database.name}
-            </option>
-          ))}
-          {databaseId && !databases.some((database) => database.id === databaseId) ? (
-            <option value={databaseId}>Current database</option>
-          ) : null}
-        </select>
+          options={options}
+          onChange={(value) => setActionConfig(index, { databaseId: value })}
+          ariaLabel={`Button action database ${index + 1}`}
+        />
       </div>
     );
   }
@@ -5454,71 +5499,74 @@ function ButtonBlock(props: {
   function renderPropertyEdits(action: { config?: Record<string, unknown> }, index: number, databaseId: string) {
     const properties = databaseProperties[databaseId] ?? [];
     const edits = propertyEditsFor(action);
+    const writableProperties = properties.filter(
+      (property) => !["formula", "rollup", "button"].includes(property.type),
+    );
+    const baseOptions: SelectMenuOption[] = [
+      { value: "", label: "Property…", icon: "type" },
+      ...writableProperties.map((property) => ({
+        value: property.name,
+        label: property.name,
+        icon: propertyTypeIcon(property.type),
+      })),
+    ];
     return (
       <div className="button-action-subsection">
         <span className="button-config-section-label">Properties</span>
-        {edits.map((edit, editIndex) => (
-          <div key={`${editIndex}:${edit.property}`} className="button-property-row">
-            <select
-              className="select input-sm"
-              aria-label={`Button property name ${index + 1}.${editIndex + 1}`}
-              value={edit.property}
-              onChange={(event) =>
-                updateActionList(
-                  "propertyEdits",
-                  index,
-                  edits.map((item, itemIndex) =>
-                    itemIndex === editIndex ? { ...item, property: event.target.value } : item,
-                  ),
-                )
-              }
-            >
-              <option value="">Property…</option>
-              {properties
-                .filter((property) => !["formula", "rollup", "button"].includes(property.type))
-                .map((property) => (
-                  <option key={property.name} value={property.name}>
-                    {property.name}
-                  </option>
-                ))}
-              {edit.property && !properties.some((property) => property.name === edit.property) ? (
-                <option value={edit.property}>{edit.property}</option>
-              ) : null}
-            </select>
-            <input
-              className="input input-sm"
-              aria-label={`Button property value ${index + 1}.${editIndex + 1}`}
-              placeholder="Value"
-              defaultValue={edit.value}
-              key={`${editIndex}:${edit.property}:${edit.value}`}
-              onBlur={(event) => {
-                if (event.target.value === edit.value) return;
-                updateActionList(
-                  "propertyEdits",
-                  index,
-                  edits.map((item, itemIndex) =>
-                    itemIndex === editIndex ? { ...item, value: event.target.value } : item,
-                  ),
-                );
-              }}
-            />
-            <button
-              type="button"
-              className="btn btn-sm btn-ghost button-action-remove"
-              aria-label={`Remove button property ${index + 1}.${editIndex + 1}`}
-              title="Remove property"
-              onClick={() =>
-                updateActionList(
-                  "propertyEdits",
-                  index,
-                  edits.filter((_, itemIndex) => itemIndex !== editIndex),
-                )
-              }
-            >
-              <Icon name="x" size={14} />
-            </button>
-          </div>
-        ))}
+        {edits.map((edit, editIndex) => {
+          const propertyOptions = [...baseOptions];
+          if (edit.property && !properties.some((property) => property.name === edit.property)) {
+            propertyOptions.push({ value: edit.property, label: edit.property, icon: "type" });
+          }
+          return (
+            <div key={`${editIndex}:${edit.property}`} className="button-property-row">
+              <SelectMenu
+                value={edit.property}
+                options={propertyOptions}
+                ariaLabel={`Button property name ${index + 1}.${editIndex + 1}`}
+                onChange={(value) =>
+                  updateActionList(
+                    "propertyEdits",
+                    index,
+                    edits.map((item, itemIndex) => (itemIndex === editIndex ? { ...item, property: value } : item)),
+                  )
+                }
+              />
+              <input
+                className="input input-sm"
+                aria-label={`Button property value ${index + 1}.${editIndex + 1}`}
+                placeholder="Value"
+                defaultValue={edit.value}
+                key={`${editIndex}:${edit.property}:${edit.value}`}
+                onBlur={(event) => {
+                  if (event.target.value === edit.value) return;
+                  updateActionList(
+                    "propertyEdits",
+                    index,
+                    edits.map((item, itemIndex) =>
+                      itemIndex === editIndex ? { ...item, value: event.target.value } : item,
+                    ),
+                  );
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost button-action-remove"
+                aria-label={`Remove button property ${index + 1}.${editIndex + 1}`}
+                title="Remove property"
+                onClick={() =>
+                  updateActionList(
+                    "propertyEdits",
+                    index,
+                    edits.filter((_, itemIndex) => itemIndex !== editIndex),
+                  )
+                }
+              >
+                <Icon name="x" size={14} />
+              </button>
+            </div>
+          );
+        })}
         <button
           type="button"
           className="button-add-action button-add-field"
@@ -5548,103 +5596,97 @@ function ButtonBlock(props: {
   function renderFilters(action: { config?: Record<string, unknown> }, index: number, databaseId: string) {
     const properties = databaseProperties[databaseId] ?? [];
     const filters = filtersFor(action);
-    const operators: ReadonlyArray<readonly [string, string]> = [
-      ["equals", "Equals"],
-      ["not_equals", "Does not equal"],
-      ["contains", "Contains"],
-      ["not_contains", "Does not contain"],
-      ["greater_than", "Greater than"],
-      ["greater_or_equal", "Greater than or equal"],
-      ["less_than", "Less than"],
-      ["less_or_equal", "Less than or equal"],
-      ["is_empty", "Is empty"],
-      ["is_not_empty", "Is not empty"],
-      ["is_checked", "Is checked"],
-      ["is_not_checked", "Is not checked"],
+    const basePropertyOptions: SelectMenuOption[] = [
+      { value: "", label: "Property…", icon: "type" },
+      ...properties.map((property) => ({
+        value: property.name,
+        label: property.name,
+        icon: propertyTypeIcon(property.type),
+      })),
+    ];
+    const operators: SelectMenuOption[] = [
+      { value: "equals", label: "Equals", icon: "check" },
+      { value: "not_equals", label: "Does not equal", icon: "x" },
+      { value: "contains", label: "Contains", icon: "search" },
+      { value: "not_contains", label: "Does not contain", icon: "x" },
+      { value: "greater_than", label: "Greater than", icon: "arrow-up" },
+      { value: "greater_or_equal", label: "Greater than or equal", icon: "arrow-up" },
+      { value: "less_than", label: "Less than", icon: "arrow-down" },
+      { value: "less_or_equal", label: "Less than or equal", icon: "arrow-down" },
+      { value: "is_empty", label: "Is empty", icon: "minus" },
+      { value: "is_not_empty", label: "Is not empty", icon: "check" },
+      { value: "is_checked", label: "Is checked", icon: "check-circle" },
+      { value: "is_not_checked", label: "Is not checked", icon: "circle-dot" },
     ];
     return (
       <div className="button-action-subsection">
         <span className="button-config-section-label">Only pages matching</span>
-        {filters.map((filter, filterIndex) => (
-          <div key={filterIndex} className="button-property-row">
-            <select
-              className="select input-sm"
-              aria-label={`Button filter property ${index + 1}.${filterIndex + 1}`}
-              value={filter.property}
-              onChange={(event) =>
-                updateActionList(
-                  "filters",
-                  index,
-                  filters.map((item, itemIndex) =>
-                    itemIndex === filterIndex ? { ...item, property: event.target.value } : item,
-                  ),
-                )
-              }
-            >
-              <option value="">Property…</option>
-              {properties.map((property) => (
-                <option key={property.name} value={property.name}>
-                  {property.name}
-                </option>
-              ))}
-              {filter.property && !properties.some((property) => property.name === filter.property) ? (
-                <option value={filter.property}>{filter.property}</option>
-              ) : null}
-            </select>
-            <select
-              className="select input-sm"
-              aria-label={`Button filter operator ${index + 1}.${filterIndex + 1}`}
-              value={filter.operator}
-              onChange={(event) =>
-                updateActionList(
-                  "filters",
-                  index,
-                  filters.map((item, itemIndex) =>
-                    itemIndex === filterIndex ? { ...item, operator: event.target.value } : item,
-                  ),
-                )
-              }
-            >
-              {operators.map(([value, text]) => (
-                <option key={value} value={value}>
-                  {text}
-                </option>
-              ))}
-            </select>
-            <input
-              className="input input-sm"
-              aria-label={`Button filter value ${index + 1}.${filterIndex + 1}`}
-              placeholder="Value"
-              defaultValue={filter.value}
-              key={`${filterIndex}:${filter.property}:${filter.operator}:${filter.value}`}
-              onBlur={(event) => {
-                if (event.target.value === filter.value) return;
-                updateActionList(
-                  "filters",
-                  index,
-                  filters.map((item, itemIndex) =>
-                    itemIndex === filterIndex ? { ...item, value: event.target.value } : item,
-                  ),
-                );
-              }}
-            />
-            <button
-              type="button"
-              className="btn btn-sm btn-ghost button-action-remove"
-              aria-label={`Remove button filter ${index + 1}.${filterIndex + 1}`}
-              title="Remove filter"
-              onClick={() =>
-                updateActionList(
-                  "filters",
-                  index,
-                  filters.filter((_, itemIndex) => itemIndex !== filterIndex),
-                )
-              }
-            >
-              <Icon name="x" size={14} />
-            </button>
-          </div>
-        ))}
+        {filters.map((filter, filterIndex) => {
+          const propertyOptions = [...basePropertyOptions];
+          if (filter.property && !properties.some((property) => property.name === filter.property)) {
+            propertyOptions.push({ value: filter.property, label: filter.property, icon: "type" });
+          }
+          return (
+            <div key={filterIndex} className="button-property-row">
+              <SelectMenu
+                value={filter.property}
+                options={propertyOptions}
+                ariaLabel={`Button filter property ${index + 1}.${filterIndex + 1}`}
+                onChange={(value) =>
+                  updateActionList(
+                    "filters",
+                    index,
+                    filters.map((item, itemIndex) => (itemIndex === filterIndex ? { ...item, property: value } : item)),
+                  )
+                }
+              />
+              <SelectMenu
+                value={filter.operator}
+                options={operators}
+                ariaLabel={`Button filter operator ${index + 1}.${filterIndex + 1}`}
+                onChange={(value) =>
+                  updateActionList(
+                    "filters",
+                    index,
+                    filters.map((item, itemIndex) => (itemIndex === filterIndex ? { ...item, operator: value } : item)),
+                  )
+                }
+              />
+              <input
+                className="input input-sm"
+                aria-label={`Button filter value ${index + 1}.${filterIndex + 1}`}
+                placeholder="Value"
+                defaultValue={filter.value}
+                key={`${filterIndex}:${filter.property}:${filter.operator}:${filter.value}`}
+                onBlur={(event) => {
+                  if (event.target.value === filter.value) return;
+                  updateActionList(
+                    "filters",
+                    index,
+                    filters.map((item, itemIndex) =>
+                      itemIndex === filterIndex ? { ...item, value: event.target.value } : item,
+                    ),
+                  );
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost button-action-remove"
+                aria-label={`Remove button filter ${index + 1}.${filterIndex + 1}`}
+                title="Remove filter"
+                onClick={() =>
+                  updateActionList(
+                    "filters",
+                    index,
+                    filters.filter((_, itemIndex) => itemIndex !== filterIndex),
+                  )
+                }
+              >
+                <Icon name="x" size={14} />
+              </button>
+            </div>
+          );
+        })}
         <button
           type="button"
           className="button-add-action button-add-field"
@@ -5765,18 +5807,23 @@ function ButtonBlock(props: {
             <label className="label" htmlFor={`button-placement-${props.block.id}-${index}`}>
               Placement
             </label>
-            <select
+            <SelectMenu
               id={`button-placement-${props.block.id}-${index}`}
-              className="select input-sm"
-              aria-label={`Button block placement ${index + 1}`}
+              ariaLabel={`Button block placement ${index + 1}`}
               value={String(action.config?.placement ?? "below")}
-              onChange={(event) => setActionConfig(index, { placement: event.target.value })}
-            >
-              <option value="below">Below button</option>
-              <option value="above">Above button</option>
-              <option value="top">At top of page</option>
-              <option value="bottom">At bottom of page</option>
-            </select>
+              onChange={(value) => setActionConfig(index, { placement: value })}
+              options={[
+                { value: "below", label: "Below button", icon: "arrow-down", description: "Insert after this button" },
+                { value: "above", label: "Above button", icon: "arrow-up", description: "Insert before this button" },
+                { value: "top", label: "At top of page", icon: "arrow-up", description: "Add as first blocks" },
+                {
+                  value: "bottom",
+                  label: "At bottom of page",
+                  icon: "arrow-down",
+                  description: "Append to the page end",
+                },
+              ]}
+            />
           </div>
         </>
       );
@@ -5905,14 +5952,6 @@ function ButtonBlock(props: {
         </>
       );
     }
-    if (action.type === "send_slack") {
-      return (
-        <>
-          {actionInput(action, index, "channel", "Channel", "#general", { primary: true })}
-          {actionInput(action, index, "message", "Message", "Slack message", { multiline: true })}
-        </>
-      );
-    }
     if (action.type === "show_confirmation") {
       return actionInput(action, index, "message", "Confirmation message", "Are you sure you want to continue?", {
         multiline: true,
@@ -5928,24 +5967,30 @@ function ButtonBlock(props: {
           <label className="label" htmlFor={`button-automation-${props.block.id}-${index}`}>
             Automation
           </label>
-          <select
+          <SelectMenu
             id={`button-automation-${props.block.id}-${index}`}
-            className="select input-sm"
-            aria-label={`Button action value ${index + 1}`}
+            ariaLabel={`Button action value ${index + 1}`}
             value={String(action.config?.automationId ?? "")}
-            onChange={(event) => setActionConfig(index, { automationId: event.target.value })}
-          >
-            <option value="">Select automation…</option>
-            {automations.map((automation) => (
-              <option key={automation.id} value={automation.id}>
-                {automation.name}
-              </option>
-            ))}
-            {String(action.config?.automationId ?? "") &&
-            !automations.some((automation) => automation.id === String(action.config?.automationId ?? "")) ? (
-              <option value={String(action.config?.automationId ?? "")}>Configured automation</option>
-            ) : null}
-          </select>
+            onChange={(value) => setActionConfig(index, { automationId: value })}
+            options={[
+              { value: "", label: "Select automation…", icon: "zap" },
+              ...automations.map((automation) => ({
+                value: automation.id,
+                label: automation.name,
+                icon: "zap" as IconName,
+              })),
+              ...(String(action.config?.automationId ?? "") &&
+              !automations.some((automation) => automation.id === String(action.config?.automationId ?? ""))
+                ? [
+                    {
+                      value: String(action.config?.automationId ?? ""),
+                      label: "Configured automation",
+                      icon: "zap" as IconName,
+                    },
+                  ]
+                : []),
+            ]}
+          />
         </div>
       );
     }
@@ -6053,29 +6098,35 @@ function ButtonBlock(props: {
             {actions.map((action, index) => (
               <div key={index} className="button-action-card">
                 <div className="button-action-head">
-                  <select
-                    className="select input-sm"
-                    aria-label={`Button action type ${index + 1}`}
+                  <SelectMenu
+                    className="button-action-type-menu"
+                    ariaLabel={`Button action type ${index + 1}`}
                     value={action.type}
-                    onChange={(event) =>
+                    options={[
+                      ...actionTypes.map(([value, text]) => ({
+                        value,
+                        label: text,
+                        icon: ACTION_TYPE_ICONS[value] ?? ("play" as IconName),
+                        ...(ACTION_TYPE_DESCRIPTIONS[value] ? { description: ACTION_TYPE_DESCRIPTIONS[value] } : {}),
+                      })),
+                      ...(!actionTypes.some(([value]) => value === action.type)
+                        ? [
+                            {
+                              value: action.type,
+                              label: action.type,
+                              icon: ACTION_TYPE_ICONS[action.type] ?? ("play" as IconName),
+                            },
+                          ]
+                        : []),
+                    ]}
+                    onChange={(value) =>
                       updateActions(
                         actions.map((item, itemIndex) =>
-                          itemIndex === index
-                            ? { type: event.target.value, config: defaultConfig(event.target.value) }
-                            : item,
+                          itemIndex === index ? { type: value, config: defaultConfig(value) } : item,
                         ),
                       )
                     }
-                  >
-                    {actionTypes.map(([value, text]) => (
-                      <option key={value} value={value}>
-                        {text}
-                      </option>
-                    ))}
-                    {!actionTypes.some(([value]) => value === action.type) ? (
-                      <option value={action.type}>{action.type}</option>
-                    ) : null}
-                  </select>
+                  />
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost button-action-remove"
