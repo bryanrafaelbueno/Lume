@@ -845,6 +845,17 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       throw errors.validation("Explicit consent (consent=true) is required for recording/transcription");
     }
     if (!input.transcript?.trim() && !input.audioBase64) throw errors.validation("Send transcript or audioBase64");
+    if (input.pageId) {
+      const parent = await getPageRow(db, input.pageId);
+      if (parent.workspace_id !== wid) throw errors.notFound("Page not found");
+      const parentAccess = await requirePageAccess(db, {
+        workspaceId: wid,
+        auth,
+        pageId: parent.id,
+        action: "edit_content",
+      });
+      assertPageUnlocked(parentAccess);
+    }
     const id = newId("mtg");
     const transcript = input.transcript?.trim()
       ? input.transcript.trim()

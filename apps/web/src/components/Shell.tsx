@@ -181,7 +181,7 @@ export function Shell(props: {
       props.onRefreshPages();
       navigate(`/app/page/${result.page.id}`);
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "Failed to create page");
+      notify(errorMessage(error), "error");
     }
   }
 
@@ -270,7 +270,7 @@ export function Shell(props: {
       props.onRefreshPages();
       navigate(`/app/db/${result.database.database.id}`);
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "Failed to create database");
+      notify(errorMessage(error), "error");
     } finally {
       setCreatingDatabase(false);
     }
@@ -337,7 +337,7 @@ export function Shell(props: {
       }
       props.onRefreshPages();
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "Failed to change visibility");
+      notify(errorMessage(error), "error");
     } finally {
       setSavingVisibility(false);
     }

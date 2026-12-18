@@ -97,6 +97,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
   const { db, config } = ctx;
   const loginLimiter = new SlidingWindowLimiter(config.loginRateLimit, 60_000);
   const registerLimiter = new SlidingWindowLimiter(config.registerRateLimit, 60_000);
+  const passwordResetLimiter = new SlidingWindowLimiter(10, 60_000);
 
   app.post("/api/auth/register", async (request, reply) => {
     const limit = registerLimiter.consume(request.ip);
@@ -309,7 +310,12 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     return { ok: true };
   });
 
-  app.post("/api/auth/password/forgot", async (request) => {
+  app.post("/api/auth/password/forgot", async (request, reply) => {
+    const limit = passwordResetLimiter.consume(`forgot:${request.ip}`);
+    if (!limit.allowed) {
+      reply.header("retry-after", String(limit.retryAfterSeconds));
+      throw errors.rateLimited("Too many password reset requests; try again shortly");
+    }
     const input = z.object({ email: z.string().email() }).parse(request.body);
     const email = normalizeEmail(input.email);
     const user = await db.query<{ id: string; email: string }>(
@@ -346,7 +352,12 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     };
   });
 
-  app.post("/api/auth/password/reset", async (request) => {
+  app.post("/api/auth/password/reset", async (request, reply) => {
+    const limit = passwordResetLimiter.consume(`reset:${request.ip}`);
+    if (!limit.allowed) {
+      reply.header("retry-after", String(limit.retryAfterSeconds));
+      throw errors.rateLimited("Too many password reset attempts; try again shortly");
+    }
     const input = z.object({ token: z.string().min(10), newPassword: z.string() }).parse(request.body);
     const policyError = validatePasswordPolicy(input.newPassword);
     if (policyError) throw errors.validation(policyError);

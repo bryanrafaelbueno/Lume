@@ -1923,6 +1923,14 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       [database.workspace_id],
     );
     if (workspace.rows[0]?.settings.disablePublicLinks === true) throw errors.notFound("Form not found");
+    if (database.page_id) {
+      const pageLock = await db.query<{ is_locked: boolean }>(
+        "SELECT is_locked FROM pages WHERE id = $1 AND deleted_at IS NULL",
+        [database.page_id],
+      );
+      if (!pageLock.rows[0]) throw errors.notFound("Form not found");
+      if (pageLock.rows[0].is_locked) throw errors.forbidden("Page is locked");
+    }
     const input = z
       .object({ data: z.record(z.string(), z.unknown()), email: z.string().email().optional() })
       .parse(request.body);

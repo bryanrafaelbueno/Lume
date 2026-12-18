@@ -1017,7 +1017,9 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
           is_locked: z.boolean().optional(),
         })
         .parse(raw);
-      if (access.page.is_locked && input.is_locked !== false) assertPageUnlocked(access);
+      if (access.page.is_locked && (input.is_locked !== false || !canPerform(access.level, "share"))) {
+        assertPageUnlocked(access);
+      }
       const record = await db.query<RecordRow>(
         "SELECT * FROM records WHERE page_id = $1 AND workspace_id = $2 AND deleted_at IS NULL",
         [pageId, workspaceId],
