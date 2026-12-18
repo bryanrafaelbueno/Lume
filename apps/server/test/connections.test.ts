@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type BuiltApp, buildApp } from "../src/app";
+import { encryptSecret } from "../src/lib/secrets";
 
 let built: BuiltApp;
 const received: Array<{ url: string; method: string; headers: Record<string, string> }> = [];
@@ -367,6 +368,96 @@ describe("External integrations and AI connectors", () => {
         headers,
       });
       expect(removed.statusCode, removed.body).toBe(200);
+    } finally {
+      globalThis.fetch = previousFetch;
+      for (const key of keys) {
+        if (previous[key] === undefined) delete process.env[key];
+        else process.env[key] = previous[key];
+      }
+    }
+  });
+
+  it("uses a workspace Google OAuth connection as the Drive integration credential fallback", async () => {
+    const { workspaceId, headers } = await registerWorkspace(`drive-oauth-${Date.now()}@example.com`);
+    const me = await built.app.inject({ method: "GET", url: "/api/auth/me", headers });
+    const userId = (me.json() as { user: { id: string } }).user.id;
+    const encrypted = encryptSecret("connections-test-secret", "workspace-google-refresh");
+    await built.ctx.db.query(
+      "INSERT INTO oauth_connections (id, workspace_id, user_id, provider, account_email, access_token_enc, refresh_token_enc, scopes, status) VALUES ($1, $2, $3, 'google', 'drive-owner@example.com', $4, $5, $6::jsonb, 'connected')",
+      [
+        `oau_test_${Date.now()}`,
+        workspaceId,
+        userId,
+        encryptSecret("connections-test-secret", "workspace-google-access"),
+        encrypted,
+        JSON.stringify(["https://www.googleapis.com/auth/drive.readonly"]),
+      ],
+    );
+    const keys = [
+      "LUME_GOOGLE_CLIENT_ID",
+      "LUME_GOOGLE_CLIENT_SECRET",
+      "LUME_GOOGLE_REFRESH_TOKEN",
+      "LUME_GOOGLE_OAUTH_TOKEN_URL",
+    ] as const;
+    const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+    process.env.LUME_GOOGLE_CLIENT_ID = "workspace-google-client";
+    process.env.LUME_GOOGLE_CLIENT_SECRET = "workspace-google-secret";
+    delete process.env.LUME_GOOGLE_REFRESH_TOKEN;
+    const previousFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("oauth2.googleapis.com/token")) {
+        const body = String(init?.body ?? "");
+        expect(body).toContain("refresh_token=workspace-google-refresh");
+        return new Response(JSON.stringify({ access_token: "workspace-drive-token" }), { status: 200 });
+      }
+      if (url.includes("googleapis.com/drive/v3/files")) {
+        return new Response(
+          JSON.stringify({
+            files: [
+              {
+                id: "workspace-drive-file",
+                name: "Shared Notes.gdoc",
+                mimeType: "application/vnd.google-apps.document",
+                webViewLink: "https://docs.google.com/document/d/workspace-drive-file",
+                modifiedTime: "2026-12-18T15:00:00Z",
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch;
+    try {
+      const catalog = await built.app.inject({
+        method: "GET",
+        url: `/api/integrations/catalog?workspaceId=${workspaceId}`,
+        headers,
+      });
+      expect(catalog.statusCode, catalog.body).toBe(200);
+      expect(
+        (catalog.json() as { providers: Array<{ id: string; configured: boolean }> }).providers.find(
+          (provider) => provider.id === "google_drive",
+        )?.configured,
+      ).toBe(true);
+      const created = await built.app.inject({
+        method: "POST",
+        url: `/api/workspaces/${workspaceId}/integrations`,
+        headers,
+        payload: { provider: "google_drive", config: {} },
+      });
+      expect(created.statusCode, created.body).toBe(201);
+      const items = await built.app.inject({
+        method: "GET",
+        url: `/api/workspaces/${workspaceId}/connector-items?provider=google_drive&query=Shared`,
+        headers,
+      });
+      expect(items.statusCode, items.body).toBe(200);
+      expect((items.json() as { items: Array<{ title: string; id: string }> }).items[0]).toMatchObject({
+        id: "workspace-drive-file",
+        title: "Shared Notes.gdoc",
+      });
     } finally {
       globalThis.fetch = previousFetch;
       for (const key of keys) {

@@ -7,6 +7,7 @@ import { requireAuth, requireUserId } from "../lib/auth";
 import { errors } from "../lib/errors";
 import { publishEvent, recordAudit } from "../lib/events";
 import { newId } from "../lib/ids";
+import { decryptSecret } from "../lib/secrets";
 
 interface IntegrationProvider {
   id: string;
@@ -70,10 +71,10 @@ export function providerConfigured(provider: IntegrationProvider): boolean {
   return false;
 }
 
-async function googleDriveAccessToken(): Promise<string | null> {
+async function googleDriveAccessToken(refreshOverride?: string | null): Promise<string | null> {
   const clientId = process.env.LUME_GOOGLE_CLIENT_ID;
   const clientSecret = process.env.LUME_GOOGLE_CLIENT_SECRET;
-  const refreshToken = process.env.LUME_GOOGLE_REFRESH_TOKEN;
+  const refreshToken = process.env.LUME_GOOGLE_REFRESH_TOKEN || refreshOverride;
   if (!clientId || !clientSecret || !refreshToken) return null;
   try {
     const response = await fetch("https://oauth2.googleapis.com/token", {
@@ -202,16 +203,44 @@ function mapZendeskTicket(
 }
 
 export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext): void {
-  const { db } = ctx;
+  const { db, config } = ctx;
+
+  async function workspaceGoogleRefreshToken(workspaceId: string): Promise<string | null> {
+    const row = await db.query<{ refresh_token_enc: string | null }>(
+      "SELECT refresh_token_enc FROM oauth_connections WHERE workspace_id = $1 AND provider = 'google' AND status = 'connected' AND refresh_token_enc IS NOT NULL ORDER BY updated_at DESC LIMIT 1",
+      [workspaceId],
+    );
+    const encrypted = row.rows[0]?.refresh_token_enc;
+    if (!encrypted) return null;
+    try {
+      return decryptSecret(config.signingSecret, encrypted);
+    } catch {
+      return null;
+    }
+  }
+
+  async function workspaceProviderConfigured(
+    workspaceId: string,
+    provider: (typeof INTEGRATION_CATALOG)[number],
+  ): Promise<boolean> {
+    if (providerConfigured(provider)) return true;
+    if (provider.id === "google_drive") return Boolean(await workspaceGoogleRefreshToken(workspaceId));
+    return false;
+  }
 
   app.get("/api/integrations/catalog", async (request) => {
-    requireAuth(request);
-    return {
-      providers: INTEGRATION_CATALOG.map((provider) => ({
+    const auth = requireAuth(request);
+    const query = z.object({ workspaceId: z.string().optional() }).parse(request.query);
+    if (query.workspaceId) await requireWorkspaceMember(db, query.workspaceId, auth.userId);
+    const providers = await Promise.all(
+      INTEGRATION_CATALOG.map(async (provider) => ({
         ...provider,
-        configured: providerConfigured(provider),
+        configured: query.workspaceId
+          ? await workspaceProviderConfigured(query.workspaceId, provider)
+          : providerConfigured(provider),
       })),
-    };
+    );
+    return { providers };
   });
 
   app.get("/api/workspaces/:wid/integrations", async (request) => {
@@ -232,23 +261,25 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
       [wid],
     );
     return {
-      connections: rows.rows.map((row) => {
-        const provider = INTEGRATION_CATALOG.find((item) => item.id === row.provider);
-        const configured = provider ? providerConfigured(provider) : false;
-        const status =
-          row.status === "connected" && configured ? "connected" : row.status === "error" ? "error" : "disconnected";
-        return {
-          id: row.id,
-          provider: row.provider,
-          name: row.name || provider?.name || row.provider,
-          status,
-          configured,
-          config: row.config,
-          scopes: row.scopes,
-          createdAt: row.created_at,
-          updatedAt: row.updated_at,
-        };
-      }),
+      connections: await Promise.all(
+        rows.rows.map(async (row) => {
+          const provider = INTEGRATION_CATALOG.find((item) => item.id === row.provider);
+          const configured = provider ? await workspaceProviderConfigured(wid, provider) : false;
+          const status =
+            row.status === "connected" && configured ? "connected" : row.status === "error" ? "error" : "disconnected";
+          return {
+            id: row.id,
+            provider: row.provider,
+            name: row.name || provider?.name || row.provider,
+            status,
+            configured,
+            config: row.config,
+            scopes: row.scopes,
+            createdAt: row.created_at,
+            updatedAt: row.updated_at,
+          };
+        }),
+      ),
     };
   });
 
@@ -269,7 +300,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
       })
       .parse(request.body);
     const provider = INTEGRATION_CATALOG.find((item) => item.id === input.provider)!;
-    if (!providerConfigured(provider)) {
+    if (!(await workspaceProviderConfigured(wid, provider))) {
       throw errors.validation(
         `Configure the server credentials for ${provider.name} (${provider.envVars.join(", ")}) before connecting it.`,
       );
@@ -332,8 +363,8 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
     if (!existing.rows[0]) throw errors.notFound("Connection not found");
     if (input.status === "connected") {
       const provider = INTEGRATION_CATALOG.find((item) => item.id === existing.rows[0]!.provider);
-      if (!provider || !providerConfigured(provider)) {
-        throw errors.validation("Configure the integration server credentials before enabling it.");
+      if (!provider || !(await workspaceProviderConfigured(wid, provider))) {
+        throw errors.validation("Configure the integration credentials before enabling it.");
       }
     }
     await db.query(
@@ -376,8 +407,8 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
     if (connection.status !== "connected") throw errors.validation("Connection is not active");
     const provider = INTEGRATION_CATALOG.find((item) => item.id === connection.provider);
     if (!provider) throw errors.notFound("Unknown provider");
-    if (!providerConfigured(provider)) {
-      throw errors.validation(`${provider.name} is not configured on the server.`);
+    if (!(await workspaceProviderConfigured(wid, provider))) {
+      throw errors.validation(`${provider.name} is not configured for this workspace.`);
     }
     if (!provider.actions.includes(action))
       throw errors.validation(`Action "${action}" is not supported by ${provider.name}`);
@@ -406,7 +437,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
     } else if (provider.id === "google_drive") {
       const query = String(payload.query ?? "").slice(0, 300);
       const safeQuery = query.replace(/'/g, "");
-      const token = await googleDriveAccessToken();
+      const token = await googleDriveAccessToken(await workspaceGoogleRefreshToken(wid));
       if (!token) throw errors.validation("Google Drive access token is unavailable; reconnect Google credentials.");
       const response = await fetch(
         `https://www.googleapis.com/drive/v3/files?pageSize=10&fields=files(id,name,mimeType,webViewLink,modifiedTime)&q=${encodeURIComponent(`name contains '${safeQuery}' and trashed = false`)}`,
@@ -503,7 +534,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
   async function requireConnectorContext(workspaceId: string, provider: ConnectorProvider) {
     const meta = CONNECTOR_PROVIDER_META[provider];
     const catalogProvider = INTEGRATION_CATALOG.find((item) => item.id === meta.integration);
-    if (!catalogProvider || !providerConfigured(catalogProvider)) {
+    if (!catalogProvider || !(await workspaceProviderConfigured(workspaceId, catalogProvider))) {
       throw errors.validation(
         `Configure server credentials for ${meta.label} (${catalogProvider?.envVars.join(", ") ?? meta.integration}) before selecting items.`,
       );
@@ -521,9 +552,9 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
     return { meta, catalogProvider, connection };
   }
 
-  async function googleDriveSearch(query: string): Promise<ConnectorItem[]> {
+  async function googleDriveSearch(workspaceId: string, query: string): Promise<ConnectorItem[]> {
     const safeQuery = query.replace(/'/g, "");
-    const token = await googleDriveAccessToken();
+    const token = await googleDriveAccessToken(await workspaceGoogleRefreshToken(workspaceId));
     if (!token) throw errors.validation("Google Drive access token is unavailable; reconnect Google credentials.");
     const q = safeQuery ? `name contains '${safeQuery}' and trashed = false` : "trashed = false";
     const response = await fetch(
@@ -600,7 +631,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
     const search = query.query.trim();
     let items: ConnectorItem[] = [];
     if (query.provider === "google_drive") {
-      items = await googleDriveSearch(search);
+      items = await googleDriveSearch(wid, search);
     } else if (query.provider === "figma") {
       let key = "";
       try {
@@ -637,7 +668,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
     const externalId = extractProviderId(input.provider, input.externalId, input.url);
     let item: ConnectorItem;
     if (input.provider === "google_drive") {
-      const token = await googleDriveAccessToken();
+      const token = await googleDriveAccessToken(await workspaceGoogleRefreshToken(wid));
       if (!token) throw errors.validation("Google Drive access token is unavailable; reconnect Google credentials.");
       const response = await fetch(
         `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(externalId)}?fields=id,name,mimeType,webViewLink,modifiedTime`,

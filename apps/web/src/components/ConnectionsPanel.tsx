@@ -105,7 +105,9 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
   const load = useCallback(async () => {
     try {
       const [catalogResult, connectionResult, aiResult, mcpResult] = await Promise.all([
-        api.get<{ providers: IntegrationProvider[] }>("/api/integrations/catalog"),
+        api.get<{ providers: IntegrationProvider[] }>(
+          `/api/integrations/catalog?workspaceId=${encodeURIComponent(props.workspaceId)}`,
+        ),
         api.get<{ connections: IntegrationConnection[] }>(`/api/workspaces/${props.workspaceId}/integrations`),
         api.get<{ connectors: AiConnector[]; providers?: AiProviderInfo[] }>(
           `/api/workspaces/${props.workspaceId}/ai/connectors`,
