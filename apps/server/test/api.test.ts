@@ -1090,4 +1090,152 @@ describe("API - databases, relations, rollup, formulas, views and forms (VFY-TC-
     });
     expect(blocks.find((block) => block.id === calloutId)?.content).toMatchObject({ color: "purple", icon: "rocket" });
   });
+
+  it("saves template page content, applies placeholders, default template and record duplication content", async () => {
+    type ApiBlock = {
+      type: string;
+      parentId?: string | null;
+      richText?: Array<{ text?: string }>;
+      children?: ApiBlock[];
+    };
+    const flattenBlocks = (blocks: ApiBlock[]): ApiBlock[] =>
+      blocks.flatMap((block) => [block, ...flattenBlocks(block.children ?? [])]);
+    const blockTexts = (blocks: ApiBlock[]): string[] =>
+      flattenBlocks(blocks).map((block) => (block.richText ?? []).map((span) => span.text ?? "").join(""));
+    const readPageBlocks = async (pageId: string): Promise<ApiBlock[]> => {
+      const response = await built.app.inject({
+        method: "GET",
+        url: `/api/pages/${pageId}`,
+        headers: { cookie: session.cookie },
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      return (response.json() as { blocks: ApiBlock[] }).blocks;
+    };
+
+    const source = await built.app.inject({
+      method: "POST",
+      url: `/api/data-sources/${projectDsId}/records`,
+      headers: authHeaders(session),
+      payload: { properties: { Name: "Template source", Budget: 500 } },
+    });
+    expect(source.statusCode, source.body).toBe(201);
+    const sourceRecord = (source.json() as { record: { id: string; pageId: string } }).record;
+    const toggle = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${sourceRecord.pageId}/blocks`,
+      headers: authHeaders(session),
+      payload: { type: "toggle", richText: [{ text: "Checklist for {{title}}" }] },
+    });
+    expect(toggle.statusCode, toggle.body).toBe(201);
+    const toggleId = (toggle.json() as { block: { id: string } }).block.id;
+    const child = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${sourceRecord.pageId}/blocks`,
+      headers: authHeaders(session),
+      payload: {
+        type: "paragraph",
+        parentId: toggleId,
+        richText: [{ text: "Run {{title}} on {{today}} at {{now}}" }],
+      },
+    });
+    expect(child.statusCode, child.body).toBe(201);
+
+    const createdTemplate = await built.app.inject({
+      method: "POST",
+      url: `/api/data-sources/${projectDsId}/templates`,
+      headers: authHeaders(session),
+      payload: {
+        name: "Content template",
+        properties: { Budget: 750 },
+        sourceRecordId: sourceRecord.id,
+      },
+    });
+    expect(createdTemplate.statusCode, createdTemplate.body).toBe(201);
+    const template = (createdTemplate.json() as { template: { id: string; pageId: string; isDefault: boolean } })
+      .template;
+    expect(template.isDefault).toBe(false);
+    const templateBlocks = await readPageBlocks(template.pageId);
+    expect(blockTexts(templateBlocks)).toContain("Checklist for {{title}}");
+    expect(blockTexts(templateBlocks)).toContain("Run {{title}} on {{today}} at {{now}}");
+    const templateToggle = flattenBlocks(templateBlocks).find((block) => block.type === "toggle");
+    expect(templateToggle?.children?.length).toBe(1);
+
+    const fromTemplate = await built.app.inject({
+      method: "POST",
+      url: `/api/data-sources/${projectDsId}/records`,
+      headers: authHeaders(session),
+      payload: { properties: { Name: "From content template" }, templateId: template.id },
+    });
+    expect(fromTemplate.statusCode, fromTemplate.body).toBe(201);
+    const fromTemplateRecord = (
+      fromTemplate.json() as { record: { id: string; pageId: string; properties: Record<string, unknown> } }
+    ).record;
+    expect(fromTemplateRecord.properties.Budget).toBe(750);
+    const appliedBlocks = await readPageBlocks(fromTemplateRecord.pageId);
+    expect(blockTexts(appliedBlocks)).toContain("Checklist for From content template");
+    expect(
+      blockTexts(appliedBlocks).some((text) =>
+        /^Run From content template on \d{4}-\d{2}-\d{2} at \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/.test(text),
+      ),
+    ).toBe(true);
+    expect(flattenBlocks(appliedBlocks).find((block) => block.type === "toggle")?.children?.length).toBe(1);
+
+    const patched = await built.app.inject({
+      method: "PATCH",
+      url: `/api/records/${template.id}/template`,
+      headers: authHeaders(session),
+      payload: { name: "Default content template", isDefault: true },
+    });
+    expect(patched.statusCode, patched.body).toBe(200);
+    expect((patched.json() as { template: { name: string; isDefault: boolean } }).template).toMatchObject({
+      name: "Default content template",
+      isDefault: true,
+    });
+    const listed = await built.app.inject({
+      method: "GET",
+      url: `/api/data-sources/${projectDsId}/templates`,
+      headers: { cookie: session.cookie },
+    });
+    expect(
+      (listed.json() as { templates: Array<{ id: string; isDefault: boolean }> }).templates.find(
+        (item) => item.id === template.id,
+      )?.isDefault,
+    ).toBe(true);
+
+    const defaultRecord = await built.app.inject({
+      method: "POST",
+      url: `/api/data-sources/${projectDsId}/records`,
+      headers: authHeaders(session),
+      payload: { properties: { Name: "Default applied" } },
+    });
+    expect(defaultRecord.statusCode, defaultRecord.body).toBe(201);
+    const defaultApplied = (defaultRecord.json() as { record: { pageId: string; properties: Record<string, unknown> } })
+      .record;
+    expect(defaultApplied.properties.Budget).toBe(750);
+    expect(blockTexts(await readPageBlocks(defaultApplied.pageId))).toContain("Checklist for Default applied");
+
+    const noTemplate = await built.app.inject({
+      method: "POST",
+      url: `/api/data-sources/${projectDsId}/records`,
+      headers: authHeaders(session),
+      payload: { properties: { Name: "No template applied" }, templateId: null },
+    });
+    expect(noTemplate.statusCode, noTemplate.body).toBe(201);
+    const blankRecord = (noTemplate.json() as { record: { pageId: string; properties: Record<string, unknown> } })
+      .record;
+    expect(blankRecord.properties.Budget).not.toBe(750);
+    expect(blockTexts(await readPageBlocks(blankRecord.pageId))).not.toContain("Checklist for No template applied");
+
+    const duplicated = await built.app.inject({
+      method: "POST",
+      url: `/api/records/${sourceRecord.id}/duplicate`,
+      headers: authHeaders(session),
+      payload: {},
+    });
+    expect(duplicated.statusCode, duplicated.body).toBe(201);
+    const duplicatePageId = (duplicated.json() as { record: { pageId: string } }).record.pageId;
+    const duplicateTexts = blockTexts(await readPageBlocks(duplicatePageId));
+    expect(duplicateTexts).toContain("Checklist for {{title}}");
+    expect(duplicateTexts).toContain("Run {{title}} on {{today}} at {{now}}");
+  });
 });

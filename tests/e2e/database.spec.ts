@@ -176,7 +176,7 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
     }
   });
 
-  test("record templates can be saved from a record and used for a new record", async ({ page }) => {
+  test("record templates save page content, placeholders, default template and rename", async ({ page }) => {
     const session = await openDemoApp(page);
     const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
     const workspaceId = ws.workspaces[0]!.id;
@@ -189,8 +189,21 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
     };
     const dataSourceId = bundle.database.dataSources[0]!.id;
     let templateId: string | null = null;
-    let createdRecordId: string | null = null;
+    const createdRecordIds: string[] = [];
+    let seedBlockId: string | null = null;
     try {
+      const initialQuery = (await (
+        await page.request.get(`/api/data-sources/${dataSourceId}/records?limit=100`)
+      ).json()) as { records: Array<{ id: string; pageId?: string; properties: Record<string, unknown> }> };
+      const seedRecord = initialQuery.records.find((item) => item.properties.Name === "Client onboarding");
+      expect(seedRecord?.pageId).toBeTruthy();
+      const seedBlock = await page.request.post(`/api/pages/${seedRecord!.pageId}/blocks`, {
+        headers: { "x-csrf-token": session.csrfToken },
+        data: { type: "paragraph", richText: [{ text: "Template step for {{title}} on {{today}}" }] },
+      });
+      expect(seedBlock.ok(), await seedBlock.text()).toBeTruthy();
+      seedBlockId = ((await seedBlock.json()) as { block: { id: string } }).block.id;
+
       await page.locator(".sidebar .page-tree-item", { hasText: "Projects" }).click();
       await expect(page).toHaveURL(/\/app\/db\//);
       const row = page.getByLabel("Name of Client onboarding").locator("xpath=ancestor::tr");
@@ -200,6 +213,7 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
       await peek.getByRole("button", { name: /Save as template/ }).click();
       const templateDialog = page.getByRole("dialog", { name: "Template name" });
       await expect(templateDialog).toBeVisible();
+      await expect(templateDialog).toContainText("{{today}}");
       await templateDialog.getByLabel("Template name").fill("Template E2E");
       await templateDialog.getByRole("button", { name: "Save", exact: true }).click();
       await expect(page.getByText("Template saved.")).toBeVisible();
@@ -207,10 +221,20 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
       await expect(peek).toBeHidden();
 
       const templates = (await (await page.request.get(`/api/data-sources/${dataSourceId}/templates`)).json()) as {
-        templates: Array<{ id: string; name: string }>;
+        templates: Array<{ id: string; name: string; pageId: string; isDefault: boolean }>;
       };
-      templateId = templates.templates.find((item) => item.name === "Template E2E")?.id ?? null;
+      const savedTemplate = templates.templates.find((item) => item.name === "Template E2E");
+      templateId = savedTemplate?.id ?? null;
       expect(templateId).toBeTruthy();
+      expect(savedTemplate?.isDefault).toBe(false);
+      const templatePage = (await (await page.request.get(`/api/pages/${savedTemplate!.pageId}`)).json()) as {
+        blocks: Array<{ richText?: Array<{ text?: string }> }>;
+      };
+      expect(
+        templatePage.blocks.some((block) =>
+          (block.richText ?? []).some((span) => span.text === "Template step for {{title}} on {{today}}"),
+        ),
+      ).toBe(true);
 
       await page.getByRole("button", { name: /New record/ }).click();
       const dialog = page.getByRole("dialog", { name: "New record" });
@@ -221,28 +245,90 @@ test.describe("VFY-TC-047/048/049/050/070 - Database, views and form view", () =
       await expect(createdPeek).toContainText("From template E2E");
       await expect(createdPeek.getByRole("spinbutton", { name: "Budget (number)" })).toHaveValue("5000");
       const query = (await (await page.request.get(`/api/data-sources/${dataSourceId}/records?limit=100`)).json()) as {
-        records: Array<{ id: string; properties: Record<string, unknown> }>;
+        records: Array<{ id: string; pageId?: string; properties: Record<string, unknown> }>;
       };
-      createdRecordId = query.records.find((item) => item.properties.Name === "From template E2E")?.id ?? null;
-      expect(createdRecordId).toBeTruthy();
+      const createdRecord = query.records.find((item) => item.properties.Name === "From template E2E");
+      expect(createdRecord?.id).toBeTruthy();
+      createdRecordIds.push(createdRecord!.id);
+      const createdPage = (await (await page.request.get(`/api/pages/${createdRecord!.pageId}`)).json()) as {
+        blocks: Array<{ richText?: Array<{ text?: string }> }>;
+      };
+      expect(
+        createdPage.blocks.some((block) =>
+          (block.richText ?? []).some((span) =>
+            /^Template step for From template E2E on \d{4}-\d{2}-\d{2}$/.test(span.text ?? ""),
+          ),
+        ),
+      ).toBe(true);
       await createdPeek.getByRole("button", { name: "Close panel" }).click();
+
       await page.getByRole("button", { name: "Filter and sort" }).click();
       await page.getByRole("button", { name: "Templates", exact: true }).click();
       const templatesDialog = page.getByRole("dialog", { name: "Record templates" });
       await expect(templatesDialog).toContainText("Template E2E");
+      const templateRow = templatesDialog.locator(".item-row", { hasText: "Template E2E" });
+      await templateRow.getByRole("button", { name: "Set default" }).click();
+      await expect(page.getByText('"Template E2E" is now the default template.')).toBeVisible();
+      await expect(templateRow).toContainText("Default");
+      await templateRow.getByRole("button", { name: "Rename" }).click();
+      const renameDialog = page.getByRole("dialog", { name: "Rename template" });
+      await expect(renameDialog).toBeVisible();
+      await renameDialog.getByLabel("Template name").fill("Renamed E2E");
+      await renameDialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(page.getByText("Template renamed.")).toBeVisible();
+      await expect(templatesDialog).toContainText("Renamed E2E");
+      await templatesDialog.getByRole("button", { name: "Close", exact: true }).click();
+
+      await page.getByRole("button", { name: /New record/ }).click();
+      const defaultDialog = page.getByRole("dialog", { name: "New record" });
+      await expect(defaultDialog.getByRole("combobox", { name: "Use template" })).toContainText(
+        "Renamed E2E (default)",
+      );
+      await defaultDialog.locator("#new-record-title").fill("Default template E2E");
+      await defaultDialog.getByRole("button", { name: "Create record" }).click();
+      const defaultPeek = page.getByRole("complementary", { name: "Record details" });
+      await expect(defaultPeek).toContainText("Default template E2E");
+      await expect(defaultPeek.getByRole("spinbutton", { name: "Budget (number)" })).toHaveValue("5000");
+      const afterDefault = (await (
+        await page.request.get(`/api/data-sources/${dataSourceId}/records?limit=100`)
+      ).json()) as { records: Array<{ id: string; pageId?: string; properties: Record<string, unknown> }> };
+      const defaultRecord = afterDefault.records.find((item) => item.properties.Name === "Default template E2E");
+      expect(defaultRecord?.id).toBeTruthy();
+      createdRecordIds.push(defaultRecord!.id);
+      const defaultPage = (await (await page.request.get(`/api/pages/${defaultRecord!.pageId}`)).json()) as {
+        blocks: Array<{ richText?: Array<{ text?: string }> }>;
+      };
+      expect(
+        defaultPage.blocks.some((block) =>
+          (block.richText ?? []).some((span) =>
+            /^Template step for Default template E2E on \d{4}-\d{2}-\d{2}$/.test(span.text ?? ""),
+          ),
+        ),
+      ).toBe(true);
+      await defaultPeek.getByRole("button", { name: "Close panel" }).click();
+
+      await page.getByRole("button", { name: "Filter and sort" }).click();
+      await page.getByRole("button", { name: "Templates", exact: true }).click();
+      await expect(templatesDialog).toContainText("Renamed E2E");
+      await expect(templatesDialog).toContainText("Default");
       await templatesDialog
-        .locator(".item-row", { hasText: "Template E2E" })
+        .locator(".item-row", { hasText: "Renamed E2E" })
         .getByRole("button", { name: "Delete" })
         .click();
       const deleteTemplateDialog = page.getByRole("dialog", { name: "Delete template" });
       await expect(deleteTemplateDialog).toBeVisible();
       await deleteTemplateDialog.getByRole("button", { name: "Delete", exact: true }).click();
       await expect(page.getByText("Template deleted.")).toBeVisible();
-      await expect(templatesDialog).not.toContainText("Template E2E");
+      await expect(templatesDialog).not.toContainText("Renamed E2E");
       templateId = null;
     } finally {
-      if (createdRecordId) {
-        await page.request.delete(`/api/records/${createdRecordId}`, {
+      for (const recordId of createdRecordIds) {
+        await page.request.delete(`/api/records/${recordId}`, {
+          headers: { "x-csrf-token": session.csrfToken },
+        });
+      }
+      if (seedBlockId) {
+        await page.request.delete(`/api/blocks/${seedBlockId}`, {
           headers: { "x-csrf-token": session.csrfToken },
         });
       }

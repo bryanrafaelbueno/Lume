@@ -7,7 +7,7 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 - URL: **https://lume-workspace.vercel.app**
 - Healthcheck: `GET /readyz` returns `{"status":"ready","database":"postgres"}`.
 - Database: Neon PostgreSQL provisioned by the `neon` integration on Vercel; the `DATABASE_URL` (pooled) variable is injected automatically into Production, Preview and Development environments.
-- Migrations applied in production: `0001_init.sql`, `0002_yjs.sql`, `0003_standalone_mail.sql`, `0004_yjs_revision.sql`, `0005_public_edit_default.sql`, `0006_storage_objects.sql`, `0007_oauth_connections.sql`, `0008_remove_mail_sandbox.sql`, `0009_profile_icon.sql`, `0010_finalize_integrations.sql`, `0011_remove_unconfigured_integrations.sql`, `0012_remove_custom_view.sql`, `0013_mcp_connections.sql`.
+- Migrations applied in production: `0001_init.sql`, `0002_yjs.sql`, `0003_standalone_mail.sql`, `0004_yjs_revision.sql`, `0005_public_edit_default.sql`, `0006_storage_objects.sql`, `0007_oauth_connections.sql`, `0008_remove_mail_sandbox.sql`, `0009_profile_icon.sql`, `0010_finalize_integrations.sql`, `0011_remove_unconfigured_integrations.sql`, `0012_remove_custom_view.sql`, `0013_mcp_connections.sql`, `0014_oauth_app_connections.sql`, `0015_database_templates.sql`.
 
 ## How it works
 
@@ -22,6 +22,7 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 4. Public page links default to the `edit` level so shared links open the live Yjs collaborative editor; view-only links remain read-only when explicitly selected.
 5. AI is optional: `LUME_AI_PROVIDER=none` by default; the user configures their own API in Settings -> AI (optional) in the workspace. Audio transcription for meeting notes is configured separately in Settings -> AI -> Audio transcription (or `LUME_TRANSCRIPTION_*`) and does not require text AI credentials.
 6. AI provider calls support OpenAI-compatible base URL normalization: a base URL without `/chat/completions` has that path appended, while full `/chat/completions` URLs are used as-is. For OpenCode endpoints on `opencode.ai`, requests send an `x-opencode-session` header and, when the configured `/inference/openai` gateway fails, the API retries against the Go subscriber endpoint `/inference/go/openai` before reporting the provider error. Audio transcription is configured by each workspace in Settings -> AI -> Audio transcription with an OpenAI-compatible Whisper endpoint/key/model; no server operator credentials are required.
+7. Database record templates snapshot a record's properties and nested page blocks; applying one clones the blocks with `{{today}}`, `{{date}}`, `{{now}}`, `{{time}}` and `{{title}}` substitution, the single default template per data source is preselected/applied to new records and inline rows, and duplicating a record copies its page content. The default flag lives in `records.is_default_template` (migration `0015_database_templates.sql`).
 
 ## Environment variables
 

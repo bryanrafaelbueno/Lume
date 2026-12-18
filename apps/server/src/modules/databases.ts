@@ -11,6 +11,7 @@ import {
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../context";
+import type { DbClient } from "../db/client";
 import {
   assertPageUnlocked,
   buildWorkspaceAccessMap,
@@ -40,7 +41,13 @@ import {
   validateRecordInput,
   validateViewOrThrow,
 } from "../services/databaseService";
-import { createPage, getPageRow, listBlocksFlat, rebuildPageDerivedData } from "../services/pageService";
+import {
+  buildBlockTree,
+  createPage,
+  getPageRow,
+  listBlocksFlat,
+  rebuildPageDerivedData,
+} from "../services/pageService";
 
 function serializableBundle(bundle: DatabaseBundle) {
   return {
@@ -273,6 +280,105 @@ export async function createDatabaseInternal(
   });
 }
 
+interface TemplateBlockContext {
+  title: string;
+  today: string;
+  now: string;
+  time: string;
+}
+
+function templateBlockContext(title: string, when = new Date()): TemplateBlockContext {
+  const iso = when.toISOString();
+  const date = iso.slice(0, 10);
+  const time = iso.slice(11, 16);
+  return {
+    title,
+    today: date,
+    now: `${date} ${time} UTC`,
+    time: `${time} UTC`,
+  };
+}
+
+function renderTemplateString(value: string, context: TemplateBlockContext): string {
+  return value.replace(/\{\{\s*(today|date|now|time|title)\s*\}\}/gi, (_match, key: string) => {
+    switch (key.toLowerCase()) {
+      case "today":
+      case "date":
+        return context.today;
+      case "now":
+        return context.now;
+      case "time":
+        return context.time;
+      case "title":
+        return context.title;
+      default:
+        return _match;
+    }
+  });
+}
+
+function renderTemplateValue(value: unknown, context: TemplateBlockContext): unknown {
+  if (typeof value === "string") return renderTemplateString(value, context);
+  if (Array.isArray(value)) return value.map((item) => renderTemplateValue(item, context));
+  if (value && typeof value === "object") {
+    const rendered: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      rendered[key] = renderTemplateValue(entry, context);
+    }
+    return rendered;
+  }
+  return value;
+}
+
+/**
+ * Copies visible blocks from a source page into a target page. Used for database
+ * template snapshots, applying templates to new records, and duplicating records.
+ */
+async function copyBlocksBetweenPages(
+  db: DbClient,
+  input: {
+    workspaceId: string;
+    sourcePageId: string;
+    targetPageId: string;
+    actorId: string | null;
+    templateContext?: TemplateBlockContext;
+  },
+): Promise<number> {
+  const rows = await listBlocksFlat(db, input.sourcePageId, false);
+  if (rows.length === 0) return 0;
+  await db.query("DELETE FROM blocks WHERE page_id = $1", [input.targetPageId]);
+  const tree = buildBlockTree(rows);
+  let copied = 0;
+  const insertNode = async (node: ReturnType<typeof buildBlockTree>[number], parentId: string | null) => {
+    const blockId = newId("blk");
+    const content = input.templateContext
+      ? renderTemplateValue(node.content ?? {}, input.templateContext)
+      : (node.content ?? {});
+    const richText = input.templateContext
+      ? renderTemplateValue(node.rich_text ?? [], input.templateContext)
+      : (node.rich_text ?? []);
+    await db.query(
+      `INSERT INTO blocks (id, workspace_id, page_id, parent_id, type, content, rich_text, position, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9)`,
+      [
+        blockId,
+        input.workspaceId,
+        input.targetPageId,
+        parentId,
+        node.type,
+        JSON.stringify(content),
+        JSON.stringify(richText),
+        node.position,
+        input.actorId,
+      ],
+    );
+    copied += 1;
+    for (const child of node.children) await insertNode(child, blockId);
+  };
+  for (const root of tree) await insertNode(root, null);
+  return copied;
+}
+
 export async function createRecordInternal(
   ctx: AppContext,
   input: {
@@ -287,18 +393,30 @@ export async function createRecordInternal(
     parentRecordId?: string | null;
     skipAutomation?: boolean;
     actorId?: string | null;
+    useDefaultTemplate?: boolean;
+    copyBlocksFromPageId?: string | null;
   },
 ): Promise<{ record: RecordRow; page: PageRow }> {
   const { db } = ctx;
   const { database, properties } = await loadDataSource(db, input.dataSourceId, input.workspaceId);
   let propertiesInput = { ...input.properties };
+  let template: RecordRow | null = null;
   if (input.templateId) {
-    const template = await db.query<RecordRow>(
+    const result = await db.query<RecordRow>(
       "SELECT * FROM records WHERE id = $1 AND data_source_id = $2 AND is_template = true AND deleted_at IS NULL",
       [input.templateId, input.dataSourceId],
     );
-    if (!template.rows[0]) throw errors.notFound("Database template not found");
-    propertiesInput = { ...template.rows[0].properties, ...propertiesInput };
+    if (!result.rows[0]) throw errors.notFound("Database template not found");
+    template = result.rows[0];
+  } else if (!input.templateId && input.useDefaultTemplate && !input.isTemplate) {
+    const result = await db.query<RecordRow>(
+      "SELECT * FROM records WHERE data_source_id = $1 AND is_template = true AND is_default_template = true AND deleted_at IS NULL LIMIT 1",
+      [input.dataSourceId],
+    );
+    template = result.rows[0] ?? null;
+  }
+  if (template) {
+    propertiesInput = { ...template.properties, ...propertiesInput };
   }
   if (input.parentRecordId) {
     const parentRecord = await db.query(
@@ -340,6 +458,22 @@ export async function createRecordInternal(
       createdBy: input.createdBy,
       blocks: [{ type: "paragraph", content: {}, richText: [] }],
     });
+    if (template?.page_id) {
+      await copyBlocksBetweenPages(tx, {
+        workspaceId: input.workspaceId,
+        sourcePageId: template.page_id,
+        targetPageId: page.id,
+        actorId: input.createdBy,
+        templateContext: templateBlockContext(title),
+      });
+    } else if (input.copyBlocksFromPageId) {
+      await copyBlocksBetweenPages(tx, {
+        workspaceId: input.workspaceId,
+        sourcePageId: input.copyBlocksFromPageId,
+        targetPageId: page.id,
+        actorId: input.createdBy,
+      });
+    }
     const recordId = newId("rec");
     const inserted = await tx.query<RecordRow>(
       `INSERT INTO records (id, workspace_id, data_source_id, page_id, properties, created_by, updated_by, is_template, template_name, parent_record_id)
@@ -1121,6 +1255,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
           name: row.template_name ?? "Template",
           properties: row.properties,
           pageId: row.page_id,
+          isDefault: row.is_default_template === true,
         })),
       };
     }
@@ -1172,7 +1307,8 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       dataSourceId,
       properties: input.properties,
       createdBy: access.userId,
-      templateId: input.templateId ?? null,
+      templateId: input.templateId,
+      useDefaultTemplate: input.templateId === undefined,
       parentRecordId: input.parentRecordId ?? null,
       actorId: access.userId,
     });
@@ -1494,6 +1630,8 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       dataSourceId: record.data_source_id,
       properties: props,
       createdBy: access.userId,
+      templateId: null,
+      copyBlocksFromPageId: record.page_id,
       actorId: access.userId,
     });
     reply.code(201);
@@ -1591,6 +1729,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
         name: row.template_name ?? "Template",
         properties: row.properties,
         pageId: row.page_id,
+        isDefault: row.is_default_template === true,
       })),
     };
   });
@@ -1602,6 +1741,8 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       .object({
         name: z.string().trim().min(1).max(100),
         properties: z.record(z.string(), z.unknown()).default({}),
+        isDefault: z.boolean().optional(),
+        sourceRecordId: z.string().optional(),
         blocks: z
           .array(
             z.object({
@@ -1613,6 +1754,15 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
           .optional(),
       })
       .parse(request.body);
+    let sourcePageId: string | null = null;
+    if (input.sourceRecordId) {
+      const sourceRecord = await db.query<{ page_id: string | null }>(
+        "SELECT page_id FROM records WHERE id = $1 AND data_source_id = $2 AND is_template = false AND deleted_at IS NULL",
+        [input.sourceRecordId, dataSourceId],
+      );
+      if (!sourceRecord.rows[0]) throw errors.notFound("Source record not found");
+      sourcePageId = sourceRecord.rows[0].page_id;
+    }
     const created = await createRecordInternal(ctx, {
       workspaceId: database.workspace_id,
       dataSourceId,
@@ -1622,8 +1772,16 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       templateName: input.name,
       actorId: access.userId,
     });
-    if (input.blocks && created.page) {
+    if (sourcePageId) {
+      await copyBlocksBetweenPages(db, {
+        workspaceId: database.workspace_id,
+        sourcePageId,
+        targetPageId: created.page.id,
+        actorId: access.userId,
+      });
+    } else if (input.blocks && input.blocks.length > 0) {
       const core = await import("@lume/core");
+      await db.query("DELETE FROM blocks WHERE page_id = $1", [created.page.id]);
       for (const block of input.blocks) {
         const validation = core.validateBlock({
           type: block.type,
@@ -1645,8 +1803,57 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
         );
       }
     }
+    let isDefault = false;
+    if (input.isDefault) {
+      await db.transaction(async (tx) => {
+        await tx.query(
+          "UPDATE records SET is_default_template = false WHERE data_source_id = $1 AND is_default_template = true AND id <> $2",
+          [dataSourceId, created.record.id],
+        );
+        await tx.query("UPDATE records SET is_default_template = true WHERE id = $1", [created.record.id]);
+      });
+      isDefault = true;
+    }
     reply.code(201);
-    return { template: { id: created.record.id, name: input.name, pageId: created.page.id } };
+    return {
+      template: { id: created.record.id, name: input.name, pageId: created.page.id, isDefault },
+    };
+  });
+
+  app.patch("/api/records/:recordId/template", async (request) => {
+    const { recordId } = z.object({ recordId: z.string() }).parse(request.params);
+    const { record } = await requireRecordPageAccess(ctx, request, recordId, "edit_content");
+    if (!record.is_template) throw errors.notFound("Template not found");
+    const input = z
+      .object({
+        name: z.string().trim().min(1).max(100).optional(),
+        isDefault: z.boolean().optional(),
+      })
+      .parse(request.body);
+    if (input.isDefault === true) {
+      await db.transaction(async (tx) => {
+        await tx.query(
+          "UPDATE records SET is_default_template = false WHERE data_source_id = $1 AND is_default_template = true AND id <> $2",
+          [record.data_source_id, recordId],
+        );
+        await tx.query("UPDATE records SET is_default_template = true WHERE id = $1", [recordId]);
+      });
+    } else if (input.isDefault === false) {
+      await db.query("UPDATE records SET is_default_template = false WHERE id = $1", [recordId]);
+    }
+    if (input.name !== undefined) {
+      await db.query("UPDATE records SET template_name = $2 WHERE id = $1", [recordId, input.name]);
+    }
+    const updated = await db.query<RecordRow>("SELECT * FROM records WHERE id = $1", [recordId]);
+    const row = updated.rows[0]!;
+    return {
+      template: {
+        id: row.id,
+        name: row.template_name ?? "Template",
+        pageId: row.page_id,
+        isDefault: row.is_default_template === true,
+      },
+    };
   });
 
   app.delete("/api/records/:recordId/template", async (request) => {

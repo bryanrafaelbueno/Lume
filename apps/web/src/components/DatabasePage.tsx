@@ -37,6 +37,13 @@ import {
 } from "./ui";
 import { VerificationCell, verificationValueText } from "./VerificationCell";
 
+export interface RecordTemplate {
+  id: string;
+  name: string;
+  isDefault?: boolean;
+  pageId?: string | null;
+}
+
 export interface QueryResult {
   records: RecordRow[];
   total: number;
@@ -300,7 +307,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
   const [viewSettingsOpen, setViewSettingsOpen] = useState(false);
   const [templatesModalOpen, setTemplatesModalOpen] = useState(false);
   const [dangerRecord, setDangerRecord] = useState<string | null>(null);
-  const [templates, setTemplates] = useState<Array<{ id: string; name: string }>>([]);
+  const [templates, setTemplates] = useState<RecordTemplate[]>([]);
   const [selectedTemplate, setSelectedTemplate] = useState("");
   const [calendarCursor, setCalendarCursor] = useState(() => {
     const now = new Date();
@@ -393,10 +400,16 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
   const reloadTemplates = useCallback(() => {
     if (!activeDs) return;
     api
-      .get<{ templates: Array<{ id: string; name: string }> }>(`/api/data-sources/${activeDs.id}/templates`)
+      .get<{ templates: RecordTemplate[] }>(`/api/data-sources/${activeDs.id}/templates`)
       .then((response) => setTemplates(response.templates))
       .catch(() => undefined);
   }, [activeDs]);
+
+  function openNewRecord() {
+    const defaultTemplate = templates.find((template) => template.isDefault);
+    setSelectedTemplate(defaultTemplate?.id ?? "");
+    setNewRecordOpen(true);
+  }
 
   useEffect(() => {
     reloadTemplates();
@@ -467,14 +480,14 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
   async function createRecord(extra: Record<string, unknown> = {}) {
     if (!activeDs) return;
     try {
-      const templateId = selectedTemplate || undefined;
+      const templateId = selectedTemplate || null;
       const titleProp = properties.find((property) => property.type === "title");
       const resultCreate = await api.post<{ record: { id: string } }>(`/api/data-sources/${activeDs.id}/records`, {
         properties: {
           ...(titleProp ? { [titleProp.name]: extra.title ?? "Untitled" } : {}),
           ...(extra.properties as Record<string, unknown> | undefined),
         },
-        ...(templateId ? { templateId } : {}),
+        templateId,
         ...(extra.parentRecordId ? { parentRecordId: extra.parentRecordId } : {}),
       });
       setNewRecordOpen(false);
@@ -961,7 +974,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
                   type="button"
                   className="btn btn-primary db-new-btn"
                   aria-label="New record"
-                  onClick={() => setNewRecordOpen(true)}
+                  onClick={() => openNewRecord()}
                 >
                   <Icon name="plus" size={15} /> New
                 </button>
@@ -1042,7 +1055,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           onOpen={setPeekRecordId}
           onUpdate={updateRecordProperty}
           onRunButton={runRecordButton}
-          onAdd={() => setNewRecordOpen(true)}
+          onAdd={() => openNewRecord()}
           calculations={result?.calculations ?? {}}
           groups={result?.groups ?? []}
           viewConfig={activeView.config}
@@ -1224,7 +1237,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
                   { value: "", label: "None", icon: "x" },
                   ...templates.map((template) => ({
                     value: template.id,
-                    label: template.name,
+                    label: `${template.name}${template.isDefault ? " (default)" : ""}`,
                     icon: "layout-template" as const,
                   })),
                 ]}
@@ -3202,6 +3215,8 @@ export function RecordPeek(props: {
                   label: "Template name",
                   defaultValue: suggested,
                   confirmLabel: "Save",
+                  message:
+                    "Saves this record's properties and page content. Use {{today}}, {{now}}, or {{title}} in the template page to fill values automatically for new records.",
                 });
                 if (!name?.trim()) return;
                 try {
@@ -3223,6 +3238,7 @@ export function RecordPeek(props: {
                   await api.post(`/api/data-sources/${data.record.dataSourceId}/templates`, {
                     name: name.trim(),
                     properties: templateProperties,
+                    sourceRecordId: currentId,
                   });
                   notify("Template saved.");
                   props.onTemplatesChanged?.();
@@ -4781,52 +4797,118 @@ function calculationOptions(type: string): Array<[string, string]> {
 }
 
 function TemplatesManagerModal(props: {
-  templates: Array<{ id: string; name: string }>;
+  templates: RecordTemplate[];
   canEdit: boolean;
   onClose: () => void;
   onChanged: () => void;
 }) {
   const { notify } = useToast();
   const confirm = useConfirm();
+  const prompt = usePrompt();
   const [templates, setTemplates] = useState(props.templates);
   useEffect(() => {
     setTemplates(props.templates);
   }, [props.templates]);
+
+  async function setDefault(template: RecordTemplate, isDefault: boolean) {
+    try {
+      const response = await api.patch<{ template: RecordTemplate }>(`/api/records/${template.id}/template`, {
+        isDefault,
+      });
+      setTemplates((current) =>
+        current.map((item) =>
+          item.id === template.id
+            ? { ...item, ...response.template }
+            : { ...item, isDefault: isDefault ? false : item.isDefault },
+        ),
+      );
+      notify(
+        isDefault ? `"${template.name}" is now the default template.` : `"${template.name}" is no longer the default.`,
+      );
+      props.onChanged();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
+  async function rename(template: RecordTemplate) {
+    const name = await prompt({
+      title: "Rename template",
+      label: "Template name",
+      defaultValue: template.name,
+      confirmLabel: "Save",
+    });
+    if (!name?.trim() || name.trim() === template.name) return;
+    try {
+      const response = await api.patch<{ template: RecordTemplate }>(`/api/records/${template.id}/template`, {
+        name: name.trim(),
+      });
+      setTemplates((current) =>
+        current.map((item) => (item.id === template.id ? { ...item, ...response.template } : item)),
+      );
+      notify("Template renamed.");
+      props.onChanged();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
   return (
     <Modal title="Record templates" onClose={props.onClose}>
+      <p className="small" style={{ marginTop: 0 }}>
+        Templates include saved properties and page content. In a template page, use <code>{"{{today}}"}</code>,{" "}
+        <code>{"{{now}}"}</code>, or <code>{"{{title}}"}</code> to fill values automatically for each new record. The
+        default template is preselected when creating a record and applied when adding rows inline.
+      </p>
       {templates.length === 0 ? (
-        <EmptyState title="No templates" hint="Open a record and use Save as template to create a reusable template." />
+        <EmptyState
+          title="No templates"
+          hint="Open a record and use Save as template to create a reusable template with properties and page content."
+        />
       ) : (
         <div className="stack">
           {templates.map((template) => (
-            <div key={template.id} className="item-row">
-              <strong style={{ flex: 1 }}>{template.name}</strong>
+            <div key={template.id} className="item-row" style={{ flexWrap: "wrap" }}>
+              <strong style={{ flex: 1, minWidth: 140 }}>{template.name}</strong>
+              {template.isDefault ? <span className="badge badge-success">Default</span> : null}
               {props.canEdit ? (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-danger"
-                  onClick={async () => {
-                    if (
-                      !(await confirm({
-                        title: "Delete template",
-                        message: `Delete template "${template.name}"?`,
-                        confirmLabel: "Delete",
-                        danger: true,
-                      }))
-                    )
-                      return;
-                    try {
-                      await api.delete(`/api/records/${template.id}/template`);
-                      setTemplates((current) => current.filter((item) => item.id !== template.id));
-                      notify("Template deleted.");
-                      props.onChanged();
-                    } catch (caught) {
-                      notify(errorMessage(caught), "error");
-                    }
-                  }}
-                >
-                  Delete
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => void setDefault(template, !template.isDefault)}
+                  >
+                    {template.isDefault ? "Unset default" : "Set default"}
+                  </button>
+                  <button type="button" className="btn btn-sm" onClick={() => void rename(template)}>
+                    Rename
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    onClick={async () => {
+                      if (
+                        !(await confirm({
+                          title: "Delete template",
+                          message: `Delete template "${template.name}"?`,
+                          confirmLabel: "Delete",
+                          danger: true,
+                        }))
+                      )
+                        return;
+                      try {
+                        await api.delete(`/api/records/${template.id}/template`);
+                        setTemplates((current) => current.filter((item) => item.id !== template.id));
+                        notify("Template deleted.");
+                        props.onChanged();
+                      } catch (caught) {
+                        notify(errorMessage(caught), "error");
+                      }
+                    }}
+                  >
+                    Delete
+                  </button>
+                </>
               ) : null}
             </div>
           ))}

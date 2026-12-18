@@ -72,6 +72,7 @@ export interface RecordRow {
   deleted_at: string | null;
   is_template: boolean;
   template_name: string | null;
+  is_default_template?: boolean;
   parent_record_id: string | null;
 }
 
