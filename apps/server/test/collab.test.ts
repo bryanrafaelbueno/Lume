@@ -339,6 +339,152 @@ describe("Collaboration - comments, threads, reactions, mentions, suggestions an
     expect(items.find((item) => item.id === suggestionId2)?.status).toBe("rejected");
   });
 
+  it("creates, moves and deletes blocks through structural suggestions", async () => {
+    const stamp = Date.now();
+    const owner = await register(`sug-struct-${stamp}@example.com`, "Structural Owner");
+    const workspaceResponse = await built.app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      headers: headers(owner),
+      payload: { name: "Structural Suggestions WS" },
+    });
+    const workspace = (workspaceResponse.json() as { workspace: { id: string } }).workspace;
+    const pageResponse = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/pages`,
+      headers: headers(owner),
+      payload: { title: "Structural Page", text: "First block" },
+    });
+    const pageId = (pageResponse.json() as { page: { id: string } }).page.id;
+    const second = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/blocks`,
+      headers: headers(owner),
+      payload: { type: "paragraph", richText: [{ text: "Second block" }] },
+    });
+    expect(second.statusCode, second.body).toBe(201);
+    const secondId = (second.json() as { block: { id: string } }).block.id;
+    type ApiBlock = { id: string; richText?: Array<{ text?: string }>; children?: ApiBlock[] };
+    const readBlocks = async (): Promise<ApiBlock[]> => {
+      const response = await built.app.inject({
+        method: "GET",
+        url: `/api/pages/${pageId}`,
+        headers: headers(owner),
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      return (response.json() as { blocks: ApiBlock[] }).blocks;
+    };
+    const flatten = (blocks: ApiBlock[]): ApiBlock[] =>
+      blocks.flatMap((block) => [block, ...flatten(block.children ?? [])]);
+    const texts = (blocks: ApiBlock[]) =>
+      flatten(blocks).map((block) => (block.richText ?? []).map((span) => span.text ?? "").join(""));
+    const initial = await readBlocks();
+    const firstId = initial[0]!.id;
+
+    const createSuggestion = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/suggestions`,
+      headers: headers(owner),
+      payload: {
+        action: "create",
+        proposed: {
+          type: "heading_2",
+          content: {},
+          richText: [{ text: "Suggested heading" }],
+          afterBlockId: firstId,
+          parentId: null,
+        },
+      },
+    });
+    expect(createSuggestion.statusCode, createSuggestion.body).toBe(201);
+    const createId = (createSuggestion.json() as { suggestion: { id: string; action: string } }).suggestion;
+    expect(createId.action).toBe("create");
+
+    const moveSuggestion = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/suggestions`,
+      headers: headers(owner),
+      payload: {
+        action: "move",
+        blockId: secondId,
+        proposed: { parentId: null, beforeBlockId: firstId },
+      },
+    });
+    expect(moveSuggestion.statusCode, moveSuggestion.body).toBe(201);
+    const moveId = (moveSuggestion.json() as { suggestion: { id: string; action: string } }).suggestion;
+    expect(moveId.action).toBe("move");
+
+    const deleteSuggestion = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/suggestions`,
+      headers: headers(owner),
+      payload: { action: "delete", blockId: secondId, proposed: {} },
+    });
+    expect(deleteSuggestion.statusCode, deleteSuggestion.body).toBe(201);
+    const deleteId = (deleteSuggestion.json() as { suggestion: { id: string } }).suggestion.id;
+
+    const acceptCreate = await built.app.inject({
+      method: "POST",
+      url: `/api/suggestions/${createId.id}/accept`,
+      headers: headers(owner),
+      payload: {},
+    });
+    expect(acceptCreate.statusCode, acceptCreate.body).toBe(200);
+    expect(texts(await readBlocks())).toEqual(["First block", "Suggested heading", "Second block"]);
+
+    const acceptMove = await built.app.inject({
+      method: "POST",
+      url: `/api/suggestions/${moveId.id}/accept`,
+      headers: headers(owner),
+      payload: {},
+    });
+    expect(acceptMove.statusCode, acceptMove.body).toBe(200);
+    expect(texts(await readBlocks())).toEqual(["Second block", "First block", "Suggested heading"]);
+
+    const acceptDelete = await built.app.inject({
+      method: "POST",
+      url: `/api/suggestions/${deleteId}/accept`,
+      headers: headers(owner),
+      payload: {},
+    });
+    expect(acceptDelete.statusCode, acceptDelete.body).toBe(200);
+    expect(texts(await readBlocks())).toEqual(["First block", "Suggested heading"]);
+
+    const invalidCreate = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/suggestions`,
+      headers: headers(owner),
+      payload: { action: "create", proposed: { type: "not_a_block", richText: [] } },
+    });
+    expect(invalidCreate.statusCode, invalidCreate.body).toBe(400);
+    const invalidReference = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/suggestions`,
+      headers: headers(owner),
+      payload: {
+        action: "create",
+        proposed: { type: "paragraph", richText: [], afterBlockId: "blk_missing" },
+      },
+    });
+    expect(invalidReference.statusCode, invalidReference.body).toBe(400);
+
+    const pendingDelete = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/suggestions`,
+      headers: headers(owner),
+      payload: { action: "delete", blockId: firstId, proposed: {} },
+    });
+    const pendingDeleteId = (pendingDelete.json() as { suggestion: { id: string } }).suggestion.id;
+    const reject = await built.app.inject({
+      method: "POST",
+      url: `/api/suggestions/${pendingDeleteId}/reject`,
+      headers: headers(owner),
+      payload: {},
+    });
+    expect(reject.statusCode, reject.body).toBe(200);
+    expect(texts(await readBlocks())).toEqual(["First block", "Suggested heading"]);
+  });
+
   it("follows page, lists inbox/notifications and creates/removes reminders (VFY-TC-057)", async () => {
     const stamp = Date.now();
     const owner = await register(`inbox-owner-${stamp}@example.com`, "Owner Inbox");

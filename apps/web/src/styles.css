@@ -9004,3 +9004,7 @@ a.inline-page-mention:focus-visible {
   max-height: 300px;
   overflow-y: auto;
 }
+
+.suggestion-diff.single {
+  grid-template-columns: 1fr;
+}

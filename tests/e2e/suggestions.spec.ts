@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { apiPost, openDemoApp } from "./helpers";
 
 test.describe("Notion parity - suggesting mode and review", () => {
-  test("suggests text edits, guards structural changes, accepts and rejects suggestions", async ({ page }) => {
+  test("suggests text edits, opens block proposal dialog, accepts and rejects suggestions", async ({ page }) => {
     const session = await openDemoApp(page);
     const ws = (await (await page.request.get("/api/workspaces")).json()) as {
       workspaces: Array<{ id: string }>;
@@ -32,11 +32,14 @@ test.describe("Notion parity - suggesting mode and review", () => {
       await expect(suggestToggle).toHaveAttribute("aria-pressed", "true");
       await expect(page.locator(".suggesting-banner")).toContainText("Suggesting mode");
 
-      // Structural edits are paused while suggesting.
+      // Adding blocks opens a proposal dialog instead of adding immediately.
       const rowCount = await page.locator(".block-list .block-row").count();
       await editable.click();
       await page.keyboard.press("Enter");
-      await expect(page.getByText("Turn off Suggesting to add blocks.")).toBeVisible();
+      const suggestDialog = page.getByRole("dialog", { name: "Suggest block" });
+      await expect(suggestDialog).toBeVisible();
+      await suggestDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(suggestDialog).toBeHidden();
       await expect(page.locator(".block-list .block-row")).toHaveCount(rowCount);
 
       // Typing proposes a suggestion and restores the original block.

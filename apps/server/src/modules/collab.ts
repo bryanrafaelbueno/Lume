@@ -1,4 +1,4 @@
-import { UPLOAD_LIMITS } from "@lume/core";
+import { generateFractionalIndex, UPLOAD_LIMITS } from "@lume/core";
 import type { FastifyInstance } from "fastify";
 import type { WebSocket } from "ws";
 import * as Y from "yjs";
@@ -11,7 +11,16 @@ import { createNotification, publishEvent, recordAudit } from "../lib/events";
 import { newId } from "../lib/ids";
 import type { RealtimeClient } from "../lib/realtime";
 import { signFileAccess } from "../lib/storage";
-import { getPageRow, listBlocksFlat, rebuildPageDerivedData, updateBlockRow } from "../services/pageService";
+import {
+  type BlockRow,
+  getPageRow,
+  listBlocksFlat,
+  nextPositionInSet,
+  rebuildPageDerivedData,
+  updateBlockRow,
+  validateBlockPayload,
+  validateRichText,
+} from "../services/pageService";
 
 export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, realtime } = ctx;
@@ -492,28 +501,92 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
     });
     const input = z
       .object({
+        action: z.enum(["update", "create", "delete", "move"]).optional(),
         blockId: z.string().nullable().optional(),
         proposed: z.object({
           type: z.string().optional(),
           content: z.record(z.string(), z.unknown()).optional(),
           richText: z.array(z.unknown()).optional(),
+          afterBlockId: z.string().nullable().optional(),
+          beforeBlockId: z.string().nullable().optional(),
+          parentId: z.string().nullable().optional(),
         }),
       })
       .parse(request.body);
+    const action = input.action ?? "update";
+    async function assertBlockOnPage(blockId: string, label: string): Promise<BlockRow> {
+      const block = await db.query<BlockRow>(
+        "SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false",
+        [blockId, pageId],
+      );
+      if (!block.rows[0]) throw errors.validation(label);
+      return block.rows[0];
+    }
+    let blockId: string | null = input.blockId ?? null;
     let original: Record<string, unknown> = {};
-    if (input.blockId) {
-      const block = await db.query<{
-        type: string;
-        content: Record<string, unknown>;
-        rich_text: unknown[];
-        page_id: string;
-      }>("SELECT type, content, rich_text, page_id FROM blocks WHERE id = $1 AND archived = false", [input.blockId]);
-      if (!block.rows[0] || block.rows[0].page_id !== pageId) throw errors.validation("Invalid block for suggestion");
-      original = {
-        type: block.rows[0].type,
-        content: block.rows[0].content,
-        richText: block.rows[0].rich_text,
-      };
+    let proposed: Record<string, unknown> = { ...input.proposed };
+    if (action === "create") {
+      const blockType = input.proposed.type ?? "paragraph";
+      const content = input.proposed.content ?? {};
+      const richText = validateRichText(input.proposed.richText ?? []);
+      validateBlockPayload({ type: blockType, content, richText });
+      const afterBlockId = input.proposed.afterBlockId ?? null;
+      const parentId = input.proposed.parentId ?? null;
+      if (afterBlockId) await assertBlockOnPage(afterBlockId, "Reference block not found");
+      if (parentId) await assertBlockOnPage(parentId, "Parent block not found");
+      blockId = null;
+      original = { action: "create", afterBlockId, parentId };
+      proposed = { action: "create", type: blockType, content, richText };
+    } else if (action === "delete" || action === "move" || action === "update") {
+      if (!blockId) throw errors.validation("A block is required for this suggestion");
+      const block = await assertBlockOnPage(blockId, "Invalid block for suggestion");
+      if (action === "delete") {
+        original = {
+          action: "delete",
+          type: block.type,
+          content: block.content,
+          richText: block.rich_text,
+        };
+        proposed = { action: "delete" };
+      } else if (action === "move") {
+        const parentId = input.proposed.parentId ?? null;
+        const afterBlockId = input.proposed.afterBlockId ?? null;
+        const beforeBlockId = input.proposed.beforeBlockId ?? null;
+        if (parentId === blockId) throw errors.validation("Block cannot be its own parent");
+        if (parentId) {
+          const descendant = await db.query<{ id: string }>(
+            `WITH RECURSIVE subtree AS (
+               SELECT id FROM blocks WHERE id = $1
+               UNION ALL
+               SELECT b.id FROM blocks b JOIN subtree s ON b.parent_id = s.id
+             )
+             SELECT id FROM subtree WHERE id = $2`,
+            [blockId, parentId],
+          );
+          if (descendant.rows[0]) throw errors.validation("Block cannot be moved inside itself");
+        }
+        if (afterBlockId === blockId || beforeBlockId === blockId)
+          throw errors.validation("Block cannot be moved relative to itself");
+        if (parentId) await assertBlockOnPage(parentId, "Parent block not found");
+        if (afterBlockId) await assertBlockOnPage(afterBlockId, "Reference block not found");
+        if (beforeBlockId) await assertBlockOnPage(beforeBlockId, "Reference block not found");
+        original = {
+          action: "move",
+          type: block.type,
+          content: block.content,
+          richText: block.rich_text,
+        };
+        proposed = { action: "move", parentId, afterBlockId, beforeBlockId };
+      } else {
+        if (input.proposed.richText !== undefined) {
+          proposed = { ...proposed, richText: validateRichText(input.proposed.richText) };
+        }
+        original = {
+          type: block.type,
+          content: block.content,
+          richText: block.rich_text,
+        };
+      }
     }
     const suggestionId = newId("sug");
     await db.query(
@@ -522,16 +595,16 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
         suggestionId,
         page.workspace_id,
         pageId,
-        input.blockId ?? null,
+        blockId,
         auth.userId,
         JSON.stringify(original),
-        JSON.stringify(input.proposed),
+        JSON.stringify(proposed),
       ],
     );
     realtime.broadcastPage(pageId, { type: "suggestion.created", suggestionId, pageId });
     reply.code(201);
     return {
-      suggestion: { id: suggestionId, pageId, blockId: input.blockId ?? null, status: "open" },
+      suggestion: { id: suggestionId, pageId, blockId, action, status: "open" },
     };
   });
 
@@ -558,33 +631,174 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       action: "edit_content",
     });
     assertPageUnlocked(suggestionAccess);
-    if (suggestion.block_id) {
-      const blockResult = await db.query<{
-        id: string;
-        page_id: string;
-        type: string;
-        content: Record<string, unknown>;
-        rich_text: never[];
-        archived: boolean;
-        version: number;
-        synced_from_block_id: string | null;
-      }>("SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false", [
-        suggestion.block_id,
-        suggestion.page_id,
-      ]);
+    const original = suggestion.original as {
+      action?: string;
+      afterBlockId?: string | null;
+      beforeBlockId?: string | null;
+      parentId?: string | null;
+      type?: string;
+      content?: Record<string, unknown>;
+      richText?: never[];
+    };
+    const proposed = suggestion.proposed as {
+      action?: string;
+      afterBlockId?: string | null;
+      beforeBlockId?: string | null;
+      parentId?: string | null;
+      type?: string;
+      content?: Record<string, unknown>;
+      richText?: never[];
+    };
+    const action = proposed.action ?? original.action ?? "update";
+    const page = await getPageRow(db, suggestion.page_id);
+    if (action === "create") {
+      const blockType = proposed.type ?? "paragraph";
+      const content = proposed.content ?? {};
+      const richText = validateRichText(proposed.richText ?? []);
+      validateBlockPayload({ type: blockType, content, richText });
+      const parentId = original.parentId ?? null;
+      const afterBlockId = original.afterBlockId ?? null;
+      if (parentId) {
+        const parent = await db.query<BlockRow>(
+          "SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false",
+          [parentId, suggestion.page_id],
+        );
+        if (!parent.rows[0]) throw errors.notFound("Parent block not found");
+      }
+      let position: string;
+      if (afterBlockId) {
+        const after = await db.query<BlockRow>(
+          "SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false",
+          [afterBlockId, suggestion.page_id],
+        );
+        if (!after.rows[0]) throw errors.notFound("Reference block not found");
+        const next = await db.query<{ position: string }>(
+          "SELECT position FROM blocks WHERE page_id = $1 AND archived = false AND parent_id IS NOT DISTINCT FROM $2 AND position > $3 ORDER BY position ASC LIMIT 1",
+          [suggestion.page_id, parentId, after.rows[0].position],
+        );
+        position = generateFractionalIndex(after.rows[0].position, next.rows[0]?.position ?? null);
+      } else if (parentId) {
+        position = await nextPositionInSet(db, "blocks", "page_id = $1 AND parent_id = $2 AND archived = false", [
+          suggestion.page_id,
+          parentId,
+        ]);
+      } else {
+        position = await nextPositionInSet(db, "blocks", "page_id = $1 AND parent_id IS NULL AND archived = false", [
+          suggestion.page_id,
+        ]);
+      }
+      await db.query(
+        `INSERT INTO blocks (id, workspace_id, page_id, parent_id, type, content, rich_text, position, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9)`,
+        [
+          newId("blk"),
+          suggestion.workspace_id,
+          suggestion.page_id,
+          parentId,
+          blockType,
+          JSON.stringify(content),
+          JSON.stringify(richText),
+          position,
+          suggestion.author_id,
+        ],
+      );
+      await rebuildPageDerivedData(db, page);
+    } else if (action === "delete") {
+      if (!suggestion.block_id) throw errors.notFound("The suggestion block no longer exists");
+      const block = await db.query<BlockRow>(
+        "SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false",
+        [suggestion.block_id, suggestion.page_id],
+      );
+      if (!block.rows[0]) throw errors.notFound("The suggestion block no longer exists");
+      await db.query(
+        `WITH RECURSIVE subtree AS (
+           SELECT id FROM blocks WHERE id = $1
+           UNION ALL
+           SELECT b.id FROM blocks b JOIN subtree s ON b.parent_id = s.id
+         )
+         UPDATE blocks SET archived = true, updated_at = now(), version = version + 1 WHERE id IN (SELECT id FROM subtree)`,
+        [suggestion.block_id],
+      );
+      await rebuildPageDerivedData(db, page);
+    } else if (action === "move") {
+      if (!suggestion.block_id) throw errors.notFound("The suggestion block no longer exists");
+      const blockResult = await db.query<BlockRow>(
+        "SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false",
+        [suggestion.block_id, suggestion.page_id],
+      );
       const block = blockResult.rows[0];
       if (!block) throw errors.notFound("The suggestion block no longer exists");
-      const proposed = suggestion.proposed as {
-        type?: string;
-        content?: Record<string, unknown>;
-        richText?: never[];
-      };
+      const parentId = proposed.parentId ?? null;
+      const afterBlockId = proposed.afterBlockId ?? null;
+      const beforeBlockId = proposed.beforeBlockId ?? null;
+      if (parentId === block.id) throw errors.validation("Block cannot be its own parent");
+      if (parentId) {
+        const parent = await db.query<BlockRow>(
+          "SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false",
+          [parentId, suggestion.page_id],
+        );
+        if (!parent.rows[0]) throw errors.notFound("Parent block not found");
+        const descendant = await db.query<{ id: string }>(
+          `WITH RECURSIVE subtree AS (
+             SELECT id FROM blocks WHERE id = $1
+             UNION ALL
+             SELECT b.id FROM blocks b JOIN subtree s ON b.parent_id = s.id
+           )
+           SELECT id FROM subtree WHERE id = $2`,
+          [block.id, parentId],
+        );
+        if (descendant.rows[0]) throw errors.validation("Block cannot be moved inside itself");
+      }
+      let position: string;
+      if (afterBlockId) {
+        const after = await db.query<BlockRow>(
+          "SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false",
+          [afterBlockId, suggestion.page_id],
+        );
+        if (!after.rows[0]) throw errors.notFound("Reference block not found");
+        const next = await db.query<{ position: string }>(
+          "SELECT position FROM blocks WHERE page_id = $1 AND archived = false AND parent_id IS NOT DISTINCT FROM $2 AND position > $3 ORDER BY position ASC LIMIT 1",
+          [suggestion.page_id, parentId, after.rows[0].position],
+        );
+        position = generateFractionalIndex(after.rows[0].position, next.rows[0]?.position ?? null);
+      } else if (beforeBlockId) {
+        const before = await db.query<BlockRow>(
+          "SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false",
+          [beforeBlockId, suggestion.page_id],
+        );
+        if (!before.rows[0]) throw errors.notFound("Reference block not found");
+        const prev = await db.query<{ position: string }>(
+          "SELECT position FROM blocks WHERE page_id = $1 AND archived = false AND parent_id IS NOT DISTINCT FROM $2 AND position < $3 ORDER BY position DESC LIMIT 1",
+          [suggestion.page_id, parentId, before.rows[0].position],
+        );
+        position = generateFractionalIndex(prev.rows[0]?.position ?? null, before.rows[0].position);
+      } else if (parentId) {
+        position = await nextPositionInSet(db, "blocks", "page_id = $1 AND parent_id = $2 AND archived = false", [
+          suggestion.page_id,
+          parentId,
+        ]);
+      } else {
+        position = await nextPositionInSet(db, "blocks", "page_id = $1 AND parent_id IS NULL AND archived = false", [
+          suggestion.page_id,
+        ]);
+      }
+      await db.query(
+        "UPDATE blocks SET parent_id = $2, position = $3, version = version + 1, updated_at = now() WHERE id = $1",
+        [block.id, parentId, position],
+      );
+      await rebuildPageDerivedData(db, page);
+    } else if (suggestion.block_id) {
+      const blockResult = await db.query<BlockRow>(
+        "SELECT * FROM blocks WHERE id = $1 AND page_id = $2 AND archived = false",
+        [suggestion.block_id, suggestion.page_id],
+      );
+      const block = blockResult.rows[0];
+      if (!block) throw errors.notFound("The suggestion block no longer exists");
       const patch: { type?: string; content?: Record<string, unknown>; richText?: never[] } = {};
       if (proposed.type) patch.type = proposed.type;
       if (proposed.content) patch.content = proposed.content;
       if (proposed.richText) patch.richText = proposed.richText;
       await updateBlockRow(db, block as never, patch, auth.userId);
-      const page = await getPageRow(db, suggestion.page_id);
       await rebuildPageDerivedData(db, page);
     }
     await db.query("UPDATE suggestions SET status = 'accepted', reviewed_by = $2, reviewed_at = now() WHERE id = $1", [
@@ -613,7 +827,7 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       resourceType: "suggestion",
       resourceId: suggestionId,
     });
-    return { ok: true, status: "accepted" };
+    return { ok: true, status: "accepted", action };
   });
 
   app.post("/api/suggestions/:suggestionId/reject", async (request) => {
