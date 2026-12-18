@@ -5593,7 +5593,10 @@ function InlineDatabase(props: InlineDatabaseProps) {
                 ? "number"
                 : property.type === "email"
                   ? "email"
-                  : property.type === "url"
+                  : property.type === "url" ||
+                      ["google_drive_file", "figma_file", "github_pull_request", "zendesk_ticket"].includes(
+                        property.type,
+                      )
                     ? "url"
                     : "text";
             if (inlineLayout.wrapText && property.type === "rich_text") {

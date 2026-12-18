@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openDemoApp } from "./helpers";
+import { apiPost, chooseSelectMenu, openDemoApp } from "./helpers";
 
 test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platform in the browser", () => {
   test("settings: tabs, teamspace, group and import/export", async ({ page }) => {
@@ -14,6 +14,7 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
       "Groups",
       "Import and export",
       "AI",
+      "Connections",
       "About",
     ]) {
       await page.locator(".settings-nav").getByRole("button", { name: label }).click();
@@ -207,5 +208,143 @@ test.describe("VFY-TC-062/063/064/065/066 - Settings, Admin and Developer Platfo
     await expect(page.getByRole("heading", { name: "OpenAPI 3.1" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "MCP (Streamable HTTP)" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Web Clipper" })).toBeVisible();
+  });
+
+  test("connections settings manages integrations and AI search connectors", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
+    const workspaceId = ws.workspaces[0]!.id;
+    await page.goto("/app/settings");
+    await page.locator(".settings-nav").getByRole("button", { name: "Connections" }).click();
+    await expect(page.getByRole("heading", { name: "Connections", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "App integrations" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "AI search connectors" })).toBeVisible();
+    await expect(page.getByText("Server configured").first()).toBeVisible();
+    await expect(page.getByText("Set LUME_GOOGLE_CLIENT_ID").first()).toBeVisible();
+
+    try {
+      await page.getByRole("button", { name: "Connect GitHub", exact: true }).click();
+      const integrationDialog = page.getByRole("dialog", { name: "Connect GitHub" });
+      await expect(integrationDialog).toBeVisible();
+      await integrationDialog.getByLabel("Repository (owner/repo)").fill("team/repo");
+      await integrationDialog.getByRole("button", { name: "Connect", exact: true }).click();
+      await expect(integrationDialog).toBeHidden();
+      await expect(page.getByText("GitHub connected.").last()).toBeVisible();
+      const integrationRow = page.locator(".connection-row", { hasText: "team/repo" });
+      await expect(integrationRow).toBeVisible();
+      await expect(integrationRow).toContainText("Connected");
+      await integrationRow.getByRole("button", { name: "Disconnect", exact: true }).click();
+      await expect(page.getByText("GitHub disconnected.")).toBeVisible();
+      await expect(integrationRow).toContainText("Disconnected");
+      await integrationRow.getByRole("button", { name: "Reconnect", exact: true }).click();
+      await expect(page.getByText("GitHub connected.").last()).toBeVisible();
+      await expect(integrationRow).toContainText("Connected");
+      await integrationRow.getByRole("button", { name: "Remove GitHub", exact: true }).click();
+      await expect(page.getByText("GitHub removed.")).toBeVisible();
+      await expect(page.locator(".connection-row", { hasText: "team/repo" })).toHaveCount(0);
+
+      await page.getByRole("button", { name: "Connect GitHub AI connector" }).click();
+      const aiDialog = page.getByRole("dialog", { name: "Add AI connector" });
+      await expect(aiDialog).toBeVisible();
+      await expect(aiDialog.getByRole("combobox", { name: "AI connector provider" })).toContainText("GitHub");
+      await aiDialog.getByLabel("Connector name").fill("E2E GitHub AI");
+      await aiDialog.getByRole("button", { name: "Add connector" }).click();
+      await expect(aiDialog).toBeHidden();
+      await expect(page.getByText("AI connector connected.")).toBeVisible();
+      const connectorRow = page.locator(".connection-row", { hasText: "E2E GitHub AI" });
+      await expect(connectorRow).toContainText("Live search enabled");
+      await connectorRow.getByRole("button", { name: "Disconnect", exact: true }).click();
+      await expect(page.getByText("E2E GitHub AI disconnected.")).toBeVisible();
+      await expect(connectorRow).toContainText("Disconnected");
+      await connectorRow.getByRole("button", { name: "Reconnect", exact: true }).click();
+      await expect(page.getByText("E2E GitHub AI connected.")).toBeVisible();
+      await connectorRow.getByRole("button", { name: "Remove E2E GitHub AI", exact: true }).click();
+      await expect(page.getByText("E2E GitHub AI removed.")).toBeVisible();
+      await expect(page.locator(".connection-row", { hasText: "E2E GitHub AI" })).toHaveCount(0);
+    } finally {
+      const connections = await page.request.get(`/api/workspaces/${workspaceId}/integrations`);
+      const connectionBody = (await connections.json()) as { connections: Array<{ id: string }> };
+      for (const connection of connectionBody.connections) {
+        await page.request.delete(`/api/workspaces/${workspaceId}/integrations/${connection.id}`, {
+          headers: { "x-csrf-token": session.csrfToken },
+        });
+      }
+      const connectors = await page.request.get(`/api/workspaces/${workspaceId}/ai/connectors`);
+      const connectorBody = (await connectors.json()) as { connectors: Array<{ id: string }> };
+      for (const connector of connectorBody.connectors) {
+        await page.request.delete(`/api/ai/connectors/${connector.id}`, {
+          headers: { "x-csrf-token": session.csrfToken },
+        });
+      }
+    }
+  });
+
+  test("connector property types accept and persist external links", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
+    const workspaceId = ws.workspaces[0]!.id;
+    let pageId = "";
+    let databaseId = "";
+    try {
+      const pageCreated = await apiPost<{ page: { id: string } }>(
+        page.request,
+        `/api/workspaces/${workspaceId}/pages`,
+        { title: "Connector Property E2E" },
+        session.csrfToken,
+      );
+      pageId = pageCreated.page.id;
+      const databaseCreated = await apiPost<{
+        database: { database: { id: string }; dataSources: Array<{ id: string }>; views: Array<{ id: string }> };
+      }>(
+        page.request,
+        `/api/workspaces/${workspaceId}/databases`,
+        { name: "Linked Work", parentPageId: pageId, properties: [{ name: "Name", type: "title" }] },
+        session.csrfToken,
+      );
+      databaseId = databaseCreated.database.database.id;
+      const sourceId = databaseCreated.database.dataSources[0]!.id;
+      await apiPost(
+        page.request,
+        `/api/data-sources/${sourceId}/records`,
+        { properties: { Name: "Spec" } },
+        session.csrfToken,
+      );
+      await page.goto(`/app/db/${databaseId}`);
+      await expect(page.locator(".db-table")).toBeVisible();
+      await page.getByRole("button", { name: "Filter and sort", exact: true }).click();
+      await page.getByRole("button", { name: "Properties", exact: true }).click();
+      const properties = page.getByRole("dialog", { name: /Properties - / });
+      await properties.getByLabel("New property name").fill("Drive Link");
+      await chooseSelectMenu(page, properties, "Property type", "Google Drive file");
+      await properties.getByRole("button", { name: "Add property" }).click();
+      await expect(properties.getByLabel("Rename Drive Link")).toBeVisible();
+      await properties.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(page.locator(".db-table thead")).toContainText("Drive Link");
+      const linkInput = page.getByLabel("Drive Link of Spec");
+      await expect(linkInput).toHaveAttribute("type", "url");
+      const externalUrl = "https://drive.google.com/file/d/abc123/view";
+      await linkInput.fill(externalUrl);
+      await linkInput.blur();
+      await expect
+        .poll(async () => {
+          const response = await page.request.get(`/api/data-sources/${sourceId}/records?limit=100`);
+          const body = (await response.json()) as { records: Array<{ properties: Record<string, unknown> }> };
+          return body.records[0]?.properties["Drive Link"];
+        })
+        .toBe(externalUrl);
+      await page.reload();
+      await expect(page.getByLabel("Drive Link of Spec")).toHaveValue(externalUrl);
+    } finally {
+      if (pageId) {
+        await page.request.delete(`/api/pages/${pageId}/permanent`, {
+          headers: { "x-csrf-token": session.csrfToken },
+        });
+      }
+      if (databaseId) {
+        await page.request.delete(`/api/databases/${databaseId}`, {
+          headers: { "x-csrf-token": session.csrfToken },
+        });
+      }
+    }
   });
 });

@@ -16,6 +16,7 @@ export LUME_SEED_EMAIL="${LUME_SEED_EMAIL:-e2e@lume.local}"
 export LUME_SEED_PASSWORD="${LUME_SEED_PASSWORD:-$(openssl rand -hex 16)}"
 export LUME_SIGNING_SECRET="e2e-signing-secret-fixed"
 export LUME_ALLOW_PRIVATE_WEBHOOKS=1
+export LUME_GITHUB_TOKEN="${LUME_GITHUB_TOKEN:-e2e-github-token}"
 export LUME_LOGIN_RATE_LIMIT=1000
 export LUME_REGISTER_RATE_LIMIT=1000
 cd "$ROOT/apps/server"

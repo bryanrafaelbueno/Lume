@@ -3,6 +3,7 @@ import { api } from "../api";
 import { formatDate, useLocale } from "../i18n";
 import type { PageSummary, UserSummary, Workspace } from "../types";
 import type { CurrentUser } from "./Auth";
+import { ConnectionsPanel } from "./ConnectionsPanel";
 import { Icon, PageIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
 import { SelectMenu } from "./SelectMenu";
@@ -16,6 +17,7 @@ const TABS = [
   ["groups", "Groups"],
   ["importexport", "Import and export"],
   ["ai", "AI"],
+  ["connections", "Connections"],
   ["about", "About"],
 ] as const;
 
@@ -73,6 +75,12 @@ export function SettingsPage(props: {
             <ImportExportTab workspaceId={props.workspaceId} onChanged={props.onChanged} />
           ) : null}
           {tab === "ai" ? <AiSettingsTab workspaceId={props.workspaceId} /> : null}
+          {tab === "connections" ? (
+            <ConnectionsPanel
+              workspaceId={props.workspaceId}
+              canManage={["owner", "admin"].includes(props.workspace.role ?? "")}
+            />
+          ) : null}
           {tab === "about" ? <AboutTab /> : null}
         </div>
       </div>

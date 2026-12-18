@@ -68,6 +68,10 @@ const PROPERTY_TYPES = [
   "last_edited_time",
   "last_edited_by",
   "unique_id",
+  "google_drive_file",
+  "figma_file",
+  "github_pull_request",
+  "zendesk_ticket",
   "place",
   "button",
   "verification",
@@ -94,6 +98,10 @@ export const PROPERTY_TYPE_LABELS: Record<string, string> = {
   last_edited_time: "Last edited time",
   last_edited_by: "Last edited by",
   unique_id: "Unique ID",
+  google_drive_file: "Google Drive file",
+  figma_file: "Figma file",
+  github_pull_request: "GitHub pull request",
+  zendesk_ticket: "Zendesk ticket",
   place: "Place",
   button: "Button",
   verification: "Verification",
@@ -1770,7 +1778,12 @@ function TableView(props: {
                       ? "date"
                       : property.type === "email"
                         ? "email"
-                        : "text"
+                        : property.type === "url" ||
+                            ["google_drive_file", "figma_file", "github_pull_request", "zendesk_ticket"].includes(
+                              property.type,
+                            )
+                          ? "url"
+                          : "text"
                 }
                 disabled={!props.canEdit}
                 defaultValue={

@@ -34,6 +34,22 @@ import {
 
 const AI_PROVIDERS = ["google_drive", "github", "gmail", "calendar"] as const;
 
+const AI_PROVIDER_INFO: Record<(typeof AI_PROVIDERS)[number], { label: string; envVars: string[] }> = {
+  google_drive: {
+    label: "Google Drive",
+    envVars: ["LUME_GOOGLE_CLIENT_ID", "LUME_GOOGLE_CLIENT_SECRET", "LUME_GOOGLE_REFRESH_TOKEN"],
+  },
+  github: { label: "GitHub", envVars: ["LUME_GITHUB_TOKEN"] },
+  gmail: {
+    label: "Gmail",
+    envVars: ["LUME_GOOGLE_CLIENT_ID", "LUME_GOOGLE_CLIENT_SECRET", "LUME_GOOGLE_REFRESH_TOKEN"],
+  },
+  calendar: {
+    label: "Google Calendar",
+    envVars: ["LUME_GOOGLE_CLIENT_ID", "LUME_GOOGLE_CLIENT_SECRET", "LUME_GOOGLE_REFRESH_TOKEN"],
+  },
+};
+
 function connectorConfigured(provider: string): boolean {
   const env = process.env;
   switch (provider) {
@@ -1460,6 +1476,12 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
           liveMode: configured && row.status === "connected",
         };
       }),
+      providers: AI_PROVIDERS.map((provider) => ({
+        provider,
+        label: AI_PROVIDER_INFO[provider].label,
+        configured: connectorConfigured(provider),
+        envVars: AI_PROVIDER_INFO[provider].envVars,
+      })),
     };
   });
 

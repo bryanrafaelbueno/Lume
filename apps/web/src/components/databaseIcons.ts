@@ -12,6 +12,13 @@ export function propertyIcon(type: string): IconName {
   if (type === "phone") return "message-circle";
   if (type === "people" || type === "created_by" || type === "last_edited_by") return "user";
   if (type === "files") return "paperclip";
+  if (
+    type === "google_drive_file" ||
+    type === "figma_file" ||
+    type === "github_pull_request" ||
+    type === "zendesk_ticket"
+  )
+    return "link";
   if (type === "formula") return "sigma";
   if (type === "rollup") return "trending-up";
   if (type === "button") return "play";

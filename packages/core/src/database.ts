@@ -26,6 +26,10 @@ export const PROPERTY_TYPES = [
   "last_edited_time",
   "last_edited_by",
   "unique_id",
+  "google_drive_file",
+  "figma_file",
+  "github_pull_request",
+  "zendesk_ticket",
   "place",
   "button",
   "verification",
@@ -161,6 +165,31 @@ export function validatePropertyValue(property: PropertyDefinition, raw: unknown
         return { ok: false, error: "Invalid or unsafe URL" };
       }
       return { ok: true, value: raw };
+    case "google_drive_file":
+    case "figma_file":
+    case "github_pull_request":
+    case "zendesk_ticket": {
+      if (typeof raw === "string") {
+        const url = raw.trim();
+        if (!url || url.length > 2000 || !/^https?:\/\//i.test(url) || !isSafeUrl(url)) {
+          return { ok: false, error: `${property.type} requires a valid HTTP(S) URL` };
+        }
+        return { ok: true, value: url };
+      }
+      if (typeof raw === "object" && raw !== null) {
+        const record = raw as Record<string, unknown>;
+        if (typeof record.url !== "string" || !/^https?:\/\//i.test(record.url) || !isSafeUrl(record.url)) {
+          return { ok: false, error: `${property.type} requires a valid HTTP(S) URL` };
+        }
+        const title = typeof record.title === "string" ? record.title.trim().slice(0, 500) : "";
+        const id = typeof record.id === "string" ? record.id.trim().slice(0, 200) : "";
+        return {
+          ok: true,
+          value: { url: record.url, ...(title ? { title } : {}), ...(id ? { id } : {}) },
+        };
+      }
+      return { ok: false, error: `${property.type} requires an external link or file reference` };
+    }
     case "email":
       if (typeof raw !== "string" || !EMAIL_PATTERN.test(raw)) return { ok: false, error: "Invalid email" };
       return { ok: true, value: raw };

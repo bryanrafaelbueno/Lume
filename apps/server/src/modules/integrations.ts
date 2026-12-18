@@ -28,12 +28,71 @@ export const INTEGRATION_CATALOG: IntegrationProvider[] = [
     events: ["issues.opened", "pull_request.opened", "push"],
     envVars: ["LUME_GITHUB_TOKEN", "LUME_GITHUB_WEBHOOK_SECRET"],
   },
+  {
+    id: "google_drive",
+    name: "Google Drive",
+    category: "productivity",
+    description: "Search Google Drive files from Lume integrations and automations.",
+    actions: ["search_files"],
+    events: [],
+    envVars: ["LUME_GOOGLE_CLIENT_ID", "LUME_GOOGLE_CLIENT_SECRET", "LUME_GOOGLE_REFRESH_TOKEN"],
+  },
+  {
+    id: "figma",
+    name: "Figma",
+    category: "design",
+    description: "Read Figma file metadata and links from Lume integrations and automations.",
+    actions: ["get_file"],
+    events: ["file.updated"],
+    envVars: ["LUME_FIGMA_TOKEN"],
+  },
+  {
+    id: "zendesk",
+    name: "Zendesk",
+    category: "support",
+    description: "Search Zendesk tickets from Lume integrations and automations.",
+    actions: ["search_tickets"],
+    events: ["ticket.created", "ticket.updated"],
+    envVars: ["LUME_ZENDESK_SUBDOMAIN", "LUME_ZENDESK_EMAIL", "LUME_ZENDESK_API_TOKEN"],
+  },
 ];
 
 export function providerConfigured(provider: IntegrationProvider): boolean {
   const env = process.env;
   if (provider.id === "github") return Boolean(env.LUME_GITHUB_TOKEN);
+  if (provider.id === "google_drive") {
+    return Boolean(env.LUME_GOOGLE_CLIENT_ID && env.LUME_GOOGLE_CLIENT_SECRET && env.LUME_GOOGLE_REFRESH_TOKEN);
+  }
+  if (provider.id === "figma") return Boolean(env.LUME_FIGMA_TOKEN);
+  if (provider.id === "zendesk") {
+    return Boolean(env.LUME_ZENDESK_SUBDOMAIN && env.LUME_ZENDESK_EMAIL && env.LUME_ZENDESK_API_TOKEN);
+  }
   return false;
+}
+
+async function googleDriveAccessToken(): Promise<string | null> {
+  const clientId = process.env.LUME_GOOGLE_CLIENT_ID;
+  const clientSecret = process.env.LUME_GOOGLE_CLIENT_SECRET;
+  const refreshToken = process.env.LUME_GOOGLE_REFRESH_TOKEN;
+  if (!clientId || !clientSecret || !refreshToken) return null;
+  try {
+    const response = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: refreshToken,
+        grant_type: "refresh_token",
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as { access_token?: string };
+    return data.access_token ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext): void {
@@ -219,8 +278,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
     const input = z.object({ payload: z.record(z.string(), z.unknown()).default({}) }).parse(request.body ?? {});
     const payload = input.payload;
     let result: Record<string, unknown>;
-
-    {
+    if (provider.id === "github") {
       const repo = String(payload.repo ?? connection.config.repo ?? "");
       if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw errors.validation("A GitHub repository (owner/repo) is required");
       const title = String(payload.title ?? "Issue created by Lume");
@@ -239,6 +297,86 @@ export function registerIntegrationRoutes(app: FastifyInstance, ctx: AppContext)
       if (!response.ok) throw errors.validation(`GitHub returned HTTP ${response.status}`);
       const data = (await response.json()) as { number: number; html_url: string };
       result = { ok: true, repo, number: data.number, url: data.html_url };
+    } else if (provider.id === "google_drive") {
+      const query = String(payload.query ?? "").slice(0, 300);
+      const safeQuery = query.replace(/'/g, "");
+      const token = await googleDriveAccessToken();
+      if (!token) throw errors.validation("Google Drive access token is unavailable; reconnect Google credentials.");
+      const response = await fetch(
+        `https://www.googleapis.com/drive/v3/files?pageSize=10&fields=files(id,name,mimeType,webViewLink,modifiedTime)&q=${encodeURIComponent(`name contains '${safeQuery}' and trashed = false`)}`,
+        {
+          headers: { authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(8000),
+        },
+      );
+      if (!response.ok) throw errors.validation(`Google Drive returned HTTP ${response.status}`);
+      const data = (await response.json()) as {
+        files?: Array<{ id?: string; name?: string; mimeType?: string; webViewLink?: string; modifiedTime?: string }>;
+      };
+      result = {
+        ok: true,
+        query,
+        files: (data.files ?? []).map((file) => ({
+          id: file.id ?? "",
+          name: file.name ?? "Untitled",
+          mimeType: file.mimeType ?? "",
+          url: file.webViewLink ?? "",
+          modifiedTime: file.modifiedTime ?? "",
+        })),
+      };
+    } else if (provider.id === "figma") {
+      const fileKey = String(payload.fileKey ?? connection.config.fileKey ?? "").trim();
+      if (!/^[A-Za-z0-9_-]+$/.test(fileKey)) throw errors.validation("A Figma file key is required");
+      const response = await fetch(`https://api.figma.com/v1/files/${encodeURIComponent(fileKey)}?depth=1`, {
+        headers: { "X-Figma-Token": process.env.LUME_FIGMA_TOKEN ?? "" },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) throw errors.validation(`Figma returned HTTP ${response.status}`);
+      const data = (await response.json()) as {
+        name?: string;
+        lastModified?: string;
+        version?: string;
+        thumbnail_url?: string;
+      };
+      result = {
+        ok: true,
+        fileKey,
+        name: data.name ?? "Untitled Figma file",
+        lastModified: data.lastModified ?? "",
+        version: data.version ?? "",
+        thumbnailUrl: data.thumbnail_url ?? "",
+        url: `https://www.figma.com/file/${fileKey}`,
+      };
+    } else {
+      const query = String(payload.query ?? "").slice(0, 300);
+      const subdomain = String(connection.config.subdomain ?? process.env.LUME_ZENDESK_SUBDOMAIN ?? "").trim();
+      if (!/^[A-Za-z0-9-]+$/.test(subdomain)) throw errors.validation("A Zendesk subdomain is required");
+      const email = process.env.LUME_ZENDESK_EMAIL ?? "";
+      const token = process.env.LUME_ZENDESK_API_TOKEN ?? "";
+      const response = await fetch(
+        `https://${subdomain}.zendesk.com/api/v2/search.json?query=${encodeURIComponent(`type:ticket ${query}`)}`,
+        {
+          headers: {
+            authorization: `Basic ${Buffer.from(`${email}/token:${token}`).toString("base64")}`,
+            accept: "application/json",
+          },
+          signal: AbortSignal.timeout(8000),
+        },
+      );
+      if (!response.ok) throw errors.validation(`Zendesk returned HTTP ${response.status}`);
+      const data = (await response.json()) as {
+        results?: Array<{ id?: number; subject?: string; status?: string; url?: string }>;
+      };
+      result = {
+        ok: true,
+        query,
+        tickets: (data.results ?? []).slice(0, 10).map((ticket) => ({
+          id: String(ticket.id ?? ""),
+          subject: ticket.subject ?? "Untitled ticket",
+          status: ticket.status ?? "",
+          url: ticket.url ?? "",
+        })),
+      };
     }
     const eventId = newId("iev");
     await db.query(

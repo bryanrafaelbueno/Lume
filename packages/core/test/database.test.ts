@@ -199,6 +199,16 @@ describe("Databases - VFY-TC-011 property type validation", () => {
     expect(validatePropertyValue(prop("relation", { maxItems: 1 }), ["a"]).ok).toBe(true);
     expect(validatePropertyValue(prop("place"), { lat: 95, lng: 0 }).ok).toBe(false);
     expect(validatePropertyValue(prop("place"), { lat: -25.4, lng: -49.2 }).ok).toBe(true);
+    for (const connectorType of ["google_drive_file", "figma_file", "github_pull_request", "zendesk_ticket"]) {
+      expect(validatePropertyValue(prop(connectorType), "https://example.com/item").ok).toBe(true);
+      expect(validatePropertyValue(prop(connectorType), "javascript:alert(1)").ok).toBe(false);
+      expect(
+        validatePropertyValue(prop(connectorType), { url: "https://example.com/item", title: "Linked item" }),
+      ).toEqual({
+        ok: true,
+        value: { url: "https://example.com/item", title: "Linked item" },
+      });
+    }
   });
 
   it("validates record payloads and reports field errors", () => {

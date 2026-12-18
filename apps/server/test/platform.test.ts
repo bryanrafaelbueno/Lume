@@ -1216,7 +1216,7 @@ describe("Webhooks, jobs, search, AI, admin, MCP, workers and integrations", () 
     const catalogProviders = (catalog.json() as { providers: Array<{ id: string }> }).providers.map(
       (provider) => provider.id,
     );
-    expect(catalogProviders).toEqual(["github"]);
+    expect(catalogProviders).toEqual(["github", "google_drive", "figma", "zendesk"]);
     const unconfiguredGithub = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/integrations`,

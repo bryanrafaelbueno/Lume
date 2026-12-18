@@ -49,6 +49,14 @@ By default (`LUME_MAIL_PROVIDER=none`), invitations are created and the UI shows
 
 Invitations still get created if delivery fails; the API returns `email.sent=false` with the provider error and the UI shows the link for manual sharing.
 
+## Connections (Settings -> Connections)
+
+- Workspace owners/admins can manage **App integrations** and **AI search connectors** in Settings -> Connections.
+- Supported app integration providers: GitHub (`LUME_GITHUB_TOKEN`, optional `LUME_GITHUB_WEBHOOK_SECRET`), Google Drive (`LUME_GOOGLE_CLIENT_ID`, `LUME_GOOGLE_CLIENT_SECRET`, `LUME_GOOGLE_REFRESH_TOKEN`), Figma (`LUME_FIGMA_TOKEN`) and Zendesk (`LUME_ZENDESK_SUBDOMAIN`, `LUME_ZENDESK_EMAIL`, `LUME_ZENDESK_API_TOKEN`).
+- Credentials stay in server environment variables; connections store only non-secret configuration (repository, file key, subdomain or folder).
+- The same Google/GitHub credentials enable AI search connectors (Google Drive, GitHub, Gmail, Google Calendar) listed in the Connections tab.
+- Connector property types (`Google Drive file`, `Figma file`, `GitHub pull request`, `Zendesk ticket`) store validated HTTP(S) links in records.
+
 ## Google OAuth (Gmail, Calendar and Drive)
 
 - Create a **Web application** OAuth client in Google Cloud Console and enable the Gmail API, Google Calendar API and Google Drive API.
