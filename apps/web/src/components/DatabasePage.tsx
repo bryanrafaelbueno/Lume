@@ -8,6 +8,7 @@ import { FormulaEditor } from "./FormulaEditor";
 import { FormulaProgressCell, formatFormulaValue, formulaDisplaySettings } from "./formulaDisplay";
 import { Icon, type IconName, PageIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
+import { MultiSelectCell } from "./MultiSelectCell";
 import { RelationCell } from "./RelationCell";
 import { SelectMenu, type SelectMenuOption } from "./SelectMenu";
 import {
@@ -907,6 +908,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           viewConfig={activeView.config}
           canEditStructure={capabilities.canEditStructure}
           onManageProperties={() => setPropertyModal(true)}
+          workspaceId={props.workspaceId}
         />
       ) : null}
       {activeView?.type === "board" ? (
@@ -1022,6 +1024,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           recordId={peekRecordId}
           properties={properties}
           canEdit={capabilities.canEditContent}
+          workspaceId={props.workspaceId}
           onClose={() => setPeekRecordId(null)}
           onChanged={() => void loadView()}
           onTemplatesChanged={reloadTemplates}
@@ -1315,9 +1318,8 @@ function TableView(props: {
   onAdd: () => void;
   canEditStructure?: boolean;
   onManageProperties?: () => void;
+  workspaceId: string;
 }) {
-  const [editing, setEditing] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
   const [runningButton, setRunningButton] = useState<string | null>(null);
   const showAddProperty = Boolean(props.canEditStructure && props.onManageProperties);
   const placeholderRows = props.canEdit ? Math.max(0, 4 - props.records.length) : 0;
@@ -1460,52 +1462,16 @@ function TableView(props: {
             );
           }
           if (property.type === "multi_select" || property.type === "people") {
-            const items = Array.isArray(value) ? value : [];
             return (
               <td key={property.id}>
-                {items.map((item, index) => (
-                  <span key={index} className="cell-chip">
-                    {valueToText(item)}
-                  </span>
-                ))}
-                {props.canEdit ? (
-                  editing === key ? (
-                    <input
-                      className="cell-input"
-                      autoFocus
-                      aria-label={`Edit ${property.name}`}
-                      value={draft}
-                      onChange={(event) => setDraft(event.target.value)}
-                      onBlur={() => {
-                        setEditing(null);
-                        props.onUpdate(
-                          record,
-                          property,
-                          draft
-                            .split(",")
-                            .map((item) => item.trim())
-                            .filter(Boolean),
-                        );
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") (event.target as HTMLInputElement).blur();
-                        if (event.key === "Escape") setEditing(null);
-                      }}
-                    />
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-ghost"
-                      aria-label={`Edit ${property.name}`}
-                      onClick={() => {
-                        setEditing(key);
-                        setDraft(items.map((item) => valueToText(item)).join(", "));
-                      }}
-                    >
-                      <Icon name="plus" size={13} />
-                    </button>
-                  )
-                ) : null}
+                <MultiSelectCell
+                  property={property}
+                  value={value}
+                  canEdit={props.canEdit}
+                  workspaceId={props.workspaceId}
+                  ariaLabel={`${property.name} of ${props.titleOf(record)}`}
+                  onChange={(next) => props.onUpdate(record, property, next)}
+                />
               </td>
             );
           }
@@ -2540,6 +2506,7 @@ export function RecordPeek(props: {
   recordId: string;
   properties: PropertyDef[];
   canEdit: boolean;
+  workspaceId: string;
   onClose: () => void;
   onChanged: () => void;
   onTemplatesChanged?: () => void;
@@ -2670,6 +2637,17 @@ export function RecordPeek(props: {
                   onChange={(next) => setValues({ ...values, [property.name]: next ?? "" })}
                   ariaLabel={property.name}
                   disabled={!props.canEdit}
+                />
+              </div>
+            ) : property.type === "multi_select" || property.type === "people" ? (
+              <div id={`peek-${property.id}`}>
+                <MultiSelectCell
+                  property={property}
+                  value={values[property.name] ?? ""}
+                  canEdit={props.canEdit}
+                  workspaceId={props.workspaceId}
+                  ariaLabel={property.name}
+                  onChange={(next) => setValues({ ...values, [property.name]: next.join(", ") })}
                 />
               </div>
             ) : property.type === "date" ? (

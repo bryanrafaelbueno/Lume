@@ -154,6 +154,7 @@ export function PublicPage(props: { slug: string }) {
       publicSlug: string;
       publicLevel: string;
       canEdit: boolean;
+      layout?: Record<string, unknown>;
     };
     blocks: Block[];
     children: Array<{ id: string; title: string; icon: string | null; slug: string | null }>;
@@ -212,6 +213,9 @@ export function PublicPage(props: { slug: string }) {
           <PageIcon icon={data.page.icon} size={56} />
         </div>
         <h1>{data.page.title || "Untitled"}</h1>
+        {typeof data.page.layout?.description === "string" && data.page.layout.description.trim() ? (
+          <p className="public-page-description">{String(data.page.layout.description)}</p>
+        ) : null}
         <article className="stack" style={{ gap: 10 }}>
           <PublicBlocks blocks={data.blocks} />
         </article>

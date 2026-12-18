@@ -179,10 +179,14 @@ test.describe("VFY-TC-053/056/057/059/062/065 - Search, AI, templates, calendar,
     await page.getByRole("button", { name: /Event/ }).click();
     const eventDialog = page.getByRole("dialog", { name: "New event" });
     await eventDialog.getByLabel("Title").fill("E2E Event");
-    const now = new Date();
-    const iso = new Date(now.getTime() + 3_600_000).toISOString().slice(0, 16);
-    await eventDialog.getByLabel("Start").fill(iso);
-    await eventDialog.getByLabel("End").fill(new Date(now.getTime() + 7_200_000).toISOString().slice(0, 16));
+    await eventDialog.getByRole("button", { name: /^Start:/ }).click();
+    const startCalendar = page.getByRole("dialog", { name: "Start calendar" });
+    await startCalendar.getByRole("button", { name: "Today", exact: true }).click();
+    await startCalendar.getByRole("button", { name: "Done", exact: true }).click();
+    await eventDialog.getByRole("button", { name: /^End:/ }).click();
+    const endCalendar = page.getByRole("dialog", { name: "End calendar" });
+    await endCalendar.getByRole("button", { name: "Today", exact: true }).click();
+    await endCalendar.getByRole("button", { name: "Done", exact: true }).click();
     await eventDialog.getByRole("button", { name: "Create event" }).click();
     await expect(page.getByRole("button", { name: "E2E Event" })).toBeVisible();
 
@@ -216,7 +220,7 @@ test.describe("VFY-TC-053/056/057/059/062/065 - Search, AI, templates, calendar,
       const dailyDialog = page.getByRole("dialog", { name: "New automation" });
       await dailyDialog.locator("#atm-name").fill("Daily automation E2E");
       await chooseSelectMenu(page, dailyDialog, "Trigger", "Scheduled (daily)");
-      await expect(dailyDialog.locator("#atm-time")).toHaveValue("09:00");
+      await expect(dailyDialog.locator("#atm-time")).toContainText("09:00");
       await chooseSelectMenu(page, dailyDialog, "Action type 1", "Add comment");
       await dailyDialog.locator("#atm-msg").fill("Automated comment");
       await dailyDialog.getByRole("button", { name: "Add action" }).click();

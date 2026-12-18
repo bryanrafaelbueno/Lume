@@ -17,6 +17,7 @@ export interface PublicPageData {
     publicLevel: string;
     isLocked?: boolean;
     canEdit: boolean;
+    layout?: Record<string, unknown>;
   };
   blocks: Block[];
   children: Array<{ id: string; title: string; icon: string | null; slug: string | null }>;

@@ -3,6 +3,7 @@ import { api } from "../api";
 import { formatDate } from "../i18n";
 import { Link, navigate } from "../navigation";
 import type { PageSummary } from "../types";
+import { DateTimeField } from "./DateTimeField";
 import { Icon, PageIcon } from "./Icon";
 import { SelectMenu } from "./SelectMenu";
 import { EmptyState, ErrorBanner, errorMessage, LoadingBlock, Modal, useConfirm, useToast } from "./ui";
@@ -498,12 +499,11 @@ export function InboxPage(props: { workspaceId: string }) {
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
               />
-              <input
-                className="input"
-                type="datetime-local"
-                aria-label="Reminder date and time"
+              <DateTimeField
                 value={remindAt}
-                onChange={(event) => setRemindAt(event.target.value)}
+                onChange={setRemindAt}
+                ariaLabel="Reminder date and time"
+                className="reminder-datetime"
               />
               <div style={{ width: 130 }}>
                 <SelectMenu
@@ -1221,12 +1221,12 @@ export function AutomationsPage(props: { workspaceId: string }) {
               <label className="label" htmlFor="atm-time">
                 Daily time (UTC)
               </label>
-              <input
+              <DateTimeField
                 id="atm-time"
-                className="input"
-                type="time"
+                mode="time"
                 value={scheduleTime}
-                onChange={(event) => setScheduleTime(event.target.value)}
+                onChange={setScheduleTime}
+                ariaLabel="Daily time (UTC)"
               />
             </div>
           ) : null}
@@ -1606,25 +1606,13 @@ export function CalendarPage(props: { workspaceId: string }) {
             <label className="label" htmlFor="cal-start">
               Start
             </label>
-            <input
-              id="cal-start"
-              className="input"
-              type="datetime-local"
-              value={startAt}
-              onChange={(event) => setStartAt(event.target.value)}
-            />
+            <DateTimeField id="cal-start" value={startAt} onChange={setStartAt} ariaLabel="Start" />
           </div>
           <div className="field">
             <label className="label" htmlFor="cal-end">
               End
             </label>
-            <input
-              id="cal-end"
-              className="input"
-              type="datetime-local"
-              value={endAt}
-              onChange={(event) => setEndAt(event.target.value)}
-            />
+            <DateTimeField id="cal-end" value={endAt} onChange={setEndAt} ariaLabel="End" />
           </div>
           <div className="field">
             <label className="label" htmlFor="cal-desc">

@@ -79,6 +79,17 @@ test.describe("Notion dashboard parity - inline views, colored statuses, progres
             },
           },
           { name: "Due", type: "date" },
+          {
+            name: "Tags",
+            type: "multi_select",
+            config: {
+              options: [
+                { name: "urgent", color: "red" },
+                { name: "study", color: "blue" },
+              ],
+            },
+          },
+          { name: "Owner", type: "people" },
         ],
       });
       databaseId = created.database.id;
@@ -98,7 +109,7 @@ test.describe("Notion dashboard parity - inline views, colored statuses, progres
       await apiPost(
         page.request,
         `/api/data-sources/${sourceId}/records`,
-        { properties: { Name: "Matemática", Questions: 10, Goal: 20, Status: "Em Progresso" } },
+        { properties: { Name: "Matemática", Questions: 10, Goal: 20, Status: "Em Progresso", Tags: ["urgent"] } },
         session.csrfToken,
       );
       await apiPost(
@@ -122,6 +133,8 @@ test.describe("Notion dashboard parity - inline views, colored statuses, progres
         session.csrfToken,
       );
       await page.goto(`/app/page/${pageId}`);
+      await page.getByLabel("Page description").fill("Study control center");
+      await page.getByLabel("Page description").blur();
       const inline = page.locator(".inline-database");
       await expect(inline).toBeVisible();
       await expect(inline.getByRole("tab", { name: tableView.name, exact: true })).toBeVisible();
@@ -145,6 +158,20 @@ test.describe("Notion dashboard parity - inline views, colored statuses, progres
       await calendar.getByRole("button", { name: "Today", exact: true }).click();
       await expect(calendar).toBeHidden();
       await expect(dueTrigger).not.toContainText("Select date");
+      await firstRow.getByRole("button", { name: /^Edit Tags row / }).click();
+      const tagsDialog = page.getByRole("dialog", { name: "Edit Tags" });
+      await tagsDialog.getByRole("option", { name: "study" }).click();
+      await tagsDialog.getByRole("button", { name: "Apply", exact: true }).click();
+      await expect(tagsDialog).toBeHidden();
+      await expect(firstRow.getByText("study", { exact: true })).toBeVisible();
+      await firstRow.getByRole("button", { name: /^Edit Owner row / }).click();
+      const ownerDialog = page.getByRole("dialog", { name: "Edit Owner" });
+      const ownerList = ownerDialog.getByRole("listbox", { name: "Owner options" });
+      await expect(ownerList.getByRole("option", { name: /Lume User/ })).toBeVisible();
+      await ownerList.getByRole("option", { name: /Lume User/ }).click();
+      await ownerDialog.getByRole("button", { name: "Apply", exact: true }).click();
+      await expect(ownerDialog).toBeHidden();
+      await expect(firstRow.locator(".cell-chip", { hasText: "Lume User" })).toBeVisible();
 
       await firstRow.locator(".cell-action-btn").click();
       await expect(firstRow.locator('[role="progressbar"]')).toHaveAttribute("aria-valuenow", "55");
@@ -157,6 +184,16 @@ test.describe("Notion dashboard parity - inline views, colored statuses, progres
         "aria-selected",
         "true",
       );
+      await inline.getByRole("tab", { name: tableView.name, exact: true }).click();
+      await expect(inline.locator(".inline-database-table")).toBeVisible();
+      await inline.getByRole("button", { name: "Filter and sort" }).click();
+      const inlineFilter = page.getByRole("dialog", { name: "Filter and sort" });
+      await expect(inlineFilter).toBeVisible();
+      await inlineFilter.getByLabel("Search rows").fill("Matemática");
+      await expect(inline.locator(".inline-database-table tbody tr")).toHaveCount(1);
+      await inlineFilter.getByRole("button", { name: "Clear", exact: true }).click();
+      await expect(inline.locator(".inline-database-table tbody tr")).toHaveCount(2);
+      await inline.getByRole("button", { name: "Filter and sort" }).click();
 
       await inline.getByRole("link", { name: /Open full database/ }).click();
       await expect(page).toHaveURL(/\/app\/db\//);
@@ -187,6 +224,7 @@ test.describe("Notion dashboard parity - inline views, colored statuses, progres
       await properties.getByRole("button", { name: "Close", exact: true }).click();
 
       await page.goto(`/app/page/${pageId}`);
+      await expect(page.getByLabel("Page description")).toHaveValue("Study control center");
       const reloadedInline = page.locator(".inline-database");
       await expect(reloadedInline).toBeVisible();
       await reloadedInline.getByRole("tab", { name: tableView.name, exact: true }).click();

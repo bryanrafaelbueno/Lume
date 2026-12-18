@@ -7442,3 +7442,75 @@ input[type="checkbox"]:disabled {
 .date-picker-footer .btn-ghost:last-child {
   margin-left: auto;
 }
+
+.date-time-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.date-time-row .field {
+  margin-bottom: 0;
+}
+
+.date-time-popover .date-picker-footer .btn-primary {
+  margin-left: auto;
+}
+
+.reminder-form .reminder-datetime {
+  width: 100%;
+}
+
+.page-description-input {
+  width: 100%;
+  margin: -8px 0 12px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.page-description-input::placeholder {
+  color: var(--color-text-placeholder);
+}
+
+.page-description-input:focus {
+  outline: none;
+  color: var(--color-text-primary);
+}
+
+.page-description-input:read-only {
+  pointer-events: none;
+}
+
+.public-page-description {
+  margin: -4px 0 18px;
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+}
+
+.inline-db-actions .db-view-popover {
+  width: min(310px, calc(100vw - 32px));
+}
+
+@media (max-width: 560px) {
+  .inline-db-actions .db-view-popover {
+    right: -60px;
+  }
+}
+
+.inline-db-actions .db-view-popover {
+  width: min(310px, calc(100vw - 32px));
+}
+
+@media (max-width: 560px) {
+  .inline-db-actions .db-view-popover {
+    right: -60px;
+  }
+}

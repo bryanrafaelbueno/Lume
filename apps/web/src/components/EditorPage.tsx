@@ -45,6 +45,7 @@ import { FormulaProgressCell, formatFormulaValue, formulaDisplaySettings } from 
 import { Icon, type IconName, PageIcon, REACTION_EMOJIS, ReactionIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
 import { MarkdownView } from "./MarkdownView";
+import { MultiSelectCell } from "./MultiSelectCell";
 import { PageAiDrawer } from "./PageAiDrawer";
 import { RelationCell } from "./RelationCell";
 import { SelectMenu, type SelectMenuOption } from "./SelectMenu";
@@ -728,6 +729,7 @@ export function EditorPage(props: {
   const [detail, setDetail] = useState<PageDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
   const [saveState, setSaveState] = useState<"idle" | "saved" | "saving" | "offline">("idle");
   const [activeBlockId, setActiveBlockId] = useState<string | null>(null);
   const [draggedBlockId, setDraggedBlockId] = useState<string | null>(null);
@@ -910,6 +912,8 @@ export function EditorPage(props: {
       rememberVersions(response.blocks);
       setDetail(response);
       setTitle(response.page.title);
+      const pageLayout = response.page.layout ?? {};
+      setDescription(typeof pageLayout.description === "string" ? pageLayout.description : "");
       setSaveState("idle");
     } catch (caught) {
       setError(errorMessage(caught));
@@ -3247,6 +3251,18 @@ export function EditorPage(props: {
           if (canEdit && title !== detail.page.title) void patchPage({ title });
         }}
       />
+      <input
+        className="page-description-input"
+        aria-label="Page description"
+        placeholder="Add a description..."
+        value={description}
+        readOnly={!canEdit}
+        onChange={(event) => setDescription(event.target.value)}
+        onBlur={() => {
+          const current = typeof detail.page.layout?.description === "string" ? detail.page.layout.description : "";
+          if (canEdit && description.trim() !== current) updatePageLayout({ description: description.trim() });
+        }}
+      />
 
       <div className="editor-actions">
         <button
@@ -4805,6 +4821,13 @@ function InlineDatabase(props: InlineDatabaseProps) {
   const [dbIcon, setDbIcon] = useState<string | null>(null);
   const [runningButton, setRunningButton] = useState<string | null>(null);
   const [propertyManagerOpen, setPropertyManagerOpen] = useState(false);
+  const [filterPanelOpen, setFilterPanelOpen] = useState(false);
+  const [rowSearch, setRowSearch] = useState("");
+  const [filterProperty, setFilterProperty] = useState("");
+  const [filterValue, setFilterValue] = useState("");
+  const [sortProperty, setSortProperty] = useState("");
+  const [sortDirection, setSortDirection] = useState<"ascending" | "descending">("ascending");
+  const filterPanelRef = useRef<HTMLDivElement | null>(null);
   const [peekRecordId, setPeekRecordId] = useState<string | null>(null);
   const [formPreview, setFormPreview] = useState(false);
   const [calendarCursor, setCalendarCursor] = useState(() => {
@@ -4860,6 +4883,25 @@ function InlineDatabase(props: InlineDatabaseProps) {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (!filterPanelOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (filterPanelRef.current && !filterPanelRef.current.contains(event.target as Node)) {
+        setFilterPanelOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      if (event.key === "Escape") setFilterPanelOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [filterPanelOpen]);
+
   if (!databaseId) return <div className="panel small">Inline database unavailable.</div>;
   if (loading && !bundle) return <div className="panel small">Loading database...</div>;
   if (!bundle) return <div className="panel small">Database unavailable.</div>;
@@ -4875,6 +4917,32 @@ function InlineDatabase(props: InlineDatabaseProps) {
       ? properties.filter((property) => (configuredVisible as unknown[]).map(String).includes(property.name))
       : properties;
   const records = result?.records ?? [];
+  const visibleRecords = (() => {
+    let list = records;
+    const searchTerm = rowSearch.trim().toLowerCase();
+    if (searchTerm) {
+      list = list.filter((record) =>
+        Object.values(record.properties).some((value) =>
+          inlineDatabaseValueText(value).toLowerCase().includes(searchTerm),
+        ),
+      );
+    }
+    if (filterProperty && filterValue.trim()) {
+      const term = filterValue.trim().toLowerCase();
+      list = list.filter((record) =>
+        inlineDatabaseValueText(record.properties[filterProperty]).toLowerCase().includes(term),
+      );
+    }
+    if (sortProperty) {
+      list = [...list].sort((left, right) => {
+        const a = inlineDatabaseValueText(left.properties[sortProperty]).toLowerCase();
+        const b = inlineDatabaseValueText(right.properties[sortProperty]).toLowerCase();
+        const comparison = a.localeCompare(b, "en-US", { numeric: true });
+        return sortDirection === "ascending" ? comparison : -comparison;
+      });
+    }
+    return list;
+  })();
   const editableContent = props.editable && canEditContent;
   const editableStructure = props.editable && canEditStructure;
 
@@ -4933,7 +5001,7 @@ function InlineDatabase(props: InlineDatabaseProps) {
       : undefined;
     const inlineGroupMap = new Map<string, { key: string; label: string; records: RecordRow[] }>();
     if (inlineGroupProperty) {
-      for (const record of records) {
+      for (const record of visibleRecords) {
         const raw = record.properties[inlineGroupProperty.name];
         const rawKeys = Array.isArray(raw)
           ? raw.map((item) => inlineDatabaseValueText(item)).filter(Boolean)
@@ -5006,6 +5074,20 @@ function InlineDatabase(props: InlineDatabaseProps) {
                       }}
                     />
                   </div>
+                </td>
+              );
+            }
+            if (property.type === "multi_select" || property.type === "people") {
+              return (
+                <td key={property.id}>
+                  <MultiSelectCell
+                    property={property}
+                    value={value}
+                    canEdit={editableContent}
+                    workspaceId={props.workspaceId}
+                    ariaLabel={`${property.name} row ${record.id.slice(-4)}`}
+                    onChange={(next) => void updateCell(record, property, next)}
+                  />
                 </td>
               );
             }
@@ -5127,14 +5209,16 @@ function InlineDatabase(props: InlineDatabaseProps) {
             </tr>
           </thead>
           <tbody>
-            {records.length === 0 ? (
+            {visibleRecords.length === 0 ? (
               <tr>
                 <td
                   colSpan={Math.max(1, visibleProperties.length)}
                   className="muted"
                   style={{ textAlign: "center", padding: 16 }}
                 >
-                  No rows yet. Add the first row to use this table.
+                  {records.length === 0
+                    ? "No rows yet. Add the first row to use this table."
+                    : "No rows match the current search or filter."}
                 </td>
               </tr>
             ) : null}
@@ -5152,7 +5236,7 @@ function InlineDatabase(props: InlineDatabaseProps) {
                     {group.records.map((record) => renderInlineRow(record))}
                   </Fragment>
                 ))
-              : records.map((record) => renderInlineRow(record))}
+              : visibleRecords.map((record) => renderInlineRow(record))}
           </tbody>
         </table>
       </div>
@@ -5167,6 +5251,109 @@ function InlineDatabase(props: InlineDatabaseProps) {
           <strong className="inline-db-title">{bundle.database.name}</strong>
         </div>
         <div className="row inline-db-actions" style={{ gap: 6 }}>
+          <div className="db-menu-wrapper" ref={filterPanelRef}>
+            <button
+              type="button"
+              className={`icon-btn db-icon-action${filterPanelOpen ? " active" : ""}`}
+              aria-label="Filter and sort"
+              title="Filter and sort"
+              aria-haspopup="dialog"
+              aria-expanded={filterPanelOpen}
+              onClick={() => setFilterPanelOpen((open) => !open)}
+            >
+              <Icon name="sliders" size={16} />
+            </button>
+            {filterPanelOpen ? (
+              <div className="db-view-popover inline-filter-popover" role="dialog" aria-label="Filter and sort">
+                <div className="db-popover-field">
+                  <label className="label" htmlFor="inline-search-records">
+                    Search
+                  </label>
+                  <input
+                    id="inline-search-records"
+                    className="input input-sm"
+                    placeholder="Search rows..."
+                    aria-label="Search rows"
+                    value={rowSearch}
+                    onChange={(event) => setRowSearch(event.target.value)}
+                  />
+                </div>
+                <div className="db-popover-field">
+                  <span className="label">Filter</span>
+                  <SelectMenu
+                    value={filterProperty}
+                    ariaLabel="Filter by property"
+                    options={[
+                      { value: "", label: "Filter by property", icon: "search" },
+                      ...properties.map((property) => ({
+                        value: property.name,
+                        label: property.name,
+                        icon: propertyIcon(property.type),
+                      })),
+                    ]}
+                    onChange={setFilterProperty}
+                  />
+                  {filterProperty ? (
+                    <input
+                      className="input input-sm"
+                      placeholder="Contains..."
+                      aria-label="Filter value"
+                      value={filterValue}
+                      onChange={(event) => setFilterValue(event.target.value)}
+                    />
+                  ) : null}
+                </div>
+                <div className="db-popover-field">
+                  <span className="label">Sort</span>
+                  <SelectMenu
+                    value={sortProperty}
+                    ariaLabel="Sort by"
+                    options={[
+                      { value: "", label: "Sort by property", icon: "sliders" },
+                      ...properties.map((property) => ({
+                        value: property.name,
+                        label: property.name,
+                        icon: propertyIcon(property.type),
+                      })),
+                    ]}
+                    onChange={setSortProperty}
+                  />
+                  {sortProperty ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm db-sort-toggle"
+                      onClick={() =>
+                        setSortDirection((current) => (current === "ascending" ? "descending" : "ascending"))
+                      }
+                    >
+                      <Icon name={sortDirection === "ascending" ? "arrow-up" : "arrow-down"} size={13} />
+                      {sortDirection === "ascending" ? "Ascending" : "Descending"}
+                    </button>
+                  ) : null}
+                </div>
+                <div className="db-popover-status">
+                  <span className="small muted">
+                    {visibleRecords.length} of {records.length} record(s)
+                  </span>
+                  {rowSearch || filterProperty || sortProperty ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => {
+                        setRowSearch("");
+                        setFilterProperty("");
+                        setFilterValue("");
+                        setSortProperty("");
+                        setSortDirection("ascending");
+                      }}
+                    >
+                      Clear
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+          </div>
           {editableStructure ? (
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPropertyManagerOpen(true)}>
               <Icon name="settings" size={13} /> Properties
@@ -5219,10 +5406,10 @@ function InlineDatabase(props: InlineDatabaseProps) {
       ) : activeView.type === "table" ? (
         renderInlineTable()
       ) : activeView.type === "chart" ? (
-        <ChartView records={records} view={activeView} properties={properties} />
+        <ChartView records={visibleRecords} view={activeView} properties={properties} />
       ) : activeView.type === "board" ? (
         <BoardView
-          records={records}
+          records={visibleRecords}
           properties={properties}
           view={activeView}
           titleOf={titleOf}
@@ -5238,16 +5425,21 @@ function InlineDatabase(props: InlineDatabaseProps) {
           }}
         />
       ) : activeView.type === "gallery" ? (
-        <GalleryView records={records} properties={visibleProperties} titleOf={titleOf} onOpen={setPeekRecordId} />
+        <GalleryView
+          records={visibleRecords}
+          properties={visibleProperties}
+          titleOf={titleOf}
+          onOpen={setPeekRecordId}
+        />
       ) : activeView.type === "list" ? (
-        <ListView records={records} properties={visibleProperties} titleOf={titleOf} onOpen={setPeekRecordId} />
+        <ListView records={visibleRecords} properties={visibleProperties} titleOf={titleOf} onOpen={setPeekRecordId} />
       ) : activeView.type === "feed" ? (
-        <FeedView records={records} properties={visibleProperties} titleOf={titleOf} onOpen={setPeekRecordId} />
+        <FeedView records={visibleRecords} properties={visibleProperties} titleOf={titleOf} onOpen={setPeekRecordId} />
       ) : activeView.type === "dashboard" ? (
         <DashboardView dashboard={result?.dashboard ?? []} titleOf={titleOf} />
       ) : activeView.type === "calendar" ? (
         <CalendarView
-          records={records}
+          records={visibleRecords}
           properties={properties}
           dateProperty={String(
             activeView.config.dateProperty ?? properties.find((property) => property.type === "date")?.name ?? "",
@@ -5268,7 +5460,7 @@ function InlineDatabase(props: InlineDatabaseProps) {
         />
       ) : activeView.type === "timeline" ? (
         <TimelineView
-          records={records}
+          records={visibleRecords}
           properties={properties}
           startProperty={String(
             activeView.config.startDateProperty ??
@@ -5284,7 +5476,7 @@ function InlineDatabase(props: InlineDatabaseProps) {
         />
       ) : activeView.type === "map" ? (
         <MapView
-          records={records}
+          records={visibleRecords}
           properties={properties}
           placeProperty={
             typeof activeView.config.placeProperty === "string" ? activeView.config.placeProperty : undefined
@@ -5332,6 +5524,7 @@ function InlineDatabase(props: InlineDatabaseProps) {
           recordId={peekRecordId}
           properties={properties}
           canEdit={editableContent}
+          workspaceId={props.workspaceId}
           onClose={() => setPeekRecordId(null)}
           onChanged={() => void load()}
           onDelete={(id) => {
