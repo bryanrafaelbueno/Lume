@@ -953,9 +953,9 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await source.blur();
       await page.waitForTimeout(400);
 
-      const sourceRow = page.locator(".block-row", { has: source });
-      await sourceRow.hover();
-      await sourceRow.getByRole("button", { name: "Block options" }).click();
+      const originalRow = page.locator(".block-row", { has: source });
+      await originalRow.hover();
+      await originalRow.getByRole("button", { name: "Block options" }).click();
       await page.getByRole("button", { name: /Sync as copy/ }).click();
       await expect(page.getByText("Synced block created.")).toBeVisible();
       await expect(synced).toHaveCount(2);
@@ -970,13 +970,42 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       const copyRow = page.locator(".block-row").last();
       await copyRow.hover();
       await copyRow.getByRole("button", { name: "Block options" }).click();
+      await page.getByRole("button", { name: "Unsync", exact: true }).click();
+      await expect(page.getByText("Block unsynced.")).toBeVisible();
+      await expect(synced).toHaveCount(1);
+      const detachedRow = page.locator(".block-row").last();
+      const detached = detachedRow.locator(".block-editable");
+      await expect(detached).toContainText("Shared text updated");
+      await expect(detached).toHaveAttribute("contenteditable", "true");
+
+      await source.click();
+      await page.keyboard.press("End");
+      await page.keyboard.type(" again");
+      await source.blur();
+      await expect(synced).toContainText("Shared text updated again");
+      await expect(detached).toContainText("Shared text updated");
+      await expect(detached).not.toContainText("again");
+
+      const sourceRow = page.locator(".block-row", { has: source });
+      await sourceRow.hover();
+      await sourceRow.getByRole("button", { name: "Block options" }).click();
+      await page.getByRole("button", { name: /Sync as copy/ }).click();
+      await expect(page.getByText("Synced block created.")).toBeVisible();
+      await expect(synced).toHaveCount(2);
+
+      const newCopyRow = page
+        .locator(".block-row")
+        .filter({ has: page.locator(".block-synced") })
+        .nth(1);
+      await newCopyRow.hover();
+      await newCopyRow.getByRole("button", { name: "Block options" }).click();
       const deleteCopy = page.getByRole("button", { name: /Delete block/ });
       await expect(deleteCopy).toBeEnabled();
       await deleteCopy.click();
       const deleteDialog = page.getByRole("dialog", { name: "Delete block" });
       await deleteDialog.getByRole("button", { name: "Delete", exact: true }).click();
       await expect(synced).toHaveCount(1);
-      await expect(synced.first()).toContainText("Shared text updated");
+      await expect(synced.first()).toContainText("Shared text updated again");
     } finally {
       await page.request.delete(`/api/pages/${pageId}/permanent`, {
         headers: { "x-csrf-token": session.csrfToken },
@@ -1220,6 +1249,146 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       expect(box!.y + box!.height).toBeLessThanOrEqual(612);
       await page.getByRole("menuitem", { name: "Heading 1", exact: true }).click();
       await expect(page.locator('[aria-label="Block heading_1"]')).toContainText("Simulador");
+    } finally {
+      await page.request.delete(`/api/pages/${pageId}/permanent`, {
+        headers: { "x-csrf-token": session.csrfToken },
+      });
+    }
+  });
+
+  test("pages can be nested arbitrarily deep, created as subpages and moved into other pages", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as {
+      workspaces: Array<{ id: string }>;
+    };
+    const workspaceId = ws.workspaces[0]!.id;
+    const createdIds: string[] = [];
+    const createPageViaApi = async (payload: Record<string, unknown>) => {
+      const result = await apiPost<{ page: { id: string } }>(
+        page.request,
+        `/api/workspaces/${workspaceId}/pages`,
+        payload,
+        session.csrfToken,
+      );
+      createdIds.push(result.page.id);
+      return result.page.id;
+    };
+    const rootId = await createPageViaApi({ title: "Nest Root", text: "Root page" });
+    const dragSourceId = await createPageViaApi({ title: "Nest Drag Source", text: "Dragged page" });
+    let parentId = rootId;
+    for (let level = 1; level <= 5; level += 1) {
+      parentId = await createPageViaApi({
+        title: `Nest Level ${level}`,
+        parentType: "page",
+        parentId,
+      });
+    }
+    try {
+      await page.goto(`/app/page/${dragSourceId}`);
+      await expect(page.locator(".sidebar .page-tree-item", { hasText: "Nest Root" })).toBeVisible();
+      const deepItem = page.locator(".sidebar .page-tree-item", { hasText: "Nest Level 5" });
+      await expect(deepItem).toBeVisible();
+      const rootItem = page
+        .locator(".sidebar .page-tree-item")
+        .filter({ hasText: /^.*Nest Root$/ })
+        .first();
+      const rootPadding = await rootItem.evaluate((element) =>
+        Number.parseFloat(getComputedStyle(element).paddingLeft),
+      );
+      const deepPadding = await deepItem.evaluate((element) =>
+        Number.parseFloat(getComputedStyle(element).paddingLeft),
+      );
+      expect(deepPadding).toBeGreaterThan(rootPadding + 40);
+
+      const rootRow = page.locator(".page-tree-row", { hasText: "Nest Root" });
+      await rootRow.hover();
+      await rootRow.getByRole("button", { name: "Add subpage inside Nest Root" }).click();
+      await expect(page).toHaveURL(/\/app\/page\/(?!.*NestRoot)/);
+      await expect(page.getByLabel("Page title")).toHaveValue("");
+      await page.getByLabel("Page title").fill("Nest UI Child");
+      await page.getByLabel("Page title").blur();
+      const uiChildItem = page.locator(".sidebar .page-tree-item", { hasText: "Nest UI Child" });
+      await expect(uiChildItem).toBeVisible();
+      createdIds.push(new URL(page.url()).pathname.split("/").pop()!);
+      const uiChildPadding = await uiChildItem.evaluate((element) =>
+        Number.parseFloat(getComputedStyle(element).paddingLeft),
+      );
+      expect(uiChildPadding).toBeGreaterThan(rootPadding + 10);
+
+      const sourceRow = page.locator(".page-tree-row", { hasText: "Nest Drag Source" });
+      const targetRow = page.locator(".page-tree-row", { hasText: "Nest Root" });
+      await sourceRow.dragTo(targetRow);
+      await expect(page.getByText('Page moved inside "Nest Root".')).toBeVisible();
+      const nestedSourceItem = page.locator(".sidebar .page-tree-item", { hasText: "Nest Drag Source" });
+      await expect
+        .poll(() => nestedSourceItem.evaluate((element) => Number.parseFloat(getComputedStyle(element).paddingLeft)))
+        .toBeGreaterThan(rootPadding + 10);
+      const moved = (await (await page.request.get(`/api/pages/${dragSourceId}`)).json()) as {
+        page: { parentId: string | null; parentType: string };
+      };
+      expect(moved.page).toMatchObject({ parentId: rootId, parentType: "page" });
+      await page.reload();
+      await expect(page.locator(".sidebar .page-tree-item", { hasText: "Nest Drag Source" })).toBeVisible();
+      await expect(page.locator(".sidebar .page-tree-item", { hasText: "Nest Level 5" })).toBeVisible();
+    } finally {
+      for (const id of [...createdIds].reverse()) {
+        await page.request
+          .delete(`/api/pages/${id}/permanent`, { headers: { "x-csrf-token": session.csrfToken } })
+          .catch(() => undefined);
+      }
+    }
+  });
+
+  test("cross-block selection deletes selected text and merged blocks at once", async ({ page }) => {
+    const session = await openDemoApp(page);
+    const ws = (await (await page.request.get("/api/workspaces")).json()) as {
+      workspaces: Array<{ id: string }>;
+    };
+    const created = await apiPost<{ page: { id: string } }>(
+      page.request,
+      `/api/workspaces/${ws.workspaces[0]!.id}/pages`,
+      {
+        title: "Cross block delete E2E",
+        content: [
+          { type: "paragraph", richText: [{ text: "Hello world" }] },
+          { type: "paragraph", richText: [{ text: "Middle block" }] },
+          { type: "paragraph", richText: [{ text: "Last paragraph" }] },
+        ],
+      },
+      session.csrfToken,
+    );
+    const pageId = created.page.id;
+    try {
+      await page.goto(`/app/page/${pageId}`);
+      const editables = page.locator(".block-editable");
+      await expect(editables).toHaveCount(3);
+      await editables.first().click();
+      await page.evaluate(() => {
+        const nodes = Array.from(document.querySelectorAll<HTMLElement>(".block-editable"));
+        const startText = nodes[0]!.firstChild!;
+        const endText = nodes[2]!.firstChild!;
+        const range = document.createRange();
+        range.setStart(startText, 6);
+        range.setEnd(endText, 4);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        document.dispatchEvent(new Event("selectionchange"));
+      });
+      await page.keyboard.press("Backspace");
+      await expect(editables).toHaveCount(1);
+      await expect(editables.first()).toHaveText("Hello  paragraph");
+      await expect
+        .poll(async () => {
+          const detail = (await (await page.request.get(`/api/pages/${pageId}`)).json()) as {
+            blocks: Array<{ richText?: Array<{ text: string }> }>;
+          };
+          return detail.blocks.map((block) => (block.richText ?? []).map((span) => span.text).join("")).join("|");
+        })
+        .toBe("Hello  paragraph");
+      await page.reload();
+      await expect(page.locator(".block-editable")).toHaveCount(1);
+      await expect(page.locator(".block-editable").first()).toHaveText("Hello  paragraph");
     } finally {
       await page.request.delete(`/api/pages/${pageId}/permanent`, {
         headers: { "x-csrf-token": session.csrfToken },

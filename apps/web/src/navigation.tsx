@@ -35,6 +35,7 @@ export function Link(props: {
   style?: React.CSSProperties;
   role?: string;
   id?: string;
+  draggable?: boolean;
 }) {
   return (
     <a
@@ -44,6 +45,7 @@ export function Link(props: {
       style={props.style}
       role={props.role}
       id={props.id}
+      draggable={props.draggable}
       aria-label={props["aria-label"]}
       onClick={(event) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;

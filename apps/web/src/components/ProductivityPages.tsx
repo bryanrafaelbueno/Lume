@@ -1476,11 +1476,13 @@ export function CalendarPage(props: { workspaceId: string }) {
             aria-label="Sync Google Calendar"
             onClick={async () => {
               try {
-                const result = await api.post<{ synced: number }>(
+                const result = await api.post<{ synced: number; removed?: number }>(
                   `/api/workspaces/${props.workspaceId}/calendar/google/sync`,
-                  {},
+                  { from, to },
                 );
-                notify(`Google Calendar synced (${result.synced} events).`);
+                notify(
+                  `Google Calendar synced (${result.synced} events${result.removed ? `, ${result.removed} removed` : ""}).`,
+                );
                 await data.reload();
               } catch (caught) {
                 notify(errorMessage(caught), "error");

@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type DragEvent as ReactDragEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { useLocale } from "../i18n";
 import { Link, navigate, useLocation } from "../navigation";
@@ -42,6 +42,10 @@ export function Shell(props: {
   const userMenuRef = useRef<HTMLDivElement>(null);
   const createMenuRef = useRef<HTMLDivElement>(null);
   const visibilityMenuRef = useRef<HTMLDivElement>(null);
+  const pageDragRef = useRef<string | null>(null);
+  const [draggedPageId, setDraggedPageId] = useState<string | null>(null);
+  const [dropPageId, setDropPageId] = useState<string | null>(null);
+  const [rootDropActive, setRootDropActive] = useState(false);
 
   useEffect(() => {
     setSidebarOpen(false);
@@ -107,25 +111,65 @@ export function Shell(props: {
     return () => document.removeEventListener("mousedown", onClick);
   }, []);
 
+  function clearPageDrag() {
+    pageDragRef.current = null;
+    setDraggedPageId(null);
+    setDropPageId(null);
+    setRootDropActive(false);
+  }
+
+  useEffect(() => {
+    const handleDragOver = (event: DragEvent) => {
+      if (!pageDragRef.current) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+    };
+    const handleDrop = (event: DragEvent) => {
+      if (!pageDragRef.current) return;
+      event.preventDefault();
+      window.setTimeout(() => {
+        if (pageDragRef.current) clearPageDrag();
+      }, 0);
+    };
+    const handleDragEnd = () => {
+      if (pageDragRef.current) clearPageDrag();
+    };
+    document.addEventListener("dragover", handleDragOver, true);
+    document.addEventListener("drop", handleDrop, true);
+    document.addEventListener("dragend", handleDragEnd, true);
+    return () => {
+      document.removeEventListener("dragover", handleDragOver, true);
+      document.removeEventListener("drop", handleDrop, true);
+      document.removeEventListener("dragend", handleDragEnd, true);
+    };
+  }, []);
+
   const tree = useMemo(() => {
     const visible = props.pages.filter(
       (page) => !page.inTrash && page.parentType !== "database" && page.parentType !== "data_source",
     );
+    const visibleIds = new Set(visible.map((page) => page.id));
     const byParent = new Map<string | null, PageSummary[]>();
     for (const page of visible) {
-      const key = page.parentType === "page" ? page.parentId : null;
+      const key =
+        page.parentType === "page" && page.parentId && page.parentId !== page.id && visibleIds.has(page.parentId)
+          ? page.parentId
+          : null;
       const list = byParent.get(key) ?? [];
       list.push(page);
       byParent.set(key, list);
     }
     const ordered: Array<{ page: PageSummary; depth: number }> = [];
-    const walk = (parentId: string | null, depth: number) => {
+    const walk = (parentId: string | null, depth: number, ancestors: Set<string>) => {
       for (const page of byParent.get(parentId) ?? []) {
+        if (ancestors.has(page.id)) continue;
         ordered.push({ page, depth });
-        if (depth < 4) walk(page.id, depth + 1);
+        const nextAncestors = new Set(ancestors);
+        nextAncestors.add(page.id);
+        walk(page.id, depth + 1, nextAncestors);
       }
     };
-    walk(null, 0);
+    walk(null, 0, new Set());
     return ordered;
   }, [props.pages]);
 
@@ -139,6 +183,63 @@ export function Shell(props: {
     } catch (error) {
       window.alert(error instanceof Error ? error.message : "Failed to create page");
     }
+  }
+
+  async function createSubpage(parent: PageSummary) {
+    try {
+      const result = await api.post<{ page: PageSummary }>(`/api/workspaces/${props.workspace.id}/pages`, {
+        title: "",
+        parentType: "page",
+        parentId: parent.id,
+      });
+      await props.onRefreshPages();
+      setSidebarOpen(false);
+      navigate(`/app/page/${result.page.id}`);
+    } catch (error) {
+      notify(errorMessage(error), "error");
+    }
+  }
+
+  function isPageDescendant(sourceId: string, candidateId: string): boolean {
+    let cursor = props.pages.find((page) => page.id === candidateId);
+    const seen = new Set<string>();
+    while (cursor && cursor.parentType === "page" && cursor.parentId && !seen.has(cursor.id)) {
+      if (cursor.parentId === sourceId) return true;
+      seen.add(cursor.id);
+      cursor = props.pages.find((page) => page.id === cursor!.parentId);
+    }
+    return false;
+  }
+
+  async function movePageToParent(pageId: string, parent: PageSummary | null) {
+    try {
+      await api.post(
+        `/api/pages/${pageId}/move`,
+        parent ? { parentType: "page", parentId: parent.id } : { parentType: "workspace", parentId: null },
+      );
+      await props.onRefreshPages();
+      notify(parent ? `Page moved inside "${parent.title || "Untitled"}".` : "Page moved to the top level.");
+    } catch (error) {
+      notify(errorMessage(error), "error");
+    }
+  }
+
+  function handleRootPageDragOver(event: ReactDragEvent<HTMLElement>) {
+    if (!pageDragRef.current) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+    setDropPageId(null);
+    setRootDropActive(true);
+  }
+
+  function handleRootPageDrop(event: ReactDragEvent<HTMLElement>) {
+    const source = pageDragRef.current;
+    if (!source) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const sourcePage = props.pages.find((page) => page.id === source);
+    clearPageDrag();
+    if (sourcePage && sourcePage.parentType === "page") void movePageToParent(source, null);
   }
 
   async function createWorkspace() {
@@ -401,7 +502,13 @@ export function Shell(props: {
             {t("nav.mail")}
           </Link>
 
-          <div className="sidebar-section" ref={createMenuRef} style={{ position: "relative" }}>
+          <div
+            className={`sidebar-section${rootDropActive ? " root-drop" : ""}`}
+            ref={createMenuRef}
+            style={{ position: "relative" }}
+            onDragOver={handleRootPageDragOver}
+            onDrop={handleRootPageDrop}
+          >
             <span>Private</span>
             <button
               type="button"
@@ -446,7 +553,11 @@ export function Shell(props: {
               </div>
             ) : null}
           </div>
-          <div className="page-tree">
+          <div
+            className={`page-tree${rootDropActive ? " root-drop" : ""}`}
+            onDragOver={handleRootPageDragOver}
+            onDrop={handleRootPageDrop}
+          >
             {tree.length === 0 ? (
               <p className="small" style={{ padding: "4px 10px" }}>
                 No pages yet.
@@ -456,12 +567,60 @@ export function Shell(props: {
               const databaseId = typeof page.layout?.databaseId === "string" ? page.layout.databaseId : null;
               const target = databaseId ? `/app/db/${databaseId}` : `/app/page/${page.id}`;
               const label = page.title || "Untitled";
+              const invalidDrop =
+                draggedPageId === page.id || (draggedPageId ? isPageDescendant(draggedPageId, page.id) : false);
               return (
-                <div key={page.id} className="page-tree-row">
+                <div
+                  key={page.id}
+                  className={`page-tree-row${draggedPageId === page.id ? " dragging-page" : ""}${
+                    dropPageId === page.id && !invalidDrop ? " drop-inside" : ""
+                  }`}
+                  draggable
+                  onDragStart={(event) => {
+                    if (deletingPageId === page.id) {
+                      event.preventDefault();
+                      return;
+                    }
+                    pageDragRef.current = page.id;
+                    setDraggedPageId(page.id);
+                    setDropPageId(null);
+                    setRootDropActive(false);
+                    event.stopPropagation();
+                    if (event.dataTransfer) {
+                      event.dataTransfer.effectAllowed = "move";
+                      event.dataTransfer.setData("application/x-lume-page", page.id);
+                      event.dataTransfer.setData("text/plain", "");
+                    }
+                  }}
+                  onDragEnd={() => clearPageDrag()}
+                  onDragOver={(event) => {
+                    const source = pageDragRef.current;
+                    if (!source) return;
+                    event.stopPropagation();
+                    if (source === page.id || isPageDescendant(source, page.id)) {
+                      setDropPageId(null);
+                      return;
+                    }
+                    event.preventDefault();
+                    if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+                    setRootDropActive(false);
+                    setDropPageId((current) => (current === page.id ? current : page.id));
+                  }}
+                  onDrop={(event) => {
+                    const source = pageDragRef.current;
+                    if (!source) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    clearPageDrag();
+                    if (source !== page.id && !isPageDescendant(source, page.id)) void movePageToParent(source, page);
+                  }}
+                >
                   <Link
                     to={target}
                     className={`page-tree-item depth-${Math.min(depth, 4)}${location.pathname === target ? " active" : ""}`}
+                    style={{ paddingLeft: 8 + Math.min(depth, 12) * 14 }}
                     title={label}
+                    draggable={false}
                     onClick={() => setSidebarOpen(false)}
                   >
                     <PageIcon icon={page.icon} size={15} />
@@ -472,20 +631,35 @@ export function Shell(props: {
                       </span>
                     ) : null}
                   </Link>
-                  <button
-                    type="button"
-                    className="icon-btn page-tree-delete"
-                    aria-label={`Move ${label} to trash`}
-                    title="Move to trash"
-                    disabled={deletingPageId === page.id}
-                    onClick={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      void movePageToTrash(page, target);
-                    }}
-                  >
-                    <Icon name="trash" size={13} />
-                  </button>
+                  <div className="page-tree-actions">
+                    <button
+                      type="button"
+                      className="icon-btn page-tree-add"
+                      aria-label={`Add subpage inside ${label}`}
+                      title="Add subpage"
+                      onClick={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        void createSubpage(page);
+                      }}
+                    >
+                      <Icon name="plus" size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn page-tree-delete"
+                      aria-label={`Move ${label} to trash`}
+                      title="Move to trash"
+                      disabled={deletingPageId === page.id}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        void movePageToTrash(page, target);
+                      }}
+                    >
+                      <Icon name="trash" size={13} />
+                    </button>
+                  </div>
                 </div>
               );
             })}

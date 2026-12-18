@@ -363,6 +363,43 @@ function cloneRichTextSpan(span: RichTextSpan): RichTextSpan {
   };
 }
 
+function sliceRichTextSpans(spans: RichTextSpan[], start: number, end: number): RichTextSpan[] {
+  if (end <= start) return [];
+  const result: RichTextSpan[] = [];
+  let offset = 0;
+  for (const span of spans) {
+    const spanStart = offset;
+    const spanEnd = offset + span.text.length;
+    offset = spanEnd;
+    if (spanEnd <= start) continue;
+    if (spanStart >= end) break;
+    const from = Math.max(spanStart, start);
+    const to = Math.min(spanEnd, end);
+    if (to <= from) continue;
+    const part = cloneRichTextSpan(span);
+    part.text = span.text.slice(from - spanStart, to - spanStart);
+    if (part.text) result.push(part);
+  }
+  return mergeRichTextSpans(result);
+}
+
+function rangeOffsetWithin(element: HTMLElement, container: Node, offset: number): number {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  try {
+    range.setEnd(container, offset);
+  } catch {
+    return 0;
+  }
+  return range.toString().replace(/\u200B/g, "").length;
+}
+
+function editableFromSelectionNode(node: Node | null): HTMLElement | null {
+  if (!node) return null;
+  const element = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+  return (element?.closest(".block-editable[data-block-id]") as HTMLElement | null) ?? null;
+}
+
 function transformRichTextRange(
   spans: RichTextSpan[],
   start: number,
@@ -568,6 +605,7 @@ export function EditorPage(props: {
   const [selectionAiBusy, setSelectionAiBusy] = useState<string | null>(null);
   const [selectionToolbarHeight, setSelectionToolbarHeight] = useState(0);
   const selectionToolbarRef = useRef<HTMLDivElement | null>(null);
+  const deleteMultiSelectionRef = useRef<() => boolean>(() => false);
   const [slash, setSlash] = useState<{
     blockId: string;
     query: string;
@@ -628,6 +666,27 @@ export function EditorPage(props: {
       window.removeEventListener("resize", measure);
     };
   }, [selectionMenu, selectionMode]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Backspace" && event.key !== "Delete") return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+      const target = event.target;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+      if (deleteMultiSelectionRef.current()) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, []);
 
   // While a block is being dragged, prevent the browser from dropping its
   // payload as text into contenteditable blocks or any other field.
@@ -1576,6 +1635,75 @@ export function EditorPage(props: {
     }
   }
 
+  function deleteMultiBlockSelection(): boolean {
+    if (!canEdit || locked) return false;
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return false;
+    const range = selection.getRangeAt(0);
+    const startEditable = editableFromSelectionNode(range.startContainer);
+    const endEditable = editableFromSelectionNode(range.endContainer);
+    if (!startEditable || !endEditable || startEditable === endEditable) return false;
+    const startId = startEditable.dataset.blockId;
+    const endId = endEditable.dataset.blockId;
+    if (!startId || !endId || startId === endId) return false;
+    const editables = Array.from(document.querySelectorAll<HTMLElement>(".block-editable[data-block-id]"));
+    const startIndex = editables.indexOf(startEditable);
+    const endIndex = editables.indexOf(endEditable);
+    if (startIndex < 0 || endIndex < 0 || startIndex === endIndex) return false;
+    const ordered =
+      startIndex < endIndex
+        ? editables.slice(startIndex, endIndex + 1)
+        : editables.slice(endIndex, startIndex + 1).reverse();
+    const startBlock = flat.find((item) => item.block.id === startId)?.block;
+    if (!startBlock || startBlock.syncedFromBlockId) return false;
+    const startSpans = domToRichText(startEditable);
+    const endSpans = domToRichText(endEditable);
+    const startTotal = spansPlainText(startSpans).length;
+    const endTotal = spansPlainText(endSpans).length;
+    const startOffset = Math.min(
+      startTotal,
+      Math.max(0, rangeOffsetWithin(startEditable, range.startContainer, range.startOffset)),
+    );
+    const endOffset = Math.min(
+      endTotal,
+      Math.max(0, rangeOffsetWithin(endEditable, range.endContainer, range.endOffset)),
+    );
+    const prefix = sliceRichTextSpans(startSpans, 0, startOffset);
+    const suffix = sliceRichTextSpans(endSpans, endOffset, endTotal);
+    const merged = mergeRichTextSpans([...prefix.map(cloneRichTextSpan), ...suffix.map(cloneRichTextSpan)]);
+    const blocksToDelete = ordered
+      .slice(1)
+      .map((element) => element.dataset.blockId)
+      .filter((id): id is string => Boolean(id))
+      .map((id) => flat.find((item) => item.block.id === id)?.block)
+      .filter((item): item is Block => Boolean(item));
+    const caretOffset = spansPlainText(prefix).length;
+    window.getSelection()?.removeAllRanges();
+    void (async () => {
+      await updateBlock(startBlock, { richText: merged });
+      await Promise.all(blocksToDelete.map((item) => deleteBlock(item)));
+      window.setTimeout(() => {
+        const element = editableRefs.current.get(startBlock.id);
+        if (!element) return;
+        const mergedText = spansPlainText(merged);
+        element.innerHTML = richTextToEditableHtml(merged, mergedText);
+        syncLocalBlockText(startBlock.id, mergedText);
+        element.focus();
+        if (caretOffset <= 0 && !(element.textContent ?? "").replace(/\u200B/g, "")) {
+          const nextRange = document.createRange();
+          nextRange.selectNodeContents(element);
+          nextRange.collapse(true);
+          const nextSelection = window.getSelection();
+          nextSelection?.removeAllRanges();
+          nextSelection?.addRange(nextRange);
+          return;
+        }
+        setSelectionOffsets(element, caretOffset, caretOffset);
+      }, 60);
+    })();
+    return true;
+  }
+
   async function moveBlock(block: Block, direction: -1 | 1): Promise<void> {
     const siblings = flat.filter((item) => item.block.parentId === block.parentId).map((item) => item.block);
     const index = siblings.findIndex((item) => item.id === block.id);
@@ -1694,6 +1822,17 @@ export function EditorPage(props: {
       });
       await refreshBlocks();
       notify("Synced block created.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
+  async function unsyncBlock(block: Block): Promise<void> {
+    try {
+      await api.post(`/api/blocks/${block.id}/unsync`, {});
+      setBlockMenu(null);
+      await refreshBlocks();
+      notify("Block unsynced.");
     } catch (caught) {
       notify(errorMessage(caught), "error");
     }
@@ -2393,6 +2532,8 @@ export function EditorPage(props: {
     if (socket && socket.readyState === 1) socket.send(JSON.stringify({ type: "presence.cursor", blockId }));
   }
 
+  deleteMultiSelectionRef.current = deleteMultiBlockSelection;
+
   if (error)
     return (
       <div className="page-container">
@@ -2449,6 +2590,7 @@ export function EditorPage(props: {
         onMove={(direction) => void moveBlock(block, direction)}
         onDuplicate={() => void duplicateBlock(block)}
         onSyncDuplicate={() => void syncDuplicateBlock(block)}
+        onUnsync={() => void unsyncBlock(block)}
         onDelete={() => setConfirmDelete(block.id)}
         canDelete={canEdit && !locked}
         onOpenMenu={() => setBlockMenu(blockMenu === block.id ? null : block.id)}
@@ -2801,6 +2943,29 @@ export function EditorPage(props: {
                   }}
                 >
                   <Icon name="copy" size={14} /> Duplicate page
+                </button>
+              ) : null}
+              {canEdit ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  role="menuitem"
+                  onClick={async () => {
+                    setMoreOpen(false);
+                    try {
+                      const created = await api.post<{ page: PageSummary }>(
+                        `/api/workspaces/${props.workspaceId}/pages`,
+                        { title: "", parentType: "page", parentId: props.pageId },
+                      );
+                      props.onPagesChanged();
+                      notify("Subpage created.");
+                      navigate(`/app/page/${created.page.id}`);
+                    } catch (caught) {
+                      notify(errorMessage(caught), "error");
+                    }
+                  }}
+                >
+                  <Icon name="file-text" size={14} /> Add subpage
                 </button>
               ) : null}
               {canEdit ? (
@@ -3419,6 +3584,7 @@ function EditorBlock(props: {
   onUpdate: (patch: { richText?: RichTextSpan[]; content?: Record<string, unknown>; type?: string }) => void;
   onMove: (direction: -1 | 1) => void;
   onDuplicate: () => void;
+  onUnsync?: () => void;
   onDelete: () => void;
   onOpenMenu: () => void;
   onAddBelow?: () => void;
@@ -3804,12 +3970,33 @@ function EditorBlock(props: {
                   ))}
               </div>
               <div className="block-options-footer">
-                <button type="button" className="menu-item" onClick={props.onDuplicate} disabled={!props.editable}>
+                <button
+                  type="button"
+                  className="menu-item"
+                  onClick={props.onDuplicate}
+                  disabled={!(props.canDelete ?? props.editable)}
+                >
                   <Icon name="copy" size={14} /> Duplicate block
                 </button>
-                <button type="button" className="menu-item" onClick={props.onSyncDuplicate} disabled={!props.editable}>
-                  <Icon name="link" size={14} /> Sync as copy
-                </button>
+                {block.syncedFromBlockId ? (
+                  <button
+                    type="button"
+                    className="menu-item"
+                    onClick={props.onUnsync}
+                    disabled={!(props.canDelete ?? props.editable)}
+                  >
+                    <Icon name="scissors" size={14} /> Unsync
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="menu-item"
+                    onClick={props.onSyncDuplicate}
+                    disabled={!props.editable}
+                  >
+                    <Icon name="link" size={14} /> Sync as copy
+                  </button>
+                )}
                 <button
                   type="button"
                   className="menu-item menu-item-danger"

@@ -207,58 +207,91 @@ export function registerOAuthRoutes(app: FastifyInstance, ctx: AppContext): void
     const input = z.object({ from: z.string().optional(), to: z.string().optional() }).parse(request.body ?? {});
     const from = input.from ? new Date(input.from) : new Date(Date.now() - 30 * 86_400_000);
     const to = input.to ? new Date(input.to) : new Date(Date.now() + 90 * 86_400_000);
-    const url = new URL(`${config.googleCalendarApiUrl.replace(/\/+$/, "")}/calendars/primary/events`);
-    url.searchParams.set("singleEvents", "true");
-    url.searchParams.set("orderBy", "startTime");
-    url.searchParams.set("timeMin", from.toISOString());
-    url.searchParams.set("timeMax", to.toISOString());
-    url.searchParams.set("maxResults", "100");
-    const response = await fetch(url, {
-      headers: { authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!response.ok) {
-      throw errors.validation(`Google Calendar returned HTTP ${response.status}`);
-    }
-    const data = (await response.json()) as {
-      items?: Array<{
-        id?: string;
-        summary?: string;
-        description?: string;
-        location?: string;
-        start?: { dateTime?: string; date?: string; timeZone?: string };
-        end?: { dateTime?: string; date?: string };
-      }>;
-    };
+    const baseUrl = `${config.googleCalendarApiUrl.replace(/\/+$/, "")}/calendars/primary/events`;
+    let pageToken: string | undefined;
+    let pages = 0;
+    let truncated = false;
     let synced = 0;
-    for (const item of data.items ?? []) {
-      const start = item.start?.dateTime ?? item.start?.date;
-      const end = item.end?.dateTime ?? item.end?.date ?? start;
-      if (!item.id || !start || !end) continue;
-      const eventId = `gcal_${sha256(`${wid}:${item.id}`).slice(0, 24)}`;
-      const allDay = Boolean(item.start?.date && !item.start?.dateTime);
-      await db.query(
-        `INSERT INTO calendar_events
-          (id, workspace_id, title, description, start_at, end_at, all_day, timezone, location, provider, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'google', $10)
-         ON CONFLICT (id) DO UPDATE SET
-           title = EXCLUDED.title, description = EXCLUDED.description, start_at = EXCLUDED.start_at,
-           end_at = EXCLUDED.end_at, all_day = EXCLUDED.all_day, timezone = EXCLUDED.timezone,
-           location = EXCLUDED.location, provider = 'google', updated_at = now()`,
-        [
-          eventId,
-          wid,
-          item.summary ?? "Google Calendar event",
-          item.description ?? "",
-          new Date(start).toISOString(),
-          new Date(end).toISOString(),
-          allDay,
-          item.start?.timeZone ?? "UTC",
-          item.location ?? null,
-          auth.userId,
-        ],
+    const seenLocalIds = new Set<string>();
+    while (true) {
+      const url = new URL(baseUrl);
+      url.searchParams.set("singleEvents", "true");
+      url.searchParams.set("orderBy", "startTime");
+      url.searchParams.set("timeMin", from.toISOString());
+      url.searchParams.set("timeMax", to.toISOString());
+      url.searchParams.set("maxResults", "250");
+      if (pageToken) url.searchParams.set("pageToken", pageToken);
+      const response = await fetch(url, {
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!response.ok) {
+        throw errors.validation(`Google Calendar returned HTTP ${response.status}`);
+      }
+      const data = (await response.json()) as {
+        nextPageToken?: string;
+        items?: Array<{
+          id?: string;
+          summary?: string;
+          description?: string;
+          location?: string;
+          start?: { dateTime?: string; date?: string; timeZone?: string };
+          end?: { dateTime?: string; date?: string };
+        }>;
+      };
+      for (const item of data.items ?? []) {
+        const start = item.start?.dateTime ?? item.start?.date;
+        const end = item.end?.dateTime ?? item.end?.date ?? start;
+        if (!item.id || !start || !end) continue;
+        const eventId = `gcal_${sha256(`${wid}:${item.id}`).slice(0, 24)}`;
+        const allDay = Boolean(item.start?.date && !item.start?.dateTime);
+        await db.query(
+          `INSERT INTO calendar_events
+            (id, workspace_id, title, description, start_at, end_at, all_day, timezone, location, provider, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'google', $10)
+           ON CONFLICT (id) DO UPDATE SET
+             title = EXCLUDED.title, description = EXCLUDED.description, start_at = EXCLUDED.start_at,
+             end_at = EXCLUDED.end_at, all_day = EXCLUDED.all_day, timezone = EXCLUDED.timezone,
+             location = EXCLUDED.location, provider = 'google', updated_at = now()`,
+          [
+            eventId,
+            wid,
+            item.summary ?? "Google Calendar event",
+            item.description ?? "",
+            new Date(start).toISOString(),
+            new Date(end).toISOString(),
+            allDay,
+            item.start?.timeZone ?? "UTC",
+            item.location ?? null,
+            auth.userId,
+          ],
+        );
+        seenLocalIds.add(eventId);
+        synced += 1;
+      }
+      pageToken = typeof data.nextPageToken === "string" && data.nextPageToken ? data.nextPageToken : undefined;
+      pages += 1;
+      if (!pageToken) break;
+      if (pages >= 40) {
+        truncated = true;
+        break;
+      }
+    }
+    let removed = 0;
+    if (!truncated) {
+      const existing = await db.query<{ id: string }>(
+        `SELECT id FROM calendar_events
+         WHERE workspace_id = $1 AND provider = 'google' AND start_at < $3 AND end_at > $2`,
+        [wid, from.toISOString(), to.toISOString()],
       );
-      synced += 1;
+      const staleIds = existing.rows.map((row) => row.id).filter((id) => !seenLocalIds.has(id));
+      if (staleIds.length > 0) {
+        const deleted = await db.query<{ id: string }>(
+          "DELETE FROM calendar_events WHERE workspace_id = $1 AND provider = 'google' AND id = ANY($2::text[]) RETURNING id",
+          [wid, staleIds],
+        );
+        removed = deleted.rows.length;
+      }
     }
     await recordAudit(db, {
       workspaceId: wid,
@@ -266,8 +299,8 @@ export function registerOAuthRoutes(app: FastifyInstance, ctx: AppContext): void
       action: "calendar.google_synced",
       resourceType: "workspace",
       resourceId: wid,
-      metadata: { synced },
+      metadata: { synced, removed },
     });
-    return { ok: true, synced, provider: "google" };
+    return { ok: true, synced, removed, provider: "google" };
   });
 }

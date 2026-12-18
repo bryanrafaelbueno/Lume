@@ -289,9 +289,31 @@ describe("API - pages, blocks, versions, trash and sharing (VFY-TC-026/027/033/0
     });
     expect(synced.statusCode, synced.body).toBe(201);
     const syncedId = (synced.json() as { block: { id: string } }).block.id;
+    const duplicateSynced = await built.app.inject({
+      method: "POST",
+      url: `/api/blocks/${syncedId}/duplicate`,
+      headers: authHeaders(session),
+    });
+    expect(duplicateSynced.statusCode, duplicateSynced.body).toBe(201);
+    expect(duplicateSynced.json()).toMatchObject({ block: { type: "to_do", syncedFromBlockId: null } });
+    const unsynced = await built.app.inject({
+      method: "POST",
+      url: `/api/blocks/${syncedId}/unsync`,
+      headers: authHeaders(session),
+    });
+    expect(unsynced.statusCode, unsynced.body).toBe(200);
+    expect(unsynced.json()).toMatchObject({ block: { type: "to_do", syncedFromBlockId: null } });
+    const syncedAgain = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/blocks`,
+      headers: authHeaders(session),
+      payload: { type: "synced_block", syncedFromBlockId: todoId },
+    });
+    expect(syncedAgain.statusCode, syncedAgain.body).toBe(201);
+    const syncedAgainId = (syncedAgain.json() as { block: { id: string } }).block.id;
     const deleteSynced = await built.app.inject({
       method: "DELETE",
-      url: `/api/blocks/${syncedId}`,
+      url: `/api/blocks/${syncedAgainId}`,
       headers: authHeaders(session),
     });
     expect(deleteSynced.statusCode, deleteSynced.body).toBe(200);

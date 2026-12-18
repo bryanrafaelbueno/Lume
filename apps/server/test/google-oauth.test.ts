@@ -7,6 +7,16 @@ let fakeGoogle: http.Server;
 let baseUrl = "";
 let sentGmailRaw = "";
 let revokedToken = "";
+let googleCalendarItems: Array<Record<string, unknown>> = [
+  {
+    id: "ev1",
+    summary: "Google Event",
+    description: "Synced from Google",
+    location: "Room 1",
+    start: { dateTime: "2026-12-20T10:00:00.000Z", timeZone: "UTC" },
+    end: { dateTime: "2026-12-20T11:00:00.000Z" },
+  },
+];
 
 beforeAll(async () => {
   fakeGoogle = http.createServer((req, res) => {
@@ -35,20 +45,7 @@ beforeAll(async () => {
         return;
       }
       if (url.pathname === "/calendar/v3/calendars/primary/events") {
-        res.end(
-          JSON.stringify({
-            items: [
-              {
-                id: "ev1",
-                summary: "Google Event",
-                description: "Synced from Google",
-                location: "Room 1",
-                start: { dateTime: "2026-12-20T10:00:00.000Z", timeZone: "UTC" },
-                end: { dateTime: "2026-12-20T11:00:00.000Z" },
-              },
-            ],
-          }),
-        );
+        res.end(JSON.stringify({ items: googleCalendarItems }));
         return;
       }
       if (url.pathname === "/gmail/v1/users/me/messages") {
@@ -198,6 +195,40 @@ describe("Google OAuth, Gmail and Calendar integration", () => {
     expect(calendar.statusCode, calendar.body).toBe(200);
     expect(JSON.stringify(calendar.json())).toContain("Google Event");
     expect(JSON.stringify(calendar.json())).toContain("Google Calendar (google-user@example.com)");
+    googleCalendarItems = [];
+    const deleteSync = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/calendar/google/sync`,
+      headers,
+      payload: {},
+    });
+    expect(deleteSync.statusCode, deleteSync.body).toBe(200);
+    expect(deleteSync.json()).toMatchObject({ synced: 0, removed: 1 });
+    const calendarAfterDelete = await built.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/calendar?from=2026-12-01T00:00:00.000Z&to=2026-12-31T23:59:59.000Z`,
+      headers: { cookie },
+    });
+    expect(calendarAfterDelete.statusCode, calendarAfterDelete.body).toBe(200);
+    expect((calendarAfterDelete.json() as { events: unknown[] }).events).toHaveLength(0);
+    googleCalendarItems = [
+      {
+        id: "ev1",
+        summary: "Google Event",
+        description: "Synced from Google",
+        location: "Room 1",
+        start: { dateTime: "2026-12-20T10:00:00.000Z", timeZone: "UTC" },
+        end: { dateTime: "2026-12-20T11:00:00.000Z" },
+      },
+    ];
+    const resync = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/calendar/google/sync`,
+      headers,
+      payload: {},
+    });
+    expect(resync.statusCode, resync.body).toBe(200);
+    expect(resync.json()).toMatchObject({ synced: 1, removed: 0 });
 
     const accounts = await built.app.inject({
       method: "GET",

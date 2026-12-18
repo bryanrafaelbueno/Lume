@@ -1439,7 +1439,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         syncedFromBlockId: z.string().nullable().optional(),
       })
       .parse(request.body);
-    const richText =
+    let richText =
       input.richText !== undefined
         ? validateRichText(input.richText)
         : input.text !== undefined
@@ -1466,6 +1466,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       }
       type = source.rows[0].type;
       content = source.rows[0].content;
+      richText = source.rows[0].rich_text;
       syncedFrom = source.rows[0].id;
     }
     validateBlockPayload({ type, content, richText });
@@ -1608,6 +1609,8 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     );
     const position = generateFractionalIndex(block.position, after.rows[0]?.position ?? null);
     const newBlockId = newId("blk");
+    const copyType = block.type === "synced_block" ? "paragraph" : block.type;
+    const copyContent = block.type === "synced_block" ? {} : block.content;
     const inserted = await db.query<BlockRow>(
       `INSERT INTO blocks (id, workspace_id, page_id, parent_id, type, content, rich_text, position, created_by)
        VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9) RETURNING *`,
@@ -1616,8 +1619,8 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         access.workspace.id,
         block.page_id,
         block.parent_id,
-        block.type,
-        JSON.stringify(block.content),
+        copyType,
+        JSON.stringify(copyContent),
         JSON.stringify(block.rich_text),
         position,
         auth.userId,
@@ -1718,6 +1721,35 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       actorId: auth.userId,
     });
     return { block: blockJson(updated) };
+  });
+
+  app.post("/api/blocks/:blockId/unsync", async (request) => {
+    const { blockId } = z.object({ blockId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const result = await db.query<BlockRow>("SELECT * FROM blocks WHERE id = $1", [blockId]);
+    const block = result.rows[0];
+    if (!block) throw errors.notFound("Block not found");
+    const access = await requireEditUnlocked(db, request, block.page_id);
+    if (!block.synced_from_block_id) throw errors.validation("Block is not a synced copy");
+    const nextType = block.type === "synced_block" ? "paragraph" : block.type;
+    const nextContent = block.type === "synced_block" ? {} : block.content;
+    validateBlockPayload({ type: nextType, content: nextContent, richText: block.rich_text });
+    const updated = await db.query<BlockRow>(
+      `UPDATE blocks
+       SET type = $2, content = $3::jsonb, synced_from_block_id = NULL, version = version + 1, updated_at = now()
+       WHERE id = $1 RETURNING *`,
+      [blockId, nextType, JSON.stringify(nextContent)],
+    );
+    const row = updated.rows[0]!;
+    await maybeSnapshotPage(db, access.page, auth.userId);
+    await rebuildPageDerivedData(db, access.page);
+    await db.query("UPDATE pages SET updated_at = now(), updated_by = $2 WHERE id = $1", [block.page_id, auth.userId]);
+    realtime.broadcastPage(block.page_id, {
+      type: "block.updated",
+      block: blockJson(row),
+      actorId: auth.userId,
+    });
+    return { block: blockJson(row) };
   });
 
   app.post("/api/pages/:pageId/blocks/reorder", async (request) => {
