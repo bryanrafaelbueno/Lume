@@ -17,4 +17,5 @@ export * from "./importExport";
 export * from "./permissions";
 export * from "./plans";
 export * from "./search";
+export * from "./sha256";
 export * from "./sidebar";

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import emojiData from "../iconEmojis.json";
+import { uploadWorkspaceFile } from "../upload";
 import {
   brandIconProxyUrl,
   encodeBrandIcon,
@@ -454,10 +455,7 @@ export function IconPicker(props: {
       window.requestAnimationFrame(() => window.setTimeout(resolve, 0));
     });
     try {
-      const result = await api.upload<{ file: { id: string; name: string } }>(
-        `/api/workspaces/${encodeURIComponent(props.workspaceId)}/files`,
-        file,
-      );
+      const result = await uploadWorkspaceFile(props.workspaceId, file);
       setDraft(encodeCustomIcon(result.file.id));
       setCustomName(file.name);
       setQuery("");

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
+import { uploadWorkspaceFile } from "../upload";
 import { Icon } from "./Icon";
 import { errorMessage, Modal } from "./ui";
 
@@ -247,10 +248,7 @@ export function CoverPicker(props: {
       let nextCover: string;
       if (tab === "upload") {
         if (!selectedFile) return;
-        const uploaded = await api.upload<{ file: { id: string } }>(
-          `/api/workspaces/${encodeURIComponent(props.workspaceId)}/files`,
-          selectedFile,
-        );
+        const uploaded = await uploadWorkspaceFile(props.workspaceId, selectedFile);
         nextCover = `${window.location.origin}/api/covers/file/${uploaded.file.id}`;
       } else if (tab === "link") {
         const url = validHttpsUrl(linkValue);

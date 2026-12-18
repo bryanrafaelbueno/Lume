@@ -28,6 +28,7 @@ import { api } from "../api";
 import { formatDate, useLocale } from "../i18n";
 import { Link, navigate } from "../navigation";
 import type { Block, DatabaseBundle, PageSummary, PropertyDef, RecordRow, RichTextSpan, ViewDef } from "../types";
+import { type UploadProgressState, uploadWorkspaceFile } from "../upload";
 import { ConnectorCell, isConnectorPropertyType } from "./ConnectorCell";
 import { CoverPicker } from "./CoverPicker";
 import { copyTextToClipboard } from "./clipboard";
@@ -89,6 +90,7 @@ import { SelectMenu, type SelectMenuOption } from "./SelectMenu";
 import { optionColor, StatusPill, StatusPillSelect } from "./StatusPillSelect";
 import { arrangeSubitemRows, type OrderedSubitemRow, readSubitemDisplayMode } from "./subitems";
 import { useColumnLayout } from "./tableLayout";
+import { UploadProgress } from "./UploadProgress";
 import {
   Avatar,
   ConfirmDialog,
@@ -2871,12 +2873,9 @@ export function EditorPage(props: {
     }
   }
 
-  async function uploadMedia(block: Block, file: File) {
+  async function uploadMedia(block: Block, file: File, onProgress?: (progress: UploadProgressState) => void) {
     try {
-      const result = await api.upload<{ file: { id: string; downloadUrl: string; name: string } }>(
-        `/api/workspaces/${props.workspaceId}/files`,
-        file,
-      );
+      const result = await uploadWorkspaceFile(props.workspaceId, file, { onProgress });
       await updateBlock(block, {
         content: { fileId: result.file.id, url: result.file.downloadUrl, caption: file.name },
       });
@@ -3620,7 +3619,7 @@ export function EditorPage(props: {
           setBlockMenu(null);
           void updateBlock(block, { type, content: {} });
         }}
-        onUpload={(file) => uploadMedia(block, file)}
+        onUpload={(file, onProgress) => uploadMedia(block, file, onProgress)}
         workspaceId={props.workspaceId}
         dragging={draggedBlockId === block.id}
         blockDragActive={draggedBlockId !== null}
@@ -5042,7 +5041,7 @@ function EditorBlock(props: {
   toolbar?: ReactNode;
   onTurnInto: (type: string) => void;
   onSyncDuplicate?: () => void;
-  onUpload: (file: File) => void;
+  onUpload: (file: File, onProgress?: (progress: UploadProgressState) => void) => void;
   renderChildBlocks?: (blocks: Block[], depth: number) => ReactNode;
   dragging?: boolean;
   blockDragActive?: boolean;
@@ -5554,7 +5553,7 @@ function MediaBlock(props: {
   block: Block;
   editable: boolean;
   workspaceId: string;
-  onUpload: (file: File) => void | Promise<void>;
+  onUpload: (file: File, onProgress?: (progress: UploadProgressState) => void) => void | Promise<void>;
   onUpdate: (patch: { content?: Record<string, unknown>; richText?: RichTextSpan[] }) => void;
   onInput: () => void;
   onBlur: () => void;
@@ -5567,6 +5566,8 @@ function MediaBlock(props: {
   const [urlDraft, setUrlDraft] = useState(url);
   const [urlError, setUrlError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadName, setUploadName] = useState("");
+  const [uploadProgress, setUploadProgress] = useState<UploadProgressState | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [editing, setEditing] = useState(() => Boolean(props.editable && !url && !fileId));
   const blockCaption = typeof props.block.content.caption === "string" ? props.block.content.caption : "";
@@ -5946,14 +5947,18 @@ function MediaBlock(props: {
                     const file = input.files?.[0];
                     if (!file) return;
                     setUploading(true);
+                    setUploadName(file.name);
+                    setUploadProgress(null);
                     setUrlError(null);
                     try {
-                      await props.onUpload(file);
+                      await props.onUpload(file, setUploadProgress);
                       setEditing(false);
                     } catch {
                       // The upload helper already shows the error toast.
                     } finally {
                       setUploading(false);
+                      setUploadName("");
+                      setUploadProgress(null);
                       input.value = "";
                     }
                   }}
@@ -5966,6 +5971,9 @@ function MediaBlock(props: {
               </button>
             ) : null}
           </div>
+          {uploading && uploadProgress ? (
+            <UploadProgress progress={uploadProgress} label={`Uploading ${uploadName || "file"}`} compact />
+          ) : null}
           {urlError ? (
             <p className="small" role="alert" style={{ color: "var(--color-danger-fg)", marginBottom: 6 }}>
               {urlError}
@@ -8516,6 +8524,11 @@ function CommentsPanel(props: {
     Array<{ fileId: string; name: string; mimeType: string; sizeBytes: number }>
   >([]);
   const [uploadingFor, setUploadingFor] = useState<"new" | "reply" | null>(null);
+  const [attachmentProgress, setAttachmentProgress] = useState<{
+    target: "new" | "reply";
+    name: string;
+    progress: UploadProgressState;
+  } | null>(null);
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
   const [replyBusy, setReplyBusy] = useState(false);
@@ -8569,9 +8582,14 @@ function CommentsPanel(props: {
     try {
       for (const file of files.slice(0, slots)) {
         try {
-          const result = await api.upload<{
-            file: { id: string; name?: string; mimeType?: string; sizeBytes?: number };
-          }>(`/api/workspaces/${props.workspaceId}/files`, file);
+          setAttachmentProgress({
+            target,
+            name: file.name,
+            progress: { phase: "preparing", percent: 0, loadedBytes: 0, totalBytes: file.size },
+          });
+          const result = await uploadWorkspaceFile(props.workspaceId, file, {
+            onProgress: (progress) => setAttachmentProgress({ target, name: file.name, progress }),
+          });
           const attachment = {
             fileId: result.file.id,
             name: result.file.name ?? file.name,
@@ -8587,6 +8605,7 @@ function CommentsPanel(props: {
       if (uploaded > 0) notify(uploaded === 1 ? "File attached." : `${uploaded} files attached.`);
     } finally {
       setUploadingFor(null);
+      setAttachmentProgress(null);
     }
   }
   function attachmentComposer(
@@ -8615,6 +8634,13 @@ function CommentsPanel(props: {
               </span>
             ))}
           </div>
+        ) : null}
+        {attachmentProgress?.target === target ? (
+          <UploadProgress
+            progress={attachmentProgress.progress}
+            label={`Uploading ${attachmentProgress.name}`}
+            compact
+          />
         ) : null}
         <label
           className="btn btn-sm"
