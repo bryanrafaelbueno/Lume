@@ -7665,72 +7665,88 @@ body.is-resizing-column * {
   background: var(--color-surface-sunken);
 }
 
-.db-table.has-frozen-columns.freeze-cols-1 > :not(colgroup) > tr > :nth-child(-n + 1),
-.db-table.has-frozen-columns.freeze-cols-2 > :not(colgroup) > tr > :nth-child(-n + 2),
-.db-table.has-frozen-columns.freeze-cols-3 > :not(colgroup) > tr > :nth-child(-n + 3),
-.db-table.has-frozen-columns.freeze-cols-4 > :not(colgroup) > tr > :nth-child(-n + 4),
-.db-table.has-frozen-columns.freeze-cols-5 > :not(colgroup) > tr > :nth-child(-n + 5),
-.db-table.has-frozen-columns.freeze-cols-6 > :not(colgroup) > tr > :nth-child(-n + 6),
-.db-table.has-frozen-columns.freeze-cols-7 > :not(colgroup) > tr > :nth-child(-n + 7),
-.db-table.has-frozen-columns.freeze-cols-8 > :not(colgroup) > tr > :nth-child(-n + 8),
-.db-table.has-frozen-columns.freeze-cols-9 > :not(colgroup) > tr > :nth-child(-n + 9),
-.db-table.has-frozen-columns.freeze-cols-10 > :not(colgroup) > tr > :nth-child(-n + 10),
-.db-table.has-frozen-columns.freeze-cols-11 > :not(colgroup) > tr > :nth-child(-n + 11),
-.db-table.has-frozen-columns.freeze-cols-12 > :not(colgroup) > tr > :nth-child(-n + 12) {
+.db-table.has-frozen-columns.freeze-cols-1 > tbody > tr > :nth-child(-n + 1),
+.db-table.has-frozen-columns.freeze-cols-2 > tbody > tr > :nth-child(-n + 2),
+.db-table.has-frozen-columns.freeze-cols-3 > tbody > tr > :nth-child(-n + 3),
+.db-table.has-frozen-columns.freeze-cols-4 > tbody > tr > :nth-child(-n + 4),
+.db-table.has-frozen-columns.freeze-cols-5 > tbody > tr > :nth-child(-n + 5),
+.db-table.has-frozen-columns.freeze-cols-6 > tbody > tr > :nth-child(-n + 6),
+.db-table.has-frozen-columns.freeze-cols-7 > tbody > tr > :nth-child(-n + 7),
+.db-table.has-frozen-columns.freeze-cols-8 > tbody > tr > :nth-child(-n + 8),
+.db-table.has-frozen-columns.freeze-cols-9 > tbody > tr > :nth-child(-n + 9),
+.db-table.has-frozen-columns.freeze-cols-10 > tbody > tr > :nth-child(-n + 10),
+.db-table.has-frozen-columns.freeze-cols-11 > tbody > tr > :nth-child(-n + 11),
+.db-table.has-frozen-columns.freeze-cols-12 > tbody > tr > :nth-child(-n + 12) {
   position: sticky;
   z-index: 3;
+}
+
+.db-table.has-frozen-columns.freeze-cols-1 > thead > tr > :nth-child(-n + 1),
+.db-table.has-frozen-columns.freeze-cols-2 > thead > tr > :nth-child(-n + 2),
+.db-table.has-frozen-columns.freeze-cols-3 > thead > tr > :nth-child(-n + 3),
+.db-table.has-frozen-columns.freeze-cols-4 > thead > tr > :nth-child(-n + 4),
+.db-table.has-frozen-columns.freeze-cols-5 > thead > tr > :nth-child(-n + 5),
+.db-table.has-frozen-columns.freeze-cols-6 > thead > tr > :nth-child(-n + 6),
+.db-table.has-frozen-columns.freeze-cols-7 > thead > tr > :nth-child(-n + 7),
+.db-table.has-frozen-columns.freeze-cols-8 > thead > tr > :nth-child(-n + 8),
+.db-table.has-frozen-columns.freeze-cols-9 > thead > tr > :nth-child(-n + 9),
+.db-table.has-frozen-columns.freeze-cols-10 > thead > tr > :nth-child(-n + 10),
+.db-table.has-frozen-columns.freeze-cols-11 > thead > tr > :nth-child(-n + 11),
+.db-table.has-frozen-columns.freeze-cols-12 > thead > tr > :nth-child(-n + 12) {
+  position: sticky;
+  z-index: 6;
 }
 
 .db-table.has-frozen-columns thead th:nth-child(1) {
   left: 0;
   z-index: 5;
 }
-.db-table.has-frozen-columns :not(thead) > tr > :nth-child(2),
+.db-table.has-frozen-columns tbody > tr > :nth-child(2),
 .db-table.has-frozen-columns thead th:nth-child(2) {
   left: var(--freeze-left-2, 0px);
 }
-.db-table.has-frozen-columns :not(thead) > tr > :nth-child(3),
+.db-table.has-frozen-columns tbody > tr > :nth-child(3),
 .db-table.has-frozen-columns thead th:nth-child(3) {
   left: var(--freeze-left-3, 0px);
 }
-.db-table.has-frozen-columns :not(thead) > tr > :nth-child(4),
+.db-table.has-frozen-columns tbody > tr > :nth-child(4),
 .db-table.has-frozen-columns thead th:nth-child(4) {
   left: var(--freeze-left-4, 0px);
 }
-.db-table.has-frozen-columns :not(thead) > tr > :nth-child(5),
+.db-table.has-frozen-columns tbody > tr > :nth-child(5),
 .db-table.has-frozen-columns thead th:nth-child(5) {
   left: var(--freeze-left-5, 0px);
 }
-.db-table.has-frozen-columns :not(thead) > tr > :nth-child(6),
+.db-table.has-frozen-columns tbody > tr > :nth-child(6),
 .db-table.has-frozen-columns thead th:nth-child(6) {
   left: var(--freeze-left-6, 0px);
 }
-.db-table.has-frozen-columns :not(thead) > tr > :nth-child(7),
+.db-table.has-frozen-columns tbody > tr > :nth-child(7),
 .db-table.has-frozen-columns thead th:nth-child(7) {
   left: var(--freeze-left-7, 0px);
 }
-.db-table.has-frozen-columns :not(thead) > tr > :nth-child(8),
+.db-table.has-frozen-columns tbody > tr > :nth-child(8),
 .db-table.has-frozen-columns thead th:nth-child(8) {
   left: var(--freeze-left-8, 0px);
 }
-.db-table.has-frozen-columns :not(thead) > tr > :nth-child(9),
+.db-table.has-frozen-columns tbody > tr > :nth-child(9),
 .db-table.has-frozen-columns thead th:nth-child(9) {
   left: var(--freeze-left-9, 0px);
 }
-.db-table.has-frozen-columns :not(thead) > tr > :nth-child(10),
+.db-table.has-frozen-columns tbody > tr > :nth-child(10),
 .db-table.has-frozen-columns thead th:nth-child(10) {
   left: var(--freeze-left-10, 0px);
 }
-.db-table.has-frozen-columns :not(thead) > tr > :nth-child(11),
+.db-table.has-frozen-columns tbody > tr > :nth-child(11),
 .db-table.has-frozen-columns thead th:nth-child(11) {
   left: var(--freeze-left-11, 0px);
 }
-.db-table.has-frozen-columns :not(thead) > tr > :nth-child(12),
+.db-table.has-frozen-columns tbody > tr > :nth-child(12),
 .db-table.has-frozen-columns thead th:nth-child(12) {
   left: var(--freeze-left-12, 0px);
 }
 
-.db-table.has-frozen-columns :not(thead) > tr > :nth-child(1) {
+.db-table.has-frozen-columns tbody > tr > :nth-child(1) {
   left: 0;
 }
 

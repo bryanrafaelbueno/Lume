@@ -550,6 +550,10 @@ test.describe("Notion dashboard parity - inline views, colored statuses, progres
         .nth(1);
       await expect(firstScoreCell).toHaveCSS("position", "sticky");
       await expect(firstScoreCell).toHaveCSS("left", `${persistedNameWidth}px`);
+      await page.getByRole("button", { name: "Column options Name", exact: true }).click();
+      await page.getByRole("menu", { name: "Options for Name" }).getByRole("menuitem", { name: "Wrap text" }).click();
+      await expect(page.locator(".db-table")).toHaveClass(/wrap-text/);
+      await expect(page.locator(".db-table textarea.cell-title-input").first()).toBeVisible();
 
       await page.getByRole("button", { name: "Filter and sort" }).click();
       await page.getByRole("button", { name: "View settings" }).click();
