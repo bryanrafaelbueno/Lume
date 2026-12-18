@@ -1,7 +1,12 @@
 import http from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type BuiltApp, buildApp } from "../src/app";
-import { openCodeGoEndpoint, resolveOpenAiEndpoint } from "../src/services/aiService";
+import {
+  openCodeGoEndpoint,
+  resolveOpenAiEndpoint,
+  resolveTranscriptionConfig,
+  transcribeAudio,
+} from "../src/services/aiService";
 
 let built: BuiltApp;
 let fakeProvider: http.Server;
@@ -186,7 +191,73 @@ describe("User-configurable optional AI - returns 503 when no API is configured 
     expect(chatPayload.messages?.[chatPayload.messages.length - 1]?.content).toContain(longMarker);
     expect(chatPayload.messages?.[chatPayload.messages.length - 1]?.content).not.toContain("[Source truncated]");
 
-    // Audio transcription through the configured OpenAI-compatible provider.
+    // Audio transcription has its own provider configuration independent from text AI.
+    const initialTranscription = await built.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspace.id}/ai/transcription-config`,
+      headers: { cookie },
+    });
+    expect(initialTranscription.statusCode, initialTranscription.body).toBe(200);
+    expect((initialTranscription.json() as { config: { provider: string; configured: boolean } }).config).toMatchObject(
+      { provider: "none", configured: false },
+    );
+
+    // A configured text AI provider must not implicitly enable audio transcription.
+    const unconfiguredAudio = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/ai/meeting-notes`,
+      headers,
+      payload: {
+        title: "Audio sync",
+        audioBase64: Buffer.from("fake webm audio").toString("base64"),
+        audioMimeType: "audio/webm",
+        consent: true,
+      },
+    });
+    expect(unconfiguredAudio.statusCode, unconfiguredAudio.body).toBe(503);
+    expect((unconfiguredAudio.json() as { code: string }).code).toBe("transcription_not_configured");
+
+    // Transcription validation: key or base URL is required and base URL must be http(s).
+    const invalidTranscription = await built.app.inject({
+      method: "PUT",
+      url: `/api/workspaces/${workspace.id}/ai/transcription-config`,
+      headers,
+      payload: { provider: "openai" },
+    });
+    expect(invalidTranscription.statusCode).toBe(400);
+    const invalidTranscriptionUrl = await built.app.inject({
+      method: "PUT",
+      url: `/api/workspaces/${workspace.id}/ai/transcription-config`,
+      headers,
+      payload: { provider: "openai", baseUrl: "ftp://example.com" },
+    });
+    expect(invalidTranscriptionUrl.statusCode).toBe(400);
+
+    const transcriptionBaseUrl = `${fakeBaseUrl}/audio/transcriptions`;
+    const savedTranscription = await built.app.inject({
+      method: "PUT",
+      url: `/api/workspaces/${workspace.id}/ai/transcription-config`,
+      headers,
+      payload: {
+        provider: "openai",
+        apiKey: "sk-transcription-key",
+        baseUrl: transcriptionBaseUrl,
+        model: "whisper-test",
+      },
+    });
+    expect(savedTranscription.statusCode, savedTranscription.body).toBe(200);
+    const savedTranscriptionConfig = (savedTranscription.json() as { config: Record<string, unknown> }).config;
+    expect(savedTranscriptionConfig).toMatchObject({
+      provider: "openai",
+      configured: true,
+      hasApiKey: true,
+      model: "whisper-test",
+      baseUrl: transcriptionBaseUrl,
+      source: "workspace",
+    });
+    expect(JSON.stringify(savedTranscriptionConfig)).not.toContain("sk-transcription-key");
+
+    received.length = 0;
     const audioMeeting = await built.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/ai/meeting-notes`,
@@ -203,8 +274,37 @@ describe("User-configurable optional AI - returns 503 when no API is configured 
       .meetingNote;
     expect(audioNote.transcript).toBe("Transcribed meeting from uploaded audio.");
     expect(audioNote.pageId).toBeTruthy();
+    const audioRequest = received.find((entry) => entry.url?.includes("/audio/transcriptions"));
+    expect(audioRequest?.url).toBe("/v1/audio/transcriptions");
+    expect(audioRequest?.auth).toBe("Bearer sk-transcription-key");
+    expect(audioRequest?.body).toContain("whisper-test");
     expect(received.some((entry) => entry.url?.includes("/audio/transcriptions"))).toBe(true);
+    // The summary step still uses the text AI provider credentials.
+    expect(received.at(-1)?.auth).toBe("Bearer sk-test-user-key");
     expect(received.at(-1)?.body).toContain("Transcribed meeting from uploaded audio.");
+
+    // Even with text AI disabled, a workspace transcription configuration still resolves.
+    const textDisabled = await built.app.inject({
+      method: "PUT",
+      url: `/api/workspaces/${workspace.id}/ai/config`,
+      headers,
+      payload: { provider: "none" },
+    });
+    expect(textDisabled.statusCode, textDisabled.body).toBe(200);
+    received.length = 0;
+    const directTranscription = await transcribeAudio(built.ctx.db, built.ctx.config, workspace.id, {
+      audioBase64: Buffer.from("fake webm audio").toString("base64"),
+      audioMimeType: "audio/webm",
+      title: "Audio sync",
+    });
+    expect(directTranscription).toMatchObject({
+      transcript: "Transcribed meeting from uploaded audio.",
+      provider: "openai",
+      model: "whisper-test",
+    });
+    expect(received).toHaveLength(1);
+    expect(received[0]?.url).toBe("/v1/audio/transcriptions");
+    expect(received[0]?.auth).toBe("Bearer sk-transcription-key");
 
     // User can save the full endpoint URL without duplicating /chat/completions.
     const fullEndpoint = await built.app.inject({
@@ -266,5 +366,38 @@ describe("User-configurable optional AI - returns 503 when no API is configured 
       payload: { action: "improve", text: "Another text" },
     });
     expect(afterClear.statusCode).toBe(503);
+    expect((afterClear.json() as { code: string }).code).toBe("ai_not_configured");
+  });
+
+  it("resolves server-level audio transcription env independently from text AI", async () => {
+    const envBuilt = await buildApp({
+      config: {
+        nodeEnv: "test",
+        signingSecret: "ai-config-env-secret",
+        aiProvider: "none",
+        transcriptionProvider: "openai",
+        transcriptionApiKey: "sk-env-transcription",
+        transcriptionBaseUrl: fakeBaseUrl,
+        transcriptionModel: "env-whisper",
+      },
+      memoryDb: true,
+    });
+    try {
+      const runtime = await resolveTranscriptionConfig(
+        envBuilt.ctx.db,
+        envBuilt.ctx.config,
+        "workspace-without-settings",
+      );
+      expect(runtime).toMatchObject({
+        provider: "openai",
+        apiKey: "sk-env-transcription",
+        baseUrl: fakeBaseUrl,
+        model: "env-whisper",
+        source: "env",
+        configured: true,
+      });
+    } finally {
+      await envBuilt.close();
+    }
   });
 });

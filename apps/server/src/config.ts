@@ -15,6 +15,10 @@ export interface AppConfig {
   aiApiKey: string | null;
   aiBaseUrl: string | null;
   aiModel: string;
+  transcriptionProvider: "none" | "stub" | "openai";
+  transcriptionApiKey: string | null;
+  transcriptionBaseUrl: string | null;
+  transcriptionModel: string;
   mailProvider: "none" | "smtp" | "resend";
   cronSecret: string | null;
   mailFrom: string;
@@ -64,6 +68,9 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     requestedAiProvider === "openai" || requestedAiProvider === "anthropic" || requestedAiProvider === "ollama"
       ? requestedAiProvider
       : "none";
+  const requestedTranscriptionProvider = process.env.LUME_TRANSCRIPTION_PROVIDER;
+  const transcriptionProvider: AppConfig["transcriptionProvider"] =
+    requestedTranscriptionProvider === "openai" ? "openai" : "none";
   const requestedMailProvider = process.env.LUME_MAIL_PROVIDER;
   const mailProvider: AppConfig["mailProvider"] =
     requestedMailProvider === "resend" || requestedMailProvider === "smtp"
@@ -82,6 +89,10 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     aiApiKey: process.env.LUME_AI_API_KEY ?? null,
     aiBaseUrl: process.env.LUME_AI_BASE_URL ?? null,
     aiModel: process.env.LUME_AI_MODEL ?? "",
+    transcriptionProvider,
+    transcriptionApiKey: process.env.LUME_TRANSCRIPTION_API_KEY ?? null,
+    transcriptionBaseUrl: process.env.LUME_TRANSCRIPTION_BASE_URL ?? null,
+    transcriptionModel: process.env.LUME_TRANSCRIPTION_MODEL ?? "whisper-1",
     mailProvider,
     cronSecret: process.env.CRON_SECRET ?? process.env.LUME_CRON_SECRET ?? null,
     mailFrom:

@@ -86,6 +86,20 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
     await page.locator("#ai-provider").selectOption("none");
     await page.getByRole("button", { name: "Save settings" }).click();
     await expect(page.getByText(/AI is off/).first()).toBeVisible();
+
+    // Audio transcription is configured separately from text AI.
+    await expect(page.getByRole("heading", { name: "Audio transcription" })).toBeVisible();
+    await expect(page.locator("#transcription-provider")).toHaveValue("none");
+    await page.locator("#transcription-provider").selectOption("openai");
+    await page.locator("#transcription-base-url").fill("http://127.0.0.1:11434/v1");
+    await page.locator("#transcription-api-key").fill("sk-e2e-transcription");
+    await page.locator("#transcription-model").fill("whisper-e2e");
+    await page.getByRole("button", { name: "Save transcription" }).click();
+    await expect(page.getByText("Transcription configuration saved.")).toBeVisible();
+    await expect(page.getByText(/Audio transcription is ready/)).toBeVisible();
+    await page.locator("#transcription-provider").selectOption("none");
+    await page.getByRole("button", { name: "Save transcription" }).click();
+    await expect(page.getByText(/Audio transcription is off/)).toBeVisible();
   });
 
   test("database UI: filter, sort and database creation from the sidebar menu", async ({ page }) => {

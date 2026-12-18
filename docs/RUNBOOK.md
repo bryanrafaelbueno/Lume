@@ -32,7 +32,7 @@ curl -fsS curl -fsS http://localhost:8787/healthz
 - Set `NODE_ENV=production`, `DATABASE_URL=postgres://...`, `LUME_SIGNING_SECRET` (32+ random bytes), `LUME_PUBLIC_URL`, `LUME_WEB_ORIGIN`.
 - Never commit `.env`; secrets only in environment variables/secret manager.
 - TLS should be terminated at the reverse proxy (HSTS/CSP are emitted by the API in production; configure CSP in Nginx if serving the web app separately).
-- AI is optional: default `LUME_AI_PROVIDER=none` (disabled; the platform works normally). To enable globally use `openai|anthropic|ollama` with `LUME_AI_API_KEY`/`LUME_AI_BASE_URL`/`LUME_AI_MODEL`, or configure per workspace in Settings -> AI (optional) (key encrypted at rest). `stub` exists only as an explicit test double.
+- AI is optional: default `LUME_AI_PROVIDER=none` (disabled; the platform works normally). To enable globally use `openai|anthropic|ollama` with `LUME_AI_API_KEY`/`LUME_AI_BASE_URL`/`LUME_AI_MODEL`, or configure per workspace in Settings -> AI (optional) (key encrypted at rest). `stub` exists only as an explicit test double. Audio transcription for meeting audio is configured independently in Settings -> AI -> Audio transcription or via `LUME_TRANSCRIPTION_PROVIDER=openai` with `LUME_TRANSCRIPTION_API_KEY`/`LUME_TRANSCRIPTION_BASE_URL`/`LUME_TRANSCRIPTION_MODEL`.
 - Backups: daily `pg_dump` + uploads bucket snapshot; monthly restore test.
 - Scaling: stateless API replicas (WebSocket requires sticky sessions or a gateway with affinity); the jobs worker can be separated by calling `runJobTick` periodically.
 
@@ -56,14 +56,15 @@ Each migration has a `.down.sql`. Use `rollbackLatestMigration` (`apps/server/sr
 
 ## 6. Common incidents
 
-| Symptom                                    | Diagnosis                                   | Action                                                                                                                                |
-| ------------------------------------------ | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `/readyz` fails                            | database unavailable or credentials         | check `DATABASE_URL`, Postgres logs, `docker compose ps`                                                                              |
-| Webhooks in `dlq`                          | destination down / 4xx/5xx after 8 attempts | fix the destination and use `POST /api/workspaces/:wid/webhooks/deliveries/:id/replay`                                                |
-| Access denied after permission change      | session/WS cache                            | user must sign in again; WS is closed with code 4003 on revocation                                                                    |
-| Offline queue does not sync                | expired token/session or version conflict   | reauthenticate; conflicts return `results[].status=rejected` and the client reloads the canonical state                               |
-| AI without configured API or provider down | provider not configured/unavailable         | AI endpoints return 503 `ai_not_configured` (or 502 from the provider); the platform stays stable; configure in Settings -> AI or env |
-| Jobs stuck                                 | worker disabled                             | ensure `LUME_WORKER_ENABLED=1` or invoke `runJobTick` in a dedicated worker                                                           |
+| Symptom                                    | Diagnosis                                   | Action                                                                                                                                                              |
+| ------------------------------------------ | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/readyz` fails                            | database unavailable or credentials         | check `DATABASE_URL`, Postgres logs, `docker compose ps`                                                                                                            |
+| Webhooks in `dlq`                          | destination down / 4xx/5xx after 8 attempts | fix the destination and use `POST /api/workspaces/:wid/webhooks/deliveries/:id/replay`                                                                              |
+| Access denied after permission change      | session/WS cache                            | user must sign in again; WS is closed with code 4003 on revocation                                                                                                  |
+| Offline queue does not sync                | expired token/session or version conflict   | reauthenticate; conflicts return `results[].status=rejected` and the client reloads the canonical state                                                             |
+| AI without configured API or provider down | provider not configured/unavailable         | AI endpoints return 503 `ai_not_configured` (or 502 from the provider); the platform stays stable; configure in Settings -> AI or env                               |
+| Audio transcription not configured         | transcription provider missing or down      | meeting-note audio returns 503 `transcription_not_configured` (or 502 from the provider); configure Settings -> AI -> Audio transcription or `LUME_TRANSCRIPTION_*` |
+| Jobs stuck                                 | worker disabled                             | ensure `LUME_WORKER_ENABLED=1` or invoke `runJobTick` in a dedicated worker                                                                                         |
 
 ## 7. Observability and audit
 

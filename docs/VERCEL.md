@@ -20,7 +20,7 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 2. `serverless/proxy.ts` mounts Fastify (`buildApp`) using Neon's `DATABASE_URL` and runs `app.routing(req, res)` per request.
 3. Persistent state (users, sessions, workspaces, pages, databases, comments, mail, audit) lives in Neon PostgreSQL. The `LUME_SIGNING_SECRET` secret lives in Vercel Environment Variables and encrypts AI secrets/credentials.
 4. Public page links default to the `edit` level so shared links open the live Yjs collaborative editor; view-only links remain read-only when explicitly selected.
-5. AI is optional: `LUME_AI_PROVIDER=none` by default; the user configures their own API in Settings -> AI (optional) in the workspace.
+5. AI is optional: `LUME_AI_PROVIDER=none` by default; the user configures their own API in Settings -> AI (optional) in the workspace. Audio transcription for meeting notes is configured separately in Settings -> AI -> Audio transcription (or `LUME_TRANSCRIPTION_*`) and does not require text AI credentials.
 6. AI provider calls support OpenAI-compatible base URL normalization: a base URL without `/chat/completions` has that path appended, while full `/chat/completions` URLs are used as-is. For OpenCode endpoints on `opencode.ai`, requests send an `x-opencode-session` header and, when the configured `/inference/openai` gateway fails, the API retries against the Go subscriber endpoint `/inference/go/openai` before reporting the provider error.
 
 ## Environment variables
@@ -36,6 +36,7 @@ Configured in the project (Production, Preview and Development):
 - `LUME_WEB_ORIGIN=https://lume-workspace.vercel.app`
 - `LUME_DATA_DIR=/tmp/lume`
 - `LUME_AI_PROVIDER=none`
+- `LUME_TRANSCRIPTION_PROVIDER=none` (or `openai` with `LUME_TRANSCRIPTION_API_KEY` / `LUME_TRANSCRIPTION_BASE_URL` / `LUME_TRANSCRIPTION_MODEL`; also configurable per workspace)
 - `CRON_SECRET` (optional bearer token accepted by `/api/cron/tick`; Vercel's `x-vercel-cron` header is also accepted)
 - `LUME_STORAGE_DRIVER=db` by default in the Vercel Function; set `s3` plus `LUME_S3_*` to use external object storage
 

@@ -1184,35 +1184,52 @@ function AboutTab() {
   );
 }
 
+type AiConfigView = {
+  provider: string;
+  model: string | null;
+  baseUrl: string | null;
+  hasApiKey: boolean;
+  configured: boolean;
+  source: string;
+};
+
 function AiSettingsTab(props: { workspaceId: string }) {
   const { notify } = useToast();
-  const [config, setConfig] = useState<{
-    provider: string;
-    model: string | null;
-    baseUrl: string | null;
-    hasApiKey: boolean;
-    configured: boolean;
-    source: string;
-  } | null>(null);
+  const [config, setConfig] = useState<AiConfigView | null>(null);
   const [provider, setProvider] = useState("none");
   const [apiKey, setApiKey] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [model, setModel] = useState("");
   const [busy, setBusy] = useState(false);
-  const load = useCallback(async () => {
-    const result = await api.get<{ config: NonNullable<typeof config> }>(
-      `/api/workspaces/${props.workspaceId}/ai/config`,
-    );
+  const [transcriptionConfig, setTranscriptionConfig] = useState<AiConfigView | null>(null);
+  const [transcriptionProvider, setTranscriptionProvider] = useState("none");
+  const [transcriptionApiKey, setTranscriptionApiKey] = useState("");
+  const [transcriptionBaseUrl, setTranscriptionBaseUrl] = useState("");
+  const [transcriptionModel, setTranscriptionModel] = useState("");
+  const [removeTranscriptionKey, setRemoveTranscriptionKey] = useState(false);
+  const [transcriptionBusy, setTranscriptionBusy] = useState(false);
+  const loadAi = useCallback(async () => {
+    const result = await api.get<{ config: AiConfigView }>(`/api/workspaces/${props.workspaceId}/ai/config`);
     setConfig(result.config);
     setProvider(["openai", "anthropic", "ollama"].includes(result.config.provider) ? result.config.provider : "none");
     setBaseUrl(result.config.baseUrl ?? "");
     setModel(result.config.model ?? "");
   }, [props.workspaceId]);
+  const loadTranscription = useCallback(async () => {
+    const result = await api.get<{ config: AiConfigView }>(
+      `/api/workspaces/${props.workspaceId}/ai/transcription-config`,
+    );
+    setTranscriptionConfig(result.config);
+    setTranscriptionProvider(result.config.provider === "openai" ? "openai" : "none");
+    setTranscriptionBaseUrl(result.config.baseUrl ?? "");
+    setTranscriptionModel(result.config.model ?? "");
+  }, [props.workspaceId]);
   useEffect(() => {
-    void load().catch((caught) => notify(errorMessage(caught), "error"));
-  }, [load, notify]);
-  if (!config) return <LoadingBlock />;
+    void Promise.all([loadAi(), loadTranscription()]).catch((caught) => notify(errorMessage(caught), "error"));
+  }, [loadAi, loadTranscription, notify]);
+  if (!config || !transcriptionConfig) return <LoadingBlock />;
   const savedKeyExists = config.hasApiKey;
+  const savedTranscriptionKeyExists = transcriptionConfig.hasApiKey;
   async function saveAiConfiguration() {
     setBusy(true);
     try {
@@ -1230,7 +1247,7 @@ function AiSettingsTab(props: { workspaceId: string }) {
       if (provider === "none") payload.apiKey = null;
       await api.put(`/api/workspaces/${props.workspaceId}/ai/config`, payload);
       setApiKey("");
-      await load();
+      await loadAi();
       notify("AI configuration saved.");
     } catch (caught) {
       notify(errorMessage(caught), "error");
@@ -1238,6 +1255,38 @@ function AiSettingsTab(props: { workspaceId: string }) {
       setBusy(false);
     }
   }
+  async function saveTranscriptionConfiguration() {
+    setTranscriptionBusy(true);
+    try {
+      const payload: Record<string, unknown> = {
+        provider: transcriptionProvider,
+        baseUrl: transcriptionBaseUrl.trim() || null,
+        model: transcriptionModel.trim() || null,
+      };
+      const key = transcriptionApiKey.trim();
+      if (transcriptionProvider === "openai") {
+        if (removeTranscriptionKey) payload.apiKey = null;
+        else if (key) payload.apiKey = key;
+        const hasKey = !removeTranscriptionKey && (Boolean(key) || savedTranscriptionKeyExists);
+        if (!hasKey && !payload.baseUrl) {
+          throw new Error("Enter the API key or a base URL for the transcription provider.");
+        }
+      } else {
+        payload.apiKey = null;
+      }
+      await api.put(`/api/workspaces/${props.workspaceId}/ai/transcription-config`, payload);
+      setTranscriptionApiKey("");
+      setRemoveTranscriptionKey(false);
+      await loadTranscription();
+      notify("Transcription configuration saved.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setTranscriptionBusy(false);
+    }
+  }
+  const transcriptionProviderLabel =
+    transcriptionConfig.provider === "openai" ? "OpenAI-compatible" : transcriptionConfig.provider;
   return (
     <div className="stack">
       <section className="card">
@@ -1334,7 +1383,108 @@ function AiSettingsTab(props: { workspaceId: string }) {
           </>
         ) : null}
       </section>
-      <SaveSettingsBar disabled={busy} onClick={() => void saveAiConfiguration()} />
+      <section className="card">
+        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Audio transcription</h2>
+        <p className="small" style={{ marginBottom: 12 }}>
+          Choose the speech-to-text provider used to transcribe meeting recordings. It is configured independently from
+          Lume AI, so you can use a different provider for text and audio. Your key is encrypted and is never shown
+          again.
+        </p>
+        <div className="banner" style={{ marginBottom: 12 }}>
+          {transcriptionConfig.configured
+            ? `Audio transcription is ready (${transcriptionProviderLabel})`
+            : "Audio transcription is off. Add a provider below to transcribe meeting audio."}
+        </div>
+        <div className="field">
+          <label className="label" htmlFor="transcription-provider">
+            Provider
+          </label>
+          <select
+            id="transcription-provider"
+            className="select"
+            value={transcriptionProvider}
+            onChange={(event) => setTranscriptionProvider(event.target.value)}
+          >
+            <option value="none">None (disabled)</option>
+            <option value="openai">OpenAI-compatible Whisper</option>
+          </select>
+        </div>
+        {transcriptionProvider !== "none" ? (
+          <>
+            <div className="field">
+              <label className="label" htmlFor="transcription-base-url">
+                API base URL (required for local servers without a key)
+              </label>
+              <input
+                id="transcription-base-url"
+                className="input"
+                placeholder="https://api.openai.com/v1"
+                value={transcriptionBaseUrl}
+                onChange={(event) => setTranscriptionBaseUrl(event.target.value)}
+              />
+              <p className="small" style={{ marginTop: 4 }}>
+                Accepts the base URL (e.g., https://api.openai.com/v1) or the full endpoint (.../audio/transcriptions).
+              </p>
+            </div>
+            <div className="field">
+              <label className="label" htmlFor="transcription-api-key">
+                API key
+              </label>
+              <input
+                id="transcription-api-key"
+                className="input"
+                type="password"
+                autoComplete="off"
+                placeholder={
+                  transcriptionConfig.hasApiKey && !removeTranscriptionKey
+                    ? "Saved key - leave blank to keep"
+                    : "Enter your API key"
+                }
+                value={transcriptionApiKey}
+                onChange={(event) => {
+                  setTranscriptionApiKey(event.target.value);
+                  if (event.target.value.trim()) setRemoveTranscriptionKey(false);
+                }}
+              />
+              {transcriptionConfig.hasApiKey ? (
+                <label className="checkbox-row" style={{ marginTop: 6 }}>
+                  <input
+                    type="checkbox"
+                    checked={removeTranscriptionKey}
+                    onChange={(event) => setRemoveTranscriptionKey(event.target.checked)}
+                  />{" "}
+                  Remove saved key
+                </label>
+              ) : null}
+            </div>
+            <div className="field">
+              <label className="label" htmlFor="transcription-model">
+                Model (optional)
+              </label>
+              <input
+                id="transcription-model"
+                className="input"
+                placeholder="whisper-1"
+                value={transcriptionModel}
+                onChange={(event) => setTranscriptionModel(event.target.value)}
+              />
+            </div>
+          </>
+        ) : null}
+      </section>
+      <div className="settings-save-bar" style={{ gap: 8 }}>
+        <button
+          type="button"
+          className="btn"
+          disabled={transcriptionBusy}
+          onClick={() => void saveTranscriptionConfiguration()}
+        >
+          Save transcription
+        </button>
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void saveAiConfiguration()}>
+          Save settings
+        </button>
+      </div>
     </div>
   );
 }

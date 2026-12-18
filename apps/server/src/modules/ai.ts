@@ -18,6 +18,7 @@ import {
   getAiUsageSummary,
   PAGE_EDIT_SYSTEM_PROMPT,
   resolveAiConfig,
+  resolveTranscriptionConfig,
   retrieveAccessibleContext,
   transcribeAudio,
 } from "../services/aiService";
@@ -213,6 +214,19 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     };
   }
 
+  async function transcriptionConfigView(wid: string) {
+    const runtime = await resolveTranscriptionConfig(db, config, wid);
+    return {
+      provider: runtime.provider,
+      model: runtime.provider === "none" ? null : runtime.model || null,
+      baseUrl: runtime.baseUrl,
+      hasApiKey: Boolean(runtime.apiKey),
+      configured: runtime.configured && runtime.provider !== "none",
+      source: runtime.source,
+      optional: true,
+    };
+  }
+
   app.get("/api/workspaces/:wid/ai/config", async (request) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
@@ -275,6 +289,74 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     return { config: await aiConfigView(wid) };
   });
 
+  app.get("/api/workspaces/:wid/ai/transcription-config", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    await requireWorkspaceMember(db, wid, auth.userId);
+    return { config: await transcriptionConfigView(wid) };
+  });
+
+  app.put("/api/workspaces/:wid/ai/transcription-config", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const { workspace, membership } = await requireWorkspaceMember(db, wid, auth.userId);
+    if (!["owner", "admin"].includes(membership.role)) {
+      throw errors.forbidden("Only owner/admin can configure audio transcription");
+    }
+    const input = z
+      .object({
+        provider: z.enum(["none", "openai"]),
+        apiKey: z.string().max(500).nullable().optional(),
+        baseUrl: z.string().trim().max(500).nullable().optional(),
+        model: z.string().trim().max(120).nullable().optional(),
+      })
+      .parse(request.body);
+    const previous = (workspace.settings?.transcriptionConfig ?? {}) as {
+      apiKeyEnc?: string | null;
+    };
+    let apiKeyEnc: string | null = previous.apiKeyEnc ?? null;
+    if (input.apiKey === null || input.apiKey === "") apiKeyEnc = null;
+    else if (typeof input.apiKey === "string" && input.apiKey.trim()) {
+      apiKeyEnc = encryptSecret(config.signingSecret, input.apiKey.trim());
+    }
+    let baseUrl = input.baseUrl?.trim() || null;
+    if (baseUrl) {
+      try {
+        const parsed = new URL(baseUrl);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error("unsupported protocol");
+      } catch {
+        throw errors.validation("Transcription base URL must be a valid http(s) URL.");
+      }
+      baseUrl = baseUrl.replace(/\/+$/, "");
+    }
+    const model = input.model?.trim() || null;
+    if (input.provider === "openai" && !apiKeyEnc && !baseUrl) {
+      throw errors.validation("Provide the API key or a base URL for the transcription provider.");
+    }
+    const nextSettings = {
+      ...workspace.settings,
+      transcriptionConfig: {
+        provider: input.provider,
+        apiKeyEnc: input.provider === "none" ? null : apiKeyEnc,
+        baseUrl: input.provider === "none" ? null : baseUrl,
+        model: input.provider === "none" ? null : model,
+      },
+    };
+    await db.query("UPDATE workspaces SET settings = $2::jsonb, updated_at = now() WHERE id = $1", [
+      wid,
+      JSON.stringify(nextSettings),
+    ]);
+    await recordAudit(db, {
+      workspaceId: wid,
+      actorId: auth.userId,
+      action: "ai.transcription_config_updated",
+      resourceType: "workspace",
+      resourceId: wid,
+      metadata: { provider: input.provider, hasApiKey: Boolean(apiKeyEnc && input.provider !== "none") },
+    });
+    return { config: await transcriptionConfigView(wid) };
+  });
+
   app.get("/api/workspaces/:wid/ai/status", async (request) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
@@ -293,6 +375,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       [wid],
     );
     const runtime = await resolveAiConfig(db, config, wid);
+    const transcriptionRuntime = await resolveTranscriptionConfig(db, config, wid);
     return {
       provider: runtime.provider,
       model: runtime.model || null,
@@ -300,6 +383,12 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       configured: runtime.configured && runtime.provider !== "none",
       source: runtime.source,
       hasApiKey: Boolean(runtime.apiKey),
+      transcription: {
+        provider: transcriptionRuntime.provider,
+        model: transcriptionRuntime.provider === "none" ? null : transcriptionRuntime.model || null,
+        configured: transcriptionRuntime.configured && transcriptionRuntime.provider !== "none",
+        source: transcriptionRuntime.source,
+      },
       usage,
       policy: {
         enabled: true,

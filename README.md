@@ -117,7 +117,7 @@ The `pnpm db:seed` command prints the generated user and password in the termina
 
 ### Optional AI
 
-AI is off by default. If you want to use AI features, configure your own API key (OpenAI, Anthropic or Ollama) in **Settings - AI (optional)**. Usage is charged by the provider you choose, and the key is encrypted on the server.
+AI is off by default. If you want to use AI features, configure your own API key (OpenAI, Anthropic or Ollama) in **Settings - AI (optional)**. Usage is charged by the provider you choose, and the key is encrypted on the server. Audio transcription for meeting notes is configured separately in **Settings - AI - Audio transcription** using an OpenAI-compatible transcription provider (or `LUME_TRANSCRIPTION_*` on the server), so it works with any text AI provider.
 
 ## Frequently asked questions
 

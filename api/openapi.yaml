@@ -688,7 +688,7 @@ paths:
   /api/workspaces/{wid}/ai/meeting-notes:
     post:
       tags: [AI]
-      summary: Generates meeting notes from a transcript or uploaded audio (consent required; OpenAI-compatible transcription)
+      summary: Generates meeting notes from a transcript or uploaded audio (consent required; uses the independent OpenAI-compatible transcription configuration)
       requestBody:
         required: true
         content:
@@ -704,6 +704,32 @@ paths:
                 consent: { type: boolean }
       responses:
         "201": { description: Meeting note and generated page }
+        "503": { description: Transcription or text AI is not configured }
+  /api/workspaces/{wid}/ai/transcription-config:
+    get:
+      tags: [AI]
+      summary: Gets the workspace audio transcription configuration (independent from text AI)
+      responses:
+        "200": { description: Transcription configuration without secrets }
+    put:
+      tags: [AI]
+      summary: Updates the workspace audio transcription provider (owner/admin; key encrypted)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider]
+              properties:
+                provider: { type: string, enum: [none, openai] }
+                apiKey: { type: ["string", "null"] }
+                baseUrl: { type: ["string", "null"] }
+                model: { type: ["string", "null"] }
+      responses:
+        "200": { description: Transcription configuration updated }
+        "400": { description: Invalid configuration }
+        "403": { description: Forbidden }
   /api/workspaces/{wid}/audit:
     get:
       tags: [Admin]

@@ -70,6 +70,7 @@ beforeAll(async () => {
       allowPrivateWebhooks: true,
       signingSecret: "test-signing-secret-fixed",
       aiProvider: "stub",
+      transcriptionProvider: "stub",
     },
     memoryDb: true,
   });

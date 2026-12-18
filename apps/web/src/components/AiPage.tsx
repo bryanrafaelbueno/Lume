@@ -427,6 +427,17 @@ function SearchTab(props: { workspaceId: string }) {
   );
 }
 
+const MAX_MEETING_AUDIO_BYTES = 10 * 1024 * 1024;
+
+async function audioFileToBase64(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (let index = 0; index < bytes.length; index += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  }
+  return window.btoa(binary);
+}
+
 function MeetingsTab(props: { workspaceId: string }) {
   const { notify } = useToast();
   const [notes, setNotes] = useState<
@@ -441,6 +452,8 @@ function MeetingsTab(props: { workspaceId: string }) {
   >([]);
   const [title, setTitle] = useState("");
   const [transcript, setTranscript] = useState("");
+  const [audioFile, setAudioFile] = useState<File | null>(null);
+  const [audioInputKey, setAudioInputKey] = useState(0);
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
@@ -464,7 +477,7 @@ function MeetingsTab(props: { workspaceId: string }) {
         </div>
         <div className="field">
           <label className="label" htmlFor="meet-transcript">
-            Transcript (or upload audio via API)
+            Transcript
           </label>
           <textarea
             id="meet-transcript"
@@ -472,8 +485,39 @@ function MeetingsTab(props: { workspaceId: string }) {
             rows={5}
             value={transcript}
             onChange={(event) => setTranscript(event.target.value)}
-            placeholder="Paste the meeting transcript…"
+            placeholder="Paste the meeting transcript, or upload audio below"
           />
+        </div>
+        <div className="field">
+          <label className="label" htmlFor="meet-audio">
+            Audio file (optional)
+          </label>
+          <input
+            key={audioInputKey}
+            id="meet-audio"
+            className="input"
+            type="file"
+            accept="audio/*"
+            onChange={(event) => {
+              const file = event.target.files?.[0] ?? null;
+              if (file && file.size > MAX_MEETING_AUDIO_BYTES) {
+                notify("Audio file must be 10 MB or smaller.", "error");
+                setAudioFile(null);
+                setAudioInputKey((value) => value + 1);
+                return;
+              }
+              setAudioFile(file);
+            }}
+          />
+          <p className="small" style={{ marginTop: 4 }}>
+            Upload a recording up to 10 MB to transcribe with the audio transcription provider configured in Settings,
+            AI. When an audio file is selected, the transcript text is ignored.
+          </p>
+          {audioFile ? (
+            <p className="small" style={{ marginTop: 4 }}>
+              Selected: {audioFile.name} ({Math.max(1, Math.ceil(audioFile.size / 1024))} KB)
+            </p>
+          ) : null}
         </div>
         <label className="checkbox-row" style={{ marginBottom: 10 }}>
           <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /> I confirm
@@ -482,17 +526,26 @@ function MeetingsTab(props: { workspaceId: string }) {
         <button
           type="button"
           className="btn btn-primary"
-          disabled={!title.trim() || !transcript.trim() || !consent || busy}
+          disabled={!title.trim() || (!transcript.trim() && !audioFile) || !consent || busy}
           onClick={async () => {
             setBusy(true);
             try {
-              const _result = await api.post<{ meetingNote: { pageId: string } }>(
+              const payload: Record<string, unknown> = { title, consent };
+              if (audioFile) {
+                payload.audioBase64 = await audioFileToBase64(audioFile);
+                payload.audioMimeType = audioFile.type || "audio/webm";
+              } else {
+                payload.transcript = transcript;
+              }
+              await api.post<{ meetingNote: { pageId: string } }>(
                 `/api/workspaces/${props.workspaceId}/ai/meeting-notes`,
-                { title, transcript, consent },
+                payload,
               );
               notify("Meeting note created.");
               setTitle("");
               setTranscript("");
+              setAudioFile(null);
+              setAudioInputKey((value) => value + 1);
               setConsent(false);
               await load();
             } catch (caught) {

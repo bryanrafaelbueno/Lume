@@ -195,6 +195,64 @@ export async function resolveAiConfig(db: DbClient, config: AppConfig, workspace
   };
 }
 
+export interface TranscriptionRuntimeConfig {
+  provider: "none" | "stub" | "openai";
+  apiKey: string | null;
+  baseUrl: string | null;
+  model: string;
+  source: "workspace" | "env" | "none";
+  configured: boolean;
+}
+
+/**
+ * Resolves the audio transcription configuration independently from text AI settings.
+ * Workspace settings (Settings -> AI -> Audio transcription) override the environment.
+ */
+export async function resolveTranscriptionConfig(
+  db: DbClient,
+  config: AppConfig,
+  workspaceId: string,
+): Promise<TranscriptionRuntimeConfig> {
+  const row = await db.query<{ settings: Record<string, unknown> }>("SELECT settings FROM workspaces WHERE id = $1", [
+    workspaceId,
+  ]);
+  const raw = (row.rows[0]?.settings?.transcriptionConfig ?? null) as {
+    provider?: string;
+    apiKeyEnc?: string | null;
+    baseUrl?: string | null;
+    model?: string | null;
+  } | null;
+  if (raw && typeof raw.provider === "string") {
+    // Persisted workspace overrides can only enable the OpenAI-compatible provider.
+    const provider: TranscriptionRuntimeConfig["provider"] = raw.provider === "openai" ? "openai" : "none";
+    let apiKey: string | null = null;
+    if (raw.apiKeyEnc) {
+      try {
+        apiKey = decryptSecret(config.signingSecret, raw.apiKeyEnc);
+      } catch {
+        apiKey = null;
+      }
+    }
+    const baseUrl = raw.baseUrl?.trim() || null;
+    const model = raw.model?.trim() || config.transcriptionModel || "whisper-1";
+    const configured = provider === "openai" ? Boolean(apiKey || baseUrl) : false;
+    return { provider, apiKey, baseUrl, model, source: "workspace", configured };
+  }
+  const provider = config.transcriptionProvider;
+  const apiKey = config.transcriptionApiKey;
+  const baseUrl = config.transcriptionBaseUrl?.trim() || null;
+  const model = config.transcriptionModel?.trim() || "whisper-1";
+  const configured = provider === "none" ? false : provider === "stub" ? true : Boolean(apiKey || baseUrl);
+  return {
+    provider,
+    apiKey,
+    baseUrl,
+    model,
+    source: provider === "none" ? "none" : "env",
+    configured,
+  };
+}
+
 export function resolveOpenAiEndpoint(baseUrl: string | null | undefined): string {
   const raw = (baseUrl?.trim() || "https://api.openai.com/v1").replace(/\/+$/, "");
   if (/\/chat\/completions$/i.test(raw)) return raw;
@@ -276,12 +334,12 @@ export async function transcribeAudio(
   workspaceId: string,
   input: { audioBase64: string; audioMimeType?: string | null; title?: string },
 ): Promise<AudioTranscriptionResult> {
-  const runtime = await resolveAiConfig(db, config, workspaceId);
+  const runtime = await resolveTranscriptionConfig(db, config, workspaceId);
   if (!runtime.configured || runtime.provider === "none") {
     throw new AppError(
       503,
-      "ai_not_configured",
-      "AI is not configured. Configure an AI provider in this workspace or on the server to transcribe audio.",
+      "transcription_not_configured",
+      "Audio transcription is not configured. Configure a transcription provider in Settings or on the server, or send a transcript instead.",
     );
   }
   if (runtime.provider === "stub") {
@@ -294,12 +352,12 @@ export async function transcribeAudio(
   }
   if (runtime.provider !== "openai") {
     throw errors.validation(
-      "Audio transcription requires an OpenAI-compatible AI provider. Configure OpenAI or send a transcript instead.",
+      "Audio transcription requires an OpenAI-compatible transcription provider. Configure one or send a transcript instead.",
     );
   }
   const { data, mimeType } = parseAudioBase64(input.audioBase64);
   const baseUrl = (runtime.baseUrl?.trim() || "https://api.openai.com/v1").replace(/\/+$/, "");
-  const apiBase = baseUrl.replace(/\/chat\/completions$/i, "");
+  const apiBase = baseUrl.replace(/\/(?:chat\/completions|audio\/transcriptions)$/i, "");
   const endpoint = `${apiBase}/audio/transcriptions`;
   const finalMime = input.audioMimeType?.trim() || mimeType;
   const form = new FormData();
@@ -308,9 +366,10 @@ export async function transcribeAudio(
     new Blob([new Uint8Array(data)], { type: finalMime }),
     `meeting-audio.${audioExtension(finalMime)}`,
   );
-  form.append("model", process.env.LUME_AI_TRANSCRIBE_MODEL?.trim() || "whisper-1");
+  form.append("model", runtime.model || "whisper-1");
   form.append("response_format", "json");
-  const headers: Record<string, string> = { authorization: `Bearer ${runtime.apiKey ?? ""}` };
+  const headers: Record<string, string> = {};
+  if (runtime.apiKey) headers.authorization = `Bearer ${runtime.apiKey}`;
   try {
     const host = new URL(endpoint).hostname;
     if (host === "opencode.ai" || host.endsWith(".opencode.ai")) headers["x-opencode-session"] = `lume-${workspaceId}`;
@@ -334,7 +393,7 @@ export async function transcribeAudio(
   const parsed = (await response.json().catch(() => null)) as { text?: unknown } | null;
   const transcript = typeof parsed?.text === "string" ? parsed.text.trim() : "";
   if (!transcript)
-    throw new AppError(502, "ai_transcription_error", "The AI provider returned an empty transcription.");
+    throw new AppError(502, "ai_transcription_error", "The transcription provider returned an empty transcription.");
   return { transcript, provider: runtime.provider, model: runtime.model || "whisper-1" };
 }
 

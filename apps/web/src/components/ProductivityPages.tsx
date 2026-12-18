@@ -296,6 +296,7 @@ const ACTIVITY_VERBS: Record<string, string> = {
   "token.revoked": "revoked an access token",
   "oauth.authorization_granted": "authorized an OAuth application",
   "ai.config_updated": "updated the AI configuration",
+  "ai.transcription_config_updated": "updated the audio transcription configuration",
   "ai.policy_updated": "updated the AI policy",
   "ai.writing_used": "used AI for writing",
   "ai.meeting_notes_created": "generated meeting notes with AI",
@@ -361,6 +362,7 @@ const ACTIVITY_NO_TITLE = new Set([
   "admin.report_created",
   "admin.session_revoked",
   "ai.config_updated",
+  "ai.transcription_config_updated",
   "ai.policy_updated",
 ]);
 
