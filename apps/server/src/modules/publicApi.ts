@@ -1,5 +1,12 @@
 import { createHash } from "node:crypto";
-import { blocksToMarkdown, canPerform, markdownToBlocks, type RichTextSpan, UPLOAD_LIMITS } from "@lume/core";
+import {
+  blocksToMarkdown,
+  canPerform,
+  markdownToBlocks,
+  RICH_TEXT_COLORS,
+  type RichTextSpan,
+  UPLOAD_LIMITS,
+} from "@lume/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../context";
@@ -118,20 +125,27 @@ function decodeCursor(cursor: string | null | undefined): number {
 }
 
 function richTextOut(spans: readonly RichTextSpan[] | undefined) {
-  return (spans ?? []).map((span) => ({
-    type: "text",
-    text: { content: span.text, link: span.link ?? null },
-    annotations: {
-      bold: span.annotations?.bold ?? false,
-      italic: span.annotations?.italic ?? false,
-      strikethrough: span.annotations?.strikethrough ?? false,
-      underline: span.annotations?.underline ?? false,
-      code: span.annotations?.code ?? false,
-      color: span.annotations?.color ?? "default",
-    },
-    plain_text: span.text,
-    href: span.link?.url ?? null,
-  }));
+  return (spans ?? []).map((span) => {
+    const background = span.annotations?.backgroundColor;
+    const hasBackground =
+      typeof background === "string" &&
+      background !== "default" &&
+      (RICH_TEXT_COLORS as readonly string[]).includes(background);
+    return {
+      type: "text",
+      text: { content: span.text, link: span.link ?? null },
+      annotations: {
+        bold: span.annotations?.bold ?? false,
+        italic: span.annotations?.italic ?? false,
+        strikethrough: span.annotations?.strikethrough ?? false,
+        underline: span.annotations?.underline ?? false,
+        code: span.annotations?.code ?? false,
+        color: hasBackground ? `${background}_background` : (span.annotations?.color ?? "default"),
+      },
+      plain_text: span.text,
+      href: span.link?.url ?? null,
+    };
+  });
 }
 
 function simpleRichText(text: string) {
@@ -542,7 +556,27 @@ function richTextFromInput(value: unknown): RichTextSpan[] {
             ? record.text
             : "";
     if (!text) continue;
-    const annotations = (record.annotations as RichTextSpan["annotations"] | undefined) ?? {};
+    const rawAnnotations =
+      record.annotations && typeof record.annotations === "object"
+        ? (record.annotations as Record<string, unknown>)
+        : {};
+    const rawColor = typeof rawAnnotations.color === "string" ? rawAnnotations.color : undefined;
+    const isBackground = Boolean(rawColor && rawColor.endsWith("_background"));
+    const baseColor = isBackground ? rawColor!.slice(0, -"_background".length) : rawColor;
+    const annotations: NonNullable<RichTextSpan["annotations"]> = {};
+    for (const key of ["bold", "italic", "underline", "strikethrough", "code"] as const) {
+      if (rawAnnotations[key] === true) annotations[key] = true;
+    }
+    if (baseColor && (RICH_TEXT_COLORS as readonly string[]).includes(baseColor)) {
+      if (isBackground) annotations.backgroundColor = baseColor;
+      else annotations.color = baseColor;
+    }
+    if (
+      typeof rawAnnotations.backgroundColor === "string" &&
+      (RICH_TEXT_COLORS as readonly string[]).includes(rawAnnotations.backgroundColor)
+    ) {
+      annotations.backgroundColor = rawAnnotations.backgroundColor;
+    }
     const textObj =
       typeof record.text === "object" && record.text !== null
         ? (record.text as { link?: { url?: string } | null })

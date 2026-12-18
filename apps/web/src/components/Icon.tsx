@@ -204,6 +204,12 @@ const ICONS = {
       <circle cx="17.3" cy="11.2" r="1" fill="currentColor" stroke="none" />
     </>
   ),
+  highlight: (
+    <>
+      <path d="M8.5 14.5l-3.5 3 1-4.5 8-8a2.1 2.1 0 0 1 3 3z" />
+      <path d="M11 7.5l4.5 4.5M5 20h14" />
+    </>
+  ),
   "log-out": <path d="M10 4.5H5v15h5M14.5 8l4 4-4 4M8.5 12h10" />,
   lock: (
     <>

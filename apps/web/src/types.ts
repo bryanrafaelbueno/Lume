@@ -43,6 +43,7 @@ export interface RichTextSpan {
     strikethrough?: boolean;
     code?: boolean;
     color?: string;
+    backgroundColor?: string;
   };
   link?: { url: string } | null;
   mention?: { type: "user" | "page" | "date"; id?: string; date?: string };

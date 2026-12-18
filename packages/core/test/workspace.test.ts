@@ -14,6 +14,7 @@ import {
   type SearchDocument,
   searchDocuments,
   searchSlashCommands,
+  spansToHtml,
   toCsv,
   validateAutomation,
   validateBlock,
@@ -84,6 +85,21 @@ describe("Blocks - VFY-TC-022 media, embeds and URL validation", () => {
       "Invalid image alignment",
     );
     expect(validateBlock({ type: "code", content: { code: "x".repeat(200_001) } })[0]).toContain("limit");
+  });
+
+  it("validates callout appearance and exports rich text colors and highlights to HTML", () => {
+    expect(validateBlock({ type: "callout", content: { color: "blue", icon: "star" } })).toEqual([]);
+    expect(validateBlock({ type: "callout", content: { color: "default", icon: "lightbulb" } })).toEqual([]);
+    expect(validateBlock({ type: "callout", content: { color: "neon" } })[0]).toContain("Invalid callout color");
+    expect(validateBlock({ type: "callout", content: { icon: "not-a-real-icon" } })[0]).toContain(
+      "Invalid callout icon",
+    );
+    const html = spansToHtml([
+      { text: "Important", annotations: { bold: true, color: "blue", backgroundColor: "yellow" } },
+    ]);
+    expect(html).toContain("background-color: var(--color-block-bg-yellow)");
+    expect(html).toContain("color: var(--color-block-text-blue)");
+    expect(html).toContain("<strong>Important</strong>");
   });
 });
 

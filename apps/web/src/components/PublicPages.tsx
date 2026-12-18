@@ -8,6 +8,7 @@ import { PublicFormEmbed } from "./DatabasePage";
 import { Icon, LumeLogo, PageIcon } from "./Icon";
 import { imageAlignment, imageCropRatio, imageWidthPercent, MAX_IMAGE_WIDTH_PERCENT } from "./imageDisplay";
 import { PublicCollabEditor, type PublicPageData } from "./PublicCollabEditor";
+import { calloutColor, calloutIconName, highlightColorCss, isTextColor, richTextStyle } from "./richTextDisplay";
 import { ErrorBanner, errorMessage, LoadingBlock } from "./ui";
 
 function PublicRichText(props: { spans: RichTextSpan[] }) {
@@ -23,7 +24,20 @@ function PublicRichText(props: { spans: RichTextSpan[] }) {
         ]
           .filter(Boolean)
           .join(" ");
-        const content = className ? <span className={className}>{span.text}</span> : span.text;
+        const style = richTextStyle(span.annotations);
+        const content =
+          className || style ? (
+            <span
+              className={className || undefined}
+              style={style}
+              data-color={isTextColor(span.annotations?.color) ? span.annotations?.color : undefined}
+              data-bg={isTextColor(span.annotations?.backgroundColor) ? span.annotations?.backgroundColor : undefined}
+            >
+              {span.text}
+            </span>
+          ) : (
+            span.text
+          );
         return span.link?.url ? (
           <a key={index} href={span.link.url} target="_blank" rel="noopener noreferrer">
             {content}
@@ -79,15 +93,27 @@ function PublicBlocks(props: { blocks: Block[]; depth?: number }) {
               <PublicRichText spans={block.richText} />
             </blockquote>
           );
-        if (block.type === "callout")
+        if (block.type === "callout") {
+          const tone = calloutColor(block.content.color);
+          const background = highlightColorCss(tone);
+          const icon = calloutIconName(block.content.icon);
           return (
-            <aside key={block.id} className="block-callout" {...common}>
-              <Icon name="lightbulb" size={16} />
+            <aside
+              key={block.id}
+              className="block-callout"
+              data-color={tone !== "default" ? tone : undefined}
+              data-icon={icon}
+              style={
+                background ? { ...common.style, background, borderColor: "var(--color-border-subtle)" } : common.style
+              }
+            >
+              <Icon name={icon} size={16} />
               <span>
                 <PublicRichText spans={block.richText} />
               </span>
             </aside>
           );
+        }
         if (block.type === "to_do")
           return (
             <p key={block.id} {...common}>

@@ -38,6 +38,40 @@ export const BLOCK_TYPES = [
 
 export type BlockType = (typeof BLOCK_TYPES)[number];
 
+export const RICH_TEXT_COLORS = [
+  "default",
+  "gray",
+  "brown",
+  "orange",
+  "yellow",
+  "green",
+  "blue",
+  "purple",
+  "pink",
+  "red",
+] as const;
+
+export type RichTextColor = (typeof RICH_TEXT_COLORS)[number];
+
+export const CALLOUT_ICONS = [
+  "lightbulb",
+  "info",
+  "star",
+  "heart",
+  "zap",
+  "wrench",
+  "rocket",
+  "bookmark",
+  "help",
+  "check",
+  "alert-triangle",
+  "bell",
+  "shield",
+  "sparkles",
+] as const;
+
+export type CalloutIcon = (typeof CALLOUT_ICONS)[number];
+
 export interface RichTextAnnotations {
   bold?: boolean;
   italic?: boolean;
@@ -45,6 +79,7 @@ export interface RichTextAnnotations {
   strikethrough?: boolean;
   code?: boolean;
   color?: string;
+  backgroundColor?: string;
 }
 
 export interface RichTextSpan {
@@ -566,6 +601,22 @@ export function validateBlock(block: {
     !["left", "center", "right"].includes(String(content.align))
   ) {
     errors.push("Invalid image alignment: use left, center or right");
+  }
+  if (block.type === "callout") {
+    if (
+      content.color !== undefined &&
+      content.color !== null &&
+      !(RICH_TEXT_COLORS as readonly unknown[]).includes(content.color)
+    ) {
+      errors.push("Invalid callout color: choose a supported background color");
+    }
+    if (
+      content.icon !== undefined &&
+      content.icon !== null &&
+      !(CALLOUT_ICONS as readonly unknown[]).includes(content.icon)
+    ) {
+      errors.push("Invalid callout icon: choose a supported icon");
+    }
   }
   if (block.type === "code" && typeof content.code === "string" && content.code.length > 200_000) {
     errors.push("Code block exceeds the 200,000 character limit");

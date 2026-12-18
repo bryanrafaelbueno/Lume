@@ -988,4 +988,105 @@ describe("API - databases, relations, rollup, formulas, views and forms (VFY-TC-
     expect(invalid.statusCode).toBe(400);
     expect(invalid.body).toContain("Cover position must be between 0 and 1");
   });
+
+  it("validates rich text highlights and callout appearance in blocks", async () => {
+    const owner = await register(`rich-text-${Date.now()}@example.com`, "Rich Text Owner");
+    const workspace = await createWorkspace(owner, "Rich Text Workspace");
+    const createdPage = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/pages`,
+      headers: authHeaders(owner),
+      payload: { title: "Rich Text Page" },
+    });
+    expect(createdPage.statusCode, createdPage.body).toBe(201);
+    const pageId = (createdPage.json() as { page: { id: string } }).page.id;
+    const paragraph = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/blocks`,
+      headers: authHeaders(owner),
+      payload: {
+        type: "paragraph",
+        richText: [
+          {
+            text: "Highlighted text",
+            annotations: { bold: true, color: "blue", backgroundColor: "yellow" },
+          },
+        ],
+      },
+    });
+    expect(paragraph.statusCode, paragraph.body).toBe(201);
+    const callout = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/blocks`,
+      headers: authHeaders(owner),
+      payload: {
+        type: "callout",
+        content: { color: "blue", icon: "star" },
+        richText: [{ text: "Custom callout" }],
+      },
+    });
+    expect(callout.statusCode, callout.body).toBe(201);
+    const calloutId = (callout.json() as { block: { id: string } }).block.id;
+    const patched = await built.app.inject({
+      method: "PATCH",
+      url: `/api/blocks/${calloutId}`,
+      headers: authHeaders(owner),
+      payload: { content: { color: "purple", icon: "rocket" } },
+    });
+    expect(patched.statusCode, patched.body).toBe(200);
+    expect((patched.json() as { block: { content: { color: string; icon: string } } }).block.content).toMatchObject({
+      color: "purple",
+      icon: "rocket",
+    });
+
+    const badColor = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/blocks`,
+      headers: authHeaders(owner),
+      payload: { type: "callout", content: { color: "neon" } },
+    });
+    expect(badColor.statusCode).toBe(400);
+    expect(badColor.body).toContain("Invalid callout color");
+    const badIcon = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/blocks`,
+      headers: authHeaders(owner),
+      payload: { type: "callout", content: { icon: "not-real" } },
+    });
+    expect(badIcon.statusCode).toBe(400);
+    expect(badIcon.body).toContain("Invalid callout icon");
+    const badHighlight = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/blocks`,
+      headers: authHeaders(owner),
+      payload: {
+        type: "paragraph",
+        richText: [{ text: "Bad highlight", annotations: { backgroundColor: "neon" } }],
+      },
+    });
+    expect(badHighlight.statusCode).toBe(400);
+    expect(badHighlight.body).toContain("Invalid rich text backgroundColor");
+
+    const detail = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageId}`,
+      headers: authHeaders(owner),
+    });
+    const blocks = (
+      detail.json() as {
+        blocks: Array<{
+          id: string;
+          type: string;
+          richText?: Array<{ annotations?: Record<string, unknown> }>;
+          content?: Record<string, unknown>;
+        }>;
+      }
+    ).blocks;
+    const highlightBlock = blocks.find((block) => block.richText?.[0]?.text === "Highlighted text");
+    expect(highlightBlock?.richText?.[0]?.annotations).toMatchObject({
+      color: "blue",
+      backgroundColor: "yellow",
+    });
+    expect(blocks.find((block) => block.id === calloutId)?.content).toMatchObject({ color: "purple", icon: "rocket" });
+  });
 });

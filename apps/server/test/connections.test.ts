@@ -120,7 +120,56 @@ function memoryFetch() {
             language: "TypeScript",
             updated_at: "2026-12-18T15:00:00Z",
           },
+          {
+            full_name: "bryanrafaelbueno/Synca",
+            description: "Synca is a sync client that automatically connects your local folders to Google Drive.",
+            private: false,
+            html_url: "https://github.com/bryanrafaelbueno/Synca",
+            language: "Go",
+            topics: ["file-sync", "google-drive", "golang"],
+            updated_at: "2026-12-13T05:49:46Z",
+          },
         ]),
+        { status: 200 },
+      );
+    }
+    if (url === "https://api.github.com/repos/team/repo") {
+      return new Response(
+        JSON.stringify({
+          full_name: "team/repo",
+          description: "Roadmap repository",
+          private: true,
+          html_url: "https://github.com/team/repo",
+          language: "TypeScript",
+          topics: ["roadmap"],
+          updated_at: "2026-12-18T15:00:00Z",
+        }),
+        { status: 200 },
+      );
+    }
+    if (url === "https://api.github.com/repos/team/repo/readme") {
+      return new Response("# Team Repo\nRoadmap and planning workspace.", { status: 200 });
+    }
+    if (url === "https://api.github.com/repos/bryanrafaelbueno/Synca") {
+      return new Response(
+        JSON.stringify({
+          full_name: "bryanrafaelbueno/Synca",
+          description: "Synca is a sync client that automatically connects your local folders to Google Drive.",
+          private: false,
+          html_url: "https://github.com/bryanrafaelbueno/Synca",
+          language: "Go",
+          topics: ["file-sync", "google-drive", "golang", "linux"],
+          updated_at: "2026-12-13T05:49:46Z",
+        }),
+        { status: 200 },
+      );
+    }
+    if (url === "https://api.github.com/repos/bryanrafaelbueno/Synca/readme") {
+      return new Response(
+        JSON.stringify({
+          encoding: "base64",
+          content: Buffer.from("# Synca\nLocal folders sync client for Google Drive.").toString("base64"),
+        }),
         { status: 200 },
       );
     }
@@ -705,6 +754,22 @@ describe("OAuth app integrations and AI connectors", () => {
       expect(chatBody.message.citations.some((citation) => citation.pageId === "connector:github")).toBe(true);
       const reposCall = received.find((entry) => entry.url.includes("api.github.com/user/repos"));
       expect(reposCall?.headers.authorization).toBe("Bearer github-oauth-access");
+
+      const syncaChat = await built.app.inject({
+        method: "POST",
+        url: `/api/workspaces/${workspaceId}/ai/chat`,
+        headers,
+        payload: { message: "Você sabe o que é synca do bryanrafaelbueno?" },
+      });
+      expect([200, 201]).toContain(syncaChat.statusCode);
+      const syncaContent = (syncaChat.json() as { message: { content: string } }).message.content;
+      expect(syncaContent).toContain("Synca is a sync client");
+      expect(syncaContent).toContain("Local folders sync client for Google Drive");
+      const syncaReadmeCall = received.find(
+        (entry) => entry.url === "https://api.github.com/repos/bryanrafaelbueno/Synca/readme",
+      );
+      expect(syncaReadmeCall?.headers.authorization).toBe("Bearer github-oauth-access");
+      expect(syncaReadmeCall?.headers.accept).toBe("application/vnd.github.raw+json");
       const backfilled = await built.ctx.db.query<{ status: string }>(
         "SELECT status FROM ai_connectors WHERE workspace_id = $1 AND provider = 'github'",
         [workspaceId],

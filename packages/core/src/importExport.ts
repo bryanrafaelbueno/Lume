@@ -5,6 +5,7 @@ import {
   type BlockType,
   blockToPlainText,
   isSafeUrl,
+  RICH_TEXT_COLORS,
   type RichTextSpan,
   textToRichText,
 } from "./blocks";
@@ -489,6 +490,18 @@ export function spansToHtml(spans: readonly RichTextSpan[] | undefined): string 
       if (span.annotations?.italic) html = `<em>${html}</em>`;
       if (span.annotations?.underline) html = `<u>${html}</u>`;
       if (span.annotations?.strikethrough) html = `<s>${html}</s>`;
+      const backgroundColor = span.annotations?.backgroundColor;
+      if (
+        backgroundColor &&
+        backgroundColor !== "default" &&
+        (RICH_TEXT_COLORS as readonly string[]).includes(backgroundColor)
+      ) {
+        html = `<span style="background-color: var(--color-block-bg-${backgroundColor}); border-radius: 3px">${html}</span>`;
+      }
+      const color = span.annotations?.color;
+      if (color && color !== "default" && (RICH_TEXT_COLORS as readonly string[]).includes(color)) {
+        html = `<span style="color: var(--color-block-text-${color})">${html}</span>`;
+      }
       if (span.link?.url && isSafeUrl(span.link.url))
         html = `<a href="${escapeHtml(span.link.url)}" rel="noopener noreferrer">${html}</a>`;
       return html;

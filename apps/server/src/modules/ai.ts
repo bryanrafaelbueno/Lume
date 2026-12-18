@@ -113,6 +113,54 @@ function connectorKeywords(query: string): string[] {
     "ou",
     "os",
     "as",
+    "sabe",
+    "saberia",
+    "conhece",
+    "conhecer",
+    "significa",
+    "significado",
+    "explica",
+    "explique",
+    "explicar",
+    "fala",
+    "fale",
+    "falar",
+    "mostra",
+    "mostre",
+    "mostrar",
+    "qual",
+    "quais",
+    "quando",
+    "onde",
+    "porque",
+    "como",
+    "quem",
+    "tudo",
+    "algo",
+    "alguma",
+    "algum",
+    "coisa",
+    "coisas",
+    "favor",
+    "ola",
+    "oi",
+    "know",
+    "tell",
+    "show",
+    "find",
+    "look",
+    "looking",
+    "does",
+    "did",
+    "something",
+    "anything",
+    "everything",
+    "info",
+    "information",
+    "describe",
+    "explain",
+    "mean",
+    "means",
   ]);
   return query
     .toLowerCase()
@@ -142,57 +190,173 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       accept: "application/vnd.github+json",
       "user-agent": "Lume-Workspace",
     };
-    const terms = connectorKeywords(query);
+    type GitHubRepo = {
+      full_name?: string;
+      name?: string;
+      description?: string | null;
+      private?: boolean;
+      html_url?: string;
+      language?: string | null;
+      updated_at?: string;
+      topics?: string[];
+    };
+    const terms = connectorKeywords(query).filter((term) => term.length >= 2);
     const wantsRepos = /\b(repos?|reposit[oó]rios?|repositories|repository)\b/i.test(query) || terms.length === 0;
     const docs: Array<{ title: string; content: string }> = [];
-    if (wantsRepos) {
+    let repos: GitHubRepo[] = [];
+    try {
       const reposResponse = await fetch(
-        `${base}/user/repos?sort=updated&per_page=5&affiliation=owner,collaborator,organization_member`,
+        `${base}/user/repos?sort=updated&per_page=100&affiliation=owner,collaborator,organization_member`,
         { headers, signal: AbortSignal.timeout(8000) },
       );
       if (reposResponse.ok) {
-        const repos = (await reposResponse.json()) as Array<{
-          full_name?: string;
-          description?: string | null;
-          private?: boolean;
-          html_url?: string;
-          language?: string | null;
-          updated_at?: string;
-        }>;
-        for (const repo of repos.slice(0, 5)) {
-          docs.push({
-            title: repo.full_name ?? "GitHub repository",
-            content: [
-              repo.private ? "Private repository" : "Public repository",
-              repo.description ?? "",
-              repo.html_url ?? "",
-              repo.language ? `Language: ${repo.language}` : "",
-              repo.updated_at ? `Updated: ${repo.updated_at}` : "",
-            ]
-              .filter(Boolean)
-              .join("\n"),
-          });
-        }
+        const data = (await reposResponse.json()) as unknown;
+        if (Array.isArray(data)) repos = data as GitHubRepo[];
+      }
+    } catch {
+      // Offline or timeout: continue with explicit links and issue search.
+    }
+
+    const explicitLinks = new Map<string, string>();
+    const urlPattern = /github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)/gi;
+    for (const match of query.matchAll(urlPattern)) {
+      const cleanName = `${match[1] ?? ""}/${(match[2] ?? "").replace(/\.git$/i, "")}`;
+      if (match[1] && match[2]) explicitLinks.set(cleanName.toLowerCase(), cleanName);
+    }
+    for (const [lowerName, originalName] of explicitLinks) {
+      if (!repos.some((repo) => (repo.full_name ?? "").toLowerCase() === lowerName)) {
+        repos.push({ full_name: originalName, html_url: `https://github.com/${originalName}` });
       }
     }
-    if (terms.length > 0) {
-      const searchResponse = await fetch(`${base}/search/issues?q=${encodeURIComponent(terms.join(" "))}&per_page=3`, {
-        headers,
-        signal: AbortSignal.timeout(8000),
+
+    const queryLower = query
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
+    const scored = repos
+      .map((repo) => {
+        const fullName = repo.full_name ?? repo.name ?? "";
+        const fullLower = fullName.toLowerCase();
+        const meta = [repo.description ?? "", ...(repo.topics ?? []), repo.language ?? ""].join(" ").toLowerCase();
+        let score = 0;
+        for (const term of terms) {
+          if (term.length < 3) continue;
+          if (fullLower.includes(term)) score += 3;
+          if (meta.includes(term)) score += 1;
+        }
+        if (explicitLinks.has(fullLower)) score += 100;
+        if (fullLower && queryLower.includes(fullLower)) score += 50;
+        return { repo, fullName, score };
+      })
+      .filter((item) => item.fullName && item.score > 0)
+      .sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        return String(b.repo.updated_at ?? "").localeCompare(String(a.repo.updated_at ?? ""));
       });
-      if (searchResponse.ok) {
-        const data = (await searchResponse.json()) as {
-          items?: Array<{ title?: string; body?: string | null; html_url?: string; number?: number }>;
-        };
-        for (const item of (data.items ?? []).slice(0, 3)) {
-          docs.push({
-            title: `#${item.number ?? ""} ${item.title ?? "GitHub item"}`.trim(),
-            content: `${item.body ?? ""}\n${item.html_url ?? ""}`.trim(),
-          });
+
+    const matched = scored.slice(0, 2);
+    for (const item of matched) {
+      const fullName = item.fullName;
+      const segments = fullName
+        .split("/")
+        .map((part) => encodeURIComponent(part))
+        .join("/");
+      let detail: GitHubRepo | null = null;
+      try {
+        const detailResponse = await fetch(`${base}/repos/${segments}`, {
+          headers,
+          signal: AbortSignal.timeout(8000),
+        });
+        if (detailResponse.ok) {
+          detail = (await detailResponse.json()) as GitHubRepo;
         }
+      } catch {
+        detail = null;
+      }
+      let readme = "";
+      try {
+        const readmeResponse = await fetch(`${base}/repos/${segments}/readme`, {
+          headers: { ...headers, accept: "application/vnd.github.raw+json" },
+          signal: AbortSignal.timeout(8000),
+        });
+        if (readmeResponse.ok) {
+          const raw = await readmeResponse.text();
+          if (raw.trim().startsWith("{")) {
+            try {
+              const parsed = JSON.parse(raw) as { content?: string; encoding?: string };
+              if (typeof parsed.content === "string") {
+                readme =
+                  parsed.encoding === "base64"
+                    ? Buffer.from(parsed.content, "base64").toString("utf8")
+                    : parsed.content;
+              }
+            } catch {
+              readme = raw;
+            }
+          } else {
+            readme = raw;
+          }
+        }
+      } catch {
+        readme = "";
+      }
+      const info = detail ?? item.repo;
+      const content = [
+        info.private ? "Private repository" : "Public repository",
+        info.description ? `Description: ${info.description}` : "",
+        info.topics && info.topics.length > 0 ? `Topics: ${info.topics.join(", ")}` : "",
+        info.language ? `Primary language: ${info.language}` : "",
+        info.html_url ?? `https://github.com/${fullName}`,
+        info.updated_at ? `Updated: ${info.updated_at}` : "",
+        readme.trim() ? `README:\n${readme.trim().slice(0, 6000)}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+      docs.push({ title: fullName, content });
+    }
+
+    if (matched.length === 0 && wantsRepos) {
+      for (const repo of repos.slice(0, 5)) {
+        const fullName = repo.full_name ?? "GitHub repository";
+        docs.push({
+          title: fullName,
+          content: [
+            repo.private ? "Private repository" : "Public repository",
+            repo.description ?? "",
+            repo.html_url ?? "",
+            repo.language ? `Language: ${repo.language}` : "",
+            repo.updated_at ? `Updated: ${repo.updated_at}` : "",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        });
       }
     }
-    return docs.slice(0, 5);
+
+    if (terms.length > 0) {
+      const scope = matched[0]?.fullName ? ` repo:${matched[0].fullName}` : "";
+      const issueQuery = `${terms.join(" ")}${scope}`;
+      try {
+        const searchResponse = await fetch(`${base}/search/issues?q=${encodeURIComponent(issueQuery)}&per_page=3`, {
+          headers,
+          signal: AbortSignal.timeout(8000),
+        });
+        if (searchResponse.ok) {
+          const data = (await searchResponse.json()) as {
+            items?: Array<{ title?: string; body?: string | null; html_url?: string; number?: number }>;
+          };
+          for (const item of (data.items ?? []).slice(0, 3)) {
+            docs.push({
+              title: `#${item.number ?? ""} ${item.title ?? "GitHub item"}`.trim(),
+              content: `${item.body ?? ""}\n${item.html_url ?? ""}`.trim(),
+            });
+          }
+        }
+      } catch {
+        // Issue search failure leaves repository results intact.
+      }
+    }
+    return docs.slice(0, 6);
   }
 
   async function driveConnectorDocuments(token: string, query: string) {
@@ -889,7 +1053,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       const connected = await collectConnectedSources(wid, auth.userId, input.message);
       for (const item of connected.items) context.push(item);
       if (connected.labels.length > 0) {
-        const connectorPrompt = `Connected app search is enabled for: ${connected.labels.join(", ")}. These apps are connected to Lume through the user's own OAuth account. Use the [provider] sources in the context to answer questions about them. If the user asks whether you can access one of these connected apps, say that it is connected and report what was found or that no matching items were returned for that question; never claim that there is no integration, connection or credential for an enabled app.`;
+        const connectorPrompt = `Connected app search is enabled for: ${connected.labels.join(", ")}. These apps are connected to Lume through the user's own OAuth account. Use the [provider] sources in the context to answer questions about them. GitHub results can include repository descriptions, README excerpts, topics, issues and pull requests; when a repository appears in the context, explain it from its description and README instead of saying you cannot access repositories. If the user asks whether you can access one of these connected apps, say that it is connected and report what was found or that no matching items were returned for that question; never claim that there is no integration, connection or credential for an enabled app.`;
         systemExtra = [systemExtra, connectorPrompt].filter(Boolean).join("\n\n");
       }
     }

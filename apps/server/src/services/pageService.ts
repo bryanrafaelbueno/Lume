@@ -3,6 +3,7 @@ import {
   blockToPlainText,
   generateFractionalIndex,
   plainText,
+  RICH_TEXT_COLORS,
   type RichTextSpan,
   validateBlock,
 } from "@lume/core";
@@ -88,6 +89,18 @@ export function validateRichText(richText: unknown): RichTextSpan[] {
     if (span.link !== undefined && span.link !== null) {
       const link = span.link as Record<string, unknown>;
       if (typeof link.url !== "string") throw errors.validation("Invalid link in rich text");
+    }
+    if (span.annotations !== undefined && span.annotations !== null) {
+      if (typeof span.annotations !== "object" || Array.isArray(span.annotations)) {
+        throw errors.validation("Invalid rich text annotations");
+      }
+      const annotations = span.annotations as Record<string, unknown>;
+      for (const key of ["color", "backgroundColor"]) {
+        const value = annotations[key];
+        if (value !== undefined && !(RICH_TEXT_COLORS as readonly unknown[]).includes(value)) {
+          throw errors.validation(`Invalid rich text ${key}`);
+        }
+      }
     }
     spans.push(span as unknown as RichTextSpan);
   }

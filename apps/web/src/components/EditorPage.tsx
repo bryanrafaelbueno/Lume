@@ -1,4 +1,5 @@
 import {
+  CALLOUT_ICONS,
   isSafeUrl,
   markdownToBlocks,
   parseInlineMarkdown,
@@ -65,6 +66,15 @@ import { MarkdownView } from "./MarkdownView";
 import { MultiSelectCell } from "./MultiSelectCell";
 import { PageAiDrawer } from "./PageAiDrawer";
 import { RelationCell } from "./RelationCell";
+import {
+  calloutColor,
+  calloutIconName,
+  highlightColorCss,
+  isTextColor,
+  richTextStyle,
+  TEXT_COLORS,
+  type TextColor,
+} from "./richTextDisplay";
 import { SelectMenu, type SelectMenuOption } from "./SelectMenu";
 import { optionColor, StatusPill, StatusPillSelect } from "./StatusPillSelect";
 import { arrangeSubitemRows, type OrderedSubitemRow, readSubitemDisplayMode } from "./subitems";
@@ -108,9 +118,6 @@ function isBlockDrag(dataTransfer: DataTransfer | null): boolean {
   return Array.from(dataTransfer.types ?? []).includes(BLOCK_DRAG_MIME);
 }
 
-const TEXT_COLORS = ["default", "gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"] as const;
-type TextColor = (typeof TEXT_COLORS)[number];
-
 const PAGE_FONT_OPTIONS = [
   { value: "sans", label: "Default" },
   { value: "serif", label: "Serif" },
@@ -123,15 +130,6 @@ const ACCESS_LEVEL_LABELS: Record<string, string> = {
   edit: "Can edit",
   full: "Full access",
 };
-
-function isTextColor(value: string | undefined): value is TextColor {
-  return Boolean(value && (TEXT_COLORS as readonly string[]).includes(value));
-}
-
-function textColorCss(color: string | undefined): string | null {
-  if (!isTextColor(color) || color === "default") return null;
-  return `var(--color-block-text-${color})`;
-}
 
 const BLOCK_ICONS: Record<string, IconName> = {
   paragraph: "type",
@@ -251,13 +249,14 @@ function RichTextDisplay(props: { spans: RichTextSpan[] }) {
         ]
           .filter(Boolean)
           .join(" ");
-        const colorStyle = textColorCss(span.annotations?.color);
+        const style = richTextStyle(span.annotations);
         const content =
-          className || colorStyle ? (
+          className || style ? (
             <span
               className={className || undefined}
-              style={colorStyle ? { color: colorStyle } : undefined}
+              style={style}
               data-color={isTextColor(span.annotations?.color) ? span.annotations?.color : undefined}
+              data-bg={isTextColor(span.annotations?.backgroundColor) ? span.annotations?.backgroundColor : undefined}
             >
               {span.text}
             </span>
@@ -345,6 +344,10 @@ function richTextToEditableHtml(spans: RichTextSpan[] | undefined, fallbackText 
       if (span.annotations?.underline) html = `<u>${html}</u>`;
       if (span.annotations?.italic) html = `<em>${html}</em>`;
       if (span.annotations?.bold) html = `<strong>${html}</strong>`;
+      if (isTextColor(span.annotations?.backgroundColor) && span.annotations.backgroundColor !== "default") {
+        const background = span.annotations.backgroundColor;
+        html = `<span data-bg="${background}" style="background-color: var(--color-block-bg-${background}); border-radius: 3px">${html}</span>`;
+      }
       if (isTextColor(span.annotations?.color) && span.annotations?.color !== "default") {
         const color = span.annotations.color;
         html = `<span data-color="${color}" style="color: var(--color-block-text-${color})">${html}</span>`;
@@ -395,8 +398,9 @@ function domToRichText(root: HTMLElement): RichTextSpan[] {
     else if (tag === "u") nextAnnotations.underline = true;
     else if (tag === "s" || tag === "del" || tag === "strike") nextAnnotations.strikethrough = true;
     else if (tag === "code") nextAnnotations.code = true;
-    else if (tag === "span" && isTextColor(element.dataset.color)) {
-      nextAnnotations.color = element.dataset.color;
+    else if (tag === "span") {
+      if (isTextColor(element.dataset.color)) nextAnnotations.color = element.dataset.color;
+      if (isTextColor(element.dataset.bg)) nextAnnotations.backgroundColor = element.dataset.bg;
     } else if (tag === "a") {
       const href = element.getAttribute("data-url") ?? element.getAttribute("href") ?? "";
       if (href && isSafeUrl(href)) nextLink = { url: href };
@@ -759,6 +763,7 @@ export function EditorPage(props: {
   const [selectionMode, setSelectionMode] = useState<"menu" | "ai">("menu");
   const [selectionTurnOpen, setSelectionTurnOpen] = useState(false);
   const [selectionColorOpen, setSelectionColorOpen] = useState(false);
+  const [selectionHighlightOpen, setSelectionHighlightOpen] = useState(false);
   const [selectionAiPrompt, setSelectionAiPrompt] = useState("");
   const [selectionAiBusy, setSelectionAiBusy] = useState<string | null>(null);
   const [selectionToolbarHeight, setSelectionToolbarHeight] = useState(0);
@@ -1440,6 +1445,7 @@ export function EditorPage(props: {
       setSelectionMenu(null);
       setSelectionTurnOpen(false);
       setSelectionColorOpen(false);
+      setSelectionHighlightOpen(false);
       setSelectionMode("menu");
       selectionModeRef.current = "menu";
       setSelectionAiPrompt("");
@@ -1516,6 +1522,7 @@ export function EditorPage(props: {
       if (!current || current.blockId !== blockId || current.text !== text || current.start !== start) {
         setSelectionTurnOpen(false);
         setSelectionColorOpen(false);
+        setSelectionHighlightOpen(false);
         setSelectionMode("menu");
         selectionModeRef.current = "menu";
         setSelectionAiPrompt("");
@@ -1554,6 +1561,7 @@ export function EditorPage(props: {
       setSelectionMenu(null);
       setSelectionTurnOpen(false);
       setSelectionColorOpen(false);
+      setSelectionHighlightOpen(false);
       setSelectionMode("menu");
       selectionModeRef.current = "menu";
       setSelectionAiPrompt("");
@@ -2049,6 +2057,7 @@ export function EditorPage(props: {
     selectionModeRef.current = "ai";
     setSelectionTurnOpen(false);
     setSelectionColorOpen(false);
+    setSelectionHighlightOpen(false);
     setSelectionAiPrompt(options.prompt ?? "");
   }
 
@@ -2823,6 +2832,7 @@ export function EditorPage(props: {
     setSelectionMenu(null);
     setSelectionTurnOpen(false);
     setSelectionColorOpen(false);
+    setSelectionHighlightOpen(false);
     setSelectionMode("menu");
     selectionModeRef.current = "menu";
     setSelectionAiPrompt("");
@@ -2945,6 +2955,31 @@ export function EditorPage(props: {
       return span;
     });
     setSelectionColorOpen(false);
+    setSelectionHighlightOpen(false);
+    commitSelectionSpans(block, element, next, { start, end });
+  }
+
+  function applySelectionHighlight(color: TextColor) {
+    const info = selectionMenuRef.current;
+    if (!info) return;
+    const target = selectionTarget(info);
+    if (!target) return;
+    const { block, element, spans } = target;
+    const { start, end } = resolveSelectionOffsets(spans, info);
+    const next = transformRichTextRange(spans, start, end, (span) => {
+      if (color === "default") {
+        if (span.annotations) {
+          const annotations = { ...span.annotations };
+          delete annotations.backgroundColor;
+          if (Object.keys(annotations).length === 0) delete span.annotations;
+          else span.annotations = annotations;
+        }
+        return span;
+      }
+      span.annotations = { ...(span.annotations ?? {}), backgroundColor: color };
+      return span;
+    });
+    setSelectionHighlightOpen(false);
     commitSelectionSpans(block, element, next, { start, end });
   }
 
@@ -4053,6 +4088,7 @@ export function EditorPage(props: {
                 onClick={() => {
                   setSelectionTurnOpen((open) => !open);
                   setSelectionColorOpen(false);
+                  setSelectionHighlightOpen(false);
                 }}
               >
                 <Icon name={iconNameForBlockType(selectionBlock?.type ?? "paragraph")} size={15} />
@@ -4085,10 +4121,25 @@ export function EditorPage(props: {
                 aria-expanded={selectionColorOpen}
                 onClick={() => {
                   setSelectionColorOpen((open) => !open);
+                  setSelectionHighlightOpen(false);
                   setSelectionTurnOpen(false);
                 }}
               >
                 <span className="selection-color-a">A</span>
+              </button>
+              <button
+                type="button"
+                className="selection-icon-btn"
+                title="Background color"
+                aria-label="Background color"
+                aria-expanded={selectionHighlightOpen}
+                onClick={() => {
+                  setSelectionHighlightOpen((open) => !open);
+                  setSelectionColorOpen(false);
+                  setSelectionTurnOpen(false);
+                }}
+              >
+                <Icon name="highlight" size={15} />
               </button>
               <button
                 type="button"
@@ -4176,6 +4227,28 @@ export function EditorPage(props: {
                 ))}
               </div>
             ) : null}
+            {selectionHighlightOpen ? (
+              <div className="selection-colors" role="group" aria-label="Background colors">
+                {TEXT_COLORS.map((color) => (
+                  <button
+                    key={color}
+                    type="button"
+                    className="selection-color-btn selection-highlight-btn"
+                    aria-label={`Background color ${color}`}
+                    title={color === "default" ? "No background" : color}
+                    onClick={() => applySelectionHighlight(color)}
+                  >
+                    <span
+                      style={{
+                        background: color === "default" ? "transparent" : `var(--color-block-bg-${color})`,
+                      }}
+                    >
+                      A
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
             <div className="selection-row selection-comment-row">
               <button
                 type="button"
@@ -4217,6 +4290,7 @@ export function EditorPage(props: {
                 selectionModeRef.current = "ai";
                 setSelectionTurnOpen(false);
                 setSelectionColorOpen(false);
+                setSelectionHighlightOpen(false);
                 setSelectionAiPrompt("");
               }}
             >
@@ -4421,6 +4495,9 @@ function EditorBlock(props: {
   };
 
   const editableNode = <div {...editableProps} />;
+  const calloutColorValue = block.type === "callout" ? calloutColor(block.content.color) : "default";
+  const calloutIconValue = block.type === "callout" ? calloutIconName(block.content.icon) : "lightbulb";
+  const calloutBackground = block.type === "callout" ? highlightColorCss(calloutColorValue) : null;
 
   const bookmarkPageId = internalPageIdFromUrl(typeof block.content.url === "string" ? block.content.url : "");
   const children = block.children ?? [];
@@ -4560,9 +4637,18 @@ function EditorBlock(props: {
               </summary>
             </details>
           ) : block.type === "callout" ? (
-            <div className="block-callout">
+            <div
+              className="block-callout"
+              data-color={calloutColorValue !== "default" ? calloutColorValue : undefined}
+              data-icon={calloutIconValue}
+              style={
+                calloutBackground
+                  ? { background: calloutBackground, borderColor: "var(--color-border-subtle)" }
+                  : undefined
+              }
+            >
               <span aria-hidden="true">
-                <Icon name="lightbulb" size={16} />
+                <Icon name={calloutIconValue} size={16} />
               </span>
               {editableNode}
             </div>
@@ -4724,6 +4810,49 @@ function EditorBlock(props: {
                     </button>
                   ))}
               </div>
+              {block.type === "callout" ? (
+                <div className="callout-options">
+                  <div className="menu-label">Callout color</div>
+                  <div className="callout-options-grid" role="group" aria-label="Callout color">
+                    {TEXT_COLORS.map((color) => (
+                      <button
+                        key={color}
+                        type="button"
+                        className="callout-option-btn"
+                        aria-label={`Callout color ${color}`}
+                        aria-pressed={calloutColorValue === color}
+                        title={color === "default" ? "Default background" : color}
+                        disabled={!props.editable}
+                        onClick={() => props.onUpdate({ content: { color } })}
+                      >
+                        <span
+                          className="callout-swatch"
+                          style={{
+                            background: color === "default" ? "var(--color-info-bg)" : `var(--color-block-bg-${color})`,
+                          }}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                  <div className="menu-label">Callout icon</div>
+                  <div className="callout-options-grid" role="group" aria-label="Callout icon">
+                    {CALLOUT_ICONS.map((icon) => (
+                      <button
+                        key={icon}
+                        type="button"
+                        className="callout-option-btn"
+                        aria-label={`Callout icon ${icon}`}
+                        aria-pressed={calloutIconValue === icon}
+                        title={icon}
+                        disabled={!props.editable}
+                        onClick={() => props.onUpdate({ content: { icon } })}
+                      >
+                        <Icon name={icon} size={14} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
               <div className="block-options-footer">
                 <button
                   type="button"

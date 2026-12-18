@@ -6,6 +6,7 @@ import type { Block, RichTextSpan } from "../types";
 import { coverBackgroundStyleFor } from "./coverDisplay";
 import { Icon, LumeLogo, PageIcon } from "./Icon";
 import { imageAlignment, imageCropRatio, imageWidthPercent, MAX_IMAGE_WIDTH_PERCENT } from "./imageDisplay";
+import { calloutColor, highlightColorCss, isTextColor, richTextStyle } from "./richTextDisplay";
 import { Avatar } from "./ui";
 
 export interface PublicPageData {
@@ -39,7 +40,20 @@ function PublicRichText(props: { spans: RichTextSpan[] }) {
         ]
           .filter(Boolean)
           .join(" ");
-        const content = className ? <span className={className}>{span.text}</span> : span.text;
+        const style = richTextStyle(span.annotations);
+        const content =
+          className || style ? (
+            <span
+              className={className || undefined}
+              style={style}
+              data-color={isTextColor(span.annotations?.color) ? span.annotations?.color : undefined}
+              data-bg={isTextColor(span.annotations?.backgroundColor) ? span.annotations?.backgroundColor : undefined}
+            >
+              {span.text}
+            </span>
+          ) : (
+            span.text
+          );
         return span.link?.url ? (
           <a key={index} href={span.link.url} target="_blank" rel="noopener noreferrer">
             {content}
@@ -681,6 +695,8 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
                 : block.type === "numbered_list_item"
                   ? `${(bulletCounter += 1)}. `
                   : "";
+            const calloutTone = block.type === "callout" ? calloutColor(block.content.color) : "default";
+            const calloutBackground = block.type === "callout" ? highlightColorCss(calloutTone) : null;
             const editableNode = (
               <div
                 ref={(element) => {
@@ -688,6 +704,8 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
                   else editableRefs.current.delete(block.id);
                 }}
                 className={`block-editable public-collab-editable ${headingClass} ${extraClass}`}
+                data-color={block.type === "callout" && calloutTone !== "default" ? calloutTone : undefined}
+                style={calloutBackground ? { background: calloutBackground } : undefined}
                 contentEditable={editable}
                 suppressContentEditableWarning
                 role="textbox"
