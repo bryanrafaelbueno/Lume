@@ -12110,3 +12110,47 @@ a.people-profile-row:focus-visible {
     background: var(--color-surface-base);
   }
 }
+
+/* Keep image options hidden while reading; reveal them only when the image block is active/editing. */
+.block-image-frame:hover {
+  box-shadow: none;
+}
+
+.block-image-frame:focus-within,
+.block-media-image-editable.tools-open .block-image-frame {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent-default) 55%, transparent);
+}
+
+.block-image-frame:focus-visible {
+  outline: 2px solid var(--color-accent-default);
+  outline-offset: 2px;
+}
+
+.block-media-image-editable:not(.tools-open) .block-image-controls,
+.block-media-image-editable:not(.tools-open) .block-image-caption-input,
+.block-media-image-editable:not(.tools-open) .block-media-change,
+.block-media-image-editable:not(.tools-open) .block-image-resize-handle {
+  display: none;
+}
+
+.block-media-image-editable:not(.tools-open) .block-image-caption-display {
+  display: block;
+}
+
+.block-media-image-editable.tools-open .block-image-caption-display {
+  display: none;
+}
+
+.block-media-image-editable.tools-open .block-image-controls {
+  display: flex;
+}
+
+.block-media-image-editable.tools-open .block-image-caption-input {
+  display: block;
+}
+
+.block-media-image-editable.tools-open .block-media-change,
+.block-media-image-editable.tools-open .block-image-resize-handle {
+  opacity: 1;
+  pointer-events: auto;
+}

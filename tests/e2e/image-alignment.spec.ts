@@ -35,6 +35,9 @@ test.describe("Notion parity - image alignment", () => {
       await expect(frame).toBeVisible();
       const wrap = page.locator(".block-media-image-wrap");
       await expect(wrap).toHaveClass(/image-align-left/);
+      await expect(page.getByRole("button", { name: "Align image left" })).toBeHidden();
+      await frame.click();
+      await expect(page.getByRole("button", { name: "Align image left" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Align image left" })).toHaveAttribute("aria-pressed", "true");
       const leftBoxes = await wrap.evaluate((element) => {
         const frameElement = element.querySelector(".block-image-frame") as HTMLElement;
@@ -88,6 +91,8 @@ test.describe("Notion parity - image alignment", () => {
       expect(rightAligned.captionAlign).toBe("right");
       await page.reload();
       await expect(page.locator(".block-media-image-wrap")).toHaveClass(/image-align-right/);
+      await expect(page.getByRole("button", { name: "Align image right" })).toBeHidden();
+      await page.locator(".block-image-frame").click();
       await expect(page.getByRole("button", { name: "Align image right" })).toHaveAttribute("aria-pressed", "true");
 
       await page.getByRole("button", { name: "Align image center" }).click();

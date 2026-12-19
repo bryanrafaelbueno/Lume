@@ -90,6 +90,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 45. Page notification modes and lazy brand icons: migration `0026_page_follow_modes.sql` adds `follows.mode` (`all`/`mentions`). `GET /api/pages/:pageId` returns `followMode`; `POST /api/pages/:pageId/follow` accepts `{ mode }` and `DELETE` turns notifications off. Comment notifications notify the page creator, reply parent author, mentions and followers filtered by mode. `More page actions` exposes `Page notifications`: `All comments`, `Replies and mentions`, `Off`. `IconPicker` opens on local Lume icons and loads remote brand icons/catalog only when All or a brand category is chosen. See `DEF-IMPL-103`, `page-follow.test.ts` and E2E `page-notifications.spec.ts`.
 
+46. Image blocks in clean reading mode: `EditorPage.tsx` `MediaBlock` hides size/crop/alignment controls, caption input, Change and resize handles until the image is clicked/focused, showing only the aligned static caption at rest; outside click or Escape closes the tools while keyboard focus still reveals them. See `DEF-IMPL-104`, E2E `editor-extended.spec.ts`/`image-alignment.spec.ts` and audit `03g`/`03g2`.
+
 ## Environment variables
 
 Injected by the Neon integration:

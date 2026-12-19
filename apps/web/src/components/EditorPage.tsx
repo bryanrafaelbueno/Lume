@@ -6397,6 +6397,8 @@ function MediaBlock(props: {
   const [uploadProgress, setUploadProgress] = useState<UploadProgressState | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [editing, setEditing] = useState(() => Boolean(props.editable && !url && !fileId));
+  const [imageToolsOpen, setImageToolsOpen] = useState(false);
+  const imageWrapRef = useRef<HTMLDivElement | null>(null);
   const blockCaption = typeof props.block.content.caption === "string" ? props.block.content.caption : "";
   const savedWidthPercent = imageWidthPercent(props.block.content);
   const savedCropAspect = imageCropPreset(props.block.content);
@@ -6429,8 +6431,28 @@ function MediaBlock(props: {
   }, [savedCropAspect]);
 
   useEffect(() => {
-    if (url || fileId) setEditing(false);
+    if (url || fileId) {
+      setEditing(false);
+      setImageToolsOpen(false);
+    }
   }, [url, fileId]);
+
+  useEffect(() => {
+    if (!imageToolsOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (imageWrapRef.current?.contains(event.target as Node)) return;
+      setImageToolsOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setImageToolsOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [imageToolsOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -6549,9 +6571,25 @@ function MediaBlock(props: {
   const cleanPreview =
     hasMedia && !showEditor ? (
       <div
+        ref={isImage ? imageWrapRef : undefined}
         className={
-          isImage ? `block-media-clean-wrap block-media-image-wrap image-align-${savedAlign}` : "block-media-clean-wrap"
+          isImage
+            ? `block-media-clean-wrap block-media-image-wrap image-align-${savedAlign}${
+                props.editable ? " block-media-image-editable" : ""
+              }${props.editable && imageToolsOpen ? " tools-open" : ""}`
+            : "block-media-clean-wrap"
         }
+        onPointerDown={(event) => {
+          if (!isImage || !props.editable) return;
+          const target = event.target as HTMLElement;
+          if (target.closest(".block-image-controls") || target.closest(".block-image-caption-input")) return;
+          setImageToolsOpen(true);
+        }}
+        onBlur={(event) => {
+          if (!isImage || !props.editable) return;
+          const next = event.relatedTarget as Node | null;
+          if (!next || !event.currentTarget.contains(next)) setImageToolsOpen(false);
+        }}
       >
         {isImage ? (
           loadError ? (
@@ -6568,6 +6606,12 @@ function MediaBlock(props: {
               }}
               data-width-percent={widthPercent}
               data-crop-aspect={cropAspect}
+              tabIndex={props.editable ? 0 : undefined}
+              role={props.editable ? "group" : undefined}
+              aria-label={props.editable ? "Image block" : undefined}
+              onFocus={() => {
+                if (props.editable) setImageToolsOpen(true);
+              }}
             >
               <img
                 className="block-media-clean block-image-clean"
@@ -6741,14 +6785,16 @@ function MediaBlock(props: {
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
                   event.preventDefault();
-                  event.currentTarget.blur();
+                  commitCaption();
                 }
               }}
             />
           </>
         ) : null}
-        {isImage && !props.editable && blockCaption ? (
-          <p className="block-image-caption-display small">{blockCaption}</p>
+        {isImage && blockCaption ? (
+          <p className="block-image-caption-display small" style={{ textAlign: savedAlign }}>
+            {blockCaption}
+          </p>
         ) : null}
         {!isImage && props.editable ? (
           <input

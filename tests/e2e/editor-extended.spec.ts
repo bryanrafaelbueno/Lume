@@ -1659,6 +1659,7 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
   test("plus button adds blocks, block menu closes on field click, and image blocks accept links and uploads", async ({
     page,
   }) => {
+    test.setTimeout(90_000);
     const session = await openDemoApp(page);
     const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
     const workspaceId = ws.workspaces[0]!.id;
@@ -1710,7 +1711,10 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
         .poll(() => cleanImage.evaluate((element: HTMLImageElement) => element.naturalWidth))
         .toBeGreaterThan(0);
       await expect(page.locator(".block-media-host").getByLabel("Media URL")).toHaveCount(0);
-
+      await expect(page.getByLabel("Image caption")).toBeHidden();
+      await expect(page.getByRole("button", { name: "Change image" })).toBeHidden();
+      await page.locator(".block-image-frame").click();
+      await expect(page.getByLabel("Image caption")).toBeVisible();
       await page.getByRole("button", { name: "Change image" }).click();
       await expect(page.locator(".block-media").getByLabel("Media URL")).toBeVisible();
       await page
@@ -1732,6 +1736,9 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
         .poll(() => persisted.evaluate((element: HTMLImageElement) => element.naturalWidth))
         .toBeGreaterThan(0);
       await expect(page.locator(".block-media-host").getByLabel("Media URL")).toHaveCount(0);
+      await expect(page.getByLabel("Image caption")).toBeHidden();
+      await page.locator(".block-image-frame").click();
+      await expect(page.getByLabel("Image caption")).toBeVisible();
 
       const caption = page.getByLabel("Image caption");
       await caption.fill("Study diagram");
@@ -1758,6 +1765,11 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await expect(reloadedFrame).toHaveAttribute("data-width-percent", "50");
       await expect(reloadedFrame).toHaveAttribute("data-crop-aspect", "16:9");
       await expect(reloadedFrame).toHaveClass(/cropped/);
+      await expect(page.getByLabel("Image caption")).toBeHidden();
+      await expect(page.locator(".block-image-caption-display")).toHaveText("Study diagram");
+      await expect(page.getByRole("button", { name: "Small", exact: true })).toBeHidden();
+      await reloadedFrame.click();
+      await expect(page.getByLabel("Image caption")).toBeVisible();
       await expect(page.getByLabel("Image caption")).toHaveValue("Study diagram");
       await expect(page.locator(".block-image-frame img")).toHaveAttribute("alt", "Study diagram");
 
