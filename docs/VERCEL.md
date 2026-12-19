@@ -66,6 +66,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 33. Access requests: private pages show a `This page is private` card with `Request access` and an optional message (`POST /api/pages/:pageId/access-requests`), respecting the workspace `allowPageAccessRequests` setting. Workspace owners/admins review pending and resolved requests in Settings -> `Access requests`, choose Can view / Can comment / Can edit and approve (adds page ACL + notification) or reject with confirmation. See `DEF-IMPL-091`, `access-requests.test.ts` and E2E `access-requests.spec.ts`.
 
+34. Public pages and sites: Settings -> `Public pages` (`PublicPagesPanel.tsx`) publishes a page as a site at `/p/<slug>` (auto-suggested slug, page becomes public with view access), edits the address, unpublishes/republishes and removes the site while preserving the page public link; it also lists public page links with copy/open actions. APIs: `GET/POST /api/workspaces/:wid/sites`, `PATCH/DELETE /api/sites/:siteId` with owner/admin permissions and uniqueness checks. Custom domains and shared AI chats are not implemented; see `DEF-IMPL-092` and E2E `sites.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:

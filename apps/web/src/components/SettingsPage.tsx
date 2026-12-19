@@ -7,6 +7,7 @@ import type { CurrentUser } from "./Auth";
 import { ConnectionsPanel } from "./ConnectionsPanel";
 import { Icon, PageIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
+import { PublicPagesPanel } from "./PublicPagesPanel";
 import { SelectMenu } from "./SelectMenu";
 import { Avatar, EmptyState, errorMessage, LoadingBlock, Modal, useConfirm, usePrompt, useToast } from "./ui";
 
@@ -20,6 +21,7 @@ const TABS = [
   ["importexport", "Import and export"],
   ["ai", "AI"],
   ["connections", "Connections"],
+  ["public-pages", "Public pages"],
   ["about", "About"],
 ] as const;
 
@@ -90,6 +92,12 @@ export function SettingsPage(props: {
           {tab === "ai" ? <AiSettingsTab workspaceId={props.workspaceId} /> : null}
           {tab === "connections" ? (
             <ConnectionsPanel
+              workspaceId={props.workspaceId}
+              canManage={["owner", "admin"].includes(props.workspace.role ?? "")}
+            />
+          ) : null}
+          {tab === "public-pages" ? (
+            <PublicPagesPanel
               workspaceId={props.workspaceId}
               canManage={["owner", "admin"].includes(props.workspace.role ?? "")}
             />
