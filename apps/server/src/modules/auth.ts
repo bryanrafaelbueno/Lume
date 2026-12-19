@@ -16,6 +16,7 @@ import {
   verifyPassword,
   verifyTotp,
 } from "../lib/auth";
+import { domainOfEmail, parseAllowedEmailDomains } from "../lib/emailDomains";
 import { AppError, errors } from "../lib/errors";
 import { recordAudit } from "../lib/events";
 import { newId, newToken, normalizeEmail, sha256 } from "../lib/ids";
@@ -107,6 +108,49 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
   const registerLimiter = new SlidingWindowLimiter(config.registerRateLimit, 60_000);
   const passwordResetLimiter = new SlidingWindowLimiter(10, 60_000);
 
+  async function autoJoinWorkspacesForEmailDomain(user: { id: string; email: string }): Promise<void> {
+    const domain = domainOfEmail(user.email);
+    if (!domain) return;
+    const workspaces = await db.query<{ id: string; settings: Record<string, unknown> }>(
+      "SELECT id, settings FROM workspaces WHERE deleted_at IS NULL",
+    );
+    for (const workspace of workspaces.rows) {
+      const parsed = parseAllowedEmailDomains(workspace.settings?.allowedEmailDomains);
+      if (!parsed.valid || !parsed.domains.includes(domain)) continue;
+      const existing = await db.query("SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2", [
+        workspace.id,
+        user.id,
+      ]);
+      if (existing.rows[0]) continue;
+      await db.transaction(async (tx) => {
+        await tx.query(
+          `INSERT INTO workspace_members (workspace_id, user_id, role, status, joined_at)
+           VALUES ($1, $2, 'member', 'active', now())
+           ON CONFLICT (workspace_id, user_id) DO NOTHING`,
+          [workspace.id, user.id],
+        );
+        const defaultTeams = await tx.query<{ id: string }>(
+          "SELECT id FROM teams WHERE workspace_id = $1 AND is_default = true AND archived_at IS NULL",
+          [workspace.id],
+        );
+        for (const team of defaultTeams.rows) {
+          await tx.query(
+            "INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $2, 'member') ON CONFLICT DO NOTHING",
+            [team.id, user.id],
+          );
+        }
+      });
+      await recordAudit(db, {
+        workspaceId: workspace.id,
+        actorId: user.id,
+        action: "workspace.member_joined_domain",
+        resourceType: "user",
+        resourceId: user.id,
+        metadata: { domain },
+      });
+    }
+  }
+
   app.post("/api/auth/register", async (request, reply) => {
     const limit = registerLimiter.consume(request.ip);
     if (!limit.allowed) {
@@ -115,6 +159,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     }
     const input = registerSchema.parse(request.body);
     const user = await registerUser(db, input);
+    await autoJoinWorkspacesForEmailDomain(user);
     const session = await createSession(db, user.id, {
       ip: request.ip,
       userAgent: typeof request.headers["user-agent"] === "string" ? request.headers["user-agent"] : undefined,
@@ -149,6 +194,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
         throw errors.unauthorized("Invalid MFA code");
       }
     }
+    await autoJoinWorkspacesForEmailDomain(user);
     const session = await createSession(db, user.id, {
       ip: request.ip,
       userAgent: typeof request.headers["user-agent"] === "string" ? request.headers["user-agent"] : undefined,

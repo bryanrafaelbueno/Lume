@@ -76,6 +76,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 38. In-app notifications and people directory: migration `0022_notification_preferences.sql` adds `users.notification_preferences`; Settings -> `Notifications` toggles comment/mention, sharing/access, reminders/automations and invitation notifications, enforced when notifications are created. Workspace flags `showPeopleDirectory`, `showPeopleRecentActivity` and `showPeopleHoverCards` control `/app/people` (`PeoplePage.tsx`) and `PersonHoverCard` profiles on member names and comment authors. See `DEF-IMPL-096`, `notifications-people.test.ts` and E2E `notifications-people.spec.ts`. Email/connected-app notifications remain external.
 
+39. Chat suggestions/copy, public forms and domain auto-join: empty chat shows quick prompt suggestions and assistant answers offer `Copy message`. Settings -> Public pages lists workspace forms (`GET /api/workspaces/:wid/forms`) with response counts and `PATCH /api/forms/:viewId` public toggle. Workspace `allowedEmailDomains` accepts normalized domain lists; users registering or signing in with a matching email automatically join that workspace as members (default teams + audit). See `DEF-IMPL-097`, `forms-domains.test.ts`, and E2E `forms-domains.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:

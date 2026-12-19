@@ -2,11 +2,35 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { formatDate } from "../i18n";
 import { Link } from "../navigation";
+import { copyTextToClipboard } from "./clipboard";
 import { Icon, PageIcon } from "./Icon";
 import { MarkdownView } from "./MarkdownView";
 import { SelectMenu } from "./SelectMenu";
 import { SkillsManager } from "./SkillsManager";
 import { EmptyState, errorMessage, LoadingBlock, Modal, Spinner, useConfirm, usePrompt, useToast } from "./ui";
+
+const CHAT_SUGGESTIONS = [
+  {
+    label: "Summarize recent pages",
+    prompt: "Summarize my most recently updated pages and list the key decisions.",
+  },
+  {
+    label: "Find action items",
+    prompt: "Find open action items and owners across the pages I can access.",
+  },
+  {
+    label: "Draft a weekly update",
+    prompt: "Draft a concise weekly update for my team from recent work.",
+  },
+  {
+    label: "Plan a project",
+    prompt: "Help me plan a project with milestones, owners and next steps.",
+  },
+  {
+    label: "Search connected apps",
+    prompt: "Search my connected apps for the latest updates on this project.",
+  },
+] as const;
 
 const TABS = [
   ["chat", "Chat & Q&A"],
@@ -336,6 +360,11 @@ function ChatTab(props: { workspaceId: string }) {
   const chatTerm = chatSearch.trim().toLowerCase();
   const visibleSessions = sessions.filter((session) => !chatTerm || session.title.toLowerCase().includes(chatTerm));
 
+  function applySuggestion(prompt: string) {
+    setInput(prompt);
+    window.requestAnimationFrame(() => document.getElementById("ai-chat-input")?.focus());
+  }
+
   return (
     <>
       <div className="grid-2" style={{ gridTemplateColumns: "260px minmax(0,1fr)", alignItems: "start" }}>
@@ -460,10 +489,27 @@ function ChatTab(props: { workspaceId: string }) {
           </div>
           <div className="stack" style={{ minHeight: 220, maxHeight: 440, overflowY: "auto" }}>
             {messages.length === 0 ? (
-              <EmptyState
-                title="Ask the workspace something"
-                hint="Answers use only pages and sources you can access, with citations."
-              />
+              <>
+                <EmptyState
+                  title="Ask the workspace something"
+                  hint="Answers use only pages and sources you can access, with citations."
+                />
+                <div className="chat-suggestions" aria-label="Suggested prompts">
+                  <span className="small muted">Try asking</span>
+                  <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                    {CHAT_SUGGESTIONS.map((suggestion) => (
+                      <button
+                        key={suggestion.label}
+                        type="button"
+                        className="chip chat-suggestion"
+                        onClick={() => applySuggestion(suggestion.prompt)}
+                      >
+                        {suggestion.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
             ) : null}
             {messages.map((message) => (
               <div
@@ -476,6 +522,21 @@ function ChatTab(props: { workspaceId: string }) {
                 <div className="comment-meta">
                   <strong>{message.role === "user" ? "You" : "Lume AI"}</strong>
                   <span>{formatDate(message.createdAt)}</span>
+                  {message.role === "assistant" ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm chat-copy-btn"
+                      aria-label="Copy message"
+                      onClick={() => {
+                        void copyTextToClipboard(message.content).then((copied) => {
+                          if (copied) notify("Message copied.");
+                          else notify("Could not copy message.", "error");
+                        });
+                      }}
+                    >
+                      <Icon name="copy" size={13} /> Copy
+                    </button>
+                  ) : null}
                 </div>
                 {message.role === "assistant" ? (
                   <MarkdownView content={message.content} />
@@ -534,6 +595,7 @@ function ChatTab(props: { workspaceId: string }) {
           </div>
           <div className="row" style={{ alignItems: "flex-end" }}>
             <textarea
+              id="ai-chat-input"
               className="textarea"
               style={{ flex: 1, minHeight: 60 }}
               placeholder={

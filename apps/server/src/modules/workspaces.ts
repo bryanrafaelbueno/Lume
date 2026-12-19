@@ -12,6 +12,7 @@ import { z } from "zod";
 import type { AppContext } from "../context";
 import { assertWorkspaceAction, getMembership, getWorkspace, requireWorkspaceMember } from "../lib/access";
 import { type AuthContext, requireAuth, requireUserId } from "../lib/auth";
+import { parseAllowedEmailDomains } from "../lib/emailDomains";
 import { errors } from "../lib/errors";
 import { createNotification, recordAudit } from "../lib/events";
 import { newId, newToken, normalizeEmail, sha256, slugify } from "../lib/ids";
@@ -278,6 +279,14 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
         if (!ALLOWED_SETTINGS.has(key)) throw errors.validation(`Setting not allowed: ${key}`);
         if (key === "breakGlassUserIds" && membership.role !== "owner")
           throw errors.forbidden("Only owners can change break-glass");
+        if (key === "allowedEmailDomains") {
+          const parsed = parseAllowedEmailDomains(value);
+          if (!parsed.valid) {
+            throw errors.validation("Allowed email domains must be a list of valid domain names");
+          }
+          nextSettings[key] = parsed.domains;
+          continue;
+        }
         if (key === "defaultPageId") {
           if (value === null || value === "") {
             nextSettings[key] = null;

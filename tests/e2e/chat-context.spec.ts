@@ -62,6 +62,13 @@ test.describe("Notion parity - Lume AI chat page context", () => {
       await page.goto("/app/ai?tab=chat");
       await expect(page.getByRole("tab", { name: "Chat & Q&A" })).toHaveAttribute("aria-selected", "true");
       await expect(page.getByLabel("Message to Lume AI")).toBeVisible();
+      const suggestions = page.getByLabel("Suggested prompts");
+      await expect(suggestions).toBeVisible();
+      await suggestions.getByRole("button", { name: "Summarize recent pages" }).click();
+      await expect(page.getByLabel("Message to Lume AI")).toHaveValue(
+        "Summarize my most recently updated pages and list the key decisions.",
+      );
+      await expect(page.getByLabel("Message to Lume AI")).toBeFocused();
       const connectorsToggle = page.getByLabel("Search connected apps");
       await expect(connectorsToggle).toBeChecked();
       await connectorsToggle.uncheck();
@@ -84,6 +91,9 @@ test.describe("Notion parity - Lume AI chat page context", () => {
       await page.getByRole("button", { name: "Send", exact: true }).click();
       await expect(page.getByText("When is the launch and who owns it?")).toBeVisible();
       await expect(page.getByText("The launch date is July 14 and Maya owns it.")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Copy message" })).toBeVisible();
+      await page.getByRole("button", { name: "Copy message" }).first().click();
+      await expect(page.getByText("Message copied.")).toBeVisible();
       await expect.poll(() => receivedPrompts.length).toBeGreaterThan(0);
       expect(receivedPrompts.join("\n")).toContain(pageTitle);
       expect(receivedPrompts.join("\n")).toContain("The launch date is July 14");

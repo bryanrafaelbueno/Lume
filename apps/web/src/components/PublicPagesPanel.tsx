@@ -7,6 +7,20 @@ import { copyTextToClipboard } from "./clipboard";
 import { Icon, PageIcon } from "./Icon";
 import { EmptyState, ErrorBanner, errorMessage, LoadingBlock, Modal, Spinner, useConfirm, useToast } from "./ui";
 
+interface PublicForm {
+  id: string;
+  title: string;
+  databaseId: string;
+  databaseName: string;
+  pageId: string;
+  pageTitle: string;
+  public: boolean;
+  description: string;
+  submissions: number;
+  url: string;
+  canManage: boolean;
+}
+
 interface Site {
   id: string;
   pageId: string;
@@ -38,6 +52,7 @@ export function PublicPagesPanel(props: { workspaceId: string; canManage: boolea
   const { notify } = useToast();
   const confirm = useConfirm();
   const [sites, setSites] = useState<Site[]>([]);
+  const [forms, setForms] = useState<PublicForm[]>([]);
   const [pages, setPages] = useState<PageSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -53,12 +68,14 @@ export function PublicPagesPanel(props: { workspaceId: string; canManage: boolea
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [sitesResponse, pagesResponse] = await Promise.all([
+      const [sitesResponse, pagesResponse, formsResponse] = await Promise.all([
         api.get<{ sites: Site[] }>(`/api/workspaces/${props.workspaceId}/sites`),
         api.get<{ pages: PageSummary[] }>(`/api/workspaces/${props.workspaceId}/pages`),
+        api.get<{ forms: PublicForm[] }>(`/api/workspaces/${props.workspaceId}/forms`),
       ]);
       setSites(sitesResponse.sites);
       setPages(pagesResponse.pages.filter((page) => !page.inTrash));
+      setForms(formsResponse.forms);
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
@@ -155,6 +172,20 @@ export function PublicPagesPanel(props: { workspaceId: string; canManage: boolea
     try {
       await api.delete(`/api/sites/${site.id}`);
       notify("Site removed.");
+      await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function toggleForm(form: PublicForm) {
+    if (busyId) return;
+    setBusyId(form.id);
+    try {
+      await api.patch(`/api/forms/${form.id}`, { public: !form.public });
+      notify(!form.public ? "Form is now public." : "Form is now private.");
       await load();
     } catch (caught) {
       notify(errorMessage(caught), "error");
@@ -263,6 +294,71 @@ export function PublicPagesPanel(props: { workspaceId: string; canManage: boolea
                       </button>
                     </>
                   ) : null}
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : null}
+      </section>
+
+      <section className="card stack public-forms-card" aria-label="Public forms">
+        <div>
+          <h3 style={{ margin: 0 }}>Public forms</h3>
+          <p className="small muted" style={{ margin: "4px 0 0" }}>
+            Share a form view from any database in this workspace and review its responses.
+          </p>
+        </div>
+        {!loading && forms.length === 0 ? (
+          <EmptyState
+            title="No forms yet"
+            hint="Open a database, add a Form view and make it public to collect responses from anyone with the link."
+          />
+        ) : null}
+        {forms.length > 0 ? (
+          <div className="stack" style={{ gap: 8 }}>
+            {forms.map((form) => (
+              <article key={form.id} className="site-row" aria-label={`Form ${form.title}`}>
+                <div className="row-between site-row-header">
+                  <div className="row" style={{ gap: 8, alignItems: "flex-start", minWidth: 0 }}>
+                    <Icon name="clipboard" size={18} />
+                    <div style={{ minWidth: 0 }}>
+                      <strong>{form.title}</strong>
+                      <div className="small muted site-url">
+                        {form.databaseName} · {form.submissions} {form.submissions === 1 ? "response" : "responses"}
+                      </div>
+                    </div>
+                  </div>
+                  <span className={`badge ${form.public ? "badge-success" : "badge-muted"}`}>
+                    {form.public ? "Public" : "Private"}
+                  </span>
+                </div>
+                {form.description ? (
+                  <p className="small muted" style={{ margin: 0 }}>
+                    {form.description}
+                  </p>
+                ) : null}
+                <div className="row site-row-actions">
+                  {form.public ? (
+                    <a className="btn btn-sm" href={form.url} target="_blank" rel="noreferrer">
+                      <Icon name="globe" size={13} /> Open form
+                    </a>
+                  ) : null}
+                  <button type="button" className="btn btn-sm" onClick={() => void copyLink(form.url)}>
+                    <Icon name="link" size={13} /> Copy link
+                  </button>
+                  {form.canManage ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={busyId === form.id}
+                      onClick={() => void toggleForm(form)}
+                    >
+                      {form.public ? "Make private" : "Make public"}
+                    </button>
+                  ) : null}
+                  <Link className="btn btn-sm" to={`/app/db/${form.databaseId}`}>
+                    Open database
+                  </Link>
                 </div>
               </article>
             ))}

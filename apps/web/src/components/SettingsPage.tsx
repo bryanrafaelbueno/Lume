@@ -563,6 +563,13 @@ function WorkspaceTab(props: {
   const [defaultPageId, setDefaultPageId] = useState(
     typeof props.workspace.settings?.defaultPageId === "string" ? props.workspace.settings.defaultPageId : "",
   );
+  const [allowedDomainsText, setAllowedDomainsText] = useState(
+    Array.isArray(props.workspace.settings?.allowedEmailDomains)
+      ? props.workspace.settings.allowedEmailDomains
+          .filter((item): item is string => typeof item === "string")
+          .join(", ")
+      : "",
+  );
   const [pages, setPages] = useState<Array<{ id: string; title: string; icon: string | null; inTrash?: boolean }>>([]);
   const [leaving, setLeaving] = useState(false);
   useEffect(() => {
@@ -571,6 +578,13 @@ function WorkspaceTab(props: {
     setName(props.workspace.name);
     setDefaultPageId(
       typeof props.workspace.settings?.defaultPageId === "string" ? props.workspace.settings.defaultPageId : "",
+    );
+    setAllowedDomainsText(
+      Array.isArray(props.workspace.settings?.allowedEmailDomains)
+        ? props.workspace.settings.allowedEmailDomains
+            .filter((item): item is string => typeof item === "string")
+            .join(", ")
+        : "",
     );
   }, [props.workspace]);
   useEffect(() => {
@@ -623,6 +637,10 @@ function WorkspaceTab(props: {
         else if (key in settings) editableSettings[key] = Boolean(settings[key]);
       }
       editableSettings.defaultPageId = defaultPageId || null;
+      editableSettings.allowedEmailDomains = allowedDomainsText
+        .split(/[,\s]+/)
+        .map((item) => item.trim().toLowerCase().replace(/^@+/, ""))
+        .filter(Boolean);
       const result = await api.patch<{ workspace: Workspace }>(`/api/workspaces/${props.workspaceId}`, {
         name,
         icon,
@@ -688,6 +706,21 @@ function WorkspaceTab(props: {
           />
           <p className="small muted" style={{ marginTop: 4 }}>
             Opens first when a new member joins or when someone opens this workspace without a saved page.
+          </p>
+        </div>
+        <div className="field">
+          <label className="label" htmlFor="ws-allowed-domains">
+            Allowed email domains
+          </label>
+          <input
+            id="ws-allowed-domains"
+            className="input"
+            placeholder="example.com, team.example.org"
+            value={allowedDomainsText}
+            onChange={(event) => setAllowedDomainsText(event.target.value)}
+          />
+          <p className="small muted" style={{ marginTop: 4 }}>
+            People who sign up or sign in with an email at these domains join this workspace automatically as members.
           </p>
         </div>
         <div className="field">

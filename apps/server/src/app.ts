@@ -25,6 +25,7 @@ import { registerCoverRoutes } from "./modules/covers";
 import { registerDatabaseRoutes } from "./modules/databases";
 import { registerDeveloperRoutes } from "./modules/developer";
 import { registerFileRoutes } from "./modules/files";
+import { registerFormRoutes } from "./modules/forms";
 import { registerIconRoutes } from "./modules/icons";
 import { registerIntegrationRoutes } from "./modules/integrations";
 import { registerMailRoutes } from "./modules/mail";
@@ -226,6 +227,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   registerAccessRequestRoutes(app, ctx);
   registerSiteRoutes(app, ctx);
   registerPeopleRoutes(app, ctx);
+  registerFormRoutes(app, ctx);
   registerPublicApiRoutes(app, ctx);
   registerIntegrationRoutes(app, ctx);
   registerMailRoutes(app, ctx);

@@ -11883,3 +11883,45 @@ a.people-profile-row:focus-visible {
     grid-template-columns: 1fr;
   }
 }
+
+/* Chat suggestions and message copy */
+.chat-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+}
+.chat-suggestion {
+  cursor: pointer;
+  font: inherit;
+  color: var(--color-text-primary);
+}
+.chat-suggestion:hover,
+.chat-suggestion:focus-visible {
+  background: var(--color-surface-hover);
+  border-color: var(--color-border-default);
+}
+.chat-copy-btn {
+  margin-left: auto;
+}
+
+/* Chat suggestions and message copy */
+.chat-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+}
+.chat-suggestion {
+  cursor: pointer;
+  font: inherit;
+  color: var(--color-text-primary);
+}
+.chat-suggestion:hover,
+.chat-suggestion:focus-visible {
+  background: var(--color-surface-hover);
+  border-color: var(--color-border-default);
+}
+.chat-copy-btn {
+  margin-left: auto;
+}
