@@ -33,14 +33,14 @@ const CHAT_SUGGESTIONS = [
 ] as const;
 
 const TABS = [
-  ["chat", "Chat & Q&A"],
-  ["writing", "Writing"],
-  ["search", "Connected search"],
-  ["meetings", "Meeting Notes"],
-  ["agents", "Agents"],
-  ["skills", "Skills"],
-  ["external", "External Agents"],
-  ["usage", "Usage & policies"],
+  ["chat", "Chat & Q&A", "message-circle"],
+  ["writing", "Writing", "pencil"],
+  ["search", "Connected search", "search"],
+  ["meetings", "Meeting Notes", "video"],
+  ["agents", "Agents", "bot"],
+  ["skills", "Skills", "lightbulb"],
+  ["external", "External Agents", "link"],
+  ["usage", "Usage & policies", "bar-chart"],
 ] as const;
 
 interface Citation {
@@ -87,7 +87,7 @@ export function AiPage(props: { workspaceId: string }) {
         </div>
       ) : null}
       <div className="tabs" role="tablist" aria-label="AI features">
-        {TABS.map(([id, label]) => (
+        {TABS.map(([id, label, icon]) => (
           <button
             key={id}
             type="button"
@@ -96,7 +96,7 @@ export function AiPage(props: { workspaceId: string }) {
             className={`tab${tab === id ? " active" : ""}`}
             onClick={() => setTab(id)}
           >
-            {label}
+            <Icon name={icon} size={14} /> {label}
           </button>
         ))}
       </div>

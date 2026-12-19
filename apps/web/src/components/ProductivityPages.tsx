@@ -5,9 +5,9 @@ import { Link, navigate } from "../navigation";
 import type { PageSummary } from "../types";
 import { useUserAppPreferences } from "../userPreferences";
 import { DateTimeField } from "./DateTimeField";
-import { Icon, PageIcon } from "./Icon";
+import { Icon, type IconName, PageIcon } from "./Icon";
 import { SelectMenu } from "./SelectMenu";
-import { EmptyState, ErrorBanner, errorMessage, LoadingBlock, Modal, useConfirm, useToast } from "./ui";
+import { EmptyState, ErrorBanner, errorMessage, IconHeading, LoadingBlock, Modal, useConfirm, useToast } from "./ui";
 
 function useLoad<T>(path: string): {
   data: T | null;
@@ -51,27 +51,65 @@ export function SearchPage(props: { workspaceId: string }) {
   const inputRef = useState<HTMLInputElement | null>(null);
   const commands = useMemo(
     () =>
-      [
-        { label: "New blank page", path: "__new_page__", hint: "create page" },
-        { label: "Open Home", path: "/app/home", hint: "dashboard tasks events" },
-        { label: "Open Meetings", path: "/app/meetings", hint: "notetaker notes calendar" },
-        { label: "Open People", path: "/app/people", hint: "directory profiles team" },
-        { label: "Open Inbox", path: "/app/inbox", hint: "notifications" },
-        { label: "Open Calendar", path: "/app/calendar", hint: "events" },
-        { label: "Open Lume AI", path: "/app/ai", hint: "ai chat agents" },
-        { label: "Open Library", path: "/app/library", hint: "all pages workspace" },
-        { label: "Open Help center", path: "/app/help", hint: "documentation shortcuts support" },
-        { label: "Open My tasks", path: "/app/tasks", hint: "assigned tasks" },
-        { label: "Open Sprint boards", path: "/app/sprints", hint: "sprints planning backlog" },
-        { label: "Open Agent routines", path: "/app/routines", hint: "ai agents schedules" },
-        { label: "Open Skills", path: "/app/skills", hint: "ai reusable skills instructions" },
-        { label: "Open Templates", path: "/app/templates", hint: "marketplace" },
-        { label: "Open Automations", path: "/app/automations", hint: "rules buttons" },
-        { label: "Open Settings", path: "/app/settings", hint: "profile members" },
-        { label: "Open Admin & Security", path: "/app/admin", hint: "audit sso scim" },
-        { label: "Open Developers", path: "/app/developers", hint: "api tokens webhooks" },
-        { label: "Open Trash", path: "/app/trash", hint: "restore" },
-      ].filter(
+      (
+        [
+          { label: "New blank page", path: "__new_page__", hint: "create page", icon: "file-text" },
+          { label: "Open Home", path: "/app/home", hint: "dashboard tasks events", icon: "home" },
+          { label: "Open Meetings", path: "/app/meetings", hint: "notetaker notes calendar", icon: "video" },
+          { label: "Open People", path: "/app/people", hint: "directory profiles team", icon: "users" },
+          { label: "Open Inbox", path: "/app/inbox", hint: "notifications", icon: "inbox" },
+          { label: "Open Calendar", path: "/app/calendar", hint: "events", icon: "calendar" },
+          { label: "Open Lume AI", path: "/app/ai", hint: "ai chat agents", icon: "sparkles" },
+          { label: "Open Library", path: "/app/library", hint: "all pages workspace", icon: "library" },
+          { label: "Open Help center", path: "/app/help", hint: "documentation shortcuts support", icon: "help" },
+          { label: "Open My tasks", path: "/app/tasks", hint: "assigned tasks", icon: "todo-list" },
+          { label: "Open Sprint boards", path: "/app/sprints", hint: "sprints planning backlog", icon: "refresh" },
+          { label: "Open Agent routines", path: "/app/routines", hint: "ai agents schedules", icon: "clock" },
+          { label: "Open Skills", path: "/app/skills", hint: "ai reusable skills instructions", icon: "lightbulb" },
+          { label: "Open Templates", path: "/app/templates", hint: "marketplace", icon: "layout-template" },
+          { label: "Open Automations", path: "/app/automations", hint: "rules buttons", icon: "zap" },
+          { label: "Open Settings", path: "/app/settings", hint: "profile members", icon: "settings" },
+          {
+            label: "Open Preferences",
+            path: "/app/settings?tab=profile",
+            hint: "profile account timezone week start",
+            icon: "sliders",
+          },
+          {
+            label: "Open Notification settings",
+            path: "/app/settings?tab=notifications",
+            hint: "alerts inbox reminders",
+            icon: "bell",
+          },
+          {
+            label: "Open Workspace settings",
+            path: "/app/settings?tab=workspace",
+            hint: "workspace domains policies",
+            icon: "settings",
+          },
+          {
+            label: "Open Emoji settings",
+            path: "/app/settings?tab=emojis",
+            hint: "custom emojis icons",
+            icon: "smile",
+          },
+          {
+            label: "Open Members settings",
+            path: "/app/settings?tab=members",
+            hint: "invite people roles guests",
+            icon: "user-plus",
+          },
+          {
+            label: "Open Public pages settings",
+            path: "/app/settings?tab=public-pages",
+            hint: "sites forms shared chats links",
+            icon: "globe",
+          },
+          { label: "Open Admin & Security", path: "/app/admin", hint: "audit sso scim", icon: "shield" },
+          { label: "Open Developers", path: "/app/developers", hint: "api tokens webhooks", icon: "code" },
+          { label: "Open Trash", path: "/app/trash", hint: "restore", icon: "trash" },
+        ] satisfies Array<{ label: string; path: string; hint: string; icon: IconName }>
+      ).filter(
         (command) =>
           !query.trim() ||
           command.label.toLowerCase().includes(query.toLowerCase()) ||
@@ -182,7 +220,7 @@ export function SearchPage(props: { workspaceId: string }) {
                 }}
                 onClick={() => openCommand(command.path)}
               >
-                <Icon name="command" size={15} />
+                <Icon name={command.icon} size={15} />
                 <span style={{ flex: 1 }}>{command.label}</span>
                 <span className="small">{command.hint}</span>
               </button>
@@ -440,7 +478,7 @@ export function InboxPage(props: { workspaceId: string }) {
         </div>
         <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
           <Link className="btn btn-sm" to="/app/settings?tab=notifications">
-            Notification settings
+            <Icon name="bell" size={14} /> Notification settings
           </Link>
           <button
             type="button"
@@ -450,16 +488,16 @@ export function InboxPage(props: { workspaceId: string }) {
               await notifications.reload();
             }}
           >
-            Mark all as read
+            <Icon name="check" size={14} /> Mark all as read
           </button>
         </div>
       </div>
       <div className="grid-2">
         <section>
-          <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>
+          <IconHeading icon="bell" size={17} style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>
             Notifications{" "}
             {notifications.data ? <span className="badge">{notifications.data.unread} unread</span> : null}
-          </h2>
+          </IconHeading>
           {notifications.error ? <ErrorBanner message={notifications.error} /> : null}
           <div className="panel" style={{ padding: 0 }}>
             {!notifications.data ? (

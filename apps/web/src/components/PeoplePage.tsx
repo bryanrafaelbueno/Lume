@@ -92,7 +92,7 @@ export function PeoplePage(props: { workspaceId: string }) {
           hint="An owner or admin can enable the people directory and profile pages in Settings -> Workspace."
           action={
             <Link className="btn btn-primary" to="/app/settings?tab=workspace">
-              Open workspace settings
+              <Icon name="settings" size={14} /> Open workspace settings
             </Link>
           }
         />

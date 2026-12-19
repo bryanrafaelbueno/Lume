@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { formatDate } from "../i18n";
+import { Icon } from "./Icon";
 import { SelectMenu } from "./SelectMenu";
 import { EmptyState, errorMessage, useConfirm, useToast } from "./ui";
 
 const TABS = [
-  ["tokens", "Tokens & API"],
-  ["webhooks", "Webhooks"],
-  ["oauth", "OAuth 2.1"],
-  ["workers", "Workers"],
-  ["custom", "Custom Blocks"],
-  ["jobs", "Jobs"],
-  ["docs", "OpenAPI · SDK · CLI · MCP"],
+  ["tokens", "Tokens & API", "key"],
+  ["webhooks", "Webhooks", "zap"],
+  ["oauth", "OAuth 2.1", "shield"],
+  ["workers", "Workers", "code"],
+  ["custom", "Custom Blocks", "puzzle"],
+  ["jobs", "Jobs", "refresh"],
+  ["docs", "OpenAPI · SDK · CLI · MCP", "file-text"],
 ] as const;
 const CAPS = [
   "read_content",
@@ -38,7 +39,7 @@ export function DevelopersPage(props: { workspaceId: string }) {
         </div>
       </div>
       <div className="tabs" role="tablist">
-        {TABS.map(([id, label]) => (
+        {TABS.map(([id, label, icon]) => (
           <button
             key={id}
             type="button"
@@ -47,7 +48,7 @@ export function DevelopersPage(props: { workspaceId: string }) {
             className={`tab${tab === id ? " active" : ""}`}
             onClick={() => setTab(id)}
           >
-            {label}
+            <Icon name={icon} size={14} /> {label}
           </button>
         ))}
       </div>

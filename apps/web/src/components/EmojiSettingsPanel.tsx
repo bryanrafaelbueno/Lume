@@ -2,7 +2,17 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { uploadWorkspaceFile } from "../upload";
 import { encodeCustomIcon, Icon, PageIcon } from "./Icon";
-import { EmptyState, ErrorBanner, errorMessage, LoadingBlock, Modal, Spinner, useConfirm, useToast } from "./ui";
+import {
+  EmptyState,
+  ErrorBanner,
+  errorMessage,
+  IconHeading,
+  LoadingBlock,
+  Modal,
+  Spinner,
+  useConfirm,
+  useToast,
+} from "./ui";
 
 interface WorkspaceEmoji {
   id: string;
@@ -146,7 +156,9 @@ export function EmojiSettingsPanel(props: { workspaceId: string }) {
   return (
     <div className="stack emoji-settings-panel">
       <div>
-        <h2 style={{ fontSize: "var(--text-xl)", margin: "0 0 4px" }}>Emoji</h2>
+        <IconHeading icon="smile" style={{ fontSize: "var(--text-xl)", margin: "0 0 4px" }}>
+          Emoji
+        </IconHeading>
         <p className="small" style={{ margin: 0 }}>
           Manage custom emojis available to everyone in this workspace as page icons.
         </p>

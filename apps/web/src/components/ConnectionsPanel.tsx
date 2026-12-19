@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { Icon } from "./Icon";
 import { SelectMenu } from "./SelectMenu";
-import { EmptyState, errorMessage, LoadingBlock, Modal, useConfirm, useToast } from "./ui";
+import { EmptyState, errorMessage, IconHeading, LoadingBlock, Modal, useConfirm, useToast } from "./ui";
 
 interface IntegrationProvider {
   id: string;
@@ -478,9 +478,10 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
   return (
     <div className="stack" style={{ gap: 16 }}>
       <section className="card">
-        <div className="row" style={{ gap: 8, marginBottom: 6 }}>
-          <Icon name="plug" size={18} />
-          <h2 style={{ fontSize: "var(--text-xl)", margin: 0 }}>Connections</h2>
+        <div style={{ marginBottom: 6 }}>
+          <IconHeading icon="plug" style={{ fontSize: "var(--text-xl)", margin: 0 }}>
+            Connections
+          </IconHeading>
         </div>
         <p className="small" style={{ margin: 0 }}>
           Connect your accounts with one click using OAuth in App integrations. Connected accounts power connector
@@ -496,7 +497,9 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
       </section>
 
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 4 }}>App integrations</h2>
+        <IconHeading icon="puzzle" style={{ fontSize: "var(--text-lg)", marginBottom: 4 }}>
+          App integrations
+        </IconHeading>
         <p className="small" style={{ marginTop: 0, marginBottom: 12 }}>
           Each person signs in with their own account and no personal access tokens are needed. Connecting an app
           creates a workspace connection used by its actions and connector properties. Connecting any supported app also
@@ -579,7 +582,7 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
                         className="btn btn-sm btn-ghost"
                         onClick={() => void disconnectOAuthAccount(provider, ownOAuth)}
                       >
-                        Disconnect account
+                        <Icon name="x" size={13} /> Disconnect account
                       </button>
                     ) : null}
                   </div>
@@ -621,7 +624,7 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
                                   className="btn btn-sm btn-ghost"
                                   onClick={() => void setIntegrationStatus(connection, "disconnected")}
                                 >
-                                  Disconnect
+                                  <Icon name="x" size={13} /> Disconnect
                                 </button>
                               ) : (
                                 <button
@@ -629,7 +632,7 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
                                   className="btn btn-sm btn-ghost"
                                   onClick={() => void reconnectIntegration(connection, provider)}
                                 >
-                                  Reconnect
+                                  <Icon name="refresh" size={13} /> Reconnect
                                 </button>
                               )}
                               {canConfigure ? (
@@ -639,7 +642,7 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
                                   aria-label={`Configure ${connection.name}`}
                                   onClick={() => openEditConnection(provider, connection)}
                                 >
-                                  Configure
+                                  <Icon name="wrench" size={13} /> Configure
                                 </button>
                               ) : null}
                               <button
@@ -648,7 +651,7 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
                                 aria-label={`Remove ${connection.name}`}
                                 onClick={() => void removeIntegration(connection)}
                               >
-                                Remove
+                                <Icon name="trash" size={13} /> Remove
                               </button>
                             </div>
                           ) : null}
@@ -672,7 +675,9 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
       <section className="card">
         <div className="row-between" style={{ marginBottom: 4 }}>
           <div>
-            <h2 style={{ fontSize: "var(--text-lg)", margin: 0 }}>AI search connectors</h2>
+            <IconHeading icon="search" style={{ fontSize: "var(--text-lg)", margin: 0 }}>
+              AI search connectors
+            </IconHeading>
             <p className="small" style={{ margin: "4px 0 0" }}>
               Sources Lume AI can search in Chat and Connected search. Connect an app in App integrations above and its
               source is enabled automatically; disconnect a source here to pause it without disconnecting the app. For
@@ -769,7 +774,7 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
                                   className="btn btn-sm btn-ghost"
                                   onClick={() => void setAiStatus(connector, "disconnected")}
                                 >
-                                  Disconnect
+                                  <Icon name="x" size={13} /> Disconnect
                                 </button>
                               ) : (
                                 <button
@@ -777,7 +782,7 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
                                   className="btn btn-sm btn-ghost"
                                   onClick={() => void setAiStatus(connector, "connected")}
                                 >
-                                  Reconnect
+                                  <Icon name="refresh" size={13} /> Reconnect
                                 </button>
                               )}
                               <button
@@ -786,7 +791,7 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
                                 aria-label={`Remove ${connector.name}`}
                                 onClick={() => void removeAiConnector(connector)}
                               >
-                                Remove
+                                <Icon name="trash" size={13} /> Remove
                               </button>
                             </div>
                           ) : null}
@@ -808,7 +813,9 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
       <section className="card">
         <div className="row-between" style={{ marginBottom: 8 }}>
           <div>
-            <h2 style={{ fontSize: "var(--text-lg)", margin: 0 }}>MCP connections</h2>
+            <IconHeading icon="link" style={{ fontSize: "var(--text-lg)", margin: 0 }}>
+              MCP connections
+            </IconHeading>
             <p className="small" style={{ margin: "4px 0 0" }}>
               Connect external Streamable HTTP MCP servers to discover tools and run them from Lume.
             </p>
@@ -878,7 +885,7 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
                       aria-label={`Remove MCP ${connection.name}`}
                       onClick={() => void removeMcpConnection(connection)}
                     >
-                      Remove
+                      <Icon name="trash" size={13} /> Remove
                     </button>
                   </div>
                 ) : null}

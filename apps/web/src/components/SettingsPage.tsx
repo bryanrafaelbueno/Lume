@@ -1,42 +1,175 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { formatDate, useLocale } from "../i18n";
-import { Link } from "../navigation";
+import { Link, navigate, useLocation } from "../navigation";
 import type { PageSummary, UserSummary, Workspace } from "../types";
 import { setUserAppPreferences } from "../userPreferences";
 import { AccessRequestsPanel } from "./AccessRequestsPanel";
 import type { CurrentUser } from "./Auth";
 import { ConnectionsPanel } from "./ConnectionsPanel";
 import { EmojiSettingsPanel } from "./EmojiSettingsPanel";
-import { Icon, PageIcon } from "./Icon";
+import { Icon, type IconName, PageIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
 import { NotificationPreferencesPanel } from "./NotificationPreferencesPanel";
 import { PersonHoverCard } from "./PersonHoverCard";
 import { PublicPagesPanel } from "./PublicPagesPanel";
 import { SelectMenu } from "./SelectMenu";
-import { Avatar, EmptyState, errorMessage, LoadingBlock, Modal, useConfirm, usePrompt, useToast } from "./ui";
+import {
+  Avatar,
+  EmptyState,
+  errorMessage,
+  IconHeading,
+  LoadingBlock,
+  Modal,
+  useConfirm,
+  usePrompt,
+  useToast,
+} from "./ui";
 
-const TABS = [
-  ["profile", "Profile and account"],
-  ["notifications", "Notifications"],
-  ["workspace", "Workspace"],
-  ["emojis", "Emoji"],
-  ["members", "Members and invitations"],
-  ["requests", "Access requests"],
-  ["teamspaces", "Teamspaces"],
-  ["groups", "Groups"],
-  ["importexport", "Import and export"],
-  ["ai", "AI"],
-  ["connections", "Connections"],
-  ["public-pages", "Public pages"],
-  ["about", "About"],
-] as const;
+interface SettingsTabDef {
+  id: string;
+  label: string;
+  icon: IconName;
+  keywords: string[];
+}
+
+const TAB_GROUPS: Array<{ id: string; label: string; tabs: SettingsTabDef[] }> = [
+  {
+    id: "account",
+    label: "Account",
+    tabs: [
+      {
+        id: "profile",
+        label: "Profile and account",
+        icon: "user",
+        keywords: [
+          "profile",
+          "account",
+          "avatar",
+          "name",
+          "timezone",
+          "week",
+          "startup",
+          "password",
+          "mfa",
+          "two-factor",
+          "sessions",
+          "security",
+          "email",
+        ],
+      },
+      {
+        id: "notifications",
+        label: "Notifications",
+        icon: "bell",
+        keywords: ["alerts", "inbox", "comments", "mentions", "sharing", "reminders", "invitations"],
+      },
+    ],
+  },
+  {
+    id: "workspace",
+    label: "Workspace",
+    tabs: [
+      {
+        id: "workspace",
+        label: "Workspace",
+        icon: "settings",
+        keywords: [
+          "general",
+          "name",
+          "icon",
+          "domains",
+          "auto-join",
+          "policies",
+          "search",
+          "danger",
+          "leave",
+          "delete",
+        ],
+      },
+      {
+        id: "emojis",
+        label: "Emoji",
+        icon: "smile",
+        keywords: ["custom emoji", "icons", "stickers", "workspace emojis"],
+      },
+      {
+        id: "members",
+        label: "Members and invitations",
+        icon: "user-plus",
+        keywords: ["people", "invite", "roles", "guests", "permissions"],
+      },
+      {
+        id: "requests",
+        label: "Access requests",
+        icon: "inbox",
+        keywords: ["permissions", "approve", "reject", "private pages"],
+      },
+      {
+        id: "teamspaces",
+        label: "Teamspaces",
+        icon: "building",
+        keywords: ["team", "spaces", "default", "privacy"],
+      },
+      {
+        id: "groups",
+        label: "Groups",
+        icon: "users",
+        keywords: ["teams", "members", "collaboration"],
+      },
+      {
+        id: "importexport",
+        label: "Import and export",
+        icon: "download",
+        keywords: ["markdown", "html", "csv", "json", "zip", "backup", "pdf"],
+      },
+    ],
+  },
+  {
+    id: "features",
+    label: "Features",
+    tabs: [
+      {
+        id: "ai",
+        label: "AI",
+        icon: "sparkles",
+        keywords: ["lume ai", "provider", "openai", "anthropic", "ollama", "transcription", "audio", "meeting"],
+      },
+      {
+        id: "connections",
+        label: "Connections",
+        icon: "plug",
+        keywords: ["integrations", "oauth", "github", "google", "figma", "zendesk", "mcp", "connectors"],
+      },
+      {
+        id: "public-pages",
+        label: "Public pages",
+        icon: "globe",
+        keywords: ["sites", "forms", "shared chats", "links", "publish"],
+      },
+    ],
+  },
+  {
+    id: "about",
+    label: "About",
+    tabs: [
+      {
+        id: "about",
+        label: "About",
+        icon: "info",
+        keywords: ["version", "license", "lume", "open source"],
+      },
+    ],
+  },
+];
+
+const TABS = TAB_GROUPS.flatMap((group) => group.tabs);
 
 function SaveSettingsBar(props: { disabled?: boolean; onClick: () => void }) {
   return (
     <div className="settings-save-bar">
       <button type="button" className="btn btn-primary" disabled={props.disabled} onClick={props.onClick}>
-        Save settings
+        <Icon name="check" size={14} /> Save settings
       </button>
     </div>
   );
@@ -51,32 +184,103 @@ export function SettingsPage(props: {
   onChanged: () => void;
 }) {
   const { t } = useLocale();
-  const initialTab = (() => {
-    const requested = new URLSearchParams(window.location.search).get("tab");
-    return TABS.some(([id]) => id === requested) ? requested! : "profile";
-  })();
-  const [tab, setTab] = useState<string>(initialTab);
+  const location = useLocation();
+  const requestedTab = new URLSearchParams(location.search).get("tab");
+  const resolvedTab = TABS.some((item) => item.id === requestedTab) ? requestedTab! : "profile";
+  const [tab, setTab] = useState<string>(resolvedTab);
+  useEffect(() => {
+    setTab(resolvedTab);
+  }, [resolvedTab]);
+  const [search, setSearch] = useState("");
+  const normalizedSearch = search.trim().toLowerCase();
+  const visibleGroups = useMemo(() => {
+    return TAB_GROUPS.map((group) => ({
+      ...group,
+      tabs: group.tabs.filter((item) => {
+        if (!normalizedSearch) return true;
+        return [item.label, ...item.keywords].some((term) => term.toLowerCase().includes(normalizedSearch));
+      }),
+    })).filter((group) => group.tabs.length > 0);
+  }, [normalizedSearch]);
+  const firstSearchMatch = visibleGroups[0]?.tabs[0];
+
   function selectTab(next: string) {
     setTab(next);
     const url = new URL(window.location.href);
     url.searchParams.set("tab", next);
-    window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+    navigate(`${url.pathname}${url.search}${url.hash}`, true);
   }
+
+  function chooseTab(next: string) {
+    selectTab(next);
+    setSearch("");
+  }
+
   return (
     <div className="page-container">
       <div className="page-header">
         <div>
-          <h1>{t("settings.title")}</h1>
+          <IconHeading as="h1" icon="settings" size={22}>
+            {t("settings.title")}
+          </IconHeading>
           <p className="page-subtitle">Account, workspace, members, and data.</p>
         </div>
       </div>
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="Settings sections">
-          {TABS.map(([id, label]) => (
-            <button key={id} type="button" className={tab === id ? "active" : ""} onClick={() => selectTab(id)}>
-              {label}
-            </button>
+          <div className="settings-nav-search">
+            <Icon name="search" size={14} />
+            <input
+              type="text"
+              className="input input-sm settings-nav-search-input"
+              placeholder="Search settings"
+              aria-label="Search settings"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && firstSearchMatch) {
+                  event.preventDefault();
+                  chooseTab(firstSearchMatch.id);
+                } else if (event.key === "Escape" && search) {
+                  event.stopPropagation();
+                  setSearch("");
+                }
+              }}
+            />
+            {search ? (
+              <button
+                type="button"
+                className="icon-btn settings-nav-search-clear"
+                aria-label="Clear settings search"
+                onClick={() => setSearch("")}
+              >
+                <Icon name="x" size={12} />
+              </button>
+            ) : null}
+          </div>
+          {visibleGroups.map((group) => (
+            <div key={group.id} className="settings-nav-group" role="group" aria-label={group.label}>
+              <div className="settings-nav-group-label">{group.label}</div>
+              {group.tabs.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={tab === item.id ? "active" : ""}
+                  aria-current={tab === item.id ? "page" : undefined}
+                  onClick={() => chooseTab(item.id)}
+                >
+                  <Icon name={item.icon} size={15} />
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </div>
           ))}
+          {visibleGroups.length === 0 ? (
+            <div className="settings-nav-empty" role="status">
+              <Icon name="search" size={15} />
+              <span>No settings match &quot;{search.trim()}&quot;.</span>
+            </div>
+          ) : null}
         </nav>
         <div className="settings-content">
           {tab === "profile" ? (
@@ -193,7 +397,9 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
     <>
       <div className="stack">
         <section className="card">
-          <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Profile</h2>
+          <IconHeading icon="user" style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>
+            Profile
+          </IconHeading>
           <div className="profile-icon-setting">
             <Avatar name={props.user.name} color={props.user.avatarColor} icon={avatarIcon} size={56} />
             <div style={{ flex: 1, minWidth: 0 }}>
@@ -205,11 +411,11 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
             </div>
             <div className="row">
               <button type="button" className="btn" onClick={() => setIconPickerOpen(true)}>
-                Change profile icon
+                <Icon name="image" size={14} /> Change profile icon
               </button>
               {avatarIcon ? (
                 <button type="button" className="btn btn-ghost" onClick={() => void applyProfileIcon(null)}>
-                  Reset profile icon
+                  <Icon name="refresh" size={14} /> Reset profile icon
                 </button>
               ) : null}
             </div>
@@ -271,7 +477,9 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
           </div>
         </section>
         <section className="card">
-          <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Two-factor authentication (TOTP)</h2>
+          <IconHeading icon="shield" style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>
+            Two-factor authentication (TOTP)
+          </IconHeading>
           <p className="small" style={{ marginBottom: 8 }}>
             Status: {props.user.mfaEnabled ? "enabled" : "disabled"}.
           </p>
@@ -296,7 +504,7 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
                 }
               }}
             >
-              {mfaBusy ? "Preparing…" : "Set up MFA"}
+              <Icon name="shield" size={14} /> {mfaBusy ? "Preparing…" : "Set up MFA"}
             </button>
           ) : (
             <div className="row">
@@ -323,13 +531,15 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
                   }
                 }}
               >
-                Disable MFA
+                <Icon name="unlock" size={14} /> Disable MFA
               </button>
             </div>
           )}
         </section>
         <section className="card">
-          <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Password</h2>
+          <IconHeading icon="lock" style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>
+            Password
+          </IconHeading>
           <div className="field">
             <label className="label" htmlFor="pwd-current">
               Current password
@@ -372,11 +582,13 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
               }
             }}
           >
-            Change password
+            <Icon name="lock" size={14} /> Change password
           </button>
         </section>
         <section className="card">
-          <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Active sessions</h2>
+          <IconHeading icon="history" style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>
+            Active sessions
+          </IconHeading>
           <div className="stack">
             {sessions.map((session) => (
               <div key={session.id} className="item-row">
@@ -395,7 +607,7 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
                       await loadSessions();
                     }}
                   >
-                    Revoke
+                    <Icon name="x" size={13} /> Revoke
                   </button>
                 ) : null}
               </div>
@@ -659,7 +871,9 @@ function WorkspaceTab(props: {
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>General</h2>
+        <IconHeading icon="settings" style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>
+          General
+        </IconHeading>
         <div className="field">
           <label className="label" htmlFor="ws-name">
             Name
@@ -735,7 +949,9 @@ function WorkspaceTab(props: {
         </div>
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Policies and security</h2>
+        <IconHeading icon="shield" style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>
+          Policies and security
+        </IconHeading>
         <div className="stack">
           {flags.map(([key, label]) => (
             <label key={key} className="checkbox-row">
@@ -760,7 +976,9 @@ function WorkspaceTab(props: {
         </div>
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Search index</h2>
+        <IconHeading icon="search" style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>
+          Search index
+        </IconHeading>
         <p className="small" style={{ marginBottom: 8 }}>
           Rebuilds the asynchronous search index for pages, records, and comments.
         </p>
@@ -781,7 +999,7 @@ function WorkspaceTab(props: {
             }
           }}
         >
-          Reindex search
+          <Icon name="refresh" size={14} /> Reindex search
         </button>
         {importStatus ? (
           <p className="small" style={{ marginTop: 8 }}>
@@ -790,7 +1008,9 @@ function WorkspaceTab(props: {
         ) : null}
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Danger zone</h2>
+        <IconHeading icon="alert-triangle" style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>
+          Danger zone
+        </IconHeading>
         <div className="stack" style={{ gap: 10 }}>
           <div>
             <p className="small" style={{ marginBottom: 8 }}>
@@ -821,7 +1041,7 @@ function WorkspaceTab(props: {
                 }
               }}
             >
-              Leave workspace
+              <Icon name="log-out" size={14} /> Leave workspace
             </button>
           </div>
           <div>
@@ -850,7 +1070,7 @@ function WorkspaceTab(props: {
                 }
               }}
             >
-              Delete workspace
+              <Icon name="trash" size={14} /> Delete workspace
             </button>
           </div>
         </div>
@@ -901,7 +1121,9 @@ function MembersTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Invite person</h2>
+        <IconHeading icon="user-plus" style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>
+          Invite person
+        </IconHeading>
         <div className="row">
           <input
             className="input"
@@ -991,7 +1213,7 @@ function MembersTab(props: { workspaceId: string }) {
               }
             }}
           >
-            {t("common.invite")}
+            <Icon name="mail" size={14} /> {t("common.invite")}
           </button>
         </div>
         {inviteToken ? (
@@ -1021,7 +1243,7 @@ function MembersTab(props: { workspaceId: string }) {
                   notify("Invitation link copied.");
                 }}
               >
-                Copy link
+                <Icon name="copy" size={13} /> Copy link
               </button>
             </div>
           </div>
@@ -1029,7 +1251,9 @@ function MembersTab(props: { workspaceId: string }) {
       </section>
       <section className="card">
         <div className="row-between" style={{ gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
-          <h2 style={{ fontSize: "var(--text-xl)", margin: 0 }}>Members ({data.members.length})</h2>
+          <IconHeading icon="users" style={{ fontSize: "var(--text-xl)", margin: 0 }}>
+            Members ({data.members.length})
+          </IconHeading>
           <Link className="btn btn-sm" to="/app/people">
             <Icon name="users" size={14} /> People directory
           </Link>
@@ -1087,14 +1311,16 @@ function MembersTab(props: { workspaceId: string }) {
                   }
                 }}
               >
-                Remove
+                <Icon name="trash" size={13} /> Remove
               </button>
             </div>
           ))}
         </div>
         {data.invitations.length > 0 ? (
           <>
-            <h3 style={{ fontSize: "var(--text-md)", margin: "14px 0 6px" }}>Pending invitations</h3>
+            <IconHeading as="h3" icon="mail" size={16} style={{ fontSize: "var(--text-md)", margin: "14px 0 6px" }}>
+              Pending invitations
+            </IconHeading>
             {data.invitations.map((invitation) => (
               <div key={invitation.id} className="small">
                 {invitation.email} · {invitation.role} · expires {formatDate(invitation.expiresAt)}
@@ -1179,7 +1405,9 @@ function TeamspacesTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>New teamspace</h2>
+        <IconHeading icon="plus" style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>
+          New teamspace
+        </IconHeading>
         <div className="row">
           <input
             className="input"
@@ -1219,12 +1447,14 @@ function TeamspacesTab(props: { workspaceId: string }) {
               }
             }}
           >
-            Create
+            <Icon name="plus" size={14} /> Create
           </button>
         </div>
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Teamspaces</h2>
+        <IconHeading icon="building" style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>
+          Teamspaces
+        </IconHeading>
         {teamspaces.length === 0 ? (
           <EmptyState title="No teamspaces" />
         ) : (
@@ -1259,17 +1489,17 @@ function TeamspacesTab(props: { workspaceId: string }) {
                         }
                       }}
                     >
-                      {team.isDefault ? "Remove default" : "Make default"}
+                      <Icon name="star" size={13} /> {team.isDefault ? "Remove default" : "Make default"}
                     </button>
                     <button type="button" className="btn btn-sm" onClick={() => void duplicateTeamspace(team)}>
-                      Duplicate
+                      <Icon name="copy" size={13} /> Duplicate
                     </button>
                   </>
                 ) : null}
                 {team.myRole ? (
                   team.isDefault || team.archivedAt ? null : (
                     <button type="button" className="btn btn-sm" onClick={() => void leaveTeamspace(team)}>
-                      Leave
+                      <Icon name="log-out" size={13} /> Leave
                     </button>
                   )
                 ) : team.privacy === "open" ? (
@@ -1288,7 +1518,7 @@ function TeamspacesTab(props: { workspaceId: string }) {
                       }
                     }}
                   >
-                    Join
+                    <Icon name="plus" size={13} /> Join
                   </button>
                 ) : (
                   <span className="small muted">Invite only</span>
@@ -1330,7 +1560,9 @@ function GroupsTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>New group</h2>
+        <IconHeading icon="plus" style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>
+          New group
+        </IconHeading>
         <div className="field">
           <label className="label" htmlFor="grp-name">
             Name
@@ -1375,11 +1607,13 @@ function GroupsTab(props: { workspaceId: string }) {
             }
           }}
         >
-          Create group
+          <Icon name="plus" size={14} /> Create group
         </button>
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Groups</h2>
+        <IconHeading icon="users" style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>
+          Groups
+        </IconHeading>
         {groups.length === 0 ? (
           <EmptyState title="No groups" />
         ) : (
@@ -1406,7 +1640,7 @@ function GroupsTab(props: { workspaceId: string }) {
                   await load();
                 }}
               >
-                Delete
+                <Icon name="trash" size={13} /> Delete
               </button>
             </div>
           ))
@@ -1476,7 +1710,9 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Import content</h2>
+        <IconHeading icon="upload" style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>
+          Import content
+        </IconHeading>
         <div className="grid-2">
           <div>
             <div className="field">
@@ -1560,12 +1796,14 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
                   }
                 }}
               >
-                Import content
+                <Icon name="upload" size={14} /> Import content
               </button>
             ) : null}
           </div>
           <div className="panel">
-            <h3 style={{ fontSize: "var(--text-md)", marginBottom: 8 }}>Upload file</h3>
+            <IconHeading as="h3" icon="paperclip" size={16} style={{ fontSize: "var(--text-md)", marginBottom: 8 }}>
+              Upload file
+            </IconHeading>
             <p className="small" style={{ marginBottom: 8 }}>
               Supports .md, .html, .csv, .json, and .zip archives. Limit: 20 MiB.
             </p>
@@ -1592,7 +1830,9 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
         ) : null}
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>Export workspace</h2>
+        <IconHeading icon="download" style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>
+          Export workspace
+        </IconHeading>
         <p className="small" style={{ marginBottom: 10 }}>
           Full export requires the owner role. Includes pages in Markdown, databases in CSV, and portable JSON.
         </p>
@@ -1605,7 +1845,7 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
               target="_blank"
               rel="noopener noreferrer"
             >
-              Export {item === "zip" ? "ZIP" : item.toUpperCase()}
+              <Icon name="download" size={14} /> Export {item === "zip" ? "ZIP" : item.toUpperCase()}
             </a>
           ))}
         </div>
@@ -1618,7 +1858,9 @@ function AboutTab() {
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Lume</h2>
+        <IconHeading icon="lume" style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>
+          Lume
+        </IconHeading>
         <p className="muted" style={{ marginBottom: 12 }}>
           Collaborative web workspace for pages, databases, projects and teams.
         </p>
@@ -1734,7 +1976,9 @@ function AiSettingsTab(props: { workspaceId: string }) {
   return (
     <div className="stack">
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Lume AI</h2>
+        <IconHeading icon="sparkles" style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>
+          Lume AI
+        </IconHeading>
         <p className="small" style={{ marginBottom: 12 }}>
           Choose the AI provider Lume uses for chat, writing, agents and automations. Your key is encrypted and is never
           shown again.
@@ -1829,7 +2073,9 @@ function AiSettingsTab(props: { workspaceId: string }) {
         ) : null}
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>Audio transcription</h2>
+        <IconHeading icon="audio" style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>
+          Audio transcription
+        </IconHeading>
         <p className="small" style={{ marginBottom: 12 }}>
           Choose the speech-to-text provider used to transcribe meeting recordings. It is configured independently from
           Lume AI, so you can use a different provider for text and audio. Your key is encrypted and is never shown

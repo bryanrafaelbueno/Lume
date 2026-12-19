@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { CurrentUser } from "./Auth";
-import { errorMessage, Spinner, useToast } from "./ui";
+import { Icon } from "./Icon";
+import { errorMessage, IconHeading, Spinner, useToast } from "./ui";
 
 type NotificationKey = "comments" | "sharing" | "reminders" | "invitations";
 type NotificationPreferences = Record<NotificationKey, boolean>;
@@ -66,13 +67,17 @@ export function NotificationPreferencesPanel(props: { user: CurrentUser; onUserU
   return (
     <div className="stack notification-preferences-panel">
       <div>
-        <h2 style={{ fontSize: "var(--text-xl)", margin: "0 0 4px" }}>Notifications</h2>
+        <IconHeading icon="bell" style={{ fontSize: "var(--text-xl)", margin: "0 0 4px" }}>
+          Notifications
+        </IconHeading>
         <p className="small" style={{ margin: 0 }}>
           Choose which in-app notifications appear in your Inbox. These preferences apply to you across workspaces.
         </p>
       </div>
       <section className="card stack">
-        <h3 style={{ margin: 0 }}>In-app notifications</h3>
+        <IconHeading as="h3" icon="inbox" size={16} style={{ margin: 0 }}>
+          In-app notifications
+        </IconHeading>
         {CATEGORIES.map((category) => (
           <label key={category.key} className="notification-pref-row">
             <span className="notification-pref-copy">
@@ -89,7 +94,13 @@ export function NotificationPreferencesPanel(props: { user: CurrentUser; onUserU
       </section>
       <div className="settings-save-bar">
         <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void save()}>
-          {saving ? <Spinner /> : "Save notification preferences"}
+          {saving ? (
+            <Spinner />
+          ) : (
+            <>
+              <Icon name="check" size={14} /> Save notification preferences
+            </>
+          )}
         </button>
       </div>
     </div>

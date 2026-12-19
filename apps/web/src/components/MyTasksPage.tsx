@@ -162,11 +162,11 @@ export function MyTasksPage(props: { workspaceId: string }) {
         <div className="tabs" role="tablist" aria-label="Task filters">
           {(
             [
-              ["all", `All (${tasks.length})`],
-              ["open", `Open (${openCount})`],
-              ["done", `Completed (${doneCount})`],
+              ["all", `All (${tasks.length})`, "list"],
+              ["open", `Open (${openCount})`, "circle-dot"],
+              ["done", `Completed (${doneCount})`, "check-circle"],
             ] as const
-          ).map(([id, label]) => (
+          ).map(([id, label, icon]) => (
             <button
               key={id}
               type="button"
@@ -175,7 +175,7 @@ export function MyTasksPage(props: { workspaceId: string }) {
               className={`tab${tab === id ? " active" : ""}`}
               onClick={() => setTab(id)}
             >
-              {label}
+              <Icon name={icon} size={14} /> {label}
             </button>
           ))}
         </div>

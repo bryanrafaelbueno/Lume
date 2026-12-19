@@ -6,15 +6,15 @@ import { SelectMenu } from "./SelectMenu";
 import { EmptyState, ErrorBanner, errorMessage, LoadingBlock, useConfirm, useToast } from "./ui";
 
 const TABS = [
-  ["audit", "Audit log & SIEM"],
-  ["analytics", "Analytics & reports"],
-  ["sso", "SSO / SAML"],
-  ["scim", "SCIM 2.0"],
-  ["domains", "Domains"],
-  ["legal", "Legal hold"],
-  ["retention", "Retention"],
-  ["sessions", "Sessions"],
-  ["compliance", "Compliance posture"],
+  ["audit", "Audit log & SIEM", "history"],
+  ["analytics", "Analytics & reports", "bar-chart"],
+  ["sso", "SSO / SAML", "key"],
+  ["scim", "SCIM 2.0", "users"],
+  ["domains", "Domains", "globe"],
+  ["legal", "Legal hold", "lock"],
+  ["retention", "Retention", "archive"],
+  ["sessions", "Sessions", "clock"],
+  ["compliance", "Compliance posture", "shield"],
 ] as const;
 
 export function AdminPage(props: { workspaceId: string }) {
@@ -30,7 +30,7 @@ export function AdminPage(props: { workspaceId: string }) {
         </div>
       </div>
       <div className="tabs" role="tablist" aria-label="Admin sections">
-        {TABS.map(([id, label]) => (
+        {TABS.map(([id, label, icon]) => (
           <button
             key={id}
             type="button"
@@ -39,7 +39,7 @@ export function AdminPage(props: { workspaceId: string }) {
             className={`tab${tab === id ? " active" : ""}`}
             onClick={() => setTab(id)}
           >
-            {label}
+            <Icon name={icon} size={14} /> {label}
           </button>
         ))}
       </div>

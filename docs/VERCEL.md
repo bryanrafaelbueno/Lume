@@ -82,6 +82,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 41. Workspace custom emojis: migration `0024_workspace_emojis.sql` adds `workspace_emojis`. Settings -> `Emoji` lists, uploads, renames and deletes custom emoji images; workspace flag `restrictCustomEmojiCreation` limits creation to owners/admins while creators can still edit/delete their own emojis. `IconPicker` exposes a `Workspace` tab with searchable emoji cells usable as page icons. See `DEF-IMPL-099`, `emojis.test.ts` and E2E `emojis.spec.ts`.
 
+42. Settings icons, grouped navigation and deep links: `SettingsPage.tsx` groups its 13 sections under `Account`, `Workspace`, `Features` and `About`, each with an SVG icon, and adds `Search settings` (keyword filter, Enter selects the first match, clear and Esc reset, empty state). Routing syncs the active tab with `/app/settings?tab=...` so workspace/user menu shortcuts (`Workspace settings`, `Invite members`, `Preferences`, `Notifications`, `Settings`), command search entries and OAuth returns open the requested section. `Shell.tsx` strips only `oauth`/`provider` query parameters (preserving `tab`), and icon headings/tabs were added across Settings panels, search commands, AI, Library, My Tasks, Admin and Developers tabs. See `DEF-IMPL-100` and E2E `settings-icons.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:

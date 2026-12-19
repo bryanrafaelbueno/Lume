@@ -1,5 +1,14 @@
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { brandIconProxyUrl, Icon, PageIcon, parsePageIcon } from "./Icon";
+import {
+  type CSSProperties,
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { brandIconProxyUrl, Icon, type IconName, PageIcon, parsePageIcon } from "./Icon";
 
 export interface ToastMessage {
   id: number;
@@ -157,6 +166,25 @@ export function useConfirm(): (options: ConfirmOptions) => Promise<boolean> {
 
 export function usePrompt(): (options: PromptOptions) => Promise<string | null> {
   return useContext(DialogContext).prompt;
+}
+
+export function IconHeading(props: {
+  as?: "h1" | "h2" | "h3";
+  icon: IconName;
+  size?: number;
+  children: ReactNode;
+  className?: string;
+  style?: CSSProperties;
+}) {
+  const Tag = props.as ?? "h2";
+  return (
+    <Tag className={`icon-heading${props.className ? ` ${props.className}` : ""}`} style={props.style}>
+      <span className="icon-heading-icon" aria-hidden="true">
+        <Icon name={props.icon} size={props.size ?? 18} />
+      </span>
+      <span>{props.children}</span>
+    </Tag>
+  );
 }
 
 export function Spinner() {

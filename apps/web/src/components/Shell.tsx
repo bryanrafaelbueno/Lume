@@ -143,13 +143,18 @@ export function Shell(props: {
     const params = new URLSearchParams(location.search);
     const oauth = params.get("oauth");
     if (!oauth) return;
-    if (oauth === "connected") {
-      const provider = params.get("provider") === "google" ? "Google" : "OAuth";
-      notify(`${provider} account connected. You can sync Gmail and Calendar now.`);
-    } else {
-      notify("The Google connection was cancelled or failed. Please try again.", "error");
+    if (!location.pathname.startsWith("/app/settings")) {
+      if (oauth === "connected") {
+        const provider = params.get("provider") === "google" ? "Google" : "OAuth";
+        notify(`${provider} account connected. You can sync Gmail and Calendar now.`);
+      } else {
+        notify("The Google connection was cancelled or failed. Please try again.", "error");
+      }
     }
-    navigate(location.pathname, true);
+    params.delete("oauth");
+    params.delete("provider");
+    const query = params.toString();
+    navigate(`${location.pathname}${query ? `?${query}` : ""}`, true);
   }, [location.pathname, location.search, notify]);
 
   // Serverless-friendly worker heartbeat: processes due reminders, webhooks, jobs and automations.
@@ -922,12 +927,30 @@ export function Shell(props: {
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
+                  aria-label="Create workspace"
                   disabled={creatingWorkspace || !newWorkspaceName.trim()}
                   onClick={() => void createWorkspace()}
                 >
-                  +
+                  <Icon name="plus" size={13} />
                 </button>
               </div>
+              <div style={{ borderTop: "1px solid var(--color-border-subtle)", margin: "4px 0" }} />
+              <Link
+                to="/app/settings?tab=workspace"
+                className="menu-item"
+                role="menuitem"
+                onClick={() => setWorkspaceMenu(false)}
+              >
+                <Icon name="sliders" size={14} /> Workspace settings
+              </Link>
+              <Link
+                to="/app/settings?tab=members"
+                className="menu-item"
+                role="menuitem"
+                onClick={() => setWorkspaceMenu(false)}
+              >
+                <Icon name="user-plus" size={14} /> Invite members
+              </Link>
             </div>
           ) : null}
         </div>
@@ -1441,6 +1464,22 @@ export function Shell(props: {
                 <div className="small" style={{ padding: "4px 10px" }}>
                   {props.user.email}
                 </div>
+                <Link
+                  to="/app/settings?tab=profile"
+                  className="menu-item"
+                  role="menuitem"
+                  onClick={() => setUserMenu(false)}
+                >
+                  <Icon name="sliders" size={14} /> Preferences
+                </Link>
+                <Link
+                  to="/app/settings?tab=notifications"
+                  className="menu-item"
+                  role="menuitem"
+                  onClick={() => setUserMenu(false)}
+                >
+                  <Icon name="bell" size={14} /> Notifications
+                </Link>
                 <Link to="/app/settings" className="menu-item" role="menuitem" onClick={() => setUserMenu(false)}>
                   <Icon name="settings" size={14} /> {t("nav.settings")}
                 </Link>

@@ -4,7 +4,7 @@ import { formatDate } from "../i18n";
 import { Link } from "../navigation";
 import { Icon, PageIcon } from "./Icon";
 import { SelectMenu } from "./SelectMenu";
-import { EmptyState, ErrorBanner, errorMessage, LoadingBlock, useConfirm, useToast } from "./ui";
+import { EmptyState, ErrorBanner, errorMessage, IconHeading, LoadingBlock, useConfirm, useToast } from "./ui";
 
 interface AccessRequest {
   id: string;
@@ -97,7 +97,9 @@ export function AccessRequestsPanel(props: { workspaceId: string }) {
 
   return (
     <div className="stack access-requests-panel">
-      <h2 style={{ fontSize: "var(--text-xl)", margin: 0 }}>Access requests</h2>
+      <IconHeading icon="inbox" style={{ fontSize: "var(--text-xl)", margin: 0 }}>
+        Access requests
+      </IconHeading>
       <p className="small" style={{ margin: 0 }}>
         Review requests from workspace members who need access to private pages. Approving adds them to the page's
         access list with the permission you choose.
@@ -111,7 +113,7 @@ export function AccessRequestsPanel(props: { workspaceId: string }) {
             className={`tab${filter === "pending" ? " active" : ""}`}
             onClick={() => setFilter("pending")}
           >
-            Pending <span className="library-tab-count">{pending.length}</span>
+            <Icon name="clock" size={14} /> Pending <span className="library-tab-count">{pending.length}</span>
           </button>
           <button
             type="button"
@@ -120,7 +122,7 @@ export function AccessRequestsPanel(props: { workspaceId: string }) {
             className={`tab${filter === "history" ? " active" : ""}`}
             onClick={() => setFilter("history")}
           >
-            History <span className="library-tab-count">{history.length}</span>
+            <Icon name="history" size={14} /> History <span className="library-tab-count">{history.length}</span>
           </button>
         </div>
         <button type="button" className="btn btn-sm" onClick={() => void load()}>

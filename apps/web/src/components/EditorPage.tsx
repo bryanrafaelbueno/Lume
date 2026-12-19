@@ -4804,11 +4804,11 @@ export function EditorPage(props: {
         <div className="tabs wiki-tabs" role="tablist" aria-label="Wiki views">
           {(
             [
-              ["home", "Home"],
-              ["all", "All pages"],
-              ["mine", "Pages I own"],
+              ["home", "Home", "home"],
+              ["all", "All pages", "file-text"],
+              ["mine", "Pages I own", "user"],
             ] as const
-          ).map(([key, label]) => (
+          ).map(([key, label, icon]) => (
             <button
               key={key}
               type="button"
@@ -4817,7 +4817,7 @@ export function EditorPage(props: {
               className={`tab${wikiTab === key ? " active" : ""}`}
               onClick={() => setWikiTab(key)}
             >
-              {label}
+              <Icon name={icon} size={14} /> {label}
             </button>
           ))}
         </div>
@@ -10508,6 +10508,7 @@ function CommentsPanel(props: {
                   className="menu-item"
                   onClick={() => insertMention(member)}
                 >
+                  <Icon name="user" size={14} />
                   <strong>{member.name}</strong>
                   <span className="small">{member.email}</span>
                 </button>
@@ -10611,7 +10612,7 @@ function PageInsightsPanel(props: { pageId: string; onClose: () => void }) {
           className={`tab${tab === "updates" ? " active" : ""}`}
           onClick={() => setTab("updates")}
         >
-          Updates
+          <Icon name="history" size={14} /> Updates
         </button>
         <button
           type="button"
@@ -10620,7 +10621,7 @@ function PageInsightsPanel(props: { pageId: string; onClose: () => void }) {
           className={`tab${tab === "metrics" ? " active" : ""}`}
           onClick={() => setTab("metrics")}
         >
-          Metrics
+          <Icon name="bar-chart" size={14} /> Metrics
         </button>
       </div>
       {error ? <ErrorBanner message={error} /> : null}
@@ -11569,7 +11570,7 @@ function AiPanel(props: {
           className={`tab${tab === "ask" ? " active" : ""}`}
           onClick={() => setTab("ask")}
         >
-          Ask AI
+          <Icon name="sparkles" size={14} /> Ask AI
         </button>
         <button
           type="button"
@@ -11578,7 +11579,7 @@ function AiPanel(props: {
           className={`tab${tab === "write" ? " active" : ""}`}
           onClick={() => setTab("write")}
         >
-          Write
+          <Icon name="pencil" size={14} /> Write
         </button>
       </div>
       {tab === "ask" ? (

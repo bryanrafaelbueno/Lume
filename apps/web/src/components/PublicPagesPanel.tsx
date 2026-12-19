@@ -5,7 +5,17 @@ import { Link } from "../navigation";
 import type { PageSummary } from "../types";
 import { copyTextToClipboard } from "./clipboard";
 import { Icon, PageIcon } from "./Icon";
-import { EmptyState, ErrorBanner, errorMessage, LoadingBlock, Modal, Spinner, useConfirm, useToast } from "./ui";
+import {
+  EmptyState,
+  ErrorBanner,
+  errorMessage,
+  IconHeading,
+  LoadingBlock,
+  Modal,
+  Spinner,
+  useConfirm,
+  useToast,
+} from "./ui";
 
 interface SharedChat {
   id: string;
@@ -235,7 +245,9 @@ export function PublicPagesPanel(props: { workspaceId: string; canManage: boolea
   return (
     <div className="stack public-pages-panel">
       <div>
-        <h2 style={{ fontSize: "var(--text-xl)", margin: "0 0 4px" }}>Public pages</h2>
+        <IconHeading icon="globe" style={{ fontSize: "var(--text-xl)", margin: "0 0 4px" }}>
+          Public pages
+        </IconHeading>
         <p className="small" style={{ margin: 0 }}>
           Publish pages as sites with their own address and review public links in this workspace.
         </p>
@@ -251,7 +263,9 @@ export function PublicPagesPanel(props: { workspaceId: string; canManage: boolea
       <section className="card stack public-sites-card" aria-label="Sites">
         <div className="row-between" style={{ gap: 10, flexWrap: "wrap" }}>
           <div>
-            <h3 style={{ margin: 0 }}>Sites</h3>
+            <IconHeading as="h3" icon="globe" style={{ margin: 0 }}>
+              Sites
+            </IconHeading>
             <p className="small muted" style={{ margin: "4px 0 0" }}>
               Give a public page a memorable address at /p/...
             </p>
@@ -314,6 +328,7 @@ export function PublicPagesPanel(props: { workspaceId: string; canManage: boolea
                         disabled={busyId === site.id}
                         onClick={() => void togglePublished(site)}
                       >
+                        <Icon name={site.published ? "lock" : "globe"} size={13} />{" "}
                         {site.published ? "Unpublish" : "Publish"}
                       </button>
                       <button
@@ -335,7 +350,9 @@ export function PublicPagesPanel(props: { workspaceId: string; canManage: boolea
 
       <section className="card stack public-forms-card" aria-label="Public forms">
         <div>
-          <h3 style={{ margin: 0 }}>Public forms</h3>
+          <IconHeading as="h3" icon="clipboard" style={{ margin: 0 }}>
+            Public forms
+          </IconHeading>
           <p className="small muted" style={{ margin: "4px 0 0" }}>
             Share a form view from any database in this workspace and review its responses.
           </p>
@@ -385,11 +402,12 @@ export function PublicPagesPanel(props: { workspaceId: string; canManage: boolea
                       disabled={busyId === form.id}
                       onClick={() => void toggleForm(form)}
                     >
+                      <Icon name={form.public ? "lock" : "globe"} size={13} />{" "}
                       {form.public ? "Make private" : "Make public"}
                     </button>
                   ) : null}
                   <Link className="btn btn-sm" to={`/app/db/${form.databaseId}`}>
-                    Open database
+                    <Icon name="database" size={13} /> Open database
                   </Link>
                 </div>
               </article>
@@ -400,7 +418,9 @@ export function PublicPagesPanel(props: { workspaceId: string; canManage: boolea
 
       <section className="card stack public-chats-card" aria-label="Shared AI chats">
         <div>
-          <h3 style={{ margin: 0 }}>Shared AI chats</h3>
+          <IconHeading as="h3" icon="sparkles" style={{ margin: 0 }}>
+            Shared AI chats
+          </IconHeading>
           <p className="small muted" style={{ margin: "4px 0 0" }}>
             Read-only AI conversations shared by people in this workspace.
           </p>
@@ -442,7 +462,7 @@ export function PublicPagesPanel(props: { workspaceId: string; canManage: boolea
                       disabled={busyId === chat.id}
                       onClick={() => void revokeSharedChat(chat)}
                     >
-                      Stop sharing
+                      <Icon name="x" size={13} /> Stop sharing
                     </button>
                   ) : null}
                 </div>
@@ -454,7 +474,9 @@ export function PublicPagesPanel(props: { workspaceId: string; canManage: boolea
 
       <section className="card stack" aria-label="Public page links">
         <div>
-          <h3 style={{ margin: 0 }}>Public page links</h3>
+          <IconHeading as="h3" icon="link" style={{ margin: 0 }}>
+            Public page links
+          </IconHeading>
           <p className="small muted" style={{ margin: "4px 0 0" }}>
             Pages currently shared through a public link in this workspace.
           </p>
@@ -491,7 +513,7 @@ export function PublicPagesPanel(props: { workspaceId: string; canManage: boolea
                       </button>
                     ) : null}
                     <Link className="btn btn-sm" to={`/app/page/${page.id}`}>
-                      Open page
+                      <Icon name="file-text" size={13} /> Open page
                     </Link>
                   </div>
                 </div>

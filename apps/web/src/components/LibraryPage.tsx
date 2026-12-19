@@ -4,7 +4,7 @@ import { api } from "../api";
 import { formatDate } from "../i18n";
 import { Link } from "../navigation";
 import type { PageSummary } from "../types";
-import { Icon, PageIcon } from "./Icon";
+import { Icon, type IconName, PageIcon } from "./Icon";
 import { SelectMenu } from "./SelectMenu";
 import { SkillsManager } from "./SkillsManager";
 import { EmptyState, ErrorBanner, errorMessage, LoadingBlock, useConfirm, useToast } from "./ui";
@@ -35,16 +35,16 @@ interface LibraryRoutine {
   createdAt: string;
 }
 
-const LIBRARY_TABS: ReadonlyArray<{ id: LibraryTab; label: string }> = [
-  { id: "all", label: "All" },
-  { id: "recents", label: "Recents" },
-  { id: "favorites", label: "Favorites" },
-  { id: "teamspaces", label: "Teamspaces" },
-  { id: "shared", label: "Shared" },
-  { id: "private", label: "Private" },
-  { id: "meetings", label: "Meeting notes" },
-  { id: "skills", label: "Skills" },
-  { id: "routines", label: "Routines" },
+const LIBRARY_TABS: ReadonlyArray<{ id: LibraryTab; label: string; icon: IconName }> = [
+  { id: "all", label: "All", icon: "library" },
+  { id: "recents", label: "Recents", icon: "history" },
+  { id: "favorites", label: "Favorites", icon: "star" },
+  { id: "teamspaces", label: "Teamspaces", icon: "building" },
+  { id: "shared", label: "Shared", icon: "users" },
+  { id: "private", label: "Private", icon: "lock" },
+  { id: "meetings", label: "Meeting notes", icon: "video" },
+  { id: "skills", label: "Skills", icon: "lightbulb" },
+  { id: "routines", label: "Routines", icon: "clock" },
 ];
 
 function pageHref(page: PageSummary): string {
@@ -313,7 +313,8 @@ export function LibraryPage(props: { workspaceId: string; onChanged: () => void 
             className={`tab${tab === item.id ? " active" : ""}`}
             onClick={() => switchTab(item.id)}
           >
-            {item.label} <span className="library-tab-count">{tabCounts[item.id]}</span>
+            <Icon name={item.icon} size={14} /> {item.label}{" "}
+            <span className="library-tab-count">{tabCounts[item.id]}</span>
           </button>
         ))}
       </div>

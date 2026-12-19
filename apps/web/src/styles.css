@@ -11980,3 +11980,133 @@ a.people-profile-row:focus-visible {
   justify-content: center;
   margin-top: 4px;
 }
+
+/* Settings icons, grouped navigation and search */
+.icon-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.icon-heading > span:last-child {
+  min-width: 0;
+}
+
+.icon-heading-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--color-text-secondary);
+}
+
+.settings-nav {
+  gap: 12px;
+}
+
+.settings-nav-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.settings-nav-search > .lume-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--color-text-tertiary);
+  pointer-events: none;
+}
+
+.settings-nav-search-input {
+  width: 100%;
+  height: 32px;
+  padding-left: 30px;
+  padding-right: 30px;
+  font-size: var(--text-sm);
+}
+
+.settings-nav-search-clear {
+  position: absolute;
+  right: 4px;
+  width: 24px;
+  height: 24px;
+}
+
+.settings-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-nav-group-label {
+  padding: 2px 10px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-tertiary);
+}
+
+.settings-nav-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border: 1px dashed var(--color-border-default);
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.settings-nav button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.settings-nav button .lume-icon {
+  flex-shrink: 0;
+  color: var(--color-text-tertiary);
+}
+
+.settings-nav button span:not(.lume-icon) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-nav button.active .lume-icon {
+  color: currentColor;
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tab .lume-icon {
+  flex-shrink: 0;
+}
+
+@media (max-width: 820px) {
+  .settings-nav {
+    flex-direction: column;
+    overflow: visible;
+  }
+  .settings-nav-group {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+  .settings-nav-group-label {
+    flex-basis: 100%;
+    padding-left: 4px;
+  }
+  .settings-nav-group button {
+    border: 1px solid var(--color-border-subtle);
+    background: var(--color-surface-base);
+  }
+}
