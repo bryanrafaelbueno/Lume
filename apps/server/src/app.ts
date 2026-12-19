@@ -35,6 +35,7 @@ import { registerPublicApiRoutes } from "./modules/publicApi";
 import { registerRoutineRoutes } from "./modules/routines";
 import { registerSearchRoutes } from "./modules/search";
 import { registerSystemRoutes } from "./modules/system";
+import { registerTaskRoutes } from "./modules/tasks";
 import { registerWikiRoutes } from "./modules/wiki";
 import { registerWorkspaceRoutes } from "./modules/workspaces";
 
@@ -216,6 +217,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   registerAdminRoutes(app, ctx);
   registerAiRoutes(app, ctx);
   registerRoutineRoutes(app, ctx);
+  registerTaskRoutes(app, ctx);
   registerPublicApiRoutes(app, ctx);
   registerIntegrationRoutes(app, ctx);
   registerMailRoutes(app, ctx);

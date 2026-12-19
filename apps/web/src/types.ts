@@ -133,6 +133,7 @@ export interface DatabaseBundle {
     name: string;
     description: string;
     archivedAt?: string | null;
+    taskConfig?: { statusProperty: string; assigneeProperty: string; dueProperty: string } | null;
   };
   dataSources: DataSource[];
   views: ViewDef[];

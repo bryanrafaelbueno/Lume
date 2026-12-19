@@ -223,6 +223,9 @@ export function LibraryPage(props: { workspaceId: string; onChanged: () => void 
           <p className="page-subtitle">Find, organize and manage pages across your workspace.</p>
         </div>
         <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          <Link className="btn btn-sm" to="/app/tasks">
+            <Icon name="todo-list" size={14} /> My tasks
+          </Link>
           <Link className="btn btn-sm" to="/app/routines">
             <Icon name="clock" size={14} /> Agent routines
           </Link>

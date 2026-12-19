@@ -52,6 +52,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 26. Agent routines: migration `0018_agent_routines.sql` adds scheduled routines and run history. `/app/routines` (linked from Library) lets members create time-based routines (daily, weekdays, weekly, monthly in UTC), pick Personal AI or a custom agent, run now, review run history, edit, pause and delete; the worker tick executes due routines. See `DEF-IMPL-084` and E2E `routines.spec.ts`.
 
+27. Task databases and My tasks: migration `0019_task_databases.sql` adds `databases.task_config`. Databases can be converted from their `Task database` settings modal by mapping Status, Assignee and Due properties; assigned records aggregate in `/app/tasks` (linked from Library) with summary cards, filters, inline status updates, due badges and instant undo of task mode. See `DEF-IMPL-085` and E2E `my-tasks.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:

@@ -329,6 +329,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
   const [viewSettingsOpen, setViewSettingsOpen] = useState(false);
   const [templatesModalOpen, setTemplatesModalOpen] = useState(false);
   const [accessRulesOpen, setAccessRulesOpen] = useState(false);
+  const [taskDatabaseOpen, setTaskDatabaseOpen] = useState(false);
   const [dangerRecord, setDangerRecord] = useState<string | null>(null);
   const [templates, setTemplates] = useState<RecordTemplate[]>([]);
   const [selectedTemplate, setSelectedTemplate] = useState("");
@@ -962,6 +963,17 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
                 </div>
               ) : null}
             </div>
+            {capabilities.canEditStructure ? (
+              <button
+                type="button"
+                className="icon-btn db-icon-action"
+                aria-label="Task database"
+                title="Task database"
+                onClick={() => setTaskDatabaseOpen(true)}
+              >
+                <Icon name="todo-list" size={16} />
+              </button>
+            ) : null}
             <button
               type="button"
               className="icon-btn db-icon-action"
@@ -1431,6 +1443,15 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           dataSourceName={activeDs.name}
           properties={properties}
           onClose={() => setAccessRulesOpen(false)}
+        />
+      ) : null}
+      {taskDatabaseOpen ? (
+        <TaskDatabaseModal
+          databaseId={bundle.database.id}
+          properties={properties}
+          taskConfig={bundle.database.taskConfig ?? null}
+          onClose={() => setTaskDatabaseOpen(false)}
+          onChanged={() => load()}
         />
       ) : null}
       {viewSettingsOpen && activeView ? (
@@ -5312,6 +5333,175 @@ function accessLevelLabel(level: string): string {
 
 function accessLevelDescription(level: string): string {
   return ACCESS_LEVEL_OPTIONS.find((option) => option.value === level)?.description ?? "";
+}
+
+function TaskDatabaseModal(props: {
+  databaseId: string;
+  properties: PropertyDef[];
+  taskConfig: { statusProperty: string; assigneeProperty: string; dueProperty: string } | null;
+  onClose: () => void;
+  onChanged: () => Promise<void> | void;
+}) {
+  const { notify } = useToast();
+  const confirm = useConfirm();
+  const statusProperties = props.properties.filter(
+    (property) => property.type === "status" || property.type === "select",
+  );
+  const assigneeProperties = props.properties.filter((property) => property.type === "people");
+  const dueProperties = props.properties.filter((property) => property.type === "date");
+  const guess = (candidates: PropertyDef[], preferredName: RegExp): string =>
+    candidates.find((property) => preferredName.test(property.name))?.name ?? candidates[0]?.name ?? "";
+  const [statusProperty, setStatusProperty] = useState(
+    props.taskConfig?.statusProperty ?? guess(statusProperties, /status/i),
+  );
+  const [assigneeProperty, setAssigneeProperty] = useState(
+    props.taskConfig?.assigneeProperty ?? guess(assigneeProperties, /assign|owner|respons/i),
+  );
+  const [dueProperty, setDueProperty] = useState(
+    props.taskConfig?.dueProperty ?? guess(dueProperties, /due|prazo|date/i),
+  );
+  const [saving, setSaving] = useState(false);
+  const ready = Boolean(statusProperty && assigneeProperty && dueProperty);
+
+  async function save() {
+    if (!ready || saving) return;
+    setSaving(true);
+    try {
+      await api.put(`/api/databases/${props.databaseId}/task-config`, {
+        statusProperty,
+        assigneeProperty,
+        dueProperty,
+      });
+      notify("Task database enabled. Assigned tasks appear in My tasks.");
+      await props.onChanged();
+      props.onClose();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function undo() {
+    if (
+      !(await confirm({
+        title: "Undo task database",
+        message: "Remove this database from My tasks? Records, properties and views are kept.",
+        confirmLabel: "Undo task database",
+      }))
+    )
+      return;
+    setSaving(true);
+    try {
+      await api.delete(`/api/databases/${props.databaseId}/task-config`);
+      notify("Task database removed. Records and properties were kept.");
+      await props.onChanged();
+      props.onClose();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Task database"
+      onClose={() => {
+        if (!saving) props.onClose();
+      }}
+      footer={
+        <>
+          {props.taskConfig ? (
+            <button type="button" className="btn btn-danger" disabled={saving} onClick={() => void undo()}>
+              Undo task database
+            </button>
+          ) : null}
+          <button type="button" className="btn" disabled={saving} onClick={props.onClose}>
+            Cancel
+          </button>
+          <button type="button" className="btn btn-primary" disabled={saving || !ready} onClick={() => void save()}>
+            {saving ? <Spinner /> : props.taskConfig ? "Save task settings" : "Convert to task database"}
+          </button>
+        </>
+      }
+    >
+      <p className="small" style={{ marginTop: 0 }}>
+        Turn this database into a task database. Choose which properties hold the task status, the assigned person and
+        the due date. Tasks assigned to you appear in <strong>My tasks</strong> with quick status updates.
+      </p>
+      <div className="field">
+        <label className="label" htmlFor="task-status-property">
+          Status property
+        </label>
+        <SelectMenu
+          id="task-status-property"
+          value={statusProperty}
+          ariaLabel="Status property"
+          options={[
+            { value: "", label: "Choose a Status or Select property", icon: "circle-dot" },
+            ...statusProperties.map((property) => ({
+              value: property.name,
+              label: property.name,
+              icon: propertyIcon(property.type),
+            })),
+          ]}
+          onChange={setStatusProperty}
+        />
+        {statusProperties.length === 0 ? (
+          <span className="small muted">Add a Status or Select property in Properties first.</span>
+        ) : null}
+      </div>
+      <div className="field">
+        <label className="label" htmlFor="task-assignee-property">
+          Assignee property
+        </label>
+        <SelectMenu
+          id="task-assignee-property"
+          value={assigneeProperty}
+          ariaLabel="Assignee property"
+          options={[
+            { value: "", label: "Choose a People property", icon: "users" },
+            ...assigneeProperties.map((property) => ({
+              value: property.name,
+              label: property.name,
+              icon: propertyIcon(property.type),
+            })),
+          ]}
+          onChange={setAssigneeProperty}
+        />
+        {assigneeProperties.length === 0 ? (
+          <span className="small muted">Add a People property in Properties first.</span>
+        ) : null}
+      </div>
+      <div className="field">
+        <label className="label" htmlFor="task-due-property">
+          Due property
+        </label>
+        <SelectMenu
+          id="task-due-property"
+          value={dueProperty}
+          ariaLabel="Due property"
+          options={[
+            { value: "", label: "Choose a Date property", icon: "calendar" },
+            ...dueProperties.map((property) => ({
+              value: property.name,
+              label: property.name,
+              icon: propertyIcon(property.type),
+            })),
+          ]}
+          onChange={setDueProperty}
+        />
+        {dueProperties.length === 0 ? (
+          <span className="small muted">Add a Date property in Properties first.</span>
+        ) : null}
+      </div>
+      <p className="small muted" style={{ marginBottom: 0 }}>
+        Records assigned to a person in the Assignee property show up in My tasks for that person, with status changes
+        applied directly to the record.
+      </p>
+    </Modal>
+  );
 }
 
 function AccessRulesModal(props: {

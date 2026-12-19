@@ -10,6 +10,7 @@ import { EditorPage } from "./components/EditorPage";
 import { Icon } from "./components/Icon";
 import { LibraryPage } from "./components/LibraryPage";
 import { MailPage } from "./components/MailPage";
+import { MyTasksPage } from "./components/MyTasksPage";
 import {
   AutomationsPage,
   CalendarPage,
@@ -337,6 +338,7 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
       />
     );
   else if (path.startsWith("/app/routines")) content = <RoutinesPage workspaceId={workspace.id} />;
+  else if (path.startsWith("/app/tasks")) content = <MyTasksPage workspaceId={workspace.id} />;
   else if (path.startsWith("/app/library"))
     content = (
       <LibraryPage
