@@ -2314,7 +2314,10 @@ export function EditorPage(props: {
                   ...current,
                   blocks: replaceBlockInTree(current.blocks, block.id, (existing) =>
                     isLatest
-                      ? result.block
+                      ? {
+                          ...result.block,
+                          ...(existing.children ? { children: existing.children } : {}),
+                        }
                       : { ...existing, version: Math.max(existing.version, result.block.version) },
                   ),
                 }
@@ -3708,7 +3711,7 @@ export function EditorPage(props: {
         onInput={() => onEditableInput(block)}
         onPaste={(event) => onEditablePaste(event, block)}
         onBlur={() => onEditableBlur(block)}
-        onUpdate={(patch) => void updateBlock(block, patch)}
+        onUpdate={(patch) => updateBlock(block, patch)}
         onMove={(direction) => void moveBlock(block, direction)}
         onDuplicate={() => void duplicateBlock(block)}
         onSyncDuplicate={() => void syncDuplicateBlock(block)}
@@ -3733,6 +3736,7 @@ export function EditorPage(props: {
           void updateBlock(block, { type, content: {} });
         }}
         onUpload={(file, onProgress) => uploadMedia(block, file, onProgress)}
+        manageLayout={canEdit && !locked && !suggesting}
         workspaceId={props.workspaceId}
         dragging={draggedBlockId === block.id}
         blockDragActive={draggedBlockId !== null}
@@ -5169,7 +5173,11 @@ function EditorBlock(props: {
   onInput: () => void;
   onPaste: (event: React.ClipboardEvent<HTMLDivElement>) => void;
   onBlur: () => void;
-  onUpdate: (patch: { richText?: RichTextSpan[]; content?: Record<string, unknown>; type?: string }) => void;
+  onUpdate: (patch: {
+    richText?: RichTextSpan[];
+    content?: Record<string, unknown>;
+    type?: string;
+  }) => void | Promise<void>;
   onMove: (direction: -1 | 1) => void;
   onDuplicate: () => void;
   onUnsync?: () => void;
@@ -5185,6 +5193,7 @@ function EditorBlock(props: {
   onTurnInto: (type: string) => void;
   onSyncDuplicate?: () => void;
   onUpload: (file: File, onProgress?: (progress: UploadProgressState) => void) => void;
+  manageLayout?: boolean;
   renderChildBlocks?: (blocks: Block[], depth: number) => ReactNode;
   dragging?: boolean;
   blockDragActive?: boolean;
@@ -5536,7 +5545,11 @@ function EditorBlock(props: {
           ) : block.type === "custom_block" ? (
             <CustomBlockRenderer block={block} workspaceId={props.workspaceId} />
           ) : block.type === "synced_block" ? (
-            <div className="block-synced">
+            <div className={`block-synced${block.syncedFromBlockId ? " block-synced-copy" : " block-synced-source"}`}>
+              <div className="block-synced-label">
+                <Icon name="synced" size={12} />
+                <span>{block.syncedFromBlockId ? "Synced copy (read-only)" : "Synced block"}</span>
+              </div>
               {block.syncedFromBlockId ? (
                 text ? (
                   <RichTextDisplay spans={block.richText} />
@@ -5551,23 +5564,20 @@ function EditorBlock(props: {
             <TabGroupBlock
               block={block}
               editable={props.editable}
+              canManage={Boolean(props.manageLayout)}
               depth={props.depth}
               onUpdate={props.onUpdate}
               onRefresh={props.onRefresh}
               renderChildBlocks={props.renderChildBlocks}
             />
           ) : block.type === "column_list" ? (
-            <div className="block-columns">
-              {(block.children ?? []).map((column) => (
-                <div key={column.id} className="block-column">
-                  {column.children && column.children.length > 0 ? (
-                    props.renderChildBlocks?.(column.children, props.depth + 1)
-                  ) : (
-                    <span className="small muted">Empty column</span>
-                  )}
-                </div>
-              ))}
-            </div>
+            <ColumnListBlock
+              block={block}
+              canManage={Boolean(props.manageLayout)}
+              depth={props.depth}
+              onRefresh={props.onRefresh}
+              renderChildBlocks={props.renderChildBlocks}
+            />
           ) : block.type === "column" || block.type === "tab" ? (
             <div className={block.type === "column" ? "block-column" : "block-columns"}>{editableNode}</div>
           ) : (
@@ -7402,41 +7412,261 @@ function SimpleTable(props: {
   );
 }
 
-function TabGroupBlock(props: {
+function ColumnListBlock(props: {
   block: Block;
-  editable: boolean;
+  canManage: boolean;
   depth: number;
-  onUpdate: (patch: { richText?: RichTextSpan[]; content?: Record<string, unknown>; type?: string }) => void;
   onRefresh?: () => Promise<void>;
   renderChildBlocks?: (blocks: Block[], depth: number) => ReactNode;
 }) {
-  const tabs = props.block.children ?? [];
+  const { notify } = useToast();
+  const confirm = useConfirm();
+  const [busy, setBusy] = useState(false);
+  const columns = props.block.children ?? [];
+  const pageId = props.block.pageId;
+
+  async function addColumn() {
+    if (!props.canManage || busy) return;
+    setBusy(true);
+    try {
+      const createdColumn = await api.post<{ block: Block }>(`/api/pages/${pageId}/blocks`, {
+        type: "column",
+        parentId: props.block.id,
+        richText: [],
+      });
+      const createdParagraph = await api.post<{ block: Block }>(`/api/pages/${pageId}/blocks`, {
+        type: "paragraph",
+        parentId: createdColumn.block.id,
+        richText: [],
+      });
+      await props.onRefresh?.();
+      window.setTimeout(() => {
+        const element = document.querySelector<HTMLElement>(
+          `.block-row[data-block-id="${createdParagraph.block.id}"] .block-editable`,
+        );
+        element?.focus();
+      }, 60);
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeColumn(column: Block, index: number) {
+    if (!props.canManage || busy || columns.length <= 1) return;
+    const hasChildren = (column.children?.length ?? 0) > 0;
+    if (hasChildren) {
+      const approved = await confirm({
+        title: `Remove column ${index + 1}`,
+        message: "Remove this column and all of its content from the page?",
+        confirmLabel: "Remove column",
+        danger: true,
+      });
+      if (!approved) return;
+    }
+    setBusy(true);
+    try {
+      await api.delete(`/api/blocks/${column.id}`);
+      await props.onRefresh?.();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="block-columns-wrap">
+      <div className="block-columns-toolbar">
+        <span className="small muted">
+          {columns.length} {columns.length === 1 ? "column" : "columns"}
+        </span>
+        {props.canManage ? (
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            aria-label="Add column"
+            disabled={busy}
+            onClick={() => void addColumn()}
+          >
+            <Icon name="plus" size={13} /> Add column
+          </button>
+        ) : null}
+      </div>
+      <div className="block-columns">
+        {columns.map((column, index) => (
+          <div key={column.id} className="block-column">
+            <div className="block-column-header">
+              <span className="small muted">Column {index + 1}</span>
+              {props.canManage && columns.length > 1 ? (
+                <button
+                  type="button"
+                  className="icon-btn block-column-remove"
+                  aria-label={`Remove column ${index + 1}`}
+                  title="Remove column"
+                  disabled={busy}
+                  onClick={() => void removeColumn(column, index)}
+                >
+                  <Icon name="x" size={13} />
+                </button>
+              ) : null}
+            </div>
+            {column.children && column.children.length > 0 ? (
+              props.renderChildBlocks?.(column.children, props.depth + 1)
+            ) : (
+              <span className="small muted">Empty column</span>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function TabGroupBlock(props: {
+  block: Block;
+  editable: boolean;
+  canManage?: boolean;
+  depth: number;
+  onUpdate: (patch: {
+    richText?: RichTextSpan[];
+    content?: Record<string, unknown>;
+    type?: string;
+  }) => void | Promise<void>;
+  onRefresh?: () => Promise<void>;
+  renderChildBlocks?: (blocks: Block[], depth: number) => ReactNode;
+}) {
+  const { notify } = useToast();
+  const confirm = useConfirm();
+  const [busy, setBusy] = useState(false);
+  const [active, setActive] = useState(0);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const tabs = (props.block.children ?? []).filter((child) => child.type === "tab");
   const configuredLabels = Array.isArray(props.block.content.tabs)
     ? (props.block.content.tabs as unknown[]).map(String)
     : [];
-  const [active, setActive] = useState(0);
   const labels = tabs.map((_, index) => configuredLabels[index] ?? `Tab ${index + 1}`);
   const activeIndex = Math.min(active, Math.max(0, tabs.length - 1));
   const activeTab = tabs[activeIndex];
+  const pageId = props.block.pageId;
+
+  function selectTab(index: number, moveFocus = false) {
+    if (tabs.length === 0) return;
+    const next = Math.max(0, Math.min(tabs.length - 1, index));
+    setActive(next);
+    if (moveFocus) tabRefs.current[next]?.focus();
+  }
+
+  async function addTab() {
+    if (!props.canManage || busy) return;
+    setBusy(true);
+    try {
+      const createdTab = await api.post<{ block: Block }>(`/api/pages/${pageId}/blocks`, {
+        type: "tab",
+        parentId: props.block.id,
+        richText: [],
+      });
+      const createdParagraph = await api.post<{ block: Block }>(`/api/pages/${pageId}/blocks`, {
+        type: "paragraph",
+        parentId: createdTab.block.id,
+        richText: [],
+      });
+      let nextNumber = tabs.length + 1;
+      while (labels.includes(`Tab ${nextNumber}`)) nextNumber += 1;
+      const nextLabels = [...labels, `Tab ${nextNumber}`];
+      await Promise.resolve(props.onUpdate({ content: { tabs: nextLabels } }));
+      setActive(tabs.length);
+      await props.onRefresh?.();
+      window.setTimeout(() => {
+        const element = document.querySelector<HTMLElement>(
+          `.block-row[data-block-id="${createdParagraph.block.id}"] .block-editable`,
+        );
+        element?.focus();
+      }, 60);
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeActiveTab() {
+    if (!props.canManage || busy || tabs.length <= 1 || !activeTab) return;
+    const approve = await confirm({
+      title: `Remove ${labels[activeIndex] ?? "tab"}`,
+      message: "Remove this tab and all of its content?",
+      confirmLabel: "Remove tab",
+      danger: true,
+    });
+    if (!approve) return;
+    setBusy(true);
+    try {
+      await api.delete(`/api/blocks/${activeTab.id}`);
+      const nextLabels = labels.filter((_, index) => index !== activeIndex);
+      await Promise.resolve(props.onUpdate({ content: { tabs: nextLabels } }));
+      setActive(Math.max(0, Math.min(activeIndex, tabs.length - 2)));
+      await props.onRefresh?.();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="block-tabs">
       <div className="block-tabs-header" role="tablist" aria-label="Tabs">
         {tabs.map((tab, index) => (
           <button
             key={tab.id}
+            ref={(element) => {
+              tabRefs.current[index] = element;
+            }}
             type="button"
             role="tab"
+            id={`tab-button-${props.block.id}-${index}`}
             aria-selected={index === activeIndex}
+            aria-controls={`tab-panel-${props.block.id}`}
+            tabIndex={index === activeIndex ? 0 : -1}
             className={`block-tab-button${index === activeIndex ? " active" : ""}`}
-            onClick={() => setActive(index)}
+            onClick={() => selectTab(index)}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowRight") {
+                event.preventDefault();
+                selectTab((activeIndex + 1) % tabs.length, true);
+              } else if (event.key === "ArrowLeft") {
+                event.preventDefault();
+                selectTab((activeIndex - 1 + tabs.length) % tabs.length, true);
+              } else if (event.key === "Home") {
+                event.preventDefault();
+                selectTab(0, true);
+              } else if (event.key === "End") {
+                event.preventDefault();
+                selectTab(tabs.length - 1, true);
+              }
+            }}
           >
             {labels[index]}
           </button>
         ))}
-        {props.editable && tabs.length > 0 ? (
+        {props.canManage ? (
+          <button
+            type="button"
+            className="icon-btn block-tab-add"
+            aria-label="Add tab"
+            title="Add tab"
+            disabled={busy}
+            onClick={() => void addTab()}
+          >
+            <Icon name="plus" size={14} />
+          </button>
+        ) : null}
+        {props.editable ? (
           <input
             className="input input-sm block-tab-rename"
             aria-label="Active tab label"
+            maxLength={60}
             value={labels[activeIndex] ?? ""}
             onChange={(event) => {
               const next = tabs.map((_, index) => (index === activeIndex ? event.target.value : (labels[index] ?? "")));
@@ -7444,8 +7674,26 @@ function TabGroupBlock(props: {
             }}
           />
         ) : null}
+        {props.canManage && tabs.length > 1 ? (
+          <button
+            type="button"
+            className="icon-btn block-tab-remove"
+            aria-label="Remove current tab"
+            title="Remove current tab"
+            disabled={busy}
+            onClick={() => void removeActiveTab()}
+          >
+            <Icon name="x" size={14} />
+          </button>
+        ) : null}
       </div>
-      <div className="block-tab-panel" role="tabpanel" aria-label={labels[activeIndex] ?? "Tab panel"}>
+      <div
+        className="block-tab-panel"
+        id={`tab-panel-${props.block.id}`}
+        role="tabpanel"
+        aria-labelledby={`tab-button-${props.block.id}-${activeIndex}`}
+        aria-label={labels[activeIndex] ?? "Tab panel"}
+      >
         {activeTab && activeTab.children && activeTab.children.length > 0 ? (
           props.renderChildBlocks?.(activeTab.children, props.depth + 1)
         ) : (

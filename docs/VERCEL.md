@@ -34,6 +34,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 16. Button block `add_record` actions expose type-aware property editors in the configuration panel: date fields combine the custom calendar picker with a one-click `Today` (`{{today}}`) token, select/status/checkbox/multi-select use the Lume friendly controls, record titles offer variable chips (`{{today}}`, `{{page.title}}`, `{{user.name}}`), and changing the database clears stale property edits. The existing template engine resolves date/variable tokens when creating records.
 17. Editor list items support Tab/Shift+Tab indentation (persisted with parent/position moves and Suggesting-mode proposals) and heading 4 Markdown shortcuts. Public pages group consecutive list items into semantic `<ul>`/`<ol>` lists with nested indentation, and public view/collaborative numbering resets per sibling list after non-list blocks.
 
+18. Columns, synced blocks and tabs render on public pages and in the public collaborative editor: `ColumnListBlock` manages columns (count, `Add column`, per-column removal with confirmation, responsive stacking), `TabGroupBlock` manages tabs (accessible keyboard tablist, add/remove/rename, confirmation, label cleanup), synced sources/copies are labeled and stay in sync through `Sync as copy`/`Unsync`, and `PublicTabs` plus recursive public rendering support nested columns, tabs, lists and to-dos without authoring placeholders.
+
 ## Environment variables
 
 Injected by the Neon integration:

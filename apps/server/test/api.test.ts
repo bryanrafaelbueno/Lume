@@ -325,6 +325,121 @@ describe("API - pages, blocks, versions, trash and sharing (VFY-TC-026/027/033/0
     expect(deleteBlock.statusCode).toBe(200);
   });
 
+  it("propagates synced blocks, enforces read-only copies and serves columns and tabs publicly", async () => {
+    const created = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/pages`,
+      headers: authHeaders(session),
+      payload: { title: "Containers API" },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const containerPageId = (created.json() as { page: { id: string } }).page.id;
+    const postBlock = async (payload: Record<string, unknown>) => {
+      const response = await built.app.inject({
+        method: "POST",
+        url: `/api/pages/${containerPageId}/blocks`,
+        headers: authHeaders(session),
+        payload,
+      });
+      expect(response.statusCode, response.body).toBe(201);
+      return (response.json() as { block: { id: string; type: string } }).block;
+    };
+    try {
+      const columns = await postBlock({ type: "column_list" });
+      const leftColumn = await postBlock({ type: "column", parentId: columns.id });
+      const rightColumn = await postBlock({ type: "column", parentId: columns.id });
+      const leftParagraph = await postBlock({
+        type: "paragraph",
+        parentId: leftColumn.id,
+        richText: [{ text: "Left column" }],
+      });
+      await postBlock({ type: "paragraph", parentId: rightColumn.id, richText: [{ text: "Right column" }] });
+
+      const tabGroup = await postBlock({ type: "tab", content: { tabs: ["Plan", "Launch"] } });
+      const planTab = await postBlock({ type: "tab", parentId: tabGroup.id });
+      const launchTab = await postBlock({ type: "tab", parentId: tabGroup.id });
+      await postBlock({ type: "paragraph", parentId: planTab.id, richText: [{ text: "Plan content" }] });
+      await postBlock({ type: "paragraph", parentId: launchTab.id, richText: [{ text: "Launch content" }] });
+
+      const source = await postBlock({ type: "synced_block", richText: [{ text: "Shared v1" }] });
+      const copy = await postBlock({ type: "synced_block", syncedFromBlockId: source.id });
+      const updateSource = await built.app.inject({
+        method: "PATCH",
+        url: `/api/blocks/${source.id}`,
+        headers: authHeaders(session),
+        payload: { richText: [{ text: "Shared v2" }] },
+      });
+      expect(updateSource.statusCode, updateSource.body).toBe(200);
+      const rejectCopy = await built.app.inject({
+        method: "PATCH",
+        url: `/api/blocks/${copy.id}`,
+        headers: authHeaders(session),
+        payload: { richText: [{ text: "Blocked edit" }] },
+      });
+      expect(rejectCopy.statusCode).toBe(403);
+
+      const page = await built.app.inject({
+        method: "GET",
+        url: `/api/pages/${containerPageId}`,
+        headers: { cookie: session.cookie },
+      });
+      expect(page.statusCode, page.body).toBe(200);
+      type TreeNode = {
+        id: string;
+        type: string;
+        richText?: Array<{ text: string }>;
+        content?: Record<string, unknown>;
+        syncedFromBlockId?: string | null;
+        children?: TreeNode[];
+      };
+      const tree = (page.json() as { blocks: TreeNode[] }).blocks;
+      const copyNode = tree.find((block) => block.id === copy.id);
+      expect(copyNode?.richText?.map((span) => span.text).join("")).toBe("Shared v2");
+
+      const publish = await built.app.inject({
+        method: "PUT",
+        url: `/api/pages/${containerPageId}/access`,
+        headers: authHeaders(session),
+        payload: { generalAccess: "public", publicLevel: "edit" },
+      });
+      expect(publish.statusCode, publish.body).toBe(200);
+      const slug = (publish.json() as { generalAccess: { slug: string } }).generalAccess.slug;
+      const publicRead = await built.app.inject({ method: "GET", url: `/api/public/pages/${slug}` });
+      expect(publicRead.statusCode, publicRead.body).toBe(200);
+      const publicBlocks = (publicRead.json() as { blocks: TreeNode[] }).blocks;
+      const publicColumns = publicBlocks.find((block) => block.id === columns.id);
+      expect(publicColumns?.children?.map((column) => column.children?.[0]?.richText?.[0]?.text)).toEqual([
+        "Left column",
+        "Right column",
+      ]);
+      const publicTabs = publicBlocks.find((block) => block.id === tabGroup.id);
+      expect(publicTabs?.content?.tabs).toEqual(["Plan", "Launch"]);
+      expect(publicTabs?.children?.map((tab) => [tab.type, tab.children?.[0]?.richText?.[0]?.text])).toEqual([
+        ["tab", "Plan content"],
+        ["tab", "Launch content"],
+      ]);
+      const publicCopy = publicBlocks.find((block) => block.id === copy.id);
+      expect(publicCopy?.richText?.map((span) => span.text).join("")).toBe("Shared v2");
+
+      const publicEdit = await built.app.inject({
+        method: "PATCH",
+        url: `/api/public/pages/${slug}/blocks/${leftParagraph.id}`,
+        payload: { text: "Left column edited publicly" },
+      });
+      expect(publicEdit.statusCode, publicEdit.body).toBe(200);
+      const afterEdit = await built.app.inject({ method: "GET", url: `/api/public/pages/${slug}` });
+      const afterBlocks = (afterEdit.json() as { blocks: TreeNode[] }).blocks;
+      const editedColumn = afterBlocks.find((block) => block.id === columns.id)?.children?.[0]?.children?.[0];
+      expect(editedColumn?.richText?.map((span) => span.text).join("")).toBe("Left column edited publicly");
+    } finally {
+      await built.app.inject({
+        method: "DELETE",
+        url: `/api/pages/${containerPageId}/permanent`,
+        headers: authHeaders(session),
+      });
+    }
+  });
+
   it("runs idempotent collaboration/offline batch and returns canonical state", async () => {
     const opId = `op-${Date.now()}`;
     const batch = await built.app.inject({

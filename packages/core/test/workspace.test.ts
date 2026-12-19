@@ -45,6 +45,10 @@ describe("Blocks - VFY-TC-013 model, rich text, containers and slash", () => {
     expect(validateContainerChildren("column_list", ["paragraph"])).toHaveLength(1);
     expect(validateContainerChildren("table", ["table_row"])).toEqual([]);
     expect(validateContainerChildren("table", ["paragraph"])).toHaveLength(1);
+    expect(validateContainerChildren("tab", ["paragraph"])).toEqual([]);
+    expect(validateContainerChildren("tab", [])).toEqual(["tab requires content"]);
+    expect(validateBlock({ type: "tab", content: { tabs: ["Plan", "Launch"] } })).toEqual([]);
+    expect(validateBlock({ type: "synced_block", content: { originalBlockId: 42 } })[0]).toContain("originalBlockId");
   });
 
   it("searches slash commands by label and keywords", () => {

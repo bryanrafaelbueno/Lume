@@ -17,6 +17,7 @@ import {
 import { Icon, LumeLogo, PageIcon } from "./Icon";
 import { imageAlignment, imageCropRatio, imageWidthPercent, MAX_IMAGE_WIDTH_PERCENT } from "./imageDisplay";
 import { PublicCollabEditor, type PublicPageData } from "./PublicCollabEditor";
+import { PublicTabs } from "./PublicTabs";
 import { calloutColor, calloutIconName, highlightColorCss, isTextColor, richTextStyle } from "./richTextDisplay";
 import { ErrorBanner, errorMessage, LoadingBlock } from "./ui";
 
@@ -117,6 +118,63 @@ function PublicBlocks(props: {
         const block = segment.block;
         const text = (block.richText ?? []).map((span) => span.text).join("");
         const common = { style: { marginLeft: (props.depth ?? 0) * 20 } };
+        if (block.type === "column_list") {
+          const columns = (block.children ?? []).filter((child) => child.type === "column");
+          return (
+            <div key={block.id} className="block-columns public-columns" style={common.style}>
+              {columns.map((column) => (
+                <div key={column.id} className="block-column public-column">
+                  {column.children && column.children.length > 0 ? (
+                    <PublicBlocks
+                      blocks={column.children}
+                      depth={(props.depth ?? 0) + 1}
+                      headings={props.headings}
+                      breadcrumbs={props.breadcrumbs}
+                      currentTitle={props.currentTitle}
+                      workspaceName={props.workspaceName}
+                    />
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          );
+        }
+        if (block.type === "column") {
+          return (
+            <div key={block.id} className="block-column public-column" style={common.style}>
+              {block.children && block.children.length > 0 ? (
+                <PublicBlocks
+                  blocks={block.children}
+                  depth={(props.depth ?? 0) + 1}
+                  headings={props.headings}
+                  breadcrumbs={props.breadcrumbs}
+                  currentTitle={props.currentTitle}
+                  workspaceName={props.workspaceName}
+                />
+              ) : null}
+            </div>
+          );
+        }
+        if (block.type === "tab" && (block.children ?? []).some((child) => child.type === "tab")) {
+          return (
+            <PublicTabs
+              key={block.id}
+              block={block}
+              depth={props.depth ?? 0}
+              style={common.style}
+              renderChildBlocks={(blocks, depth) => (
+                <PublicBlocks
+                  blocks={blocks}
+                  depth={depth}
+                  headings={props.headings}
+                  breadcrumbs={props.breadcrumbs}
+                  currentTitle={props.currentTitle}
+                  workspaceName={props.workspaceName}
+                />
+              )}
+            />
+          );
+        }
         if (block.type === "table_of_contents")
           return <TableOfContentsBlock key={block.id} headings={props.headings ?? []} style={common.style} />;
         if (block.type === "breadcrumb")

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
 import { Link } from "../navigation";
@@ -14,6 +14,7 @@ import {
 } from "./documentNavigation";
 import { Icon, LumeLogo, PageIcon } from "./Icon";
 import { imageAlignment, imageCropRatio, imageWidthPercent, MAX_IMAGE_WIDTH_PERCENT } from "./imageDisplay";
+import { PublicTabs } from "./PublicTabs";
 import { calloutColor, highlightColorCss, isTextColor, richTextStyle } from "./richTextDisplay";
 import { Avatar } from "./ui";
 
@@ -536,6 +537,217 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
   const myName = selfPresence?.name ?? identity.name;
   const editable = connection !== "forbidden" && initial.page.canEdit && !locked;
 
+  function attachEditableRef(block: Block) {
+    return (element: HTMLDivElement | null) => {
+      if (element) {
+        editableRefs.current.set(block.id, element);
+        if (!element.innerText) element.innerText = textsRef.current.get(block.id) ?? "";
+      } else {
+        editableRefs.current.delete(block.id);
+      }
+    };
+  }
+
+  function renderCollabBlock(block: Block, depth: number): ReactNode {
+    const style = { marginLeft: depth * 20 };
+    if (block.type === "column_list") {
+      const columns = (block.children ?? []).filter((child) => child.type === "column");
+      return (
+        <div key={block.id} className="block-columns public-columns" style={style}>
+          {columns.map((column) => (
+            <div key={column.id} className="block-column public-column">
+              {column.children && column.children.length > 0
+                ? column.children.map((child) => renderCollabBlock(child, depth + 1))
+                : null}
+            </div>
+          ))}
+        </div>
+      );
+    }
+    if (block.type === "column") {
+      return (
+        <div key={block.id} className="block-column public-column" style={style}>
+          {block.children && block.children.length > 0
+            ? block.children.map((child) => renderCollabBlock(child, depth + 1))
+            : null}
+        </div>
+      );
+    }
+    if (block.type === "tab" && (block.children ?? []).some((child) => child.type === "tab")) {
+      return (
+        <PublicTabs
+          key={block.id}
+          block={block}
+          depth={depth}
+          style={style}
+          renderChildBlocks={(blocks, nextDepth) => blocks.map((child) => renderCollabBlock(child, nextDepth))}
+        />
+      );
+    }
+    if (block.type === "divider") return <hr key={block.id} style={style} />;
+    if (block.type === "table_of_contents")
+      return <TableOfContentsBlock key={block.id} headings={tocHeadings} style={style} />;
+    if (block.type === "breadcrumb")
+      return (
+        <BreadcrumbBlock
+          key={block.id}
+          items={(initial.breadcrumbs ?? []).map((item) => ({
+            id: item.id,
+            title: item.title,
+            href: item.slug ? `/p/${item.slug}` : undefined,
+          }))}
+          currentTitle={initial.page.title || "Untitled"}
+          rootLabel={initial.workspaceName || "Lume Workspace"}
+          style={style}
+        />
+      );
+    if (block.type === "image" && typeof block.content.url === "string") {
+      const widthPercent = imageWidthPercent(block.content);
+      const cropRatio = imageCropRatio(block.content);
+      const caption = String(block.content.caption ?? "");
+      const align = imageAlignment(block.content);
+      return (
+        <figure
+          key={block.id}
+          className={`public-image-figure${cropRatio ? " cropped" : ""}`}
+          style={{
+            ...style,
+            ...(widthPercent < MAX_IMAGE_WIDTH_PERCENT || cropRatio ? { width: `${widthPercent}%` } : {}),
+            textAlign: align,
+            ...(align === "center"
+              ? { marginLeft: "auto", marginRight: "auto" }
+              : align === "right"
+                ? { marginLeft: "auto", marginRight: 0 }
+                : {}),
+          }}
+        >
+          <div
+            className={`public-image-crop-frame${cropRatio ? " cropped" : ""}`}
+            style={cropRatio ? { aspectRatio: cropRatio } : undefined}
+          >
+            <img
+              src={block.content.url}
+              alt={caption || "Image"}
+              style={{
+                maxWidth: "100%",
+                width: widthPercent < MAX_IMAGE_WIDTH_PERCENT || cropRatio ? "100%" : undefined,
+                height: cropRatio ? "100%" : undefined,
+                objectFit: cropRatio ? "cover" : undefined,
+                borderRadius: 8,
+              }}
+            />
+          </div>
+          {caption ? <figcaption className="small">{caption}</figcaption> : null}
+        </figure>
+      );
+    }
+    if (block.type === "video" || block.type === "audio" || block.type === "file" || block.type === "pdf")
+      return <PublicMediaBlock key={block.id} block={block} style={style} />;
+    if (block.type === "bookmark" || block.type === "embed" || block.type === "link_preview")
+      return <LinkBlock key={block.id} block={block} style={style} />;
+    if (block.type === "equation")
+      return (
+        <div key={block.id} className="block-equation-card public-equation" style={style}>
+          <EquationDisplay
+            expression={String(block.content.expression ?? publicBlockText(block))}
+            emptyLabel="Empty equation."
+          />
+        </div>
+      );
+    if (block.type === "to_do")
+      return (
+        <Fragment key={block.id}>
+          <p style={style} className="row">
+            <input type="checkbox" disabled checked={Boolean(block.content.checked)} />
+            <span
+              ref={attachEditableRef(block)}
+              className="block-editable public-collab-editable"
+              contentEditable={editable}
+              suppressContentEditableWarning
+              role="textbox"
+              aria-label={`Edit ${block.type}`}
+              onInput={(event) => onBlockInput(block.id, event.currentTarget)}
+              onFocus={() => sendCursor(block.id)}
+              onBlur={(event) => onBlockBlur(block.id, event.currentTarget)}
+            />
+          </p>
+          {block.children?.map((child) => renderCollabBlock(child, depth + 1))}
+        </Fragment>
+      );
+    if (!COLLAB_EDITABLE_TYPES.has(block.type)) {
+      const hasText = Boolean(publicBlockText(block));
+      if (!hasText && !(block.children?.length ?? 0)) return null;
+      return (
+        <Fragment key={block.id}>
+          {hasText ? (
+            <p style={style}>
+              <PublicRichText spans={block.richText} />
+            </p>
+          ) : null}
+          {block.children?.map((child) => renderCollabBlock(child, depth + 1))}
+        </Fragment>
+      );
+    }
+    const headingClass =
+      block.type === "heading_1"
+        ? "block-heading-1"
+        : block.type === "heading_2"
+          ? "block-heading-2"
+          : block.type === "heading_3"
+            ? "block-heading-3"
+            : block.type === "heading_4"
+              ? "block-heading-4"
+              : "";
+    const extraClass =
+      block.type === "quote"
+        ? "block-quote"
+        : block.type === "callout"
+          ? "block-callout"
+          : block.type === "code"
+            ? "block-code public-collab-code"
+            : "";
+    const prefix =
+      block.type === "bulleted_list_item"
+        ? "• "
+        : block.type === "numbered_list_item"
+          ? `${numberedMarkers.get(block.id) ?? 1}. `
+          : "";
+    const calloutTone = block.type === "callout" ? calloutColor(block.content.color) : "default";
+    const calloutBackground = block.type === "callout" ? highlightColorCss(calloutTone) : null;
+    const editableNode = (
+      <div
+        ref={attachEditableRef(block)}
+        className={`block-editable public-collab-editable ${headingClass} ${extraClass}`}
+        id={isHeadingBlock(block.type) ? headingAnchorId(block.id) : undefined}
+        data-color={block.type === "callout" && calloutTone !== "default" ? calloutTone : undefined}
+        style={calloutBackground ? { background: calloutBackground } : undefined}
+        contentEditable={editable}
+        suppressContentEditableWarning
+        role="textbox"
+        aria-label={`Edit ${block.type}`}
+        onInput={(event) => onBlockInput(block.id, event.currentTarget)}
+        onFocus={() => sendCursor(block.id)}
+        onBlur={(event) => onBlockBlur(block.id, event.currentTarget)}
+      />
+    );
+    if (prefix)
+      return (
+        <Fragment key={block.id}>
+          <div style={style} className="row" data-collab-prefix={prefix}>
+            <span aria-hidden="true">{prefix}</span>
+            {editableNode}
+          </div>
+          {block.children?.map((child) => renderCollabBlock(child, depth + 1))}
+        </Fragment>
+      );
+    return (
+      <Fragment key={block.id}>
+        <div style={style}>{editableNode}</div>
+        {block.children?.map((child) => renderCollabBlock(child, depth + 1))}
+      </Fragment>
+    );
+  }
+
   return (
     <main className="public-page">
       <div className="public-page-inner">
@@ -621,162 +833,7 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
         </div>
         <h1>{initial.page.title || "Untitled"}</h1>
         <article className="stack" style={{ gap: 6 }}>
-          {flatBlocks.map(({ block, depth }) => {
-            const style = { marginLeft: depth * 20 };
-            if (block.type === "divider") return <hr key={block.id} style={style} />;
-            if (block.type === "table_of_contents")
-              return <TableOfContentsBlock key={block.id} headings={tocHeadings} style={style} />;
-            if (block.type === "breadcrumb")
-              return (
-                <BreadcrumbBlock
-                  key={block.id}
-                  items={(initial.breadcrumbs ?? []).map((item) => ({
-                    id: item.id,
-                    title: item.title,
-                    href: item.slug ? `/p/${item.slug}` : undefined,
-                  }))}
-                  currentTitle={initial.page.title || "Untitled"}
-                  rootLabel={initial.workspaceName || "Lume Workspace"}
-                  style={style}
-                />
-              );
-            if (block.type === "image" && typeof block.content.url === "string") {
-              const widthPercent = imageWidthPercent(block.content);
-              const cropRatio = imageCropRatio(block.content);
-              const caption = String(block.content.caption ?? "");
-              const align = imageAlignment(block.content);
-              return (
-                <figure
-                  key={block.id}
-                  className={`public-image-figure${cropRatio ? " cropped" : ""}`}
-                  style={{
-                    ...style,
-                    ...(widthPercent < MAX_IMAGE_WIDTH_PERCENT || cropRatio ? { width: `${widthPercent}%` } : {}),
-                    textAlign: align,
-                    ...(align === "center"
-                      ? { marginLeft: "auto", marginRight: "auto" }
-                      : align === "right"
-                        ? { marginLeft: "auto", marginRight: 0 }
-                        : {}),
-                  }}
-                >
-                  <div
-                    className={`public-image-crop-frame${cropRatio ? " cropped" : ""}`}
-                    style={cropRatio ? { aspectRatio: cropRatio } : undefined}
-                  >
-                    <img
-                      src={block.content.url}
-                      alt={caption || "Image"}
-                      style={{
-                        maxWidth: "100%",
-                        width: widthPercent < MAX_IMAGE_WIDTH_PERCENT || cropRatio ? "100%" : undefined,
-                        height: cropRatio ? "100%" : undefined,
-                        objectFit: cropRatio ? "cover" : undefined,
-                        borderRadius: 8,
-                      }}
-                    />
-                  </div>
-                  {caption ? <figcaption className="small">{caption}</figcaption> : null}
-                </figure>
-              );
-            }
-            if (block.type === "video" || block.type === "audio" || block.type === "file" || block.type === "pdf")
-              return <PublicMediaBlock key={block.id} block={block} style={style} />;
-            if (block.type === "bookmark" || block.type === "embed" || block.type === "link_preview")
-              return <LinkBlock key={block.id} block={block} style={style} />;
-            if (block.type === "equation")
-              return (
-                <div key={block.id} className="block-equation-card public-equation" style={style}>
-                  <EquationDisplay
-                    expression={String(block.content.expression ?? publicBlockText(block))}
-                    emptyLabel="Empty equation."
-                  />
-                </div>
-              );
-            if (block.type === "to_do")
-              return (
-                <p key={block.id} style={style} className="row">
-                  <input type="checkbox" disabled checked={Boolean(block.content.checked)} />
-                  <span
-                    ref={(element) => {
-                      if (element) editableRefs.current.set(block.id, element);
-                      else editableRefs.current.delete(block.id);
-                    }}
-                    className="block-editable public-collab-editable"
-                    contentEditable={editable}
-                    suppressContentEditableWarning
-                    role="textbox"
-                    aria-label={`Edit ${block.type}`}
-                    onInput={(event) => onBlockInput(block.id, event.currentTarget)}
-                    onFocus={() => sendCursor(block.id)}
-                    onBlur={(event) => onBlockBlur(block.id, event.currentTarget)}
-                  />
-                </p>
-              );
-            if (!COLLAB_EDITABLE_TYPES.has(block.type))
-              return publicBlockText(block) ? (
-                <p key={block.id} style={style}>
-                  <PublicRichText spans={block.richText} />
-                </p>
-              ) : null;
-            const headingClass =
-              block.type === "heading_1"
-                ? "block-heading-1"
-                : block.type === "heading_2"
-                  ? "block-heading-2"
-                  : block.type === "heading_3"
-                    ? "block-heading-3"
-                    : block.type === "heading_4"
-                      ? "block-heading-4"
-                      : "";
-            const extraClass =
-              block.type === "quote"
-                ? "block-quote"
-                : block.type === "callout"
-                  ? "block-callout"
-                  : block.type === "code"
-                    ? "block-code public-collab-code"
-                    : "";
-            const prefix =
-              block.type === "bulleted_list_item"
-                ? "• "
-                : block.type === "numbered_list_item"
-                  ? `${numberedMarkers.get(block.id) ?? 1}. `
-                  : "";
-            const calloutTone = block.type === "callout" ? calloutColor(block.content.color) : "default";
-            const calloutBackground = block.type === "callout" ? highlightColorCss(calloutTone) : null;
-            const editableNode = (
-              <div
-                ref={(element) => {
-                  if (element) editableRefs.current.set(block.id, element);
-                  else editableRefs.current.delete(block.id);
-                }}
-                className={`block-editable public-collab-editable ${headingClass} ${extraClass}`}
-                id={isHeadingBlock(block.type) ? headingAnchorId(block.id) : undefined}
-                data-color={block.type === "callout" && calloutTone !== "default" ? calloutTone : undefined}
-                style={calloutBackground ? { background: calloutBackground } : undefined}
-                contentEditable={editable}
-                suppressContentEditableWarning
-                role="textbox"
-                aria-label={`Edit ${block.type}`}
-                onInput={(event) => onBlockInput(block.id, event.currentTarget)}
-                onFocus={() => sendCursor(block.id)}
-                onBlur={(event) => onBlockBlur(block.id, event.currentTarget)}
-              />
-            );
-            if (prefix)
-              return (
-                <div key={block.id} style={style} className="row" data-collab-prefix={prefix}>
-                  <span aria-hidden="true">{prefix}</span>
-                  {editableNode}
-                </div>
-              );
-            return (
-              <div key={block.id} style={style}>
-                {editableNode}
-              </div>
-            );
-          })}
+          {initial.blocks.map((block) => renderCollabBlock(block, 0))}
         </article>
         {initial.children.length > 0 ? (
           <section
