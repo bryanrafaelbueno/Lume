@@ -62,6 +62,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 31. Skills and Library sections: `GET /api/workspaces/:wid/ai/skills` returns owner metadata and allows creators or workspace admins to edit/delete skills. `/app/skills` (`SkillsPage.tsx`) and the reusable `SkillsManager.tsx` provide search, create/edit, run with output, and confirmed delete; the AI Skills tab uses the same manager. Library adds `Meeting notes` and `Skills` tabs alongside the page sections. AI Chat supports attaching a page as context (`pageId`) and toggling `Search connected apps` (`useConnectors`). See `DEF-IMPL-089`, E2E `skills.spec.ts` and `chat-context.spec.ts`. External provider features (automatic Notetaker capture, multimodal chat/browser, Figma public approval) and billing/Marketplace remain out of scope or blocked as documented.
 
+32. Chat sessions and Library Routines: `PATCH /api/ai/sessions/:sessionId` renames an owner's conversation; the Chat tab supports searching, renaming and confirmed deletion of conversations (clearing the active chat when deleted). Library includes a `Routines` tab listing/searching enabled or paused routines with schedule, next run and links to Agent routines, alongside `Meeting notes` and `Skills`. See `DEF-IMPL-090`, `ai-sessions.test.ts`, and E2E `chat-context.spec.ts` / `routines.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:

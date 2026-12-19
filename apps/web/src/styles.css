@@ -11550,3 +11550,47 @@ button.comment-anchor-chip:hover {
     grid-template-columns: 1fr;
   }
 }
+
+.chat-search-input {
+  width: 100%;
+}
+.chat-session-list {
+  display: flex;
+  flex-direction: column;
+}
+.chat-session-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px 0 0;
+}
+.chat-session-row.active {
+  background: var(--color-accent-subtle);
+  border-radius: var(--radius-sm);
+}
+.chat-session-open {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+.chat-session-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-session-action {
+  width: 26px !important;
+  height: 26px !important;
+  flex-shrink: 0;
+}
+
+.library-routine-row {
+  align-items: flex-start;
+  gap: 10px;
+}
+.library-routine-instructions {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

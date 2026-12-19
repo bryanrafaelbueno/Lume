@@ -1,3 +1,4 @@
+import { type RoutineSchedule, routineScheduleLabel } from "@lume/core";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { formatDate } from "../i18n";
@@ -8,7 +9,8 @@ import { SelectMenu } from "./SelectMenu";
 import { SkillsManager } from "./SkillsManager";
 import { EmptyState, ErrorBanner, errorMessage, LoadingBlock, useConfirm, useToast } from "./ui";
 
-type LibraryTab = "all" | "recents" | "favorites" | "teamspaces" | "shared" | "private" | "meetings" | "skills";
+type LibraryTab =
+  "all" | "recents" | "favorites" | "teamspaces" | "shared" | "private" | "meetings" | "skills" | "routines";
 type LibrarySort = "updated" | "created" | "title" | "viewed";
 
 interface LibraryMeetingNote {
@@ -17,6 +19,19 @@ interface LibraryMeetingNote {
   pageId: string | null;
   status: string;
   summary: string;
+  createdAt: string;
+}
+
+interface LibraryRoutine {
+  id: string;
+  name: string;
+  instructions: string;
+  agentId: string | null;
+  agentName: string | null;
+  schedule: RoutineSchedule;
+  enabled: boolean;
+  nextRunAt: string | null;
+  lastRunAt: string | null;
   createdAt: string;
 }
 
@@ -29,6 +44,7 @@ const LIBRARY_TABS: ReadonlyArray<{ id: LibraryTab; label: string }> = [
   { id: "private", label: "Private" },
   { id: "meetings", label: "Meeting notes" },
   { id: "skills", label: "Skills" },
+  { id: "routines", label: "Routines" },
 ];
 
 function pageHref(page: PageSummary): string {
@@ -58,6 +74,7 @@ export function LibraryPage(props: { workspaceId: string; onChanged: () => void 
   const [pages, setPages] = useState<PageSummary[]>([]);
   const [recentAt, setRecentAt] = useState<Map<string, string>>(() => new Map());
   const [meetingNotes, setMeetingNotes] = useState<LibraryMeetingNote[]>([]);
+  const [routines, setRoutines] = useState<LibraryRoutine[]>([]);
   const [skillCount, setSkillCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -70,15 +87,17 @@ export function LibraryPage(props: { workspaceId: string; onChanged: () => void 
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [pagesResponse, recentResponse, notesResponse, skillsResponse] = await Promise.all([
+      const [pagesResponse, recentResponse, notesResponse, skillsResponse, routinesResponse] = await Promise.all([
         api.get<{ pages: PageSummary[] }>(`/api/workspaces/${props.workspaceId}/pages`),
         api.get<{ recent: Array<{ id: string; accessedAt?: string }> }>(`/api/workspaces/${props.workspaceId}/recent`),
         api.get<{ meetingNotes: LibraryMeetingNote[] }>(`/api/workspaces/${props.workspaceId}/ai/meeting-notes`),
         api.get<{ skills: Array<{ id: string }> }>(`/api/workspaces/${props.workspaceId}/ai/skills`),
+        api.get<{ routines: LibraryRoutine[] }>(`/api/workspaces/${props.workspaceId}/routines`),
       ]);
       setPages(pagesResponse.pages.filter((page) => !page.inTrash));
       setMeetingNotes(notesResponse.meetingNotes);
       setSkillCount(skillsResponse.skills.length);
+      setRoutines(routinesResponse.routines);
       setRecentAt(
         new Map(
           recentResponse.recent
@@ -106,7 +125,7 @@ export function LibraryPage(props: { workspaceId: string; onChanged: () => void 
   }, [pages]);
 
   const tabPages = useMemo(() => {
-    if (tab === "meetings" || tab === "skills") return [];
+    if (tab === "meetings" || tab === "skills" || tab === "routines") return [];
     if (tab === "recents") return pages.filter((page) => recentAt.has(page.id));
     if (tab === "favorites") return pages.filter((page) => page.isFavorite);
     if (tab === "teamspaces") return pages.filter((page) => Boolean(page.teamspaceId));
@@ -143,6 +162,14 @@ export function LibraryPage(props: { workspaceId: string; onChanged: () => void 
       : meetingNotes;
     return [...filtered].sort((left, right) => (right.createdAt ?? "").localeCompare(left.createdAt ?? ""));
   }, [meetingNotes, search]);
+
+  const visibleRoutines = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    if (!term) return routines;
+    return routines.filter((routine) =>
+      `${routine.name} ${routine.instructions} ${routine.agentName ?? "Personal AI"}`.toLowerCase().includes(term),
+    );
+  }, [routines, search]);
 
   const selectedIds = useMemo(() => [...selected], [selected]);
   const selectedOnTab = useMemo(() => visiblePages.filter((page) => selected.has(page.id)), [selected, visiblePages]);
@@ -250,6 +277,7 @@ export function LibraryPage(props: { workspaceId: string; onChanged: () => void 
     private: pages.filter((page) => !page.generalAccess || page.generalAccess === "private").length,
     meetings: meetingNotes.length,
     skills: skillCount,
+    routines: routines.length,
   };
 
   return (
@@ -348,6 +376,67 @@ export function LibraryPage(props: { workspaceId: string; onChanged: () => void 
                       Open note
                     </Link>
                   ) : null}
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </>
+      ) : tab === "routines" ? (
+        <>
+          <div className="row-between library-toolbar">
+            <div className="row" style={{ gap: 8, flexWrap: "wrap", flex: 1 }}>
+              <input
+                className="input library-search"
+                placeholder="Search routines"
+                aria-label="Search routines"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </div>
+            <Link className="btn btn-sm" to="/app/routines">
+              <Icon name="clock" size={14} /> Open Agent routines
+            </Link>
+          </div>
+          {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}
+          {loading && routines.length === 0 ? <LoadingBlock /> : null}
+          {!loading && !error && visibleRoutines.length === 0 ? (
+            <EmptyState
+              title={search.trim() ? "No routines match your search" : "No routines yet"}
+              hint={
+                search.trim()
+                  ? "Try another name or clear the search."
+                  : "Create a scheduled routine to run reusable instructions with your Personal AI or an agent."
+              }
+              action={
+                <Link className="btn btn-primary" to="/app/routines">
+                  <Icon name="clock" size={14} /> Open Agent routines
+                </Link>
+              }
+            />
+          ) : null}
+          {visibleRoutines.length > 0 ? (
+            <div className="panel library-list library-routines-list" role="list" aria-label="Routines">
+              {visibleRoutines.map((routine) => (
+                <div key={routine.id} className="item-row library-routine-row" role="listitem">
+                  <span className="library-meeting-icon" aria-hidden="true">
+                    <Icon name="clock" size={16} />
+                  </span>
+                  <div className="library-row-main">
+                    <Link className="library-row-link" to="/app/routines">
+                      {routine.name}
+                    </Link>
+                    <div className="small library-row-meta">
+                      <span>{routine.agentName ? `Agent: ${routine.agentName}` : "Personal AI"}</span>
+                      <span>· {routineScheduleLabel(routine.schedule)}</span>
+                      {routine.enabled && routine.nextRunAt ? (
+                        <span>· Next run {formatDate(routine.nextRunAt)}</span>
+                      ) : null}
+                    </div>
+                    <p className="small muted library-routine-instructions">{routine.instructions}</p>
+                  </div>
+                  <span className={`badge ${routine.enabled ? "badge-success" : "badge-muted"}`}>
+                    {routine.enabled ? "Active" : "Paused"}
+                  </span>
                 </div>
               ))}
             </div>

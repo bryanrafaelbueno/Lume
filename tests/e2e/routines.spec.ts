@@ -105,6 +105,22 @@ test.describe("Notion parity - scheduled agent routines", () => {
       await expect(page.getByText("Routine enabled.")).toBeVisible();
       await expect(editedCard).toContainText("Active");
 
+      await page.goto("/app/library");
+      const libraryTabs = page.getByRole("tablist", { name: "Library sections" });
+      await expect(libraryTabs.getByRole("tab", { name: /^Routines/ })).toContainText("1");
+      await libraryTabs.getByRole("tab", { name: /^Routines/ }).click();
+      const libraryRoutines = page.getByRole("list", { name: "Routines" });
+      await expect(libraryRoutines).toContainText("Weekday Planning E2E");
+      await expect(libraryRoutines).toContainText("Agent: Routine E2E Agent");
+      await expect(libraryRoutines).toContainText("Every weekday at 09:00 UTC");
+      await expect(libraryRoutines).toContainText("Active");
+      await page.getByLabel("Search routines").fill("does-not-exist");
+      await expect(page.getByText("No routines match your search")).toBeVisible();
+      await page.getByLabel("Search routines").fill("Weekday");
+      await expect(libraryRoutines).toContainText("Weekday Planning E2E");
+      await page.goto("/app/routines");
+      await expect(page.getByRole("heading", { name: "Agent routines", exact: true })).toBeVisible();
+
       await editedCard.getByRole("button", { name: "Delete" }).click();
       const confirmDialog = page.getByRole("dialog", { name: "Delete routine" });
       await expect(confirmDialog).toBeVisible();

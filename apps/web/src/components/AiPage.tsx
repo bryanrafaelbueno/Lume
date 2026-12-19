@@ -6,7 +6,7 @@ import { Icon, PageIcon } from "./Icon";
 import { MarkdownView } from "./MarkdownView";
 import { SelectMenu } from "./SelectMenu";
 import { SkillsManager } from "./SkillsManager";
-import { EmptyState, errorMessage, LoadingBlock, Modal, Spinner, useConfirm, useToast } from "./ui";
+import { EmptyState, errorMessage, LoadingBlock, Modal, Spinner, useConfirm, usePrompt, useToast } from "./ui";
 
 const TABS = [
   ["chat", "Chat & Q&A"],
@@ -177,6 +177,8 @@ function WritingTab(props: { workspaceId: string }) {
 
 function ChatTab(props: { workspaceId: string }) {
   const { notify } = useToast();
+  const confirm = useConfirm();
+  const prompt = usePrompt();
   const [sessions, setSessions] = useState<
     Array<{ id: string; title: string; agentId: string | null; updatedAt: string }>
   >([]);
@@ -195,6 +197,7 @@ function ChatTab(props: { workspaceId: string }) {
   const [pageQuery, setPageQuery] = useState("");
   const [pages, setPages] = useState<Array<{ id: string; title: string; icon: string | null; inTrash?: boolean }>>([]);
   const [pagesLoading, setPagesLoading] = useState(false);
+  const [chatSearch, setChatSearch] = useState("");
   const loadSessions = useCallback(async () => {
     const [sessionResult, agentResult, connectorResult] = await Promise.all([
       api.get<{ sessions: typeof sessions }>(`/api/workspaces/${props.workspaceId}/ai/sessions`),
@@ -265,6 +268,51 @@ function ChatTab(props: { workspaceId: string }) {
       setBusy(false);
     }
   }
+  async function renameSession(session: { id: string; title: string }) {
+    const next = await prompt({
+      title: "Rename chat",
+      label: "Chat title",
+      defaultValue: session.title,
+      confirmLabel: "Save title",
+      placeholder: "Chat title",
+    });
+    if (next === null) return;
+    const title = next.trim();
+    if (!title) {
+      notify("Enter a title for this chat.", "error");
+      return;
+    }
+    try {
+      await api.patch(`/api/ai/sessions/${session.id}`, { title });
+      notify("Chat renamed.");
+      await loadSessions();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
+  async function deleteSession(session: { id: string; title: string }) {
+    const approved = await confirm({
+      title: "Delete chat",
+      message: `Delete "${session.title}"? Its messages will be removed permanently.`,
+      confirmLabel: "Delete chat",
+      danger: true,
+    });
+    if (!approved) return;
+    try {
+      await api.delete(`/api/ai/sessions/${session.id}`);
+      if (sessionId === session.id) {
+        setSessionId(null);
+        setMessages([]);
+        setAttachedPage(null);
+      }
+      notify("Chat deleted.");
+      await loadSessions();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
   async function openPagePicker() {
     setAttachOpen(true);
     setPageQuery("");
@@ -285,12 +333,14 @@ function ChatTab(props: { workspaceId: string }) {
   const filteredPages = pages
     .filter((page) => !pageTerm || (page.title || "Untitled").toLowerCase().includes(pageTerm))
     .slice(0, 50);
+  const chatTerm = chatSearch.trim().toLowerCase();
+  const visibleSessions = sessions.filter((session) => !chatTerm || session.title.toLowerCase().includes(chatTerm));
 
   return (
     <>
       <div className="grid-2" style={{ gridTemplateColumns: "260px minmax(0,1fr)", alignItems: "start" }}>
         <aside className="card" style={{ padding: 0 }}>
-          <div style={{ padding: 10 }}>
+          <div style={{ padding: 10, display: "flex", flexDirection: "column", gap: 8 }}>
             <button
               type="button"
               className="btn btn-primary btn-block btn-sm"
@@ -302,22 +352,62 @@ function ChatTab(props: { workspaceId: string }) {
             >
               <Icon name="plus" size={14} /> New conversation
             </button>
+            {sessions.length > 0 ? (
+              <input
+                className="input chat-search-input"
+                placeholder="Search chats"
+                aria-label="Search chats"
+                value={chatSearch}
+                onChange={(event) => setChatSearch(event.target.value)}
+              />
+            ) : null}
           </div>
-          {sessions.map((session) => (
-            <button
-              key={session.id}
-              type="button"
-              className={`menu-item${session.id === sessionId ? " active" : ""}`}
-              onClick={() => void openSession(session.id)}
-            >
-              <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis" }}>{session.title}</span>
-            </button>
-          ))}
           {sessions.length === 0 ? (
             <p className="small" style={{ padding: 10 }}>
               No conversations yet.
             </p>
-          ) : null}
+          ) : visibleSessions.length === 0 ? (
+            <p className="small" style={{ padding: 10 }}>
+              No chats match your search.
+            </p>
+          ) : (
+            <div className="chat-session-list" role="list" aria-label="Conversations">
+              {visibleSessions.map((session) => (
+                <div
+                  key={session.id}
+                  className={`chat-session-row${session.id === sessionId ? " active" : ""}`}
+                  role="listitem"
+                >
+                  <button
+                    type="button"
+                    className="menu-item chat-session-open"
+                    title={session.title}
+                    onClick={() => void openSession(session.id)}
+                  >
+                    <span className="chat-session-title">{session.title}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn chat-session-action"
+                    aria-label={`Rename ${session.title}`}
+                    title="Rename chat"
+                    onClick={() => void renameSession(session)}
+                  >
+                    <Icon name="pencil" size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn chat-session-action"
+                    aria-label={`Delete ${session.title}`}
+                    title="Delete chat"
+                    onClick={() => void deleteSession(session)}
+                  >
+                    <Icon name="trash" size={13} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </aside>
         <section className="card stack">
           <div className="field" style={{ marginBottom: 0 }}>

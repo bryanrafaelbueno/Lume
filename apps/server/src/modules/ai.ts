@@ -1563,6 +1563,32 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     };
   });
 
+  app.patch("/api/ai/sessions/:sessionId", async (request) => {
+    const { sessionId } = z.object({ sessionId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const result = await db.query<{ workspace_id: string; user_id: string | null }>(
+      "SELECT workspace_id, user_id FROM ai_sessions WHERE id = $1",
+      [sessionId],
+    );
+    if (!result.rows[0]) throw errors.notFound("Session not found");
+    await requireWorkspaceMember(db, result.rows[0].workspace_id, auth.userId);
+    if (result.rows[0].user_id !== auth.userId) {
+      throw errors.forbidden("Only the chat owner can rename this conversation");
+    }
+    const input = z.object({ title: z.string().trim().min(1).max(120) }).parse(request.body);
+    const updated = await db.query<{ id: string; title: string; updated_at: string }>(
+      "UPDATE ai_sessions SET title = $2, updated_at = now() WHERE id = $1 RETURNING id, title, updated_at",
+      [sessionId, input.title],
+    );
+    return {
+      session: {
+        id: updated.rows[0]!.id,
+        title: updated.rows[0]!.title,
+        updatedAt: updated.rows[0]!.updated_at,
+      },
+    };
+  });
+
   app.delete("/api/ai/sessions/:sessionId", async (request) => {
     const { sessionId } = z.object({ sessionId: z.string() }).parse(request.params);
     const auth = requireAuth(request);

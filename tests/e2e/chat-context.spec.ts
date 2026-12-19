@@ -96,6 +96,36 @@ test.describe("Notion parity - Lume AI chat page context", () => {
       );
       await page.getByRole("button", { name: "New conversation" }).click();
       await expect(page.getByText("Ask the workspace something")).toBeVisible();
+
+      const chatTitle = "When is the launch and who owns it?";
+      const conversations = page.getByRole("list", { name: "Conversations" });
+      await expect(conversations).toContainText(chatTitle);
+      await page.getByLabel("Search chats").fill("launch and who");
+      await expect(conversations).toContainText(chatTitle);
+      await page.getByLabel("Search chats").fill("nothing matches");
+      await expect(page.getByText("No chats match your search.")).toBeVisible();
+      await page.getByLabel("Search chats").fill("");
+
+      await page.getByRole("button", { name: `Rename ${chatTitle}` }).click();
+      const renameDialog = page.getByRole("dialog", { name: "Rename chat" });
+      await expect(renameDialog).toBeVisible();
+      await expect(renameDialog.getByLabel("Chat title")).toHaveValue(chatTitle);
+      await renameDialog.getByLabel("Chat title").fill("Launch planning");
+      await renameDialog.getByRole("button", { name: "Save title" }).click();
+      await expect(page.getByText("Chat renamed.")).toBeVisible();
+      await expect(conversations).toContainText("Launch planning");
+      await expect(page.getByRole("button", { name: "Rename Launch planning" })).toBeVisible();
+
+      await conversations.getByRole("button", { name: "Launch planning", exact: true }).click();
+      await expect(page.getByText("When is the launch and who owns it?")).toBeVisible();
+      await expect(page.getByText("The launch date is July 14 and Maya owns it.")).toBeVisible();
+      await page.getByRole("button", { name: "Delete Launch planning" }).click();
+      const deleteChatDialog = page.getByRole("dialog", { name: "Delete chat" });
+      await expect(deleteChatDialog).toBeVisible();
+      await deleteChatDialog.getByRole("button", { name: "Delete chat", exact: true }).click();
+      await expect(page.getByText("Chat deleted.")).toBeVisible();
+      await expect(page.getByText("No conversations yet.")).toBeVisible();
+      await expect(page.getByText("Ask the workspace something")).toBeVisible();
     } finally {
       await page.request
         .put(`/api/workspaces/${workspaceId}/ai/config`, {
