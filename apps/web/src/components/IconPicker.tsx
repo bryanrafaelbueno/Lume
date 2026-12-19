@@ -416,6 +416,12 @@ export function IconPicker(props: {
     return workspaceEmojis.filter((emoji) => normalize(emoji.name).includes(normalizedQuery));
   }, [tab, normalizedQuery, workspaceEmojis]);
 
+  const customEmojiInEmojiTab = useMemo(() => {
+    if (tab !== "emojis" || emojiCategory !== "all") return [];
+    if (!normalizedQuery) return workspaceEmojis;
+    return workspaceEmojis.filter((emoji) => normalize(emoji.name).includes(normalizedQuery));
+  }, [tab, emojiCategory, normalizedQuery, workspaceEmojis]);
+
   const selectedBrandUrl = parsedDraft.kind === "brand" ? parsedDraft.brandUrl : null;
   const selectedIconName = parsedDraft.kind === "icon" ? parsedDraft.name : null;
   const selectedEmoji = parsedDraft.kind === "emoji" ? parsedDraft.emoji : null;
@@ -494,7 +500,7 @@ export function IconPicker(props: {
   const remainingBrandIcons = brandResults.length - brandIconsVisible.length;
   const empty =
     tab === "emojis"
-      ? emojiResults.length === 0
+      ? emojiResults.length === 0 && customEmojiInEmojiTab.length === 0
       : tab === "lume"
         ? lumeResults.length === 0
         : tab === "workspace"
@@ -666,34 +672,61 @@ export function IconPicker(props: {
               })
             )
           ) : tab === "emojis" ? (
-            emojiResults.length === 0 ? (
+            empty ? (
               <div className="icon-picker-empty">
                 <Icon name="search" size={20} />
                 <span>No icons found for “{query}”.</span>
               </div>
             ) : (
-              emojiResults.map(({ item }) => {
-                const selected = selectedEmoji === item.char;
-                return (
-                  <button
-                    key={`${item.categoryId}:${item.char}`}
-                    type="button"
-                    className={`icon-picker-cell emoji${selected ? " selected" : ""}`}
-                    aria-label={`Select emoji ${item.name}`}
-                    aria-pressed={selected}
-                    title={item.name}
-                    onClick={() => selectEmoji(item)}
-                    onDoubleClick={() => {
-                      selectEmoji(item);
-                      void Promise.resolve(props.onSelect(`emoji:${item.char}`)).finally(() => props.onClose());
-                    }}
-                  >
-                    <span className="icon-picker-emoji" aria-hidden="true">
-                      {item.char}
-                    </span>
-                  </button>
-                );
-              })
+              <>
+                {customEmojiInEmojiTab.map((emoji) => {
+                  const icon = encodeCustomIcon(emoji.fileId);
+                  const selected = parsedDraft.kind === "custom" && parsedDraft.customFileId === emoji.fileId;
+                  return (
+                    <button
+                      key={`workspace:${emoji.id}`}
+                      type="button"
+                      className={`icon-picker-cell emoji${selected ? " selected" : ""}`}
+                      aria-label={`Select workspace emoji ${emoji.name}`}
+                      aria-pressed={selected}
+                      title={`:${emoji.name}:`}
+                      onClick={() => {
+                        setDraft(icon);
+                        setCustomName(emoji.name);
+                      }}
+                      onDoubleClick={() => {
+                        setDraft(icon);
+                        setCustomName(emoji.name);
+                        void Promise.resolve(props.onSelect(icon)).finally(() => props.onClose());
+                      }}
+                    >
+                      <PageIcon icon={icon} size={26} emojiLabel={emoji.name} />
+                    </button>
+                  );
+                })}
+                {emojiResults.map(({ item }) => {
+                  const selected = selectedEmoji === item.char;
+                  return (
+                    <button
+                      key={`${item.categoryId}:${item.char}`}
+                      type="button"
+                      className={`icon-picker-cell emoji${selected ? " selected" : ""}`}
+                      aria-label={`Select emoji ${item.name}`}
+                      aria-pressed={selected}
+                      title={item.name}
+                      onClick={() => selectEmoji(item)}
+                      onDoubleClick={() => {
+                        selectEmoji(item);
+                        void Promise.resolve(props.onSelect(`emoji:${item.char}`)).finally(() => props.onClose());
+                      }}
+                    >
+                      <span className="icon-picker-emoji" aria-hidden="true">
+                        {item.char}
+                      </span>
+                    </button>
+                  );
+                })}
+              </>
             )
           ) : tab === "lume" ? (
             lumeResults.length === 0 ? (

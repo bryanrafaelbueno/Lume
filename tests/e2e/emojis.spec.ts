@@ -35,7 +35,10 @@ test.describe("Notion parity - workspace custom emojis", () => {
       await page.goto("/app/settings?tab=emojis");
       await expect(page.getByRole("heading", { name: "Emoji", exact: true })).toBeVisible();
       await expect(page.getByRole("heading", { name: "No custom emojis yet" })).toBeVisible();
-      await page.locator("#workspace-emoji-file-empty").setInputFiles({
+      const fileChooserPromise = page.waitForEvent("filechooser");
+      await page.getByRole("button", { name: "Add emoji", exact: true }).click();
+      const fileChooser = await fileChooserPromise;
+      await fileChooser.setFiles({
         name: "party-parrot.svg",
         mimeType: "image/svg+xml",
         buffer: Buffer.from(svg),
@@ -43,7 +46,7 @@ test.describe("Notion parity - workspace custom emojis", () => {
       const newDialog = page.getByRole("dialog", { name: "New emoji" });
       await expect(newDialog).toBeVisible();
       await expect(newDialog.getByLabel("Name")).toHaveValue("party-parrot");
-      await newDialog.getByRole("button", { name: "Create emoji" }).click();
+      await newDialog.getByLabel("Name").press("Enter");
       await expect(page.getByText("Emoji created.")).toBeVisible();
       const card = page.getByRole("article", { name: "Emoji party-parrot" });
       await expect(card).toBeVisible();
@@ -67,6 +70,10 @@ test.describe("Notion parity - workspace custom emojis", () => {
       await page.getByRole("button", { name: "Change page icon" }).click();
       const iconDialog = page.getByRole("dialog", { name: "Choose an icon" });
       await expect(iconDialog).toBeVisible();
+      await iconDialog.getByRole("button", { name: /^Emojis/ }).click();
+      await iconDialog.getByLabel("Search icons").fill("party-bird");
+      await expect(iconDialog.getByRole("button", { name: "Select workspace emoji party-bird" })).toBeVisible();
+      await iconDialog.getByLabel("Search icons").fill("");
       await iconDialog.getByRole("button", { name: /^Workspace/ }).click();
       await iconDialog.getByRole("button", { name: "Select workspace emoji party-bird" }).click();
       await iconDialog.getByRole("button", { name: "Use icon" }).click();

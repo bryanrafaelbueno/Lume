@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { uploadWorkspaceFile } from "../upload";
 import { encodeCustomIcon, Icon, PageIcon } from "./Icon";
@@ -26,6 +26,12 @@ interface WorkspaceEmoji {
 }
 
 const ALLOWED_TYPES = ["image/svg+xml", "image/png", "image/jpeg", "image/webp", "image/gif"];
+const ALLOWED_EXTENSIONS = ["svg", "png", "jpg", "jpeg", "webp", "gif"];
+
+function isAllowedEmojiFile(file: File): boolean {
+  const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
+  return ALLOWED_TYPES.includes(file.type.toLowerCase()) || ALLOWED_EXTENSIONS.includes(extension);
+}
 
 function suggestEmojiName(filename: string): string {
   const base = filename
@@ -55,6 +61,8 @@ export function EmojiSettingsPanel(props: { workspaceId: string }) {
   const [editName, setEditName] = useState("");
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const moreFileRef = useRef<HTMLInputElement>(null);
+  const emptyFileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -80,7 +88,7 @@ export function EmojiSettingsPanel(props: { workspaceId: string }) {
 
   async function handleFile(file: File | null) {
     if (!file || uploading) return;
-    if (!ALLOWED_TYPES.includes(file.type.toLowerCase())) {
+    if (!isAllowedEmojiFile(file)) {
       notify("Choose an SVG, PNG, JPG, WebP or GIF image for the emoji.", "error");
       return;
     }
@@ -104,12 +112,18 @@ export function EmojiSettingsPanel(props: { workspaceId: string }) {
     if (!newEmoji || !newName.trim() || saving) return;
     setSaving(true);
     try {
-      await api.post(`/api/workspaces/${props.workspaceId}/emojis`, {
+      const result = await api.post<{ emoji: WorkspaceEmoji }>(`/api/workspaces/${props.workspaceId}/emojis`, {
         name: newName.trim(),
         fileId: newEmoji.fileId,
       });
-      notify("Emoji created.");
+      setEmojis((current) =>
+        [...current.filter((item) => item.id !== result.emoji.id), result.emoji].sort((left, right) =>
+          left.name.localeCompare(right.name),
+        ),
+      );
       setNewEmoji(null);
+      setNewName("");
+      notify("Emoji created.");
       await load();
     } catch (caught) {
       notify(errorMessage(caught), "error");
@@ -122,9 +136,17 @@ export function EmojiSettingsPanel(props: { workspaceId: string }) {
     if (!editing || !editName.trim() || saving) return;
     setSaving(true);
     try {
-      await api.patch(`/api/workspaces/${props.workspaceId}/emojis/${editing.id}`, { name: editName.trim() });
-      notify("Emoji updated.");
+      const result = await api.patch<{ emoji: WorkspaceEmoji }>(
+        `/api/workspaces/${props.workspaceId}/emojis/${editing.id}`,
+        { name: editName.trim() },
+      );
+      setEmojis((current) =>
+        current
+          .map((item) => (item.id === result.emoji.id ? result.emoji : item))
+          .sort((left, right) => left.name.localeCompare(right.name)),
+      );
       setEditing(null);
+      notify("Emoji updated.");
       await load();
     } catch (caught) {
       notify(errorMessage(caught), "error");
@@ -144,6 +166,7 @@ export function EmojiSettingsPanel(props: { workspaceId: string }) {
     setBusyId(emoji.id);
     try {
       await api.delete(`/api/workspaces/${props.workspaceId}/emojis/${emoji.id}`);
+      setEmojis((current) => current.filter((item) => item.id !== emoji.id));
       notify("Emoji deleted.");
       await load();
     } catch (caught) {
@@ -176,13 +199,19 @@ export function EmojiSettingsPanel(props: { workspaceId: string }) {
         </span>
         {canCreate && emojis.length > 0 ? (
           <>
-            <label className={`btn btn-primary btn-sm${uploading ? " is-busy" : ""}`} htmlFor="workspace-emoji-file">
+            <button
+              type="button"
+              className={`btn btn-primary btn-sm${uploading ? " is-busy" : ""}`}
+              disabled={uploading}
+              onClick={() => moreFileRef.current?.click()}
+            >
               <Icon name="upload" size={14} /> {uploading ? "Uploading…" : "Add emoji"}
-            </label>
+            </button>
             <input
+              ref={moreFileRef}
               id="workspace-emoji-file"
               type="file"
-              accept="image/svg+xml,image/png,image/jpeg,image/webp,image/gif"
+              accept=".svg,.png,.jpg,.jpeg,.webp,.gif,image/svg+xml,image/png,image/jpeg,image/webp,image/gif"
               hidden
               onChange={(event) => {
                 const file = event.target.files?.[0] ?? null;
@@ -201,13 +230,19 @@ export function EmojiSettingsPanel(props: { workspaceId: string }) {
           action={
             canCreate ? (
               <>
-                <label className="btn btn-primary" htmlFor="workspace-emoji-file-empty">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={uploading}
+                  onClick={() => emptyFileRef.current?.click()}
+                >
                   <Icon name="upload" size={14} /> {uploading ? "Uploading…" : "Add emoji"}
-                </label>
+                </button>
                 <input
+                  ref={emptyFileRef}
                   id="workspace-emoji-file-empty"
                   type="file"
-                  accept="image/svg+xml,image/png,image/jpeg,image/webp,image/gif"
+                  accept=".svg,.png,.jpg,.jpeg,.webp,.gif,image/svg+xml,image/png,image/jpeg,image/webp,image/gif"
                   hidden
                   onChange={(event) => {
                     const file = event.target.files?.[0] ?? null;
@@ -297,6 +332,12 @@ export function EmojiSettingsPanel(props: { workspaceId: string }) {
               placeholder="party-parrot"
               value={newName}
               onChange={(event) => setNewName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  void createEmoji();
+                }
+              }}
             />
             <p className="small muted" style={{ marginTop: 4 }}>
               Use 1-40 letters, numbers, hyphens or underscores. Everyone in the workspace can pick it as a page icon.
@@ -337,6 +378,12 @@ export function EmojiSettingsPanel(props: { workspaceId: string }) {
               data-autofocus
               value={editName}
               onChange={(event) => setEditName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  void renameEmoji();
+                }
+              }}
             />
           </div>
         </Modal>
