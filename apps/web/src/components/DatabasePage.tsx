@@ -305,7 +305,18 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
   const [sortDirection, setSortDirection] = useState<"ascending" | "descending">("ascending");
   const [filterProperty, setFilterProperty] = useState("");
   const [filterValue, setFilterValue] = useState("");
-  const [peekRecordId, setPeekRecordId] = useState<string | null>(null);
+  const [peekRecordId, setPeekRecordIdState] = useState<string | null>(() => {
+    const requested = new URLSearchParams(window.location.search).get("record");
+    return requested && requested.trim() ? requested.trim() : null;
+  });
+  const setPeekRecordId = useCallback((recordId: string | null) => {
+    setPeekRecordIdState(recordId);
+    const params = new URLSearchParams(window.location.search);
+    if (recordId) params.set("record", recordId);
+    else params.delete("record");
+    const query = params.toString();
+    window.history.replaceState({}, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+  }, []);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [newRecordOpen, setNewRecordOpen] = useState(false);
   const [aiAutofillOpen, setAiAutofillOpen] = useState(false);

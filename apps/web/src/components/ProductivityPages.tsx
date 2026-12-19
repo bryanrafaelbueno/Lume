@@ -1408,16 +1408,20 @@ export function CalendarPage(props: { workspaceId: string }) {
   });
   const from = new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1).toISOString();
   const to = new Date(cursor.getFullYear(), cursor.getMonth() + 2, 0).toISOString();
+  type CalendarEvent = {
+    id: string;
+    title: string;
+    description: string;
+    startAt: string;
+    endAt: string;
+    allDay: boolean;
+    provider: string;
+    location?: string | null;
+    timezone?: string;
+    pageId?: string | null;
+  };
   const data = useLoad<{
-    events: Array<{
-      id: string;
-      title: string;
-      description: string;
-      startAt: string;
-      endAt: string;
-      allDay: boolean;
-      provider: string;
-    }>;
+    events: CalendarEvent[];
     items: Array<{
       id: string;
       source: string;
@@ -1425,49 +1429,157 @@ export function CalendarPage(props: { workspaceId: string }) {
       startAt: string;
       endAt: string;
       pageId: string | null;
+      databaseId?: string;
+      recordId?: string;
     }>;
     connections: Array<{ provider: string; status: string; name: string }>;
   }>(`/api/workspaces/${props.workspaceId}/calendar?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
-  const [modal, setModal] = useState(false);
-  const [title, setTitle] = useState("");
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const [eventEditor, setEventEditor] = useState<{ mode: "create" } | { mode: "edit"; event: CalendarEvent } | null>(
+    null,
+  );
+  const [eventTitle, setEventTitle] = useState("");
+  const [eventLocation, setEventLocation] = useState("");
   const [startAt, setStartAt] = useState("");
   const [endAt, setEndAt] = useState("");
-  const [description, setDescription] = useState("");
+  const [eventDescription, setEventDescription] = useState("");
+  const [savingEvent, setSavingEvent] = useState(false);
   const year = cursor.getFullYear();
   const month = cursor.getMonth();
   const startOffset = new Date(year, month, 1).getDay();
   const cells = Array.from({ length: 42 }, (_, index) => new Date(year, month, 1 - startOffset + index));
-  const byDate = new Map<string, Array<{ id: string; title: string; kind: "event" | "db"; startAt: string }>>();
+  type CalendarEntry = {
+    id: string;
+    title: string;
+    kind: "event" | "db";
+    startAt: string;
+    endAt?: string;
+    event?: CalendarEvent;
+    pageId?: string | null;
+    databaseId?: string;
+    recordId?: string;
+  };
+  const byDate = new Map<string, CalendarEntry[]>();
   for (const event of data.data?.events ?? []) {
     const key = event.startAt.slice(0, 10);
     byDate.set(key, [
       ...(byDate.get(key) ?? []),
-      { id: event.id, title: event.title, kind: "event", startAt: event.startAt },
+      { id: event.id, title: event.title, kind: "event", startAt: event.startAt, endAt: event.endAt, event },
     ]);
   }
   for (const item of data.data?.items ?? []) {
     const key = item.startAt.slice(0, 10);
     byDate.set(key, [
       ...(byDate.get(key) ?? []),
-      { id: item.id, title: item.title, kind: "db", startAt: item.startAt },
+      {
+        id: item.id,
+        title: item.title,
+        kind: "db",
+        startAt: item.startAt,
+        endAt: item.endAt,
+        pageId: item.pageId,
+        databaseId: item.databaseId,
+        recordId: item.recordId,
+      },
     ]);
   }
-  async function createEvent() {
+  const selectedEvent = selectedEventId
+    ? ((data.data?.events ?? []).find((event) => event.id === selectedEventId) ?? null)
+    : null;
+  function pad(value: number): string {
+    return String(value).padStart(2, "0");
+  }
+  function toLocalDateTimeInput(iso: string): string {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "";
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }
+  function formatEventRange(startIso: string, endIso: string): string {
+    const start = new Date(startIso);
+    const end = new Date(endIso);
+    if (Number.isNaN(start.getTime())) return startIso;
+    const dateLabel = start.toLocaleDateString("en-US", {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+    const timeOptions: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
+    if (Number.isNaN(end.getTime())) return `${dateLabel} · ${start.toLocaleTimeString("en-US", timeOptions)}`;
+    const sameDay = start.toDateString() === end.toDateString();
+    if (sameDay) {
+      return `${dateLabel} · ${start.toLocaleTimeString("en-US", timeOptions)} - ${end.toLocaleTimeString("en-US", timeOptions)}`;
+    }
+    return `${start.toLocaleString("en-US", { ...timeOptions, month: "short", day: "numeric", year: "numeric" })} - ${end.toLocaleString("en-US", { ...timeOptions, month: "short", day: "numeric", year: "numeric" })}`;
+  }
+  function openCreateEvent() {
+    setEventTitle("");
+    setEventLocation("");
+    setStartAt("");
+    setEndAt("");
+    setEventDescription("");
+    setEventEditor({ mode: "create" });
+  }
+  function openEditEvent(event: CalendarEvent) {
+    setSelectedEventId(null);
+    setEventTitle(event.title);
+    setEventLocation(event.location ?? "");
+    setStartAt(toLocalDateTimeInput(event.startAt));
+    setEndAt(toLocalDateTimeInput(event.endAt));
+    setEventDescription(event.description ?? "");
+    setEventEditor({ mode: "edit", event });
+  }
+  async function saveEvent() {
+    if (!eventEditor || !eventTitle.trim() || !startAt || savingEvent) return;
+    const startIso = new Date(startAt).toISOString();
+    const endIso = new Date(endAt || startAt).toISOString();
+    if (new Date(endIso).getTime() < new Date(startIso).getTime()) {
+      notify("End must be the same as or after the start.", "error");
+      return;
+    }
+    setSavingEvent(true);
     try {
-      await api.post(`/api/workspaces/${props.workspaceId}/calendar/events`, {
-        title,
-        description,
-        startAt: new Date(startAt).toISOString(),
-        endAt: new Date(endAt || startAt).toISOString(),
-        allDay: false,
-      });
-      setModal(false);
-      setTitle("");
-      setDescription("");
-      setStartAt("");
-      setEndAt("");
+      if (eventEditor.mode === "create") {
+        await api.post(`/api/workspaces/${props.workspaceId}/calendar/events`, {
+          title: eventTitle.trim(),
+          description: eventDescription,
+          startAt: startIso,
+          endAt: endIso,
+          allDay: false,
+          location: eventLocation.trim() || undefined,
+        });
+        notify("Event created.");
+      } else {
+        await api.patch(`/api/calendar/events/${eventEditor.event.id}`, {
+          title: eventTitle.trim(),
+          description: eventDescription,
+          startAt: startIso,
+          endAt: endIso,
+          location: eventLocation.trim() || null,
+        });
+        notify("Event updated.");
+      }
+      setEventEditor(null);
       await data.reload();
-      notify("Event created.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setSavingEvent(false);
+    }
+  }
+  async function deleteEvent(event: CalendarEvent) {
+    const approved = await confirm({
+      title: "Delete event",
+      message: `Delete event "${event.title}"? This cannot be undone.`,
+      confirmLabel: "Delete event",
+      danger: true,
+    });
+    if (!approved) return;
+    try {
+      await api.delete(`/api/calendar/events/${event.id}`);
+      setSelectedEventId(null);
+      await data.reload();
+      notify("Event deleted.");
     } catch (caught) {
       notify(errorMessage(caught), "error");
     }
@@ -1497,7 +1609,7 @@ export function CalendarPage(props: { workspaceId: string }) {
           >
             <Icon name="chevron-right" size={14} />
           </button>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setModal(true)}>
+          <button type="button" className="btn btn-primary btn-sm" onClick={openCreateEvent}>
             <Icon name="plus" size={14} /> Event
           </button>
           <button
@@ -1557,18 +1669,20 @@ export function CalendarPage(props: { workspaceId: string }) {
                   key={`${entry.kind}:${entry.id}`}
                   type="button"
                   className={`calendar-event${entry.kind === "db" ? " event-db" : ""}`}
-                  title={entry.title}
-                  onClick={async () => {
-                    if (entry.kind === "event") {
-                      if (
-                        await confirm({
-                          title: "Delete event",
-                          message: `Delete event "${entry.title}"?`,
-                          confirmLabel: "Delete",
-                          danger: true,
-                        })
-                      )
-                        void api.delete(`/api/calendar/events/${entry.id}`).then(() => data.reload());
+                  title={
+                    entry.kind === "event"
+                      ? `${entry.title} · ${formatEventRange(entry.startAt, entry.endAt ?? entry.startAt)}`
+                      : `${entry.title} · database record`
+                  }
+                  onClick={() => {
+                    if (entry.kind === "event" && entry.event) {
+                      setSelectedEventId(entry.event.id);
+                    } else if (entry.databaseId && entry.recordId) {
+                      navigate(`/app/db/${entry.databaseId}?record=${encodeURIComponent(entry.recordId)}`);
+                    } else if (entry.databaseId) {
+                      navigate(`/app/db/${entry.databaseId}`);
+                    } else if (entry.pageId) {
+                      navigate(`/app/page/${entry.pageId}`);
                     } else {
                       void data.reload();
                     }
@@ -1585,24 +1699,67 @@ export function CalendarPage(props: { workspaceId: string }) {
         Calendar connections:{" "}
         {(data.data?.connections ?? []).map((connection) => `${connection.name} (${connection.status})`).join(", ") ||
           "No calendar connected yet. Use Connect Google above."}{" "}
-        Green items come from databases; click for details.
+        Green items come from databases; click a database item to open its page.
       </p>
-      {modal ? (
+      {selectedEvent ? (
         <Modal
-          title="New event"
-          onClose={() => setModal(false)}
+          title="Event details"
+          onClose={() => setSelectedEventId(null)}
           footer={
             <>
-              <button type="button" className="btn" onClick={() => setModal(false)}>
+              <button type="button" className="btn btn-sm btn-danger" onClick={() => void deleteEvent(selectedEvent)}>
+                Delete event
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => setSelectedEventId(null)}>
+                Close
+              </button>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => openEditEvent(selectedEvent)}>
+                Edit event
+              </button>
+            </>
+          }
+        >
+          <div className="stack">
+            <h3 style={{ margin: 0 }}>{selectedEvent.title}</h3>
+            <p className="small" style={{ margin: 0 }}>
+              <Icon name="calendar" size={13} /> {formatEventRange(selectedEvent.startAt, selectedEvent.endAt)}
+            </p>
+            {selectedEvent.location ? (
+              <p className="small" style={{ margin: 0 }}>
+                Location: {selectedEvent.location}
+              </p>
+            ) : null}
+            {selectedEvent.description ? (
+              <p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{selectedEvent.description}</p>
+            ) : (
+              <p className="small muted" style={{ margin: 0 }}>
+                No description.
+              </p>
+            )}
+            {selectedEvent.pageId ? (
+              <Link to={`/app/page/${selectedEvent.pageId}`} onClick={() => setSelectedEventId(null)}>
+                Open linked page
+              </Link>
+            ) : null}
+          </div>
+        </Modal>
+      ) : null}
+      {eventEditor ? (
+        <Modal
+          title={eventEditor.mode === "create" ? "New event" : "Edit event"}
+          onClose={() => setEventEditor(null)}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setEventEditor(null)} disabled={savingEvent}>
                 Cancel
               </button>
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={!title.trim() || !startAt}
-                onClick={() => void createEvent()}
+                disabled={!eventTitle.trim() || !startAt || savingEvent}
+                onClick={() => void saveEvent()}
               >
-                Create event
+                {eventEditor.mode === "create" ? "Create event" : savingEvent ? "Saving..." : "Save changes"}
               </button>
             </>
           }
@@ -1611,7 +1768,24 @@ export function CalendarPage(props: { workspaceId: string }) {
             <label className="label" htmlFor="cal-title">
               Title
             </label>
-            <input id="cal-title" className="input" value={title} onChange={(event) => setTitle(event.target.value)} />
+            <input
+              id="cal-title"
+              className="input"
+              value={eventTitle}
+              onChange={(event) => setEventTitle(event.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="cal-location">
+              Location
+            </label>
+            <input
+              id="cal-location"
+              className="input"
+              placeholder="Optional place or meeting link"
+              value={eventLocation}
+              onChange={(event) => setEventLocation(event.target.value)}
+            />
           </div>
           <div className="field">
             <label className="label" htmlFor="cal-start">
@@ -1632,8 +1806,8 @@ export function CalendarPage(props: { workspaceId: string }) {
             <textarea
               id="cal-desc"
               className="textarea"
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
+              value={eventDescription}
+              onChange={(event) => setEventDescription(event.target.value)}
             />
           </div>
         </Modal>

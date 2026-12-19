@@ -40,6 +40,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 20. Richer Notion block parity found in the expanded exploration: toggle blocks are real collapsible containers (Enter creates a child inside, nested toggles indent correctly, public and collaborative pages expand/collapse children with accessible buttons, HTML export renders `<details>`). Inline rich text mentions support dynamic dates (`Today`, `Tomorrow`, `Yesterday` or a custom `DateField` date) and workspace people in addition to pages, in the editor, public pages, collaborative editor and HTML export. Simple tables render semantic header rows/columns, support persisted resizable column widths (drag or keyboard, double-click reset), column reordering controls and read-only public/collaborative rendering.
 
+21. Calendar parity and record deep links: event buttons open an `Event details` dialog (formatted date/time range, location, description, linked page) with `Edit event` using the custom `DateTimeField` controls and `PATCH /api/calendar/events/:id`, in-app delete confirmation, optional location on creation, and database date entries deep-link to `/app/db/:databaseId?record=:recordId` which synchronizes with `RecordPeek`.
+
 ## Environment variables
 
 Injected by the Neon integration:
