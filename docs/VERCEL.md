@@ -64,6 +64,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 32. Chat sessions and Library Routines: `PATCH /api/ai/sessions/:sessionId` renames an owner's conversation; the Chat tab supports searching, renaming and confirmed deletion of conversations (clearing the active chat when deleted). Library includes a `Routines` tab listing/searching enabled or paused routines with schedule, next run and links to Agent routines, alongside `Meeting notes` and `Skills`. See `DEF-IMPL-090`, `ai-sessions.test.ts`, and E2E `chat-context.spec.ts` / `routines.spec.ts`.
 
+33. Access requests: private pages show a `This page is private` card with `Request access` and an optional message (`POST /api/pages/:pageId/access-requests`), respecting the workspace `allowPageAccessRequests` setting. Workspace owners/admins review pending and resolved requests in Settings -> `Access requests`, choose Can view / Can comment / Can edit and approve (adds page ACL + notification) or reject with confirmation. See `DEF-IMPL-091`, `access-requests.test.ts` and E2E `access-requests.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:

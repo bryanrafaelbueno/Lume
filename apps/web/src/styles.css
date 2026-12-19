@@ -11594,3 +11594,53 @@ button.comment-anchor-chip:hover {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* Access requests */
+.access-request-card {
+  max-width: 560px;
+  margin: 40px auto;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.access-request-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--color-accent-subtle);
+  color: var(--color-accent-subtle-text);
+}
+.access-request-card h1 {
+  font-size: var(--text-2xl);
+  margin: 0;
+}
+.access-request-card p {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+.access-request-list {
+  gap: 10px;
+}
+.access-request-row {
+  padding: 14px;
+  gap: 10px;
+}
+.access-request-message {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.access-request-footer {
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.access-request-actions {
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}

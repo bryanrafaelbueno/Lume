@@ -15,6 +15,7 @@ import { assertCsrf, resolveAuth } from "./lib/auth";
 import { errors, registerErrorHandlers } from "./lib/errors";
 import { MetricsRegistry } from "./lib/metrics";
 import { RealtimeHub } from "./lib/realtime";
+import { registerAccessRequestRoutes } from "./modules/accessRequests";
 import { registerAdminRoutes } from "./modules/admin";
 import { registerAiRoutes } from "./modules/ai";
 import { registerAuthRoutes } from "./modules/auth";
@@ -220,6 +221,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   registerRoutineRoutes(app, ctx);
   registerTaskRoutes(app, ctx);
   registerSprintRoutes(app, ctx);
+  registerAccessRequestRoutes(app, ctx);
   registerPublicApiRoutes(app, ctx);
   registerIntegrationRoutes(app, ctx);
   registerMailRoutes(app, ctx);

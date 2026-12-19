@@ -26,11 +26,12 @@ import {
 } from "react";
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
-import { api } from "../api";
+import { ApiError, api } from "../api";
 import { formatDate, useLocale } from "../i18n";
 import { Link, navigate } from "../navigation";
 import type { Block, DatabaseBundle, PageSummary, PropertyDef, RecordRow, RichTextSpan, ViewDef } from "../types";
 import { type UploadProgressState, uploadWorkspaceFile } from "../upload";
+import { AccessRequestCard } from "./AccessRequestCard";
 import {
   CopyCodeButton,
   codeLanguageLabel,
@@ -913,6 +914,7 @@ export function EditorPage(props: {
   const prompt = usePrompt();
   const [detail, setDetail] = useState<PageDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [saveState, setSaveState] = useState<"idle" | "saved" | "saving" | "offline">("idle");
@@ -1020,6 +1022,7 @@ export function EditorPage(props: {
   const blockPatchChainsRef = useRef(new Map<string, Promise<void>>());
   const blockPatchSeqRef = useRef(new Map<string, number>());
   const socketRef = useRef<WebSocket | null>(null);
+  const pageLoadedRef = useRef(false);
   const ydocRef = useRef<Y.Doc | null>(null);
   const awarenessRef = useRef<Awareness | null>(null);
   const saveTimer = useRef<number | null>(null);
@@ -1132,8 +1135,11 @@ export function EditorPage(props: {
 
   const load = useCallback(async () => {
     setError(null);
+    setErrorStatus(null);
+    pageLoadedRef.current = false;
     try {
       const response = await api.get<PageDetail>(`/api/pages/${props.pageId}`);
+      pageLoadedRef.current = true;
       rememberVersions(response.blocks);
       setDetail(response);
       setTitle(response.page.title);
@@ -1142,6 +1148,7 @@ export function EditorPage(props: {
       setSaveState("idle");
     } catch (caught) {
       setError(errorMessage(caught));
+      setErrorStatus(caught instanceof ApiError ? caught.status : null);
     }
   }, [props.pageId, rememberVersions]);
 
@@ -1399,6 +1406,7 @@ export function EditorPage(props: {
       };
       socket.onclose = (event) => {
         if (event.code === 4003) {
+          if (!pageLoadedRef.current) return;
           notify("Your access to this page has been revoked.", "error");
           navigate("/app");
           return;
@@ -3942,7 +3950,11 @@ export function EditorPage(props: {
   if (error)
     return (
       <div className="page-container">
-        <ErrorBanner message={error} onRetry={() => void load()} />
+        {errorStatus === 404 ? (
+          <AccessRequestCard pageId={props.pageId} />
+        ) : (
+          <ErrorBanner message={error} onRetry={() => void load()} />
+        )}
       </div>
     );
   if (!detail) return <LoadingBlock label="Loading page…" />;

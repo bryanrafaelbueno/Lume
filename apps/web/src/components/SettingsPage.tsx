@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { formatDate, useLocale } from "../i18n";
 import type { PageSummary, UserSummary, Workspace } from "../types";
+import { AccessRequestsPanel } from "./AccessRequestsPanel";
 import type { CurrentUser } from "./Auth";
 import { ConnectionsPanel } from "./ConnectionsPanel";
 import { Icon, PageIcon } from "./Icon";
@@ -13,6 +14,7 @@ const TABS = [
   ["profile", "Profile and account"],
   ["workspace", "Workspace"],
   ["members", "Members and invitations"],
+  ["requests", "Access requests"],
   ["teamspaces", "Teamspaces"],
   ["groups", "Groups"],
   ["importexport", "Import and export"],
@@ -79,6 +81,7 @@ export function SettingsPage(props: {
             />
           ) : null}
           {tab === "members" ? <MembersTab workspaceId={props.workspaceId} /> : null}
+          {tab === "requests" ? <AccessRequestsPanel workspaceId={props.workspaceId} /> : null}
           {tab === "teamspaces" ? <TeamspacesTab workspaceId={props.workspaceId} /> : null}
           {tab === "groups" ? <GroupsTab workspaceId={props.workspaceId} /> : null}
           {tab === "importexport" ? (
