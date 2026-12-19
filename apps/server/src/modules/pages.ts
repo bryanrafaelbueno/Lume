@@ -502,17 +502,19 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
          ON CONFLICT (user_id, workspace_id, page_id) DO UPDATE SET accessed_at = now()`,
         [auth.userId, page.workspace_id, pageId],
       );
-      const recentView = await db.query(
-        "SELECT 1 FROM page_views WHERE page_id = $1 AND user_id = $2 AND viewed_at > now() - interval '30 minutes' LIMIT 1",
-        [pageId, auth.userId],
-      );
-      if (!recentView.rows[0]) {
-        await db.query("INSERT INTO page_views (id, workspace_id, page_id, user_id) VALUES ($1, $2, $3, $4)", [
-          newId("pvw"),
-          page.workspace_id,
-          pageId,
-          auth.userId,
-        ]);
+      if (access.workspace.settings.collectPageViews !== false) {
+        const recentView = await db.query(
+          "SELECT 1 FROM page_views WHERE page_id = $1 AND user_id = $2 AND viewed_at > now() - interval '30 minutes' LIMIT 1",
+          [pageId, auth.userId],
+        );
+        if (!recentView.rows[0]) {
+          await db.query("INSERT INTO page_views (id, workspace_id, page_id, user_id) VALUES ($1, $2, $3, $4)", [
+            newId("pvw"),
+            page.workspace_id,
+            pageId,
+            auth.userId,
+          ]);
+        }
       }
     }
     const backlinks = await db.query<{ count: string }>(
@@ -547,7 +549,8 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
     const auth = requireAuth(request);
     const page = await getPageRow(db, pageId);
-    await requirePageView(db, { workspaceId: page.workspace_id, auth, pageId });
+    const insightsAccess = await requirePageView(db, { workspaceId: page.workspace_id, auth, pageId });
+    const collectViews = insightsAccess.workspace.settings.collectPageViews !== false;
 
     const auditRows = await db.query<{
       id: string;
@@ -630,19 +633,20 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       if (dedupedUpdates.length >= 25) break;
     }
 
-    const totalViewsRow = await db.query<{ count: string }>(
-      "SELECT count(*)::text AS count FROM page_views WHERE page_id = $1",
-      [pageId],
-    );
+    const totalViewsRow = collectViews
+      ? await db.query<{ count: string }>("SELECT count(*)::text AS count FROM page_views WHERE page_id = $1", [pageId])
+      : { rows: [{ count: "0" }] };
     const start = new Date();
     start.setUTCHours(0, 0, 0, 0);
     start.setUTCDate(start.getUTCDate() - 27);
-    const dailyRows = await db.query<{ day: string; count: string }>(
-      `SELECT to_char(viewed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, count(*)::text AS count
-       FROM page_views WHERE page_id = $1 AND viewed_at >= $2::timestamptz
-       GROUP BY day`,
-      [pageId, start.toISOString()],
-    );
+    const dailyRows = collectViews
+      ? await db.query<{ day: string; count: string }>(
+          `SELECT to_char(viewed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, count(*)::text AS count
+           FROM page_views WHERE page_id = $1 AND viewed_at >= $2::timestamptz
+           GROUP BY day`,
+          [pageId, start.toISOString()],
+        )
+      : { rows: [] };
     const dailyCounts = new Map(dailyRows.rows.map((row) => [row.day, Number(row.count)]));
     const days = Array.from({ length: 28 }, (_, index) => {
       const date = new Date(start);
@@ -650,23 +654,25 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       const key = date.toISOString().slice(0, 10);
       return { date: key, count: dailyCounts.get(key) ?? 0 };
     });
-    const viewerRows = await db.query<{
-      user_id: string;
-      name: string | null;
-      avatar_icon: string | null;
-      views: string;
-      last_viewed_at: string;
-    }>(
-      `SELECT pv.user_id, u.name, u.avatar_icon, count(*)::text AS views, max(pv.viewed_at) AS last_viewed_at
-       FROM page_views pv
-       LEFT JOIN users u ON u.id = pv.user_id
-       LEFT JOIN page_view_preferences pref ON pref.user_id = pv.user_id AND pref.page_id = pv.page_id
-       WHERE pv.page_id = $1 AND pv.user_id IS NOT NULL
-         AND (COALESCE(pref.share_history, true) = true OR pv.user_id = $2)
-       GROUP BY pv.user_id, u.name, u.avatar_icon
-       ORDER BY max(pv.viewed_at) DESC LIMIT 20`,
-      [pageId, auth.userId],
-    );
+    const viewerRows = collectViews
+      ? await db.query<{
+          user_id: string;
+          name: string | null;
+          avatar_icon: string | null;
+          views: string;
+          last_viewed_at: string;
+        }>(
+          `SELECT pv.user_id, u.name, u.avatar_icon, count(*)::text AS views, max(pv.viewed_at) AS last_viewed_at
+           FROM page_views pv
+           LEFT JOIN users u ON u.id = pv.user_id
+           LEFT JOIN page_view_preferences pref ON pref.user_id = pv.user_id AND pref.page_id = pv.page_id
+           WHERE pv.page_id = $1 AND pv.user_id IS NOT NULL
+             AND (COALESCE(pref.share_history, true) = true OR pv.user_id = $2)
+           GROUP BY pv.user_id, u.name, u.avatar_icon
+           ORDER BY max(pv.viewed_at) DESC LIMIT 20`,
+          [pageId, auth.userId],
+        )
+      : { rows: [] };
     const pageMeta = (
       await db.query<{
         created_by_name: string | null;

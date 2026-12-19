@@ -47,6 +47,8 @@ const ALLOWED_SETTINGS = new Set([
   "breakGlassUserIds",
   "defaultPageVisibility",
   "showPublicBadge",
+  "collectPageViews",
+  "defaultPageId",
 ]);
 
 const sidebarPreferencesSchema = z.object({
@@ -273,6 +275,20 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
         if (!ALLOWED_SETTINGS.has(key)) throw errors.validation(`Setting not allowed: ${key}`);
         if (key === "breakGlassUserIds" && membership.role !== "owner")
           throw errors.forbidden("Only owners can change break-glass");
+        if (key === "defaultPageId") {
+          if (value === null || value === "") {
+            nextSettings[key] = null;
+            continue;
+          }
+          if (typeof value !== "string") throw errors.validation("Default page must be a page id");
+          const page = await db.query<{ id: string }>(
+            "SELECT id FROM pages WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL AND in_trash = false",
+            [value, wid],
+          );
+          if (!page.rows[0]) throw errors.validation("Default page not found");
+          nextSettings[key] = value;
+          continue;
+        }
         nextSettings[key] = value;
       }
     }
@@ -292,6 +308,41 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
     return {
       workspace: workspaceSummary(updated.rows[0] as Parameters<typeof workspaceSummary>[0]),
     };
+  });
+
+  app.delete("/api/workspaces/:wid/leave", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const userId = requireUserId(request);
+    const { membership } = await requireWorkspaceMember(db, wid, userId);
+    if (membership.role === "owner") {
+      const owners = await db.query<{ count: string }>(
+        "SELECT count(*)::text AS count FROM workspace_members WHERE workspace_id = $1 AND role = 'owner' AND status = 'active'",
+        [wid],
+      );
+      if (Number(owners.rows[0]?.count ?? 0) <= 1) {
+        throw errors.validation("You are the last owner. Promote another member to owner before leaving.");
+      }
+    }
+    await db.transaction(async (tx) => {
+      await tx.query("DELETE FROM workspace_members WHERE workspace_id = $1 AND user_id = $2", [wid, userId]);
+      await tx.query(
+        "DELETE FROM team_members WHERE user_id = $2 AND team_id IN (SELECT id FROM teams WHERE workspace_id = $1)",
+        [wid, userId],
+      );
+      await tx.query(
+        "DELETE FROM group_members WHERE user_id = $2 AND group_id IN (SELECT id FROM groups WHERE workspace_id = $1)",
+        [wid, userId],
+      );
+    });
+    await recordAudit(db, {
+      workspaceId: wid,
+      actorId: userId,
+      action: "workspace.member_left",
+      resourceType: "user",
+      resourceId: userId,
+      metadata: { role: membership.role },
+    });
+    return { ok: true };
   });
 
   app.delete("/api/workspaces/:wid", async (request) => {

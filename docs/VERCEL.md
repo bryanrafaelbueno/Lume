@@ -72,6 +72,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 36. Direct `/app` entry: `vercel.json` rewrites bare `/app` (in addition to `/app/(.*)`) to `/index.html` so reloading or opening `/app` directly works; the startup preference redirects to Home or the last visited page client-side. See `DEF-IMPL-094`.
 
+37. Workspace General settings: `defaultPageId` selects the page opened by `/app` when there is no saved route, `collectPageViews` disables page view recording and zeroes the insights metrics while off, and `DELETE /api/workspaces/:wid/leave` lets members leave (blocking the last owner). Settings -> Workspace exposes the default page selector, metrics checkbox and confirmed `Leave workspace` action. See `DEF-IMPL-095`, `workspace-settings.test.ts` and E2E `workspace-general.spec.ts`. Email digests/announcements and connected notification apps remain external.
+
 ## Environment variables
 
 Injected by the Neon integration:

@@ -553,11 +553,27 @@ function WorkspaceTab(props: {
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [settings, setSettings] = useState<Record<string, unknown>>(props.workspace.settings ?? {});
   const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [defaultPageId, setDefaultPageId] = useState(
+    typeof props.workspace.settings?.defaultPageId === "string" ? props.workspace.settings.defaultPageId : "",
+  );
+  const [pages, setPages] = useState<Array<{ id: string; title: string; icon: string | null; inTrash?: boolean }>>([]);
+  const [leaving, setLeaving] = useState(false);
   useEffect(() => {
     setSettings(props.workspace.settings ?? {});
     setIcon(props.workspace.icon);
     setName(props.workspace.name);
+    setDefaultPageId(
+      typeof props.workspace.settings?.defaultPageId === "string" ? props.workspace.settings.defaultPageId : "",
+    );
   }, [props.workspace]);
+  useEffect(() => {
+    api
+      .get<{ pages: Array<{ id: string; title: string; icon: string | null; inTrash?: boolean }> }>(
+        `/api/workspaces/${props.workspaceId}/pages`,
+      )
+      .then((result) => setPages(result.pages.filter((page) => !page.inTrash)))
+      .catch(() => undefined);
+  }, [props.workspaceId]);
   async function applyWorkspaceIcon(value: string) {
     setIcon(value);
     try {
@@ -576,6 +592,7 @@ function WorkspaceTab(props: {
     ["allowMembersInviteGuests", "Members can invite guests"],
     ["allowPageAccessRequests", "Allow access requests"],
     ["showPublicBadge", "Show 'Published with Lume' badge on public pages"],
+    ["collectPageViews", "Collect and show page view metrics"],
     ["aiEnabled", "Enable AI features"],
     ["aiPiiRedaction", "Redact PII before sending to AI"],
     ["aiRequireConsent", "Require consent for meeting recordings"],
@@ -585,9 +602,10 @@ function WorkspaceTab(props: {
     try {
       const editableSettings: Record<string, unknown> = {};
       for (const [key] of flags) {
-        if (key === "showPublicBadge") editableSettings[key] = settings[key] !== false;
+        if (key === "showPublicBadge" || key === "collectPageViews") editableSettings[key] = settings[key] !== false;
         else if (key in settings) editableSettings[key] = Boolean(settings[key]);
       }
+      editableSettings.defaultPageId = defaultPageId || null;
       const result = await api.patch<{ workspace: Workspace }>(`/api/workspaces/${props.workspaceId}`, {
         name,
         icon,
@@ -634,6 +652,28 @@ function WorkspaceTab(props: {
           ) : null}
         </div>
         <div className="field">
+          <label className="label" htmlFor="ws-default-page">
+            Default page for new members
+          </label>
+          <SelectMenu
+            id="ws-default-page"
+            value={defaultPageId}
+            ariaLabel="Default page for new members"
+            options={[
+              { value: "", label: "First available page", icon: "file-text" },
+              ...pages.map((page) => ({
+                value: page.id,
+                label: page.title || "Untitled",
+                icon: "file-text" as const,
+              })),
+            ]}
+            onChange={setDefaultPageId}
+          />
+          <p className="small muted" style={{ marginTop: 4 }}>
+            Opens first when a new member joins or when someone opens this workspace without a saved page.
+          </p>
+        </div>
+        <div className="field">
           <label className="label">Workspace URL</label>
           <div className="panel">
             /app · public slug: <code>{props.workspace.slug}</code>
@@ -647,7 +687,11 @@ function WorkspaceTab(props: {
             <label key={key} className="checkbox-row">
               <input
                 type="checkbox"
-                checked={key === "showPublicBadge" ? settings[key] !== false : Boolean(settings[key])}
+                checked={
+                  key === "showPublicBadge" || key === "collectPageViews"
+                    ? settings[key] !== false
+                    : Boolean(settings[key])
+                }
                 onChange={(event) => setSettings({ ...settings, [key]: event.target.checked })}
               />{" "}
               {label}
@@ -687,30 +731,69 @@ function WorkspaceTab(props: {
       </section>
       <section className="card">
         <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Danger zone</h2>
-        <button
-          type="button"
-          className="btn btn-danger"
-          onClick={async () => {
-            if (
-              !(await confirm({
-                title: "Delete workspace",
-                message: "Delete the workspace? All data will become inaccessible.",
-                confirmLabel: "Delete workspace",
-                danger: true,
-              }))
-            )
-              return;
-            try {
-              await api.delete(`/api/workspaces/${props.workspaceId}`);
-              notify("Workspace deleted. Reloading…");
-              window.location.href = "/app";
-            } catch (caught) {
-              notify(errorMessage(caught), "error");
-            }
-          }}
-        >
-          Delete workspace
-        </button>
+        <div className="stack" style={{ gap: 10 }}>
+          <div>
+            <p className="small" style={{ marginBottom: 8 }}>
+              Leave this workspace and lose access to its pages and content. Other members keep their access.
+            </p>
+            <button
+              type="button"
+              className="btn btn-danger"
+              disabled={leaving}
+              onClick={async () => {
+                if (
+                  !(await confirm({
+                    title: "Leave workspace",
+                    message: `Leave "${props.workspace.name}"? You will lose access to its pages and content.`,
+                    confirmLabel: "Leave workspace",
+                    danger: true,
+                  }))
+                )
+                  return;
+                setLeaving(true);
+                try {
+                  await api.delete(`/api/workspaces/${props.workspaceId}/leave`);
+                  notify("You left the workspace.");
+                  window.location.href = "/app";
+                } catch (caught) {
+                  notify(errorMessage(caught), "error");
+                  setLeaving(false);
+                }
+              }}
+            >
+              Leave workspace
+            </button>
+          </div>
+          <div>
+            <p className="small" style={{ marginBottom: 8 }}>
+              Delete the workspace permanently, including its pages and files, for every member.
+            </p>
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={async () => {
+                if (
+                  !(await confirm({
+                    title: "Delete workspace",
+                    message: "Delete the workspace? All data will become inaccessible.",
+                    confirmLabel: "Delete workspace",
+                    danger: true,
+                  }))
+                )
+                  return;
+                try {
+                  await api.delete(`/api/workspaces/${props.workspaceId}`);
+                  notify("Workspace deleted. Reloading…");
+                  window.location.href = "/app";
+                } catch (caught) {
+                  notify(errorMessage(caught), "error");
+                }
+              }}
+            >
+              Delete workspace
+            </button>
+          </div>
+        </div>
       </section>
       <SaveSettingsBar onClick={() => void save()} />
     </div>

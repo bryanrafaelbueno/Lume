@@ -197,6 +197,14 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
       navigate(saved, true);
       return;
     }
+    const configuredDefault =
+      typeof workspace.settings?.defaultPageId === "string"
+        ? visible.find((page) => page.id === workspace.settings.defaultPageId)
+        : undefined;
+    if (configuredDefault) {
+      navigate(routeForPage(configuredDefault), true);
+      return;
+    }
     const fallback = visible.length > 0 ? routeForPage(visible[0]!) : null;
     if (!fallback) return;
     void (async () => {
