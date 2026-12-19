@@ -18,6 +18,12 @@ export interface CurrentUser {
   mfaEnabled: boolean;
   weekStartsOn?: 0 | 1;
   startupPage?: "last" | "home";
+  notificationPreferences?: {
+    comments: boolean;
+    sharing: boolean;
+    reminders: boolean;
+    invitations: boolean;
+  };
 }
 
 export function AuthPage(props: {

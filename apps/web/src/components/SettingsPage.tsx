@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { formatDate, useLocale } from "../i18n";
+import { Link } from "../navigation";
 import type { PageSummary, UserSummary, Workspace } from "../types";
 import { setUserAppPreferences } from "../userPreferences";
 import { AccessRequestsPanel } from "./AccessRequestsPanel";
@@ -8,12 +9,15 @@ import type { CurrentUser } from "./Auth";
 import { ConnectionsPanel } from "./ConnectionsPanel";
 import { Icon, PageIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
+import { NotificationPreferencesPanel } from "./NotificationPreferencesPanel";
+import { PersonHoverCard } from "./PersonHoverCard";
 import { PublicPagesPanel } from "./PublicPagesPanel";
 import { SelectMenu } from "./SelectMenu";
 import { Avatar, EmptyState, errorMessage, LoadingBlock, Modal, useConfirm, usePrompt, useToast } from "./ui";
 
 const TABS = [
   ["profile", "Profile and account"],
+  ["notifications", "Notifications"],
   ["workspace", "Workspace"],
   ["members", "Members and invitations"],
   ["requests", "Access requests"],
@@ -75,6 +79,9 @@ export function SettingsPage(props: {
         <div className="settings-content">
           {tab === "profile" ? (
             <ProfileTab workspaceId={props.workspaceId} user={props.user} onUserUpdate={props.onUserUpdate} />
+          ) : null}
+          {tab === "notifications" ? (
+            <NotificationPreferencesPanel user={props.user} onUserUpdate={props.onUserUpdate} />
           ) : null}
           {tab === "workspace" ? (
             <WorkspaceTab
@@ -593,6 +600,9 @@ function WorkspaceTab(props: {
     ["allowPageAccessRequests", "Allow access requests"],
     ["showPublicBadge", "Show 'Published with Lume' badge on public pages"],
     ["collectPageViews", "Collect and show page view metrics"],
+    ["showPeopleDirectory", "Enable people directory and profile pages"],
+    ["showPeopleRecentActivity", "Show recent activity on people profiles"],
+    ["showPeopleHoverCards", "Show profile cards when hovering over people's names"],
     ["aiEnabled", "Enable AI features"],
     ["aiPiiRedaction", "Redact PII before sending to AI"],
     ["aiRequireConsent", "Require consent for meeting recordings"],
@@ -601,8 +611,15 @@ function WorkspaceTab(props: {
   async function save() {
     try {
       const editableSettings: Record<string, unknown> = {};
+      const defaultOnFlags = new Set([
+        "showPublicBadge",
+        "collectPageViews",
+        "showPeopleDirectory",
+        "showPeopleRecentActivity",
+        "showPeopleHoverCards",
+      ]);
       for (const [key] of flags) {
-        if (key === "showPublicBadge" || key === "collectPageViews") editableSettings[key] = settings[key] !== false;
+        if (defaultOnFlags.has(key)) editableSettings[key] = settings[key] !== false;
         else if (key in settings) editableSettings[key] = Boolean(settings[key]);
       }
       editableSettings.defaultPageId = defaultPageId || null;
@@ -688,7 +705,13 @@ function WorkspaceTab(props: {
               <input
                 type="checkbox"
                 checked={
-                  key === "showPublicBadge" || key === "collectPageViews"
+                  [
+                    "showPublicBadge",
+                    "collectPageViews",
+                    "showPeopleDirectory",
+                    "showPeopleRecentActivity",
+                    "showPeopleHoverCards",
+                  ].includes(key)
                     ? settings[key] !== false
                     : Boolean(settings[key])
                 }
@@ -968,12 +991,19 @@ function MembersTab(props: { workspaceId: string }) {
         ) : null}
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>Members ({data.members.length})</h2>
+        <div className="row-between" style={{ gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+          <h2 style={{ fontSize: "var(--text-xl)", margin: 0 }}>Members ({data.members.length})</h2>
+          <Link className="btn btn-sm" to="/app/people">
+            <Icon name="users" size={14} /> People directory
+          </Link>
+        </div>
         <div className="stack">
           {data.members.map((member) => (
             <div key={member.userId} className="item-row">
               <div style={{ flex: 1 }}>
-                <strong>{member.name}</strong>
+                <strong>
+                  <PersonHoverCard workspaceId={props.workspaceId} userId={member.userId} name={member.name} />
+                </strong>
                 <div className="small">{member.email}</div>
               </div>
               <div style={{ width: 150 }}>

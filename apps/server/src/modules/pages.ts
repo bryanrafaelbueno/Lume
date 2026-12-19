@@ -24,6 +24,7 @@ import { requireAuth } from "../lib/auth";
 import { errors } from "../lib/errors";
 import { publishEvent, recordAudit, removeSearchDocument } from "../lib/events";
 import { newId } from "../lib/ids";
+import { isNotificationEnabled } from "../lib/notificationPreferences";
 import { signFileAccess } from "../lib/storage";
 import {
   type BlockNode,
@@ -1586,17 +1587,23 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
           );
           if (entry.principalKind === "user" && !entry.denied) {
             const level = entry.level;
-            await tx.query(
-              `INSERT INTO notifications (id, workspace_id, user_id, type, title, body, page_id)
-               VALUES ($1, $2, $3, 'share', 'Page shared with you', $4, $5)`,
-              [
-                newId("ntf"),
-                access.workspace.id,
-                entry.principalId,
-                `You were granted access (${level}) to the page "${access.page.title || "Untitled"}".`,
-                pageId,
-              ],
+            const prefs = await tx.query<{ notification_preferences: unknown }>(
+              "SELECT notification_preferences FROM users WHERE id = $1",
+              [entry.principalId],
             );
+            if (isNotificationEnabled(prefs.rows[0]?.notification_preferences, "share")) {
+              await tx.query(
+                `INSERT INTO notifications (id, workspace_id, user_id, type, title, body, page_id)
+                 VALUES ($1, $2, $3, 'share', 'Page shared with you', $4, $5)`,
+                [
+                  newId("ntf"),
+                  access.workspace.id,
+                  entry.principalId,
+                  `You were granted access (${level}) to the page "${access.page.title || "Untitled"}".`,
+                  pageId,
+                ],
+              );
+            }
           }
         }
       }

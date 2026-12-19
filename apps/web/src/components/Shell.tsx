@@ -1227,6 +1227,12 @@ export function Shell(props: {
                 </span>{" "}
                 {t("nav.meetings")}
               </Link>
+              <Link to="/app/people" className={`sidebar-link${isActive("/app/people") ? " active" : ""}`}>
+                <span className="sidebar-icon">
+                  <Icon name="users" size={15} />
+                </span>{" "}
+                {t("nav.people")}
+              </Link>
               {sidebarPrefs.appOrder.map((id) => {
                 if (sidebarPrefs.hiddenApps.includes(id)) return null;
                 const def = SIDEBAR_APP_DEFS.find((item) => item.id === id);

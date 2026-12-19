@@ -2,6 +2,7 @@ import type { WebhookEventType } from "@lume/core/webhooks";
 import { buildWebhookEnvelope } from "@lume/core/webhooks";
 import type { DbClient } from "../db/client";
 import { newId, sha256 } from "./ids";
+import { isNotificationEnabled } from "./notificationPreferences";
 
 function stableStringify(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
@@ -104,6 +105,11 @@ export async function createNotification(
     pageId?: string | null;
   },
 ): Promise<void> {
+  const prefs = await db.query<{ notification_preferences: unknown }>(
+    "SELECT notification_preferences FROM users WHERE id = $1",
+    [input.userId],
+  );
+  if (!isNotificationEnabled(prefs.rows[0]?.notification_preferences, input.type)) return;
   await db.query(
     `INSERT INTO notifications (id, workspace_id, user_id, type, title, body, page_id) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
     [newId("ntf"), input.workspaceId, input.userId, input.type, input.title, input.body ?? "", input.pageId ?? null],

@@ -89,6 +89,7 @@ import {
 import { MarkdownView } from "./MarkdownView";
 import { MultiSelectCell } from "./MultiSelectCell";
 import { PageAiDrawer } from "./PageAiDrawer";
+import { PersonHoverCard } from "./PersonHoverCard";
 import { FilesPropertyCell, PlacePropertyCell, ValidatedLinkCell } from "./PropertyCells";
 import { PublicBlocks } from "./PublicPages";
 import { RelationCell } from "./RelationCell";
@@ -10266,7 +10267,9 @@ function CommentsPanel(props: {
         <article className={`comment${isReply ? " is-reply" : ""}${comment.resolved ? " resolved" : ""}`}>
           <div className="comment-meta">
             <Avatar name={comment.authorName} color={comment.authorColor} icon={comment.authorIcon} size={22} />
-            <strong>{comment.authorName}</strong>
+            <strong>
+              <PersonHoverCard workspaceId={props.workspaceId} userId={comment.authorId} name={comment.authorName} />
+            </strong>
             <span>{formatDate(comment.createdAt)}</span>
             {edited ? <span className="comment-edited">Edited</span> : null}
             {comment.resolved ? <span className="badge badge-success">Resolved</span> : null}

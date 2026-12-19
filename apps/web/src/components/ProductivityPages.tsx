@@ -55,6 +55,7 @@ export function SearchPage(props: { workspaceId: string }) {
         { label: "New blank page", path: "__new_page__", hint: "create page" },
         { label: "Open Home", path: "/app/home", hint: "dashboard tasks events" },
         { label: "Open Meetings", path: "/app/meetings", hint: "notetaker notes calendar" },
+        { label: "Open People", path: "/app/people", hint: "directory profiles team" },
         { label: "Open Inbox", path: "/app/inbox", hint: "notifications" },
         { label: "Open Calendar", path: "/app/calendar", hint: "events" },
         { label: "Open Lume AI", path: "/app/ai", hint: "ai chat agents" },
@@ -437,16 +438,21 @@ export function InboxPage(props: { workspaceId: string }) {
           <h1>Inbox and activity</h1>
           <p className="page-subtitle">Notifications, recent activity, and reminders.</p>
         </div>
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={async () => {
-            await api.post(`/api/workspaces/${props.workspaceId}/notifications/read-all`, {});
-            await notifications.reload();
-          }}
-        >
-          Mark all as read
-        </button>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          <Link className="btn btn-sm" to="/app/settings?tab=notifications">
+            Notification settings
+          </Link>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={async () => {
+              await api.post(`/api/workspaces/${props.workspaceId}/notifications/read-all`, {});
+              await notifications.reload();
+            }}
+          >
+            Mark all as read
+          </button>
+        </div>
       </div>
       <div className="grid-2">
         <section>

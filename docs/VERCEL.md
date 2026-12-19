@@ -74,6 +74,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 37. Workspace General settings: `defaultPageId` selects the page opened by `/app` when there is no saved route, `collectPageViews` disables page view recording and zeroes the insights metrics while off, and `DELETE /api/workspaces/:wid/leave` lets members leave (blocking the last owner). Settings -> Workspace exposes the default page selector, metrics checkbox and confirmed `Leave workspace` action. See `DEF-IMPL-095`, `workspace-settings.test.ts` and E2E `workspace-general.spec.ts`. Email digests/announcements and connected notification apps remain external.
 
+38. In-app notifications and people directory: migration `0022_notification_preferences.sql` adds `users.notification_preferences`; Settings -> `Notifications` toggles comment/mention, sharing/access, reminders/automations and invitation notifications, enforced when notifications are created. Workspace flags `showPeopleDirectory`, `showPeopleRecentActivity` and `showPeopleHoverCards` control `/app/people` (`PeoplePage.tsx`) and `PersonHoverCard` profiles on member names and comment authors. See `DEF-IMPL-096`, `notifications-people.test.ts` and E2E `notifications-people.spec.ts`. Email/connected-app notifications remain external.
+
 ## Environment variables
 
 Injected by the Neon integration:

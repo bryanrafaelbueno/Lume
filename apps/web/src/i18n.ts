@@ -16,6 +16,7 @@ const ENGLISH_MESSAGES: Record<string, string> = {
   "nav.calendar": "Calendar",
   "nav.home": "Home",
   "nav.meetings": "Meetings",
+  "nav.people": "People",
   "nav.library": "Library",
   "nav.templates": "Templates",
   "nav.automations": "Automations",

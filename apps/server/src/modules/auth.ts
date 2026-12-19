@@ -19,6 +19,7 @@ import {
 import { AppError, errors } from "../lib/errors";
 import { recordAudit } from "../lib/events";
 import { newId, newToken, normalizeEmail, sha256 } from "../lib/ids";
+import { normalizeNotificationPreferences } from "../lib/notificationPreferences";
 import { sendEmail } from "../services/email";
 import { isAllowedIconUrl } from "./icons";
 
@@ -81,6 +82,7 @@ export function publicUser(row: {
   mfa_enabled: boolean;
   week_starts_on?: number | string | null;
   startup_page?: string | null;
+  notification_preferences?: unknown;
 }) {
   return {
     id: row.id,
@@ -95,6 +97,7 @@ export function publicUser(row: {
     mfaEnabled: row.mfa_enabled,
     weekStartsOn: Number(row.week_starts_on ?? 0) === 1 ? 1 : 0,
     startupPage: row.startup_page === "home" ? "home" : "last",
+    notificationPreferences: normalizeNotificationPreferences(row.notification_preferences),
   };
 }
 
@@ -211,6 +214,14 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
         avatarIcon: z.string().max(1000).nullable().optional(),
         weekStartsOn: z.number().int().min(0).max(1).optional(),
         startupPage: z.enum(["last", "home"]).optional(),
+        notificationPreferences: z
+          .object({
+            comments: z.boolean().optional(),
+            sharing: z.boolean().optional(),
+            reminders: z.boolean().optional(),
+            invitations: z.boolean().optional(),
+          })
+          .optional(),
       })
       .parse(request.body);
     const current = await db.query<{
@@ -226,6 +237,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
       mfa_enabled: boolean;
       week_starts_on: number;
       startup_page: string;
+      notification_preferences: unknown;
     }>("SELECT * FROM users WHERE id = $1", [userId]);
     const user = current.rows[0];
     if (!user) throw errors.unauthorized();
@@ -239,11 +251,18 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     const hasAvatarIcon = input.avatarIcon !== undefined;
     const avatarIcon =
       input.avatarIcon === undefined || input.avatarIcon === null ? null : normalizeAvatarIcon(input.avatarIcon);
+    const nextNotificationPreferences = input.notificationPreferences
+      ? normalizeNotificationPreferences({
+          ...normalizeNotificationPreferences(user.notification_preferences),
+          ...input.notificationPreferences,
+        })
+      : null;
     const updated = await db.query<typeof user>(
       `UPDATE users SET name = COALESCE($2, name), locale = COALESCE($3, locale), theme = COALESCE($4, theme),
         timezone = COALESCE($5, timezone), avatar_color = COALESCE($6, avatar_color),
         avatar_icon = CASE WHEN $7::boolean THEN $8::text ELSE avatar_icon END,
-        week_starts_on = COALESCE($9, week_starts_on), startup_page = COALESCE($10, startup_page), updated_at = now()
+        week_starts_on = COALESCE($9, week_starts_on), startup_page = COALESCE($10, startup_page),
+        notification_preferences = COALESCE($11::jsonb, notification_preferences), updated_at = now()
        WHERE id = $1 RETURNING *`,
       [
         userId,
@@ -256,6 +275,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
         avatarIcon,
         input.weekStartsOn ?? null,
         input.startupPage ?? null,
+        nextNotificationPreferences ? JSON.stringify(nextNotificationPreferences) : null,
       ],
     );
     return { user: publicUser(updated.rows[0]!) };

@@ -14,6 +14,7 @@ import { LibraryPage } from "./components/LibraryPage";
 import { MailPage } from "./components/MailPage";
 import { MeetingsPage } from "./components/MeetingsPage";
 import { MyTasksPage } from "./components/MyTasksPage";
+import { PeoplePage } from "./components/PeoplePage";
 import {
   AutomationsPage,
   CalendarPage,
@@ -353,6 +354,7 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
   else if (path.startsWith("/app/home"))
     content = <HomePage workspaceId={workspace.id} userId={props.user.id} userName={props.user.name} />;
   else if (path.startsWith("/app/meetings")) content = <MeetingsPage workspaceId={workspace.id} />;
+  else if (path.startsWith("/app/people")) content = <PeoplePage workspaceId={workspace.id} />;
   else if (path.startsWith("/app/search")) content = <SearchPage workspaceId={workspace.id} />;
   else if (path.startsWith("/app/inbox")) content = <InboxPage workspaceId={workspace.id} />;
   else if (path.startsWith("/app/trash"))

@@ -31,6 +31,7 @@ import { registerMailRoutes } from "./modules/mail";
 import { registerMcpConnectionRoutes } from "./modules/mcpConnections";
 import { registerOAuthRoutes } from "./modules/oauth";
 import { registerPageRoutes } from "./modules/pages";
+import { registerPeopleRoutes } from "./modules/people";
 import { registerProductivityRoutes } from "./modules/productivity";
 import { registerPublicApiRoutes } from "./modules/publicApi";
 import { registerRoutineRoutes } from "./modules/routines";
@@ -224,6 +225,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   registerSprintRoutes(app, ctx);
   registerAccessRequestRoutes(app, ctx);
   registerSiteRoutes(app, ctx);
+  registerPeopleRoutes(app, ctx);
   registerPublicApiRoutes(app, ctx);
   registerIntegrationRoutes(app, ctx);
   registerMailRoutes(app, ctx);

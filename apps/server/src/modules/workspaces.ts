@@ -49,6 +49,9 @@ const ALLOWED_SETTINGS = new Set([
   "showPublicBadge",
   "collectPageViews",
   "defaultPageId",
+  "showPeopleDirectory",
+  "showPeopleHoverCards",
+  "showPeopleRecentActivity",
 ]);
 
 const sidebarPreferencesSchema = z.object({
