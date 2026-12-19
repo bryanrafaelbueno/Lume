@@ -844,6 +844,77 @@ describe("OAuth app integrations and AI connectors", () => {
     }
   });
 
+  it("includes connected apps in page edit chat and inline writing assistance", async () => {
+    const previousFetch = globalThis.fetch;
+    received.length = 0;
+    globalThis.fetch = memoryFetch();
+    try {
+      const { workspaceId, headers } = await registerWorkspace(`ai-page-edit-${Date.now()}@example.com`);
+      const githubStart = await startOAuth(workspaceId, "github", headers);
+      await completeOAuth("github", githubStart.state, "github-code");
+      const googleStart = await startOAuth(workspaceId, "google", headers);
+      await completeOAuth("google", googleStart.state, "google-code");
+      const pageRes = await built.app.inject({
+        method: "POST",
+        url: `/api/workspaces/${workspaceId}/pages`,
+        headers,
+        payload: { title: "Study notes", text: "Existing notes about sync" },
+      });
+      expect(pageRes.statusCode, pageRes.body).toBe(201);
+      const pageId = (pageRes.json() as { page: { id: string } }).page.id;
+
+      const editChat = await built.app.inject({
+        method: "POST",
+        url: `/api/workspaces/${workspaceId}/ai/chat`,
+        headers,
+        payload: {
+          message: "Melhore esta pagina usando meus repositorios do GitHub e arquivos do Drive",
+          pageId,
+          mode: "page_edit",
+        },
+      });
+      expect([200, 201]).toContain(editChat.statusCode);
+      const editBody = editChat.json() as {
+        message: { content: string; citations: Array<{ pageId: string; title: string }> };
+      };
+      expect(editBody.message.citations.some((citation) => citation.pageId === "connector:github")).toBe(true);
+      expect(editBody.message.citations.some((citation) => citation.pageId === "connector:google_drive")).toBe(true);
+      expect(editBody.message.citations.some((citation) => citation.pageId === pageId)).toBe(true);
+      expect(received.find((entry) => entry.url.includes("api.github.com/user/repos"))?.headers.authorization).toBe(
+        "Bearer github-oauth-access",
+      );
+      expect(received.find((entry) => entry.url.includes("googleapis.com/drive/v3/files"))?.headers.authorization).toBe(
+        "Bearer google-oauth-access",
+      );
+
+      received.length = 0;
+      const write = await built.app.inject({
+        method: "POST",
+        url: `/api/workspaces/${workspaceId}/ai/write`,
+        headers,
+        payload: {
+          action: "custom",
+          instruction: "Use facts from my Google Drive files",
+          text: "Draft paragraph",
+          pageId,
+        },
+      });
+      expect(write.statusCode, write.body).toBe(200);
+      const writeBody = write.json() as {
+        text: string;
+        citations: Array<{ pageId: string; title: string }>;
+      };
+      expect(writeBody.citations.some((citation) => citation.pageId === "connector:google_drive")).toBe(true);
+      expect(writeBody.citations.some((citation) => citation.pageId === pageId)).toBe(true);
+      expect(received.find((entry) => entry.url.includes("googleapis.com/drive/v3/files"))?.headers.authorization).toBe(
+        "Bearer google-oauth-access",
+      );
+      expect(received.some((entry) => entry.url.includes("api.github.com/user/repos"))).toBe(false);
+    } finally {
+      globalThis.fetch = previousFetch;
+    }
+  });
+
   it("focuses Google Drive questions on Drive, lists multiple files and skips unrelated apps", async () => {
     const previousFetch = globalThis.fetch;
     received.length = 0;

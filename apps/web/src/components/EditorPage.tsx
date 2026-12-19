@@ -86,7 +86,7 @@ import {
 import { MarkdownView } from "./MarkdownView";
 import { MultiSelectCell } from "./MultiSelectCell";
 import { PageAiDrawer } from "./PageAiDrawer";
-import { FilesPropertyCell, PlacePropertyCell } from "./PropertyCells";
+import { FilesPropertyCell, PlacePropertyCell, ValidatedLinkCell } from "./PropertyCells";
 import { RelationCell } from "./RelationCell";
 import {
   calloutColor,
@@ -3539,6 +3539,7 @@ export function EditorPage(props: {
       const response = await api.post<{ text: string }>(`/api/workspaces/${props.workspaceId}/ai/write`, {
         action,
         text: info.text,
+        pageId: props.pageId,
         ...(action === "custom" ? { instruction: trimmedInstruction } : {}),
       });
       const result = response.text.trim();
@@ -6651,6 +6652,19 @@ function InlineDatabase(props: InlineDatabaseProps) {
                 </td>
               );
             }
+            if (property.type === "url" || property.type === "email" || property.type === "phone") {
+              return (
+                <td key={property.id}>
+                  <ValidatedLinkCell
+                    property={property}
+                    value={value}
+                    canEdit={editableContent}
+                    ariaLabel={`${property.name} row ${record.id.slice(-4)}`}
+                    onChange={(next) => updateCell(record, property, next)}
+                  />
+                </td>
+              );
+            }
             if (INLINE_DB_READ_ONLY.has(property.type)) {
               const text =
                 property.type === "formula" ? formatFormulaValue(property, value) : inlineDatabaseValueText(value);
@@ -6759,13 +6773,15 @@ function InlineDatabase(props: InlineDatabaseProps) {
                   key={`${record.id}:${property.id}:${record.updatedAt}:${inputText}`}
                   className="cell-input"
                   type={inputType}
+                  step={property.type === "number" ? "any" : undefined}
+                  maxLength={property.type === "rich_text" ? 2000 : undefined}
                   aria-label={`${property.name} row ${record.id.slice(-4)}`}
                   defaultValue={inputText}
                   disabled={!editableContent}
                   onBlur={(event) => {
                     const raw = event.target.value;
                     if (raw === inputText) return;
-                    const next = property.type === "number" ? (raw === "" ? null : Number(raw)) : raw || null;
+                    const next = property.type === "number" ? (raw.trim() === "" ? null : Number(raw)) : raw || null;
                     void updateCell(record, property, next);
                   }}
                 />
@@ -9720,6 +9736,7 @@ function AiPanel(props: {
       const response = await api.post<{ text: string }>(`/api/workspaces/${props.workspaceId}/ai/write`, {
         action,
         text: text.slice(0, 60_000),
+        pageId: props.pageId,
         ...(action === "custom" ? { instruction: instruction.trim() } : {}),
       });
       setResult(response.text);
@@ -9743,8 +9760,8 @@ function AiPanel(props: {
   return (
     <Modal title="Lume AI" onClose={props.onClose} wide>
       <div className="banner" style={{ marginBottom: 12 }}>
-        AI uses the provider configured for this workspace or server. When you ask about the page, its content is
-        included as context.
+        AI uses the provider configured for this workspace or server. When you ask about the page, its content and
+        connected apps such as GitHub and Google Drive are included as context.
       </div>
       <div className="tabs" role="tablist" aria-label="AI modes" style={{ marginBottom: 12 }}>
         <button
@@ -9772,7 +9789,7 @@ function AiPanel(props: {
             {messages.length === 0 ? (
               <EmptyState
                 title="Ask about this page or workspace"
-                hint="Answers use the current page and other sources you can access, with citations."
+                hint="Answers use the current page, connected apps and other sources you can access, with citations."
               />
             ) : null}
             {messages.map((message) => (

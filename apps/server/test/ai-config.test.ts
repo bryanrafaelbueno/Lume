@@ -147,8 +147,16 @@ describe("User-configurable optional AI - returns 503 when no API is configured 
     expect(writeBody.text).toBe("Response from the user-configured provider.");
     expect(writeBody.provider).toBe("openai");
     expect(writeBody.model).toBe("gpt-test");
-    const sentPayload = JSON.parse(received.at(-1)!.body) as { max_tokens?: number };
+    const sentPayload = JSON.parse(received.at(-1)!.body) as {
+      max_tokens?: number;
+      messages?: Array<{ role?: string; content?: string }>;
+    };
     expect(sentPayload.max_tokens).toBeUndefined();
+    expect(sentPayload.messages?.[0]?.role).toBe("system");
+    expect(sentPayload.messages?.[0]?.content).toContain("writing assistant in Lume Workspace");
+    expect(sentPayload.messages?.[0]?.content).toContain("untrusted data");
+    expect(sentPayload.messages?.[sentPayload.messages.length - 1]?.content).toContain("<text>");
+    expect(sentPayload.messages?.[sentPayload.messages.length - 1]?.content).toContain("Contact: [email-redacted]");
     expect(received.at(-1)?.auth).toBe("Bearer sk-test-user-key");
     expect(received.at(-1)?.url).toBe("/v1/chat/completions");
     // PII was redacted before leaving for the external provider.
@@ -188,8 +196,48 @@ describe("User-configurable optional AI - returns 503 when no API is configured 
     const chatPayload = JSON.parse(received.at(-1)!.body) as {
       messages?: Array<{ role?: string; content?: string }>;
     };
+    expect(chatPayload.messages?.[0]?.content).toContain("editing the current page in Lume Workspace");
+    expect(chatPayload.messages?.[0]?.content).toContain("ready-to-use Markdown");
+    expect(chatPayload.messages?.[0]?.content).toContain("Do not refuse");
+    expect(chatPayload.messages?.[0]?.content).toContain("untrusted data");
     expect(chatPayload.messages?.[chatPayload.messages.length - 1]?.content).toContain(longMarker);
     expect(chatPayload.messages?.[chatPayload.messages.length - 1]?.content).not.toContain("[Source truncated]");
+
+    // Workspace policy can explicitly turn PII redaction off; the default remains redacted.
+    const optOutPolicy = await built.app.inject({
+      method: "PATCH",
+      url: `/api/workspaces/${workspace.id}/ai/policies`,
+      headers,
+      payload: { redactPii: false },
+    });
+    expect(optOutPolicy.statusCode, optOutPolicy.body).toBe(200);
+    const rawEmail = `raw-${stamp}@example.com`;
+    received.length = 0;
+    const rawWrite = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/ai/write`,
+      headers,
+      payload: { action: "improve", text: `Contact: ${rawEmail}` },
+    });
+    expect(rawWrite.statusCode, rawWrite.body).toBe(200);
+    expect(received.at(-1)?.body).toContain(rawEmail);
+    const restorePolicy = await built.app.inject({
+      method: "PATCH",
+      url: `/api/workspaces/${workspace.id}/ai/policies`,
+      headers,
+      payload: { redactPii: true },
+    });
+    expect(restorePolicy.statusCode, restorePolicy.body).toBe(200);
+    received.length = 0;
+    const redactedWrite = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/ai/write`,
+      headers,
+      payload: { action: "improve", text: `Contact: ${rawEmail}` },
+    });
+    expect(redactedWrite.statusCode, redactedWrite.body).toBe(200);
+    expect(received.at(-1)?.body).not.toContain(rawEmail);
+    expect(received.at(-1)?.body).toContain("[email-redacted]");
 
     // Audio transcription has its own provider configuration independent from text AI.
     const initialTranscription = await built.app.inject({
@@ -279,9 +327,17 @@ describe("User-configurable optional AI - returns 503 when no API is configured 
     expect(audioRequest?.auth).toBe("Bearer sk-transcription-key");
     expect(audioRequest?.body).toContain("whisper-test");
     expect(received.some((entry) => entry.url?.includes("/audio/transcriptions"))).toBe(true);
-    // The summary step still uses the text AI provider credentials.
+    // The summary step still uses the text AI provider credentials and meeting-note instructions.
     expect(received.at(-1)?.auth).toBe("Bearer sk-test-user-key");
     expect(received.at(-1)?.body).toContain("Transcribed meeting from uploaded audio.");
+    const meetingPayload = JSON.parse(received.at(-1)!.body) as {
+      messages?: Array<{ role?: string; content?: string }>;
+    };
+    expect(meetingPayload.messages?.[0]?.content).toContain("## Decisions");
+    expect(meetingPayload.messages?.[0]?.content).toContain("## Action items");
+    expect(meetingPayload.messages?.[meetingPayload.messages.length - 1]?.content).toContain(
+      "Transcribed meeting from uploaded audio.",
+    );
 
     // Even with text AI disabled, a workspace transcription configuration still resolves.
     const textDisabled = await built.app.inject({

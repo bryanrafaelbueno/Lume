@@ -12,7 +12,14 @@ import { FormulaProgressCell, formatFormulaValue, formulaDisplaySettings } from 
 import { Icon, type IconName, PageIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
 import { MultiSelectCell } from "./MultiSelectCell";
-import { type FilePropertyItem, FilesPropertyCell, PlacePropertyCell, type PlacePropertyValue } from "./PropertyCells";
+import {
+  type FilePropertyItem,
+  FilesPropertyCell,
+  PlacePropertyCell,
+  type PlacePropertyValue,
+  ValidatedLinkCell,
+  validateBasicPropertyValue,
+} from "./PropertyCells";
 import { RelationCell } from "./RelationCell";
 import { SelectMenu, type SelectMenuOption } from "./SelectMenu";
 import {
@@ -1868,6 +1875,19 @@ function TableView(props: {
               </td>
             );
           }
+          if (property.type === "url" || property.type === "email" || property.type === "phone") {
+            return (
+              <td key={property.id}>
+                <ValidatedLinkCell
+                  property={property}
+                  value={value}
+                  canEdit={props.canEdit}
+                  ariaLabel={`${property.name} of ${props.titleOf(record)}`}
+                  onChange={(next) => props.onUpdate(record, property, next)}
+                />
+              </td>
+            );
+          }
           if (layout.wrapText && property.type === "rich_text") {
             return (
               <td key={property.id}>
@@ -1892,31 +1912,21 @@ function TableView(props: {
               <input
                 className="cell-input"
                 aria-label={`${property.name} of ${props.titleOf(record)}`}
-                type={
-                  property.type === "number"
-                    ? "number"
-                    : property.type === "date"
-                      ? "date"
-                      : property.type === "email"
-                        ? "email"
-                        : property.type === "url" ||
-                            ["google_drive_file", "figma_file", "github_pull_request", "zendesk_ticket"].includes(
-                              property.type,
-                            )
-                          ? "url"
-                          : "text"
+                type={property.type === "number" ? "number" : "text"}
+                step={property.type === "number" ? "any" : undefined}
+                maxLength={property.type === "rich_text" ? 2000 : undefined}
+                inputMode={property.type === "number" ? "decimal" : undefined}
+                placeholder={
+                  property.type === "number" ? "0" : property.type === "rich_text" ? "Add text..." : undefined
                 }
                 disabled={!props.canEdit}
-                defaultValue={
-                  property.type === "date" && typeof value === "string" ? value.slice(0, 10) : valueToText(value)
-                }
+                defaultValue={valueToText(value)}
                 key={`${key}:${valueToText(value)}`}
                 onBlur={(event) => {
                   const raw = event.target.value;
                   if (raw === valueToText(value)) return;
                   let next: unknown = raw;
-                  if (property.type === "number") next = raw === "" ? null : Number(raw);
-                  else if (property.type === "date") next = raw === "" ? null : raw;
+                  if (property.type === "number") next = raw.trim() === "" ? null : Number(raw);
                   props.onUpdate(record, property, next);
                 }}
               />
@@ -2818,6 +2828,15 @@ export function FormView(props: {
   );
 }
 
+function publicFormFieldError(field: { type: string; required: boolean }, raw: string): string | null {
+  const value = raw.trim();
+  if (field.required && field.type !== "checkbox" && value === "") return "This field is required.";
+  if (field.type === "number" && value !== "" && !Number.isFinite(Number(value))) return "Enter a valid number.";
+  if (field.type === "url" || field.type === "email" || field.type === "phone")
+    return validateBasicPropertyValue(field.type, value);
+  return null;
+}
+
 export function PublicFormEmbed(props: { viewId: string }) {
   const [form, setForm] = useState<{
     title: string;
@@ -2832,6 +2851,7 @@ export function PublicFormEmbed(props: { viewId: string }) {
     }>;
   } | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -2842,7 +2862,16 @@ export function PublicFormEmbed(props: { viewId: string }) {
       .then((response) => setForm(response.form))
       .catch((caught) => setError(errorMessage(caught)));
   }, [props.viewId]);
-  if (error) return <ErrorBanner message={error} />;
+  function clearFieldError(name: string) {
+    setFieldErrors((current) => {
+      if (!current[name]) return current;
+      const next = { ...current };
+      delete next[name];
+      return next;
+    });
+    if (error) setError(null);
+  }
+  if (error && !form) return <ErrorBanner message={error} />;
   if (!form) return <LoadingBlock />;
   if (message)
     return (
@@ -2856,8 +2885,25 @@ export function PublicFormEmbed(props: { viewId: string }) {
   return (
     <form
       className="card form-preview"
+      noValidate
       onSubmit={async (event) => {
         event.preventDefault();
+        const nextErrors: Record<string, string> = {};
+        for (const field of form.fields) {
+          const message = publicFormFieldError(field, values[field.name] ?? "");
+          if (message) nextErrors[field.name] = message;
+        }
+        const emailValue = email.trim();
+        if (emailValue) {
+          const emailMessage = validateBasicPropertyValue("email", emailValue);
+          if (emailMessage) nextErrors.__email = emailMessage;
+        }
+        if (Object.keys(nextErrors).length > 0) {
+          setFieldErrors(nextErrors);
+          setError("Fix the highlighted fields and try again.");
+          return;
+        }
+        setFieldErrors({});
         setSubmitting(true);
         setError(null);
         try {
@@ -2865,20 +2911,20 @@ export function PublicFormEmbed(props: { viewId: string }) {
           for (const field of form.fields) {
             const raw = values[field.name] ?? "";
             const config = field.config ?? {};
-            if (field.type === "number") data[field.name] = raw === "" ? null : Number(raw);
+            if (field.type === "number") data[field.name] = raw.trim() === "" ? null : Number(raw);
             else if (field.type === "checkbox") data[field.name] = raw === "true";
             else if (field.type === "multi_select")
               data[field.name] = raw === "" ? [] : raw.split(",").map((item) => item.trim());
             else if (field.type === "select" || field.type === "status") data[field.name] = raw || null;
             else if (field.type === "date") data[field.name] = raw || null;
-            else if (field.type === "email") data[field.name] = raw || null;
-            else if (field.type === "url") data[field.name] = raw || null;
+            else if (field.type === "email" || field.type === "url" || field.type === "phone")
+              data[field.name] = raw.trim() || null;
             void config;
             data[field.name] = data[field.name] === undefined ? raw : data[field.name];
           }
           const result = await api.post<{ message: string }>(`/api/public/forms/${props.viewId}/submit`, {
             data,
-            ...(email.trim() ? { email: email.trim() } : {}),
+            ...(emailValue ? { email: emailValue } : {}),
           });
           setMessage(result.message);
         } catch (caught) {
@@ -2899,77 +2945,136 @@ export function PublicFormEmbed(props: { viewId: string }) {
           {error}
         </div>
       ) : null}
-      {form.fields.map((field) => (
-        <div key={field.name} className="field">
-          <label className="label" htmlFor={`form-field-${field.name}`}>
-            {field.name}
-            {field.required ? " *" : ""}
-          </label>
-          {field.type === "checkbox" ? (
-            <SelectMenu
-              id={`form-field-${field.name}`}
-              value={values[field.name] ?? "false"}
-              options={[
-                { value: "false", label: "No", icon: "x" },
-                { value: "true", label: "Yes", icon: "check" },
-              ]}
-              onChange={(value) => setValues({ ...values, [field.name]: value })}
-              ariaLabel={field.name}
-            />
-          ) : field.type === "select" || field.type === "status" ? (
-            <SelectMenu
-              id={`form-field-${field.name}`}
-              value={values[field.name] ?? ""}
-              options={[
-                { value: "", label: "Select...", icon: "circle-dot" },
-                ...normalizeSelectOptions(field.config.options).map((option) => ({
-                  value: option.value,
-                  label: option.value,
-                  icon: "circle-dot" as const,
-                })),
-              ]}
-              onChange={(value) => setValues({ ...values, [field.name]: value })}
-              ariaLabel={field.name}
-            />
-          ) : field.type === "date" ? (
-            <div id={`form-field-${field.name}`}>
-              <DateField
-                value={values[field.name] ?? ""}
-                onChange={(next) => setValues({ ...values, [field.name]: next ?? "" })}
+      {form.fields.map((field) => {
+        const fieldError = fieldErrors[field.name];
+        const placeholder =
+          field.type === "url"
+            ? "https://example.com"
+            : field.type === "email"
+              ? "name@example.com"
+              : field.type === "phone"
+                ? "+55 11 99999-0000"
+                : field.type === "number"
+                  ? "0"
+                  : field.type === "rich_text"
+                    ? "Type your answer..."
+                    : undefined;
+        const inputMode =
+          field.type === "number"
+            ? "decimal"
+            : field.type === "url"
+              ? "url"
+              : field.type === "email"
+                ? "email"
+                : field.type === "phone"
+                  ? "tel"
+                  : undefined;
+        return (
+          <div key={field.name} className="field">
+            <label className="label" htmlFor={`form-field-${field.name}`}>
+              {field.name}
+              {field.required ? " *" : ""}
+            </label>
+            {field.type === "checkbox" ? (
+              <SelectMenu
+                id={`form-field-${field.name}`}
+                value={values[field.name] ?? "false"}
+                options={[
+                  { value: "false", label: "No", icon: "x" },
+                  { value: "true", label: "Yes", icon: "check" },
+                ]}
+                onChange={(value) => setValues({ ...values, [field.name]: value })}
                 ariaLabel={field.name}
               />
-            </div>
-          ) : (
-            <input
-              id={`form-field-${field.name}`}
-              className="input"
-              required={field.required}
-              type={
-                field.type === "number"
-                  ? "number"
-                  : field.type === "email"
-                    ? "email"
-                    : field.type === "url"
-                      ? "url"
-                      : "text"
-              }
-              value={values[field.name] ?? ""}
-              onChange={(event) => setValues({ ...values, [field.name]: event.target.value })}
-            />
-          )}
-        </div>
-      ))}
+            ) : field.type === "select" || field.type === "status" ? (
+              <SelectMenu
+                id={`form-field-${field.name}`}
+                value={values[field.name] ?? ""}
+                options={[
+                  { value: "", label: "Select...", icon: "circle-dot" },
+                  ...normalizeSelectOptions(field.config.options).map((option) => ({
+                    value: option.value,
+                    label: option.value,
+                    icon: "circle-dot" as const,
+                  })),
+                ]}
+                onChange={(value) => {
+                  setValues({ ...values, [field.name]: value });
+                  clearFieldError(field.name);
+                }}
+                ariaLabel={field.name}
+              />
+            ) : field.type === "date" ? (
+              <div id={`form-field-${field.name}`}>
+                <DateField
+                  value={values[field.name] ?? ""}
+                  onChange={(next) => {
+                    setValues({ ...values, [field.name]: next ?? "" });
+                    clearFieldError(field.name);
+                  }}
+                  ariaLabel={field.name}
+                />
+              </div>
+            ) : (
+              <input
+                id={`form-field-${field.name}`}
+                className={`input${fieldError ? " input-invalid" : ""}`}
+                required={field.required}
+                type={field.type === "number" ? "number" : "text"}
+                step={field.type === "number" ? "any" : undefined}
+                inputMode={inputMode}
+                placeholder={placeholder}
+                maxLength={field.type === "title" || field.type === "rich_text" ? 2000 : undefined}
+                aria-invalid={Boolean(fieldError)}
+                aria-describedby={fieldError ? `form-field-${field.name}-error` : undefined}
+                value={values[field.name] ?? ""}
+                onChange={(event) => {
+                  setValues({ ...values, [field.name]: event.target.value });
+                  clearFieldError(field.name);
+                }}
+              />
+            )}
+            {fieldError ? (
+              <p
+                className="small field-error"
+                id={`form-field-${field.name}-error`}
+                role="alert"
+                style={{ color: "var(--color-danger-fg)", margin: "4px 0 0" }}
+              >
+                {fieldError}
+              </p>
+            ) : null}
+          </div>
+        );
+      })}
       <div className="field">
         <label className="label" htmlFor="form-email">
           Your email (optional)
         </label>
         <input
           id="form-email"
-          className="input"
-          type="email"
+          className={`input${fieldErrors.__email ? " input-invalid" : ""}`}
+          type="text"
+          inputMode="email"
+          placeholder="you@example.com"
+          aria-invalid={Boolean(fieldErrors.__email)}
+          aria-describedby={fieldErrors.__email ? "form-email-error" : undefined}
           value={email}
-          onChange={(event) => setEmail(event.target.value)}
+          onChange={(event) => {
+            setEmail(event.target.value);
+            clearFieldError("__email");
+          }}
         />
+        {fieldErrors.__email ? (
+          <p
+            className="small field-error"
+            id="form-email-error"
+            role="alert"
+            style={{ color: "var(--color-danger-fg)", margin: "4px 0 0" }}
+          >
+            {fieldErrors.__email}
+          </p>
+        ) : null}
       </div>
       <button type="submit" className="btn btn-primary" disabled={submitting}>
         {submitting ? <Spinner /> : form.submitLabel}
@@ -3034,6 +3139,7 @@ export function RecordPeek(props: {
     page: { id: string; title: string } | null;
   } | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [filling, setFilling] = useState<string | null>(null);
   const [dependencies, setDependencies] = useState<{
@@ -3054,6 +3160,7 @@ export function RecordPeek(props: {
         response.record.properties?.[property.name] ?? response.properties?.[property.name],
       );
     setValues(initial);
+    setFieldErrors({});
   }, [currentId, props.properties]);
   useEffect(() => {
     void load().catch((caught) => notify(errorMessage(caught), "error"));
@@ -3305,6 +3412,11 @@ export function RecordPeek(props: {
                         property: property.name,
                       });
                       setValues((current) => ({ ...current, [property.name]: valueToText(result.value) }));
+                      setFieldErrors((current) => {
+                        const next = { ...current };
+                        delete next[property.name];
+                        return next;
+                      });
                       notify("AI filled the property.");
                       await load();
                       props.onChanged();
@@ -3430,14 +3542,74 @@ export function RecordPeek(props: {
                 />
               </div>
             ) : (
-              <input
-                id={`peek-${property.id}`}
-                className="input"
-                type={property.type === "number" ? "number" : "text"}
-                disabled={!props.canEdit}
-                value={values[property.name] ?? ""}
-                onChange={(event) => setValues({ ...values, [property.name]: event.target.value })}
-              />
+              <>
+                <input
+                  id={`peek-${property.id}`}
+                  className={`input${fieldErrors[property.name] ? " input-invalid" : ""}`}
+                  type={property.type === "number" ? "number" : "text"}
+                  step={property.type === "number" ? "any" : undefined}
+                  inputMode={
+                    property.type === "number"
+                      ? "decimal"
+                      : property.type === "url"
+                        ? "url"
+                        : property.type === "email"
+                          ? "email"
+                          : property.type === "phone"
+                            ? "tel"
+                            : undefined
+                  }
+                  placeholder={
+                    property.type === "url"
+                      ? "https://example.com"
+                      : property.type === "email"
+                        ? "name@example.com"
+                        : property.type === "phone"
+                          ? "+55 11 99999-0000"
+                          : undefined
+                  }
+                  aria-invalid={Boolean(fieldErrors[property.name])}
+                  aria-describedby={fieldErrors[property.name] ? `peek-${property.id}-error` : undefined}
+                  disabled={!props.canEdit}
+                  value={values[property.name] ?? ""}
+                  onChange={(event) => {
+                    const nextValue = event.target.value;
+                    setValues({ ...values, [property.name]: nextValue });
+                    if (fieldErrors[property.name]) {
+                      setFieldErrors((current) => {
+                        const next = { ...current };
+                        delete next[property.name];
+                        return next;
+                      });
+                    }
+                  }}
+                  onBlur={(event) => {
+                    const raw = event.target.value;
+                    let message: string | null = null;
+                    if (property.type === "url" || property.type === "email" || property.type === "phone") {
+                      message = validateBasicPropertyValue(property.type, raw);
+                    } else if (property.type === "number" && raw.trim() !== "" && !Number.isFinite(Number(raw))) {
+                      message = "Enter a valid number.";
+                    }
+                    setFieldErrors((current) => {
+                      const next = { ...current };
+                      if (message) next[property.name] = message;
+                      else delete next[property.name];
+                      return next;
+                    });
+                  }}
+                />
+                {fieldErrors[property.name] ? (
+                  <p
+                    className="small field-error"
+                    id={`peek-${property.id}-error`}
+                    role="alert"
+                    style={{ color: "var(--color-danger-fg)", margin: "4px 0 0" }}
+                  >
+                    {fieldErrors[property.name]}
+                  </p>
+                ) : null}
+              </>
             )}
           </div>
         ))}
@@ -3448,6 +3620,31 @@ export function RecordPeek(props: {
               className="btn btn-primary"
               disabled={saving}
               onClick={async () => {
+                const nextErrors: Record<string, string> = {};
+                for (const property of props.properties) {
+                  if (
+                    isReadOnlyType(property.type) ||
+                    isConnectorPropertyType(property.type) ||
+                    property.type === "verification" ||
+                    property.type === "files" ||
+                    property.type === "place"
+                  )
+                    continue;
+                  const raw = values[property.name] ?? "";
+                  const message =
+                    property.type === "url" || property.type === "email" || property.type === "phone"
+                      ? validateBasicPropertyValue(property.type, raw)
+                      : property.type === "number" && raw.trim() !== "" && !Number.isFinite(Number(raw))
+                        ? "Enter a valid number."
+                        : null;
+                  if (message) nextErrors[property.name] = message;
+                }
+                if (Object.keys(nextErrors).length > 0) {
+                  setFieldErrors(nextErrors);
+                  notify("Fix the highlighted fields before saving.", "error");
+                  return;
+                }
+                setFieldErrors({});
                 setSaving(true);
                 try {
                   const changed: Record<string, unknown> = {};
@@ -3463,6 +3660,8 @@ export function RecordPeek(props: {
                     const raw = values[property.name] ?? "";
                     let next: unknown;
                     if (property.type === "checkbox") next = raw === "true" || raw === "Yes";
+                    else if (property.type === "url" || property.type === "email" || property.type === "phone")
+                      next = raw.trim() || null;
                     else next = defaultPropertyValue(property, raw);
                     const previous = valueToText(
                       data.record.properties?.[property.name] ?? data.properties?.[property.name],

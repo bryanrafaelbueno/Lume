@@ -9974,3 +9974,62 @@ video.public-media-player {
     height: 300px;
   }
 }
+
+/* Basic URL, email and phone property cells */
+.basic-property-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.basic-property-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.basic-property-row .cell-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.basic-property-open {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  color: var(--color-text-tertiary);
+}
+
+.basic-property-open:hover {
+  color: var(--color-accent-default);
+}
+
+.cell-input-invalid,
+.input-invalid {
+  border-color: var(--color-danger-border) !important;
+  background: var(--color-danger-bg);
+}
+
+.basic-property-error,
+.field-error {
+  display: block;
+  max-width: 260px;
+  color: var(--color-danger-fg);
+  font-size: var(--text-xs);
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.basic-property-link {
+  color: var(--color-accent-subtle-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
+.basic-property-link:hover {
+  color: var(--color-accent-default);
+}

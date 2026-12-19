@@ -475,10 +475,25 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await page.getByRole("menuitem", { name: "Edit with AI" }).click();
       const drawer = page.getByRole("complementary", { name: "Edit page with AI" });
       await expect(drawer).toBeVisible();
+      await expect(drawer).toContainText("connected apps such as GitHub and Google Drive");
       await expect(page.getByRole("dialog", { name: "Lume AI" })).toHaveCount(0);
       const pageChat = drawer.getByLabel("Ask AI to edit this page");
       await pageChat.fill("RESTRUCTURE_PAGE with headings, topics and bullet points");
+      const drawerRequestPromise = page.waitForRequest(
+        (request) =>
+          request.url().includes(`/api/workspaces/${workspaceId}/ai/chat`) &&
+          request.method() === "POST" &&
+          (request.postData() ?? "").includes("RESTRUCTURE_PAGE"),
+      );
       await drawer.getByRole("button", { name: "Send", exact: true }).click();
+      const drawerPayload = (await drawerRequestPromise).postDataJSON() as {
+        mode?: string;
+        pageId?: string;
+        useConnectors?: boolean;
+      };
+      expect(drawerPayload.mode).toBe("page_edit");
+      expect(drawerPayload.pageId).toBe(pageId);
+      expect(drawerPayload.useConnectors).toBe(true);
       await expect(drawer.getByText("New section")).toBeVisible();
       await drawer.getByRole("button", { name: "Replace page" }).click();
       expect(
@@ -1376,7 +1391,19 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       const aiInput = page.getByLabel("Edit with AI");
       await expect(aiInput).toBeVisible();
       await aiInput.fill("Make it short");
+      const selectionWritePromise = page.waitForRequest(
+        (request) =>
+          request.url().includes(`/api/workspaces/${workspaceId}/ai/write`) &&
+          request.method() === "POST" &&
+          (request.postData() ?? "").includes("Make it short"),
+      );
       await aiInput.press("Enter");
+      const selectionWritePayload = (await selectionWritePromise).postDataJSON() as {
+        pageId?: string;
+        text?: string;
+      };
+      expect(selectionWritePayload.pageId).toBe(pageId);
+      expect(selectionWritePayload.text).toContain("Hello");
       await expect(heading2).toContainText("Edited by AI.");
       await expect(page.getByRole("toolbar", { name: "Selection menu" })).toBeHidden();
       expect(receivedBodies.some((body) => body.includes("Make it short") && body.includes("Hello"))).toBe(true);

@@ -682,9 +682,25 @@ paths:
   /api/workspaces/{wid}/ai/chat:
     post:
       tags: [AI]
-      summary: Chat/Q&A with ACL-filtered retrieval and citations
+      summary: Chat/Q&A with ACL-filtered retrieval, citations and optional connected-app context
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message: { type: string }
+                sessionId: { type: ["string", "null"] }
+                agentId: { type: ["string", "null"] }
+                pageId: { type: ["string", "null"] }
+                useConnectors: { type: boolean, default: true }
+                mode: { type: string, enum: [chat, page_edit], default: chat }
       responses:
         "200": { description: Response with citations }
+        "201": { description: Response with citations (new session) }
+        "503": { description: AI is not configured }
   /api/workspaces/{wid}/ai/meeting-notes:
     post:
       tags: [AI]

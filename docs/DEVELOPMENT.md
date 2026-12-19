@@ -58,7 +58,7 @@ pnpm exec tsx scripts/bench.ts
 | `LUME_SMTP_USER` / `LUME_SMTP_PASS`                                                       | SMTP credentials when required by the server                                                                             |
 | `LUME_GOOGLE_CLIENT_ID` / `LUME_GOOGLE_CLIENT_SECRET`                                     | Google OAuth web client for Gmail, Google Calendar and Drive; redirect URI `<LUME_WEB_ORIGIN>/api/oauth/google/callback` |
 
-AI is optional: with no provider configured the endpoints return `503 ai_not_configured`. The provider cost is the user's responsibility; Lume does not intermediate payment. Audio transcription for meeting notes has its own configuration (`LUME_TRANSCRIPTION_*` or Settings -> AI -> Audio transcription) and returns `503 transcription_not_configured` when absent, independent from text AI.
+AI is optional: with no provider configured the endpoints return `503 ai_not_configured`. The provider cost is the user's responsibility; Lume does not intermediate payment. Audio transcription for meeting notes has its own configuration (`LUME_TRANSCRIPTION_*` or Settings -> AI -> Audio transcription) and returns `503 transcription_not_configured` when absent, independent from text AI. See [AI.md](AI.md) for the full AI architecture, request flows, providers, context rules, security and extension guide, and [AI_PROMPTS.md](AI_PROMPTS.md) for the prompt hierarchy and maintenance workflow.
 
 ## Verification and release
 

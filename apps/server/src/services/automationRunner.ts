@@ -10,7 +10,7 @@ import type { AppConfig } from "../config";
 import type { DbClient } from "../db/client";
 import { createNotification, publishEvent } from "../lib/events";
 import { newId } from "../lib/ids";
-import { generateAiCompletion } from "./aiService";
+import { AUTOMATION_SYSTEM_PROMPT, generateAiCompletion } from "./aiService";
 
 export interface AutomationEvent {
   workspaceId: string;
@@ -186,6 +186,7 @@ async function recordAutomationMutation(
         userId: event.actorId ?? "system",
         action: "chat",
         prompt,
+        system: AUTOMATION_SYSTEM_PROMPT,
         context: [],
       });
       if (event.pageId && typeof config.outputProperty !== "string") {

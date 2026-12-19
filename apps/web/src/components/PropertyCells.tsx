@@ -1,10 +1,176 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { PropertyDef } from "../types";
 import { type UploadProgressState, uploadWorkspaceFile } from "../upload";
 import { Icon } from "./Icon";
 import { UploadProgress } from "./UploadProgress";
 import { EmptyState, errorMessage, Modal, Spinner, useToast } from "./ui";
+
+const BASIC_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const BASIC_PHONE_PATTERN = /^[+\d][\d\s().-]{4,30}$/;
+
+/** Client-side validation messages matching the server rules for basic link-like properties. */
+export function validateBasicPropertyValue(type: string, raw: string): string | null {
+  const value = raw.trim();
+  if (value === "") return null;
+  if (type === "url") {
+    try {
+      const parsed = new URL(value);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") return null;
+    } catch {
+      return "Enter a valid URL starting with http:// or https://.";
+    }
+    return "Enter a valid URL starting with http:// or https://.";
+  }
+  if (type === "email") {
+    return BASIC_EMAIL_PATTERN.test(value) ? null : "Enter a valid email address.";
+  }
+  if (type === "phone") {
+    return BASIC_PHONE_PATTERN.test(value)
+      ? null
+      : "Enter a valid phone number using digits, spaces, +, -, or parentheses.";
+  }
+  return null;
+}
+
+export function basicPropertyHref(type: string, raw: string): string | null {
+  const value = raw.trim();
+  if (!value) return null;
+  if (type === "url") {
+    try {
+      const parsed = new URL(value);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") return value;
+    } catch {
+      return null;
+    }
+    return null;
+  }
+  if (type === "email") return BASIC_EMAIL_PATTERN.test(value) ? `mailto:${value}` : null;
+  if (type === "phone") {
+    if (!BASIC_PHONE_PATTERN.test(value)) return null;
+    return `tel:${value.replace(/[^\d+]/g, "")}`;
+  }
+  return null;
+}
+
+export function ValidatedLinkCell(props: {
+  property: PropertyDef;
+  value: unknown;
+  canEdit: boolean;
+  ariaLabel: string;
+  onChange: (next: string | null) => void | Promise<void>;
+}) {
+  const saved = typeof props.value === "string" ? props.value.trim() : "";
+  const [draft, setDraft] = useState(saved);
+  const [error, setError] = useState<string | null>(null);
+  const skipCommitRef = useRef(false);
+  const type = props.property.type;
+  const placeholder =
+    type === "url" ? "https://example.com" : type === "email" ? "name@example.com" : "+55 11 99999-0000";
+  const inputMode = type === "url" ? "url" : type === "email" ? "email" : "tel";
+  const savedHref = basicPropertyHref(type, saved);
+  const openIcon = type === "url" ? "external-link" : type === "email" ? "mail" : "phone";
+  const openLabel =
+    type === "url"
+      ? `Open ${props.property.name}`
+      : type === "email"
+        ? `Email ${props.property.name}`
+        : `Call ${props.property.name}`;
+
+  useEffect(() => {
+    setDraft(saved);
+    setError(null);
+  }, [saved]);
+
+  function commit() {
+    if (skipCommitRef.current) {
+      skipCommitRef.current = false;
+      setDraft(saved);
+      setError(null);
+      return;
+    }
+    const raw = draft.trim();
+    if (raw === saved) {
+      setError(null);
+      setDraft(saved);
+      return;
+    }
+    const message = validateBasicPropertyValue(type, raw);
+    if (message) {
+      setError(message);
+      return;
+    }
+    setError(null);
+    setDraft(raw);
+    void Promise.resolve(props.onChange(raw === "" ? null : raw));
+  }
+
+  if (!props.canEdit) {
+    return saved ? (
+      savedHref ? (
+        <a
+          className="basic-property-link"
+          href={savedHref}
+          {...(type === "url" ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+        >
+          {saved}
+        </a>
+      ) : (
+        <span>{saved}</span>
+      )
+    ) : (
+      <span className="muted">-</span>
+    );
+  }
+
+  return (
+    <div className={`basic-property-cell${error ? " has-error" : ""}`}>
+      <div className="basic-property-row">
+        <input
+          className={`cell-input${error ? " cell-input-invalid" : ""}`}
+          aria-label={props.ariaLabel}
+          aria-invalid={Boolean(error)}
+          type="text"
+          inputMode={inputMode}
+          placeholder={placeholder}
+          title={error ?? undefined}
+          value={draft}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            if (error) setError(null);
+          }}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              event.currentTarget.blur();
+            } else if (event.key === "Escape") {
+              event.preventDefault();
+              skipCommitRef.current = true;
+              event.currentTarget.blur();
+            }
+          }}
+        />
+        {savedHref ? (
+          <a
+            className="icon-btn basic-property-open"
+            href={savedHref}
+            aria-label={openLabel}
+            title={openLabel}
+            {...(type === "url" ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+          >
+            <Icon name={openIcon} size={13} />
+          </a>
+        ) : null}
+      </div>
+      {error ? (
+        <span className="basic-property-error" role="alert">
+          {error}
+        </span>
+      ) : null}
+    </div>
+  );
+}
 
 export interface FilePropertyItem {
   name: string;

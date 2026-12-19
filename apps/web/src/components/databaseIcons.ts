@@ -9,7 +9,7 @@ export function propertyIcon(type: string): IconName {
   if (type === "checkbox") return "check-circle";
   if (type === "url" || type === "relation") return "link";
   if (type === "email") return "mail";
-  if (type === "phone") return "message-circle";
+  if (type === "phone") return "phone";
   if (type === "people" || type === "created_by" || type === "last_edited_by") return "user";
   if (type === "files") return "paperclip";
   if (

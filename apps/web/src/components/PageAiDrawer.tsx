@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { formatDate } from "../i18n";
+import { Link } from "../navigation";
 import { Icon } from "./Icon";
 import { MarkdownView } from "./MarkdownView";
 import { EmptyState, errorMessage, Spinner, useToast } from "./ui";
@@ -9,7 +10,7 @@ interface DrawerMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
-  citations: Array<{ pageId: string; title: string }>;
+  citations: Array<{ pageId: string; title: string; snippet?: string }>;
   createdAt: string;
 }
 
@@ -74,7 +75,7 @@ export function PageAiDrawer(props: {
         message: {
           id: string;
           content: string;
-          citations: Array<{ pageId: string; title: string }>;
+          citations: Array<{ pageId: string; title: string; snippet?: string }>;
           createdAt: string;
         };
       }>(`/api/workspaces/${props.workspaceId}/ai/chat`, {
@@ -82,7 +83,7 @@ export function PageAiDrawer(props: {
         message: trimmed,
         pageId: props.pageId,
         mode: "page_edit",
-        useConnectors: false,
+        useConnectors: true,
       });
       setSessionId(response.sessionId);
       setMessages((current) => [
@@ -144,7 +145,7 @@ export function PageAiDrawer(props: {
         {messages.length === 0 ? (
           <EmptyState
             title="Edit this page with AI"
-            hint="Ask for a rewrite, new sections, topics or Markdown. Apply an answer to replace or extend the whole page."
+            hint="Ask for a rewrite, new sections, topics or Markdown. This page and connected apps such as GitHub and Google Drive are included as context. Apply an answer to replace or extend the whole page."
           />
         ) : (
           messages.map((message) => (
@@ -160,11 +161,17 @@ export function PageAiDrawer(props: {
               )}
               {message.citations.length > 0 ? (
                 <div className="row" style={{ marginTop: 6, flexWrap: "wrap" }}>
-                  {message.citations.map((citation) => (
-                    <span key={citation.pageId} className="chip">
-                      <Icon name="file-text" size={12} /> {citation.title}
-                    </span>
-                  ))}
+                  {message.citations.map((citation, index) =>
+                    citation.pageId.startsWith("connector:") ? (
+                      <span key={`${citation.pageId}-${index}`} className="chip" title={citation.snippet}>
+                        <Icon name="plug" size={12} /> {citation.title}
+                      </span>
+                    ) : (
+                      <Link key={`${citation.pageId}-${index}`} className="chip" to={`/app/page/${citation.pageId}`}>
+                        <Icon name="file-text" size={12} /> {citation.title}
+                      </Link>
+                    ),
+                  )}
                 </div>
               ) : null}
               {message.role === "assistant" ? (
@@ -223,7 +230,7 @@ export function PageAiDrawer(props: {
           className="textarea"
           rows={3}
           aria-label="Ask AI to edit this page"
-          placeholder="Ask AI to rewrite this page, add sections or create Markdown…"
+          placeholder="Ask AI to rewrite this page, add sections or use connected apps…"
           value={question}
           disabled={asking}
           onChange={(event) => setQuestion(event.target.value)}

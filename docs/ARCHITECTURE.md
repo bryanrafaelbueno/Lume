@@ -58,7 +58,7 @@ Out of product scope (web-only product): `apps/desktop` (Electron), `apps/mobile
 - Uploads: filename sanitization, per-plan limit, SHA-256/dedup, HMAC signed URL, deterministic quarantine; download forces attachment for non-inline types.
 - Webhooks: HMAC `sha256=hex(HMAC_SHA256(secret, timestamp.rawBody))`, 300 s tolerance, AES-256-GCM encrypted secrets, SSRF protection, retry/backoff/DLQ.
 - Audit: tamper-evident SHA-256 chain verifiable via endpoint.
-- AI: ACL-filtered retrieval, configurable PII redaction, consent on recordings, delimiters and instructions against prompt injection, agents with their own grants.
+- AI: ACL-filtered retrieval, configurable PII redaction, consent on recordings, delimiters and instructions against prompt injection, agents with their own grants. Detailed architecture, flows, providers, security and extension guide: [AI.md](AI.md); prompt reference and maintenance: [AI_PROMPTS.md](AI_PROMPTS.md).
 - Workers/custom blocks: 500 ms timeout, dangerous identifier blocking, isolated iframe without same-origin.
 
 ## Observability
