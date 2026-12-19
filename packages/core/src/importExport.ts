@@ -9,6 +9,7 @@ import {
   type RichTextSpan,
   textToRichText,
 } from "./blocks";
+import { dateMentionInfo } from "./mentions";
 
 export interface ParsedBlock {
   type: BlockType;
@@ -508,6 +509,11 @@ export function spansToHtml(spans: readonly RichTextSpan[] | undefined): string 
       }
       if (span.mention?.type === "page" && span.mention.id && /^[A-Za-z0-9_-]+$/.test(span.mention.id)) {
         html = `<a href="/app/page/${span.mention.id}" class="inline-page-mention">${html}</a>`;
+      } else if (span.mention?.type === "date") {
+        const info = dateMentionInfo(span.mention.date);
+        html = `<span class="inline-date-mention" data-mention-date="${escapeHtml(info.key)}">${escapeHtml(info.label)}</span>`;
+      } else if (span.mention?.type === "user" && span.mention.id && /^[A-Za-z0-9_-]+$/.test(span.mention.id)) {
+        html = `<span class="inline-user-mention" data-mention-user-id="${escapeHtml(span.mention.id)}">${html}</span>`;
       } else if (span.link?.url && isSafeUrl(span.link.url)) {
         html = `<a href="${escapeHtml(span.link.url)}" rel="noopener noreferrer">${html}</a>`;
       }
@@ -541,6 +547,11 @@ export function blocksToHtml(blocks: readonly (BlockRecord | ParsedBlock)[]): st
           return `<aside class="callout">${inner}</aside>`;
         case "divider":
           return "<hr>";
+        case "toggle": {
+          const children =
+            "children" in block && block.children && block.children.length > 0 ? blocksToHtml(block.children) : "";
+          return `<details><summary>${inner}</summary>${children}</details>`;
+        }
         case "code":
           return `<pre><code>${escapeHtml(String(block.content.code ?? ""))}</code></pre>`;
         case "equation":

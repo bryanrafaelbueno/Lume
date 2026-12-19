@@ -1,5 +1,6 @@
 import {
   CALLOUT_ICONS,
+  dateMentionInfo,
   isSafeUrl,
   markdownToBlocks,
   parseInlineMarkdown,
@@ -100,6 +101,12 @@ import {
   type TextColor,
 } from "./richTextDisplay";
 import { SelectMenu, type SelectMenuOption } from "./SelectMenu";
+import {
+  clampSimpleTableColumnWidth,
+  SIMPLE_TABLE_DEFAULT_COLUMN_WIDTH,
+  simpleTableColumnWidths,
+  simpleTableRows,
+} from "./SimpleTableView";
 import { normalizeSelectOptions, optionColor, StatusPill, StatusPillSelect } from "./StatusPillSelect";
 import { arrangeSubitemRows, type OrderedSubitemRow, readSubitemDisplayMode } from "./subitems";
 import { useColumnLayout } from "./tableLayout";
@@ -355,6 +362,28 @@ function RichTextDisplay(props: { spans: RichTextSpan[] }) {
           ) : (
             span.text
           );
+        if (span.mention?.type === "page" && span.mention.id) {
+          return (
+            <Link key={index} to={`/app/page/${span.mention.id}`} className="inline-page-mention">
+              {content}
+            </Link>
+          );
+        }
+        if (span.mention?.type === "date") {
+          const info = dateMentionInfo(span.mention.date);
+          return (
+            <span key={index} className="inline-date-mention" title={info.title}>
+              {info.label}
+            </span>
+          );
+        }
+        if (span.mention?.type === "user") {
+          return (
+            <span key={index} className="inline-user-mention" title="Mentioned person">
+              {span.text}
+            </span>
+          );
+        }
         return span.link?.url ? (
           <a key={index} className="rt-link" href={span.link.url} target="_blank" rel="noopener noreferrer">
             {content}
@@ -447,6 +476,12 @@ function richTextToEditableHtml(spans: RichTextSpan[] | undefined, fallbackText 
       if (span.mention?.type === "page" && span.mention.id) {
         const pageId = escapeHtmlText(span.mention.id);
         html = `<span class="inline-page-mention" data-mention-page-id="${pageId}" contenteditable="false">${html}</span>`;
+      } else if (span.mention?.type === "date") {
+        const info = dateMentionInfo(span.mention.date);
+        html = `<span class="inline-date-mention" data-mention-date="${escapeHtmlText(info.key)}" title="${escapeHtmlText(info.title)}" contenteditable="false">${escapeHtmlText(info.label)}</span>`;
+      } else if (span.mention?.type === "user" && span.mention.id) {
+        const userId = escapeHtmlText(span.mention.id);
+        html = `<span class="inline-user-mention" data-mention-user-id="${userId}" contenteditable="false">${html}</span>`;
       } else if (span.link?.url && isSafeUrl(span.link.url)) {
         const url = escapeHtmlText(span.link.url);
         html = `<a href="${url}" data-url="${url}" target="_blank" rel="noopener noreferrer">${html}</a>`;
@@ -511,6 +546,10 @@ function domToRichText(root: HTMLElement): RichTextSpan[] {
       if (isTextColor(element.dataset.bg)) nextAnnotations.backgroundColor = element.dataset.bg;
       if (element.dataset.mentionPageId) {
         nextMention = { type: "page", id: element.dataset.mentionPageId };
+      } else if (element.dataset.mentionDate) {
+        nextMention = { type: "date", date: element.dataset.mentionDate };
+      } else if (element.dataset.mentionUserId) {
+        nextMention = { type: "user", id: element.dataset.mentionUserId };
       }
     } else if (tag === "a") {
       const href = element.getAttribute("data-url") ?? element.getAttribute("href") ?? "";
@@ -922,6 +961,9 @@ export function EditorPage(props: {
     y: number;
   } | null>(null);
   const [mentionPages, setMentionPages] = useState<PageSummary[]>([]);
+  const [mentionMembers, setMentionMembers] = useState<Array<{ userId: string; name: string; email: string }>>([]);
+  const [mentionDateOpen, setMentionDateOpen] = useState(false);
+  const [mentionDateValue, setMentionDateValue] = useState<string | null>(null);
   const [suggestBlockDraft, setSuggestBlockDraft] = useState<{
     afterBlockId: string | null;
     parentId: string | null;
@@ -1108,6 +1150,7 @@ export function EditorPage(props: {
     if (!doc) return;
     const ytext = doc.getText(`block:${blockId}`);
     const previous = ytext.toString();
+    nextText = nextText.replace(/\u200B/g, "");
     if (previous === nextText) return;
     let start = 0;
     while (start < previous.length && start < nextText.length && previous[start] === nextText[start]) start += 1;
@@ -1265,7 +1308,7 @@ export function EditorPage(props: {
               const element = editableRefs.current.get(block.id);
               if (element && document.activeElement === element) continue;
               const ytext = doc.getText(`block:${block.id}`);
-              const shared = ytext.toString();
+              const shared = ytext.toString().replace(/\u200B/g, "");
               if (shared !== "" && shared !== blockText(block)) changedBlocks.set(block.id, shared);
             }
             if (changedBlocks.size > 0) {
@@ -1365,7 +1408,7 @@ export function EditorPage(props: {
           const element = editableRefs.current.get(block.id);
           if (element && document.activeElement === element) continue;
           const ytext = doc.getText(`block:${block.id}`);
-          const shared = ytext.toString();
+          const shared = ytext.toString().replace(/\u200B/g, "");
           if (shared !== "" && shared !== blockText(block)) changed.set(block.id, shared);
         }
         if (changed.size > 0) {
@@ -1450,6 +1493,14 @@ export function EditorPage(props: {
         if (!cancelled) setMentionPages(response.pages.filter((item) => !item.inTrash));
       })
       .catch(() => undefined);
+    api
+      .get<{ members: Array<{ userId: string; name: string; email: string }> }>(
+        `/api/workspaces/${props.workspaceId}/members`,
+      )
+      .then((response) => {
+        if (!cancelled) setMentionMembers(response.members ?? []);
+      })
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
@@ -1476,6 +1527,50 @@ export function EditorPage(props: {
       .filter((item) => !query || (item.title || "Untitled").toLowerCase().includes(query))
       .slice(0, 6);
   }, [pageMention, mentionPages, props.pageId]);
+  const mentionDateCandidates = useMemo(() => {
+    if (!pageMention) return [];
+    const query = pageMention.query.trim().toLowerCase();
+    return (["today", "tomorrow", "yesterday"] as const)
+      .map((key) => ({ key, info: dateMentionInfo(key) }))
+      .filter(
+        (option) =>
+          !query ||
+          option.key.startsWith(query) ||
+          option.info.label.toLowerCase().startsWith(query) ||
+          option.info.formatted.toLowerCase().startsWith(query),
+      );
+  }, [pageMention]);
+  const mentionCustomDateVisible = useMemo(() => {
+    if (!pageMention) return false;
+    const query = pageMention.query.trim().toLowerCase();
+    return (
+      !query ||
+      "pick a date".startsWith(query) ||
+      "date".startsWith(query) ||
+      "custom".startsWith(query) ||
+      "calendar".startsWith(query)
+    );
+  }, [pageMention]);
+  const mentionPeopleCandidates = useMemo(() => {
+    if (!pageMention) return [];
+    const query = pageMention.query.trim().toLowerCase();
+    return mentionMembers
+      .filter(
+        (member) => !query || member.name.toLowerCase().includes(query) || member.email.toLowerCase().includes(query),
+      )
+      .slice(0, 5);
+  }, [pageMention, mentionMembers]);
+  const hasMentionOptions =
+    mentionDateCandidates.length > 0 ||
+    mentionCustomDateVisible ||
+    mentionPeopleCandidates.length > 0 ||
+    mentionCandidates.length > 0;
+  useEffect(() => {
+    if (!pageMention) {
+      setMentionDateOpen(false);
+      setMentionDateValue(null);
+    }
+  }, [pageMention]);
   const documentHeadings = useMemo(() => collectTableOfContents(detail?.blocks ?? []), [detail?.blocks]);
   const breadcrumbTrail = useMemo(() => {
     const trail = detail?.page.breadcrumbs ?? [];
@@ -1505,6 +1600,37 @@ export function EditorPage(props: {
     };
     walk(detail?.blocks ?? []);
     return hidden;
+  }, [detail?.blocks]);
+  const hiddenBlockIds = useMemo(() => {
+    const hidden = new Set(hiddenColumnIds);
+    const hideDescendants = (blocks: Block[] | undefined) => {
+      for (const child of blocks ?? []) {
+        hidden.add(child.id);
+        hideDescendants(child.children);
+      }
+    };
+    const walk = (blocks: Block[] | undefined, ancestorHidden: boolean) => {
+      for (const block of blocks ?? []) {
+        if (ancestorHidden) hidden.add(block.id);
+        const nextHidden = ancestorHidden || collapsed[block.id] === true;
+        if (block.type === "toggle" && collapsed[block.id] === true) hideDescendants(block.children);
+        if (block.children) walk(block.children, nextHidden);
+      }
+    };
+    walk(detail?.blocks, false);
+    return hidden;
+  }, [collapsed, detail?.blocks, hiddenColumnIds]);
+  const toggleIndentBoost = useMemo(() => {
+    const boosts = new Map<string, number>();
+    const walk = (blocks: Block[] | undefined, inherited: number) => {
+      for (const block of blocks ?? []) {
+        if (inherited > 0) boosts.set(block.id, inherited);
+        const next = inherited + (block.type === "toggle" ? 1 : 0);
+        if (block.children) walk(block.children, next);
+      }
+    };
+    walk(detail?.blocks, 0);
+    return boosts;
   }, [detail?.blocks]);
   const flatRef = useRef(flat);
   flatRef.current = flat;
@@ -1889,7 +2015,7 @@ export function EditorPage(props: {
     const onPointerDown = (event: Event) => {
       const target = event.target;
       if (!(target instanceof Element)) return;
-      if (target.closest(".page-mention-menu")) return;
+      if (target.closest(".page-mention-menu") || target.closest(".date-picker-popover")) return;
       setPageMention(null);
     };
     document.addEventListener("pointerdown", onPointerDown, true);
@@ -3072,6 +3198,11 @@ export function EditorPage(props: {
         void addBlock(block.id, block.type, block.parentId ?? null);
         return;
       }
+      if (canEdit && block.type === "toggle") {
+        setCollapsed((current) => (current[block.id] ? { ...current, [block.id]: false } : current));
+        void addBlock(null, "paragraph", block.id);
+        return;
+      }
       if (canEdit && block.type === "paragraph") {
         const trimmed = currentText.trim();
         if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
@@ -3388,24 +3519,38 @@ export function EditorPage(props: {
     })();
   }
 
-  async function insertPageMention(page: PageSummary) {
+  function insertMentionSpan(mentionSpan: RichTextSpan) {
     const active = pageMention;
     if (!active) return;
     const element = editableRefs.current.get(active.blockId);
     const block = flat.find((item) => item.block.id === active.blockId)?.block;
     if (!element || !block) return;
     const spans = domToRichText(element);
-    const title = page.title?.trim() || "Untitled";
-    const mentionText = `@${title}`;
-    const mentionSpan: RichTextSpan = { text: mentionText, mention: { type: "page", id: page.id } };
     const next = replaceRichTextRange(spans, active.start, active.end, [mentionSpan]);
     setPageMention(null);
     setSlash(null);
+    setMentionDateOpen(false);
     element.innerHTML = richTextToEditableHtml(next);
     syncLocalBlockText(block.id, spansPlainText(next));
     element.focus();
-    setSelectionOffsets(element, active.start + mentionText.length, active.start + mentionText.length);
+    const nextOffset = active.start + mentionSpan.text.length;
+    placeCaretAfterOffset(element, nextOffset);
     void updateBlock(block, { richText: next });
+  }
+
+  function insertPageMention(page: PageSummary) {
+    const title = page.title?.trim() || "Untitled";
+    insertMentionSpan({ text: `@${title}`, mention: { type: "page", id: page.id } });
+  }
+
+  function insertDateMention(dateValue: string) {
+    const info = dateMentionInfo(dateValue);
+    if (!info.key) return;
+    insertMentionSpan({ text: info.label, mention: { type: "date", date: info.key } });
+  }
+
+  function insertPersonMention(member: { userId: string; name: string }) {
+    insertMentionSpan({ text: `@${member.name}`, mention: { type: "user", id: member.userId } });
   }
 
   function closeSelectionMenu() {
@@ -3479,6 +3624,47 @@ export function EditorPage(props: {
     const selection = window.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);
+  }
+
+  function placeCaretAfterOffset(element: HTMLElement, offset: number) {
+    const selection = window.getSelection();
+    if (!selection) return;
+    const range = document.createRange();
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    let node = walker.nextNode();
+    let position = 0;
+    while (node) {
+      const textNode = node as Text;
+      const length = textNode.textContent?.length ?? 0;
+      const mentionElement = textNode.parentElement?.closest<HTMLElement>('[contenteditable="false"]');
+      if (mentionElement) {
+        if (offset <= position + length) {
+          let next = mentionElement.nextSibling;
+          if (!next || next.nodeType !== Node.TEXT_NODE) {
+            const spacer = document.createTextNode("\u200B");
+            mentionElement.parentNode?.insertBefore(spacer, mentionElement.nextSibling);
+            next = spacer;
+          }
+          range.setStart(next, 0);
+          range.collapse(true);
+          selection.removeAllRanges();
+          selection.addRange(range);
+          return;
+        }
+      } else if (offset <= position + length) {
+        range.setStart(textNode, Math.max(0, Math.min(length, offset - position)));
+        range.collapse(true);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        return;
+      }
+      position += length;
+      node = walker.nextNode();
+    }
+    range.selectNodeContents(element);
+    range.collapse(false);
+    selection.removeAllRanges();
+    selection.addRange(range);
   }
 
   function commitSelectionSpans(
@@ -4452,8 +4638,8 @@ export function EditorPage(props: {
           </button>
         ) : null}
         {flat
-          .filter(({ block }) => !hiddenColumnIds.has(block.id))
-          .map(({ block, depth }) => renderBlockItem(block, depth))}
+          .filter(({ block }) => !hiddenBlockIds.has(block.id))
+          .map(({ block, depth }) => renderBlockItem(block, depth + (toggleIndentBoost.get(block.id) ?? 0)))}
       </div>
       {canEdit && !locked && flat.length > 0 ? (
         <button
@@ -4562,29 +4748,102 @@ export function EditorPage(props: {
         </div>
       ) : null}
 
-      {pageMention && mentionCandidates.length > 0 ? (
+      {pageMention && hasMentionOptions ? (
         <div
           className="slash-menu page-mention-menu"
           style={{ left: pageMention.x, top: pageMention.y }}
           role="listbox"
           aria-label="Page mentions"
         >
-          <div className="slash-group">Pages</div>
-          {mentionCandidates.map((page) => (
-            <button
-              key={page.id}
-              type="button"
-              className="menu-item"
-              role="option"
-              aria-selected={false}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => void insertPageMention(page)}
-            >
-              <PageIcon icon={page.icon ?? "file-text"} size={16} />
-              <span style={{ flex: 1, minWidth: 0, textAlign: "left" }}>{page.title || "Untitled"}</span>
-              <span className="small muted">{page.parentType === "page" ? "Inside a page" : "Top-level"}</span>
-            </button>
-          ))}
+          {mentionDateCandidates.length > 0 || mentionCustomDateVisible ? (
+            <>
+              <div className="slash-group">Dates</div>
+              {mentionDateCandidates.map((option) => (
+                <button
+                  key={option.key}
+                  type="button"
+                  className="menu-item"
+                  role="option"
+                  aria-selected={false}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => insertDateMention(option.key)}
+                >
+                  <Icon name="calendar" size={16} />
+                  <span style={{ flex: 1, minWidth: 0, textAlign: "left" }}>{option.info.label}</span>
+                  <span className="small muted">{option.info.formatted}</span>
+                </button>
+              ))}
+              {mentionCustomDateVisible ? (
+                <>
+                  <button
+                    type="button"
+                    className="menu-item"
+                    role="option"
+                    aria-selected={mentionDateOpen}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => setMentionDateOpen((open) => !open)}
+                  >
+                    <Icon name="calendar" size={16} />
+                    <span style={{ flex: 1, minWidth: 0, textAlign: "left" }}>Pick a date…</span>
+                    <Icon name={mentionDateOpen ? "chevron-down" : "chevron-right"} size={13} />
+                  </button>
+                  {mentionDateOpen ? (
+                    <div className="mention-date-picker">
+                      <DateField
+                        value={mentionDateValue}
+                        onChange={(value) => {
+                          setMentionDateValue(value);
+                          if (value) insertDateMention(value);
+                        }}
+                        ariaLabel="Mention date"
+                        preserveFocus
+                      />
+                    </div>
+                  ) : null}
+                </>
+              ) : null}
+            </>
+          ) : null}
+          {mentionPeopleCandidates.length > 0 ? (
+            <>
+              <div className="slash-group">People</div>
+              {mentionPeopleCandidates.map((member) => (
+                <button
+                  key={member.userId}
+                  type="button"
+                  className="menu-item"
+                  role="option"
+                  aria-selected={false}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => insertPersonMention(member)}
+                >
+                  <Icon name="user" size={16} />
+                  <span style={{ flex: 1, minWidth: 0, textAlign: "left" }}>{member.name}</span>
+                  <span className="small muted">{member.email}</span>
+                </button>
+              ))}
+            </>
+          ) : null}
+          {mentionCandidates.length > 0 ? (
+            <>
+              <div className="slash-group">Pages</div>
+              {mentionCandidates.map((page) => (
+                <button
+                  key={page.id}
+                  type="button"
+                  className="menu-item"
+                  role="option"
+                  aria-selected={false}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => insertPageMention(page)}
+                >
+                  <PageIcon icon={page.icon ?? "file-text"} size={16} />
+                  <span style={{ flex: 1, minWidth: 0, textAlign: "left" }}>{page.title || "Untitled"}</span>
+                  <span className="small muted">{page.parentType === "page" ? "Inside a page" : "Top-level"}</span>
+                </button>
+              ))}
+            </>
+          ) : null}
         </div>
       ) : null}
 
@@ -5491,20 +5750,18 @@ function EditorBlock(props: {
           ) : block.type === "divider" ? (
             <hr className="block-divider" />
           ) : block.type === "toggle" ? (
-            <details open={!props.collapsed} onToggle={props.onToggleCollapse}>
-              <summary>
-                <span className="block-toggle" style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-                  <span aria-hidden="true">
-                    <Icon name={props.collapsed ? "chevron-right" : "chevron-down"} size={13} />
-                  </span>
-                  <span
-                    {...editableProps}
-                    className={`block-editable ${className}`}
-                    onClick={(event) => event.preventDefault()}
-                  />
-                </span>
-              </summary>
-            </details>
+            <div className="block-toggle-row">
+              <button
+                type="button"
+                className="block-toggle-chevron"
+                aria-label={props.collapsed ? "Expand toggle" : "Collapse toggle"}
+                aria-expanded={!props.collapsed}
+                onClick={props.onToggleCollapse}
+              >
+                <Icon name={props.collapsed ? "chevron-right" : "chevron-down"} size={13} />
+              </button>
+              {editableNode}
+            </div>
           ) : block.type === "callout" ? (
             <div
               className="block-callout"
@@ -7406,83 +7663,248 @@ function SimpleTable(props: {
   editable: boolean;
   onUpdate: (patch: { content?: Record<string, unknown> }) => void;
 }) {
-  const rows = Array.isArray(props.block.content.rows)
-    ? (props.block.content.rows as string[][])
-    : [
-        ["", ""],
-        ["", ""],
-      ];
-  const columnCount = Math.max(1, ...rows.map((row) => row.length));
-  function normalize(next: string[][]): string[][] {
-    return next.map((row) => Array.from({ length: columnCount }, (_, index) => row[index] ?? ""));
-  }
+  const rawRows = simpleTableRows(props.block);
+  const initialRows =
+    rawRows.length > 0
+      ? rawRows
+      : [
+          ["", ""],
+          ["", ""],
+        ];
+  const columnCount = Math.max(1, ...initialRows.map((row) => row.length));
+  const normalized = initialRows.map((row) => Array.from({ length: columnCount }, (_, index) => row[index] ?? ""));
+  const storedWidths = simpleTableColumnWidths(props.block.content.columnWidths, columnCount);
+  const widthsKey = storedWidths.join(",");
+  const [widths, setWidths] = useState<number[]>(storedWidths);
+  useEffect(() => {
+    setWidths(storedWidths);
+    // Widths are driven by persisted block content; drag changes commit on pointer up.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [widthsKey]);
+  const headerRow = props.block.content.headerRow !== false;
+  const headerColumn = props.block.content.headerColumn === true;
+  const totalWidth = widths.reduce((sum, width) => sum + width, 0);
+
   function setCell(rowIndex: number, colIndex: number, value: string) {
-    const current = normalize(rows);
-    const next = current.map((row, r) =>
+    const next = normalized.map((row, r) =>
       r === rowIndex ? row.map((cell, c) => (c === colIndex ? value : cell)) : row,
     );
     props.onUpdate({ content: { rows: next } });
   }
   function addRow() {
-    const current = normalize(rows);
-    props.onUpdate({ content: { rows: [...current, Array.from({ length: columnCount }, () => "")] } });
+    props.onUpdate({
+      content: { rows: [...normalized, Array.from({ length: columnCount }, () => "")] },
+    });
   }
   function addColumn() {
-    const current = normalize(rows);
-    props.onUpdate({ content: { rows: current.map((row) => [...row, ""]) } });
+    const nextRows = normalized.map((row) => [...row, ""]);
+    const nextWidths = [...widths, SIMPLE_TABLE_DEFAULT_COLUMN_WIDTH];
+    setWidths(nextWidths);
+    props.onUpdate({ content: { rows: nextRows, columnWidths: nextWidths } });
   }
   function removeLastRow() {
-    if (rows.length <= 1) return;
-    props.onUpdate({ content: { rows: normalize(rows).slice(0, -1) } });
+    if (normalized.length <= 1) return;
+    props.onUpdate({ content: { rows: normalized.slice(0, -1) } });
   }
   function removeLastColumn() {
     if (columnCount <= 1) return;
-    props.onUpdate({ content: { rows: rows.map((row) => row.slice(0, -1)) } });
+    const nextRows = normalized.map((row) => row.slice(0, -1));
+    const nextWidths = widths.slice(0, -1);
+    setWidths(nextWidths);
+    props.onUpdate({ content: { rows: nextRows, columnWidths: nextWidths } });
   }
-  const normalized = normalize(rows);
+  function moveColumn(index: number, direction: -1 | 1) {
+    const target = index + direction;
+    if (target < 0 || target >= columnCount) return;
+    const nextRows = normalized.map((row) => {
+      const next = [...row];
+      [next[index], next[target]] = [next[target]!, next[index]!];
+      return next;
+    });
+    const nextWidths = [...widths];
+    [nextWidths[index], nextWidths[target]] = [nextWidths[target]!, nextWidths[index]!];
+    setWidths(nextWidths);
+    props.onUpdate({ content: { rows: nextRows, columnWidths: nextWidths } });
+  }
+  function resetColumnWidth(index: number) {
+    const nextWidths = widths.map((width, widthIndex) =>
+      widthIndex === index ? SIMPLE_TABLE_DEFAULT_COLUMN_WIDTH : width,
+    );
+    setWidths(nextWidths);
+    props.onUpdate({ content: { columnWidths: nextWidths } });
+  }
+  function changeColumnWidth(index: number, width: number) {
+    const nextWidths = widths.map((current, widthIndex) =>
+      widthIndex === index ? clampSimpleTableColumnWidth(width) : current,
+    );
+    setWidths(nextWidths);
+    props.onUpdate({ content: { columnWidths: nextWidths } });
+  }
+  function beginColumnResize(event: ReactPointerEvent<HTMLSpanElement>, index: number) {
+    if (!props.editable) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const startX = event.clientX;
+    const startWidth = widths[index] ?? SIMPLE_TABLE_DEFAULT_COLUMN_WIDTH;
+    let latest = [...widths];
+    const onMove = (moveEvent: PointerEvent) => {
+      latest = latest.map((width, widthIndex) =>
+        widthIndex === index ? clampSimpleTableColumnWidth(startWidth + moveEvent.clientX - startX) : width,
+      );
+      setWidths([...latest]);
+    };
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+    const onUp = () => {
+      cleanup();
+      setWidths(latest);
+      props.onUpdate({ content: { columnWidths: latest } });
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  }
+
   return (
     <div className="simple-table-block">
       <div className="table-scroll">
-        <table className="block-table">
+        <table className="block-table simple-table-grid" style={{ tableLayout: "fixed", width: `${totalWidth}px` }}>
+          <colgroup>
+            {widths.map((width, index) => (
+              <col key={index} style={{ width }} />
+            ))}
+          </colgroup>
           <tbody>
             {normalized.map((row, rowIndex) => (
               <tr key={rowIndex}>
-                {row.map((cell, colIndex) => (
-                  <td key={colIndex}>
-                    <input
-                      className="cell-input"
-                      aria-label={`Cell ${rowIndex + 1},${colIndex + 1}`}
-                      defaultValue={cell}
-                      key={`${rowIndex}:${colIndex}:${cell}`}
-                      disabled={!props.editable}
-                      onBlur={(event) => {
-                        if (event.target.value !== cell) setCell(rowIndex, colIndex, event.target.value);
-                      }}
-                    />
-                  </td>
-                ))}
+                {row.map((cell, colIndex) => {
+                  const isHeader = (headerRow && rowIndex === 0) || (headerColumn && colIndex === 0);
+                  const CellTag = isHeader ? "th" : "td";
+                  const scope =
+                    headerRow && rowIndex === 0 ? "col" : headerColumn && colIndex === 0 ? "row" : undefined;
+                  return (
+                    <CellTag key={colIndex} scope={scope} className="simple-table-cell">
+                      <input
+                        className="cell-input"
+                        aria-label={`Cell ${rowIndex + 1},${colIndex + 1}`}
+                        defaultValue={cell}
+                        key={`${rowIndex}:${colIndex}:${cell}`}
+                        disabled={!props.editable}
+                        onBlur={(event) => {
+                          if (event.target.value !== cell) setCell(rowIndex, colIndex, event.target.value);
+                        }}
+                      />
+                      {props.editable && rowIndex === 0 ? (
+                        <span
+                          role="separator"
+                          aria-orientation="vertical"
+                          aria-label={`Resize column ${colIndex + 1}`}
+                          aria-valuemin={80}
+                          aria-valuemax={640}
+                          aria-valuenow={Math.round(widths[colIndex] ?? SIMPLE_TABLE_DEFAULT_COLUMN_WIDTH)}
+                          aria-valuetext={`${Math.round(widths[colIndex] ?? SIMPLE_TABLE_DEFAULT_COLUMN_WIDTH)} pixels`}
+                          tabIndex={0}
+                          className="simple-table-column-resize"
+                          title="Drag to resize column. Double-click to reset."
+                          onPointerDown={(event) => beginColumnResize(event, colIndex)}
+                          onDoubleClick={(event) => {
+                            event.preventDefault();
+                            resetColumnWidth(colIndex);
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                              event.preventDefault();
+                              const step = event.shiftKey ? 64 : 16;
+                              changeColumnWidth(
+                                colIndex,
+                                (widths[colIndex] ?? SIMPLE_TABLE_DEFAULT_COLUMN_WIDTH) +
+                                  (event.key === "ArrowRight" ? step : -step),
+                              );
+                            }
+                          }}
+                        />
+                      ) : null}
+                    </CellTag>
+                  );
+                })}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
       {props.editable ? (
-        <div className="row" style={{ marginTop: 6, gap: 6 }}>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={addRow}>
-            <Icon name="plus" size={13} /> Row
-          </button>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={addColumn}>
-            <Icon name="plus" size={13} /> Column
-          </button>
-          {normalized.length > 1 ? (
-            <button type="button" className="btn btn-sm btn-ghost" onClick={removeLastRow}>
+        <div className="simple-table-controls">
+          <div className="row simple-table-option-row" role="group" aria-label="Table options">
+            <button
+              type="button"
+              className="btn btn-sm"
+              aria-pressed={headerRow}
+              onClick={() => props.onUpdate({ content: { headerRow: !headerRow } })}
+            >
+              Header row
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              aria-pressed={headerColumn}
+              onClick={() => props.onUpdate({ content: { headerColumn: !headerColumn } })}
+            >
+              Header column
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={removeLastRow}
+              disabled={normalized.length <= 1}
+            >
               <Icon name="minus" size={13} /> Last row
             </button>
-          ) : null}
-          {columnCount > 1 ? (
-            <button type="button" className="btn btn-sm btn-ghost" onClick={removeLastColumn}>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={removeLastColumn}
+              disabled={columnCount <= 1}
+            >
               <Icon name="minus" size={13} /> Last column
             </button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={addRow}>
+              <Icon name="plus" size={13} /> Row
+            </button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={addColumn}>
+              <Icon name="plus" size={13} /> Column
+            </button>
+          </div>
+          {columnCount > 1 ? (
+            <div className="simple-table-column-order" role="group" aria-label="Column order">
+              {Array.from({ length: columnCount }, (_, index) => (
+                <div key={index} className="simple-table-column-control">
+                  <span className="small muted">Column {index + 1}</span>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label={`Move column ${index + 1} left`}
+                    title="Move column left"
+                    disabled={index === 0}
+                    onClick={() => moveColumn(index, -1)}
+                  >
+                    <Icon name="chevron-left" size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label={`Move column ${index + 1} right`}
+                    title="Move column right"
+                    disabled={index === columnCount - 1}
+                    onClick={() => moveColumn(index, 1)}
+                  >
+                    <Icon name="chevron-right" size={13} />
+                  </button>
+                </div>
+              ))}
+            </div>
           ) : null}
         </div>
       ) : null}

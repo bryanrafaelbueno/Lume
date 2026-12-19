@@ -14,6 +14,7 @@ export {
 export { type AstNode, parseFormula, tryParseFormula } from "./formula/parser";
 export * from "./formula/types";
 export * from "./importExport";
+export * from "./mentions";
 export * from "./permissions";
 export * from "./plans";
 export * from "./search";

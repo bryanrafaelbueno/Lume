@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { dateMentionInfo } from "@lume/core";
+import { type CSSProperties, useEffect, useState } from "react";
 import { api } from "../api";
 import { formatDate } from "../i18n";
 import { Link, navigate } from "../navigation";
@@ -19,6 +20,7 @@ import { imageAlignment, imageCropRatio, imageWidthPercent, MAX_IMAGE_WIDTH_PERC
 import { PublicCollabEditor, type PublicPageData } from "./PublicCollabEditor";
 import { PublicTabs } from "./PublicTabs";
 import { calloutColor, calloutIconName, highlightColorCss, isTextColor, richTextStyle } from "./richTextDisplay";
+import { SimpleTableDisplay } from "./SimpleTableView";
 import { ErrorBanner, errorMessage, LoadingBlock } from "./ui";
 
 function PublicRichText(props: { spans: RichTextSpan[] }) {
@@ -55,6 +57,21 @@ function PublicRichText(props: { spans: RichTextSpan[] }) {
             </Link>
           );
         }
+        if (span.mention?.type === "date") {
+          const info = dateMentionInfo(span.mention.date);
+          return (
+            <span key={index} className="inline-date-mention" title={info.title}>
+              {info.label}
+            </span>
+          );
+        }
+        if (span.mention?.type === "user") {
+          return (
+            <span key={index} className="inline-user-mention" title="Mentioned person">
+              {span.text}
+            </span>
+          );
+        }
         return span.link?.url ? (
           <a key={index} href={span.link.url} target="_blank" rel="noopener noreferrer">
             {content}
@@ -64,6 +81,63 @@ function PublicRichText(props: { spans: RichTextSpan[] }) {
         );
       })}
     </>
+  );
+}
+
+function PublicToggle(props: {
+  block: Block;
+  depth: number;
+  headings?: TocHeading[];
+  breadcrumbs?: BreadcrumbTrailItem[];
+  currentTitle?: string;
+  workspaceName?: string;
+  style?: CSSProperties;
+  idPrefix?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const children = props.block.children ?? [];
+  const hasChildren = children.length > 0;
+  const arrow = <Icon name={open ? "chevron-down" : "chevron-right"} size={13} />;
+  return (
+    <div className="public-toggle" style={props.style}>
+      {hasChildren ? (
+        <button
+          type="button"
+          className="public-toggle-button"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <span className="public-toggle-arrow" aria-hidden="true">
+            {arrow}
+          </span>
+          <span className="public-toggle-title">
+            <PublicRichText spans={props.block.richText} />
+          </span>
+        </button>
+      ) : (
+        <div className="public-toggle-button public-toggle-static">
+          <span className="public-toggle-arrow" aria-hidden="true">
+            {arrow}
+          </span>
+          <span className="public-toggle-title">
+            <PublicRichText spans={props.block.richText} />
+          </span>
+        </div>
+      )}
+      {open && hasChildren ? (
+        <div className="public-toggle-children">
+          <PublicBlocks
+            blocks={children}
+            depth={props.depth + 1}
+            headings={props.headings}
+            breadcrumbs={props.breadcrumbs}
+            currentTitle={props.currentTitle}
+            workspaceName={props.workspaceName}
+            idPrefix={props.idPrefix}
+          />
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -180,6 +254,7 @@ export function PublicBlocks(props: {
             />
           );
         }
+        if (block.type === "table") return <SimpleTableDisplay key={block.id} block={block} style={common.style} />;
         if (block.type === "table_of_contents")
           return <TableOfContentsBlock key={block.id} headings={props.headings ?? []} style={common.style} />;
         if (block.type === "breadcrumb")
@@ -241,6 +316,21 @@ export function PublicBlocks(props: {
             </h5>
           );
         if (block.type === "divider") return <hr key={block.id} />;
+        if (block.type === "toggle") {
+          return (
+            <PublicToggle
+              key={block.id}
+              block={block}
+              depth={props.depth ?? 0}
+              headings={props.headings}
+              breadcrumbs={props.breadcrumbs}
+              currentTitle={props.currentTitle}
+              workspaceName={props.workspaceName}
+              style={common.style}
+              idPrefix={props.idPrefix}
+            />
+          );
+        }
         if (block.type === "code")
           return (
             <CodeBlockDisplay

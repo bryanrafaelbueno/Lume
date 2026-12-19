@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   blocksToHtml,
   blocksToMarkdown,
+  dateMentionInfo,
   decideAutomationExecution,
   expandRecurringReminder,
   generateFractionalIndex,
@@ -41,6 +42,14 @@ describe("Blocks - VFY-TC-013 model, rich text, containers and slash", () => {
     expect(validateBlock({ type: "unknown" })[0]).toContain("Unsupported block type");
     expect(validateBlock({ type: "column_list", content: { children: "nope" } })[0]).toContain("list of columns");
     expect(validateBlock({ type: "table", content: { rows: "nope" } })[0]).toContain("rows");
+    expect(
+      validateBlock({
+        type: "table",
+        content: { rows: [["A"]], headerRow: true, headerColumn: false, columnWidths: [180] },
+      }),
+    ).toEqual([]);
+    expect(validateBlock({ type: "table", content: { columnWidths: [20] } })[0]).toContain("columnWidths");
+    expect(validateBlock({ type: "table", content: { headerRow: "yes" } })[0]).toContain("headerRow");
     expect(validateContainerChildren("column_list", ["column", "column"])).toEqual([]);
     expect(validateContainerChildren("column_list", ["paragraph"])).toHaveLength(1);
     expect(validateContainerChildren("table", ["table_row"])).toEqual([]);
@@ -49,6 +58,24 @@ describe("Blocks - VFY-TC-013 model, rich text, containers and slash", () => {
     expect(validateContainerChildren("tab", [])).toEqual(["tab requires content"]);
     expect(validateBlock({ type: "tab", content: { tabs: ["Plan", "Launch"] } })).toEqual([]);
     expect(validateBlock({ type: "synced_block", content: { originalBlockId: 42 } })[0]).toContain("originalBlockId");
+    expect(
+      validateBlock({
+        type: "paragraph",
+        richText: [{ text: "Today", mention: { type: "date", date: "today" } }],
+      }),
+    ).toEqual([]);
+    expect(
+      validateBlock({
+        type: "paragraph",
+        richText: [{ text: "Bad", mention: { type: "date", date: "2026-13-40" } }],
+      })[0],
+    ).toContain("Invalid date mention");
+    expect(
+      validateBlock({
+        type: "paragraph",
+        richText: [{ text: "@Lume", mention: { type: "user", id: "usr_1" } }],
+      }),
+    ).toEqual([]);
   });
 
   it("searches slash commands by label and keywords", () => {
@@ -243,6 +270,37 @@ describe("Import/Export - VFY-TC-017 mapping and validation", () => {
     const mentionHtml = blocksToHtml(mentionBlocks);
     expect(mentionHtml).toContain('href="/app/page/pg_target"');
     expect(mentionHtml).toContain("inline-page-mention");
+    const dateInfo = dateMentionInfo("tomorrow", new Date(2026, 11, 19));
+    expect(dateInfo.label).toBe("Tomorrow");
+    expect(dateInfo.iso).toBe("2026-12-20");
+    expect(dateMentionInfo("yesterday", new Date(2026, 11, 19)).iso).toBe("2026-12-18");
+    expect(dateMentionInfo("2026-12-25", new Date(2026, 11, 19)).label).toBe("Dec 25, 2026");
+    const dateMentionBlock = [
+      {
+        type: "paragraph",
+        content: {},
+        richText: [
+          { text: "Due ", annotations: { bold: true } },
+          { text: "Today", mention: { type: "date" as const, date: "today" } },
+          { text: " " },
+          { text: "@Lume User", mention: { type: "user" as const, id: "usr_1" } },
+        ],
+      },
+    ];
+    const dateMentionHtml = blocksToHtml(dateMentionBlock);
+    expect(dateMentionHtml).toContain("inline-date-mention");
+    expect(dateMentionHtml).toContain("inline-user-mention");
+    expect(dateMentionHtml).toContain('data-mention-date="today"');
+    const toggleHtml = blocksToHtml([
+      {
+        type: "toggle",
+        content: {},
+        richText: [{ text: "More" }],
+        children: [{ id: "child", type: "paragraph", content: {}, richText: [{ text: "Inside" }] }],
+      },
+    ]);
+    expect(toggleHtml).toContain("<details><summary>More</summary>");
+    expect(toggleHtml).toContain("<p>Inside</p>");
   });
 
   it("converts HTML and validates portable export payloads", () => {

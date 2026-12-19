@@ -38,6 +38,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 19. Presence and collaboration polish: editors and the public collaborative editor show labeled peer cursor tags on the block each collaborator is focused on (cleared on blur and re-sent after reconnect). Comments update live over page WebSocket events with an HTTP polling fallback, support toggling reactions, inline editing of own comments, in-app delete confirmation, and clickable block anchors that scroll and flash the source block. Version history auto-refreshes, previews the saved snapshot through `GET /api/pages/:pageId/versions/:versionId`, and shows title/block diffs with human block type labels.
 
+20. Richer Notion block parity found in the expanded exploration: toggle blocks are real collapsible containers (Enter creates a child inside, nested toggles indent correctly, public and collaborative pages expand/collapse children with accessible buttons, HTML export renders `<details>`). Inline rich text mentions support dynamic dates (`Today`, `Tomorrow`, `Yesterday` or a custom `DateField` date) and workspace people in addition to pages, in the editor, public pages, collaborative editor and HTML export. Simple tables render semantic header rows/columns, support persisted resizable column widths (drag or keyboard, double-click reset), column reordering controls and read-only public/collaborative rendering.
+
 ## Environment variables
 
 Injected by the Neon integration:

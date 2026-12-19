@@ -1,5 +1,7 @@
 /** Block model, rich text, fractional ordering and block validation (FUN-010..FUN-033). */
 
+import { isValidDateMentionValue } from "./mentions";
+
 export const BLOCK_TYPES = [
   "paragraph",
   "heading_1",
@@ -630,6 +632,21 @@ export function validateBlock(block: {
   if (block.type === "table") {
     const rows = content.rows;
     if (rows !== undefined && !Array.isArray(rows)) errors.push("table must contain rows");
+    if (content.headerRow !== undefined && typeof content.headerRow !== "boolean") {
+      errors.push("table headerRow must be a boolean");
+    }
+    if (content.headerColumn !== undefined && typeof content.headerColumn !== "boolean") {
+      errors.push("table headerColumn must be a boolean");
+    }
+    if (
+      content.columnWidths !== undefined &&
+      (!Array.isArray(content.columnWidths) ||
+        content.columnWidths.some(
+          (width) => typeof width !== "number" || !Number.isFinite(width) || width < 80 || width > 640,
+        ))
+    ) {
+      errors.push("table columnWidths must be an array of widths between 80 and 640");
+    }
   }
   if (block.type === "synced_block") {
     if (content.originalBlockId !== undefined && typeof content.originalBlockId !== "string") {
@@ -641,6 +658,22 @@ export function validateBlock(block: {
       if (typeof span.text !== "string") errors.push("Invalid rich text");
       else if (span.text.length > 2000) errors.push("Rich text exceeds 2000 characters per span");
       if (span.link && !isSafeUrl(span.link.url)) errors.push("Unsafe rich text link");
+      if (span.mention !== undefined) {
+        const mention = span.mention as { type?: unknown; id?: unknown; date?: unknown } | null;
+        if (!mention || typeof mention !== "object" || !["user", "page", "date"].includes(String(mention.type))) {
+          errors.push("Invalid rich text mention");
+        } else if (mention.type === "page" && (typeof mention.id !== "string" || mention.id === "")) {
+          errors.push("Page mention requires a page id");
+        } else if (mention.type === "user" && (typeof mention.id !== "string" || mention.id === "")) {
+          errors.push("User mention requires a user id");
+        } else if (
+          mention.type === "date" &&
+          mention.date !== undefined &&
+          (typeof mention.date !== "string" || !isValidDateMentionValue(mention.date))
+        ) {
+          errors.push("Invalid date mention");
+        }
+      }
     }
   }
   return errors;

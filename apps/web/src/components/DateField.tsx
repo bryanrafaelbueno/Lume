@@ -28,6 +28,8 @@ export function DateField(props: {
   ariaLabel: string;
   disabled?: boolean;
   className?: string;
+  /** Keep focus in the current editor while using the picker (for inline mention menus). */
+  preserveFocus?: boolean;
 }) {
   const selected = parseIsoDate(props.value);
   const [open, setOpen] = useState(false);
@@ -105,6 +107,7 @@ export function DateField(props: {
         aria-expanded={open}
         aria-controls={open ? dialogId : undefined}
         disabled={props.disabled}
+        onMouseDown={props.preserveFocus ? (event) => event.preventDefault() : undefined}
         onClick={openPicker}
       >
         <Icon name="calendar" size={14} />
@@ -119,6 +122,7 @@ export function DateField(props: {
               role="dialog"
               aria-label={`${props.ariaLabel} calendar`}
               style={menuStyle}
+              onMouseDown={props.preserveFocus ? (event) => event.preventDefault() : undefined}
             >
               <div className="date-picker-header">
                 <button

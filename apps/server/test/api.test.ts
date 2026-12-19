@@ -440,6 +440,95 @@ describe("API - pages, blocks, versions, trash and sharing (VFY-TC-026/027/033/0
     }
   });
 
+  it("persists toggle children and validates date and person mentions in rich text", async () => {
+    const created = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/pages`,
+      headers: authHeaders(session),
+      payload: { title: "Toggle and mentions API" },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const targetPageId = (created.json() as { page: { id: string } }).page.id;
+    try {
+      const toggle = await built.app.inject({
+        method: "POST",
+        url: `/api/pages/${targetPageId}/blocks`,
+        headers: authHeaders(session),
+        payload: { type: "toggle", richText: [{ text: "Release details" }] },
+      });
+      expect(toggle.statusCode, toggle.body).toBe(201);
+      const toggleId = (toggle.json() as { block: { id: string } }).block.id;
+      const child = await built.app.inject({
+        method: "POST",
+        url: `/api/pages/${targetPageId}/blocks`,
+        headers: authHeaders(session),
+        payload: {
+          type: "paragraph",
+          parentId: toggleId,
+          richText: [
+            { text: "Due " },
+            { text: "Today", mention: { type: "date", date: "today" } },
+            { text: " by " },
+            { text: "@Pages User", mention: { type: "user", id: session.userId } },
+          ],
+        },
+      });
+      expect(child.statusCode, child.body).toBe(201);
+      const childId = (child.json() as { block: { id: string } }).block.id;
+      const invalidDate = await built.app.inject({
+        method: "PATCH",
+        url: `/api/blocks/${childId}`,
+        headers: authHeaders(session),
+        payload: { richText: [{ text: "Bad", mention: { type: "date", date: "2026-02-31" } }] },
+      });
+      expect(invalidDate.statusCode).toBe(400);
+      const invalidMention = await built.app.inject({
+        method: "PATCH",
+        url: `/api/blocks/${childId}`,
+        headers: authHeaders(session),
+        payload: { richText: [{ text: "Bad", mention: { type: "mention" } }] },
+      });
+      expect(invalidMention.statusCode).toBe(400);
+      const detail = await built.app.inject({
+        method: "GET",
+        url: `/api/pages/${targetPageId}`,
+        headers: { cookie: session.cookie },
+      });
+      expect(detail.statusCode, detail.body).toBe(200);
+      const blocks = (
+        detail.json() as {
+          blocks: Array<{
+            id: string;
+            type: string;
+            richText?: Array<{ text: string; mention?: { type: string; id?: string; date?: string } }>;
+            children?: Array<{
+              id: string;
+              richText?: Array<{ text: string; mention?: { type: string; id?: string; date?: string } }>;
+            }>;
+          }>;
+        }
+      ).blocks;
+      const toggleNode = blocks.find((block) => block.id === toggleId);
+      expect(toggleNode?.type).toBe("toggle");
+      expect(toggleNode?.children?.[0]?.id).toBe(childId);
+      const spans = toggleNode?.children?.[0]?.richText ?? [];
+      expect(spans.find((span) => span.mention?.type === "date")?.mention).toEqual({
+        type: "date",
+        date: "today",
+      });
+      expect(spans.find((span) => span.mention?.type === "user")?.mention).toEqual({
+        type: "user",
+        id: session.userId,
+      });
+    } finally {
+      await built.app.inject({
+        method: "DELETE",
+        url: `/api/pages/${targetPageId}/permanent`,
+        headers: authHeaders(session),
+      });
+    }
+  });
+
   it("runs idempotent collaboration/offline batch and returns canonical state", async () => {
     const opId = `op-${Date.now()}`;
     const batch = await built.app.inject({

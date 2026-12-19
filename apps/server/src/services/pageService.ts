@@ -2,6 +2,7 @@ import {
   type BlockType,
   blockToPlainText,
   generateFractionalIndex,
+  isValidDateMentionValue,
   plainText,
   RICH_TEXT_COLORS,
   type RichTextSpan,
@@ -141,6 +142,24 @@ export function validateRichText(richText: unknown): RichTextSpan[] {
         if (value !== undefined && !(RICH_TEXT_COLORS as readonly unknown[]).includes(value)) {
           throw errors.validation(`Invalid rich text ${key}`);
         }
+      }
+    }
+    if (span.mention !== undefined && span.mention !== null) {
+      if (typeof span.mention !== "object" || Array.isArray(span.mention)) {
+        throw errors.validation("Invalid rich text mention");
+      }
+      const mention = span.mention as Record<string, unknown>;
+      if (!["user", "page", "date"].includes(String(mention.type))) {
+        throw errors.validation("Invalid rich text mention type");
+      }
+      if (mention.type === "page" && (typeof mention.id !== "string" || mention.id === "")) {
+        throw errors.validation("Page mention requires a page id");
+      }
+      if (mention.type === "user" && (typeof mention.id !== "string" || mention.id === "")) {
+        throw errors.validation("User mention requires a user id");
+      }
+      if (mention.type === "date" && mention.date !== undefined && !isValidDateMentionValue(mention.date)) {
+        throw errors.validation("Invalid date mention");
       }
     }
     spans.push(span as unknown as RichTextSpan);

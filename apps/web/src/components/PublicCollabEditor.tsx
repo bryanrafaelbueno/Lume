@@ -1,3 +1,4 @@
+import { dateMentionInfo } from "@lume/core";
 import { type CSSProperties, Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
@@ -16,6 +17,7 @@ import { Icon, LumeLogo, PageIcon } from "./Icon";
 import { imageAlignment, imageCropRatio, imageWidthPercent, MAX_IMAGE_WIDTH_PERCENT } from "./imageDisplay";
 import { PublicTabs } from "./PublicTabs";
 import { calloutColor, highlightColorCss, isTextColor, richTextStyle } from "./richTextDisplay";
+import { SimpleTableDisplay } from "./SimpleTableView";
 import { Avatar } from "./ui";
 
 export interface PublicPageData {
@@ -69,6 +71,21 @@ function PublicRichText(props: { spans: RichTextSpan[] }) {
             <Link key={index} to={`/app/page/${span.mention.id}`} className="inline-page-mention">
               {content}
             </Link>
+          );
+        }
+        if (span.mention?.type === "date") {
+          const info = dateMentionInfo(span.mention.date);
+          return (
+            <span key={index} className="inline-date-mention" title={info.title}>
+              {info.label}
+            </span>
+          );
+        }
+        if (span.mention?.type === "user") {
+          return (
+            <span key={index} className="inline-user-mention" title="Mentioned person">
+              {span.text}
+            </span>
           );
         }
         return span.link?.url ? (
@@ -169,6 +186,7 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
   const [connection, setConnection] = useState<"connecting" | "online" | "offline" | "forbidden">("connecting");
   const [locked, setLocked] = useState(Boolean(initial.page.isLocked));
   const [saveState, setSaveState] = useState<"idle" | "saved" | "saving" | "error">("idle");
+  const [collapsedToggles, setCollapsedToggles] = useState<Record<string, boolean>>({});
   const [linkCopied, setLinkCopied] = useState(false);
   const savedNoticeTimerRef = useRef<number | null>(null);
   const ydocRef = useRef<Y.Doc | null>(null);
@@ -633,6 +651,7 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
       );
     }
     if (block.type === "divider") return <hr key={block.id} style={style} />;
+    if (block.type === "table") return <SimpleTableDisplay key={block.id} block={block} style={style} />;
     if (block.type === "table_of_contents")
       return <TableOfContentsBlock key={block.id} headings={tocHeadings} style={style} />;
     if (block.type === "breadcrumb")
@@ -779,6 +798,27 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
         onBlur={(event) => onBlockBlur(block.id, event.currentTarget)}
       />
     );
+    if (block.type === "toggle") {
+      const expanded = collapsedToggles[block.id] !== true;
+      return (
+        <Fragment key={block.id}>
+          <div style={style} className="row public-collab-block public-toggle-row">
+            <button
+              type="button"
+              className="public-toggle-chevron"
+              aria-label={expanded ? "Collapse toggle" : "Expand toggle"}
+              aria-expanded={expanded}
+              onClick={() => setCollapsedToggles((current) => ({ ...current, [block.id]: expanded }))}
+            >
+              <Icon name={expanded ? "chevron-down" : "chevron-right"} size={13} />
+            </button>
+            {editableNode}
+            {collaboratorTags(block.id)}
+          </div>
+          {expanded ? block.children?.map((child) => renderCollabBlock(child, depth + 1)) : null}
+        </Fragment>
+      );
+    }
     if (prefix)
       return (
         <Fragment key={block.id}>
