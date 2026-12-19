@@ -7,6 +7,15 @@ import { copyTextToClipboard } from "./clipboard";
 import { Icon, PageIcon } from "./Icon";
 import { EmptyState, ErrorBanner, errorMessage, LoadingBlock, Modal, Spinner, useConfirm, useToast } from "./ui";
 
+interface SharedChat {
+  id: string;
+  title: string;
+  ownerId: string | null;
+  ownerName: string;
+  sharedAt: string | null;
+  url: string;
+}
+
 interface PublicForm {
   id: string;
   title: string;
@@ -53,6 +62,7 @@ export function PublicPagesPanel(props: { workspaceId: string; canManage: boolea
   const confirm = useConfirm();
   const [sites, setSites] = useState<Site[]>([]);
   const [forms, setForms] = useState<PublicForm[]>([]);
+  const [sharedChats, setSharedChats] = useState<SharedChat[]>([]);
   const [pages, setPages] = useState<PageSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -68,14 +78,16 @@ export function PublicPagesPanel(props: { workspaceId: string; canManage: boolea
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [sitesResponse, pagesResponse, formsResponse] = await Promise.all([
+      const [sitesResponse, pagesResponse, formsResponse, sharedChatsResponse] = await Promise.all([
         api.get<{ sites: Site[] }>(`/api/workspaces/${props.workspaceId}/sites`),
         api.get<{ pages: PageSummary[] }>(`/api/workspaces/${props.workspaceId}/pages`),
         api.get<{ forms: PublicForm[] }>(`/api/workspaces/${props.workspaceId}/forms`),
+        api.get<{ sharedChats: SharedChat[] }>(`/api/workspaces/${props.workspaceId}/ai/shared-chats`),
       ]);
       setSites(sitesResponse.sites);
       setPages(pagesResponse.pages.filter((page) => !page.inTrash));
       setForms(formsResponse.forms);
+      setSharedChats(sharedChatsResponse.sharedChats);
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
@@ -186,6 +198,26 @@ export function PublicPagesPanel(props: { workspaceId: string; canManage: boolea
     try {
       await api.patch(`/api/forms/${form.id}`, { public: !form.public });
       notify(!form.public ? "Form is now public." : "Form is now private.");
+      await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function revokeSharedChat(chat: SharedChat) {
+    const approved = await confirm({
+      title: "Stop sharing chat",
+      message: `Stop sharing "${chat.title}"? The public link will stop working.`,
+      confirmLabel: "Stop sharing",
+      danger: true,
+    });
+    if (!approved) return;
+    setBusyId(chat.id);
+    try {
+      await api.delete(`/api/ai/sessions/${chat.id}/share`);
+      notify("Chat sharing stopped.");
       await load();
     } catch (caught) {
       notify(errorMessage(caught), "error");
@@ -359,6 +391,60 @@ export function PublicPagesPanel(props: { workspaceId: string; canManage: boolea
                   <Link className="btn btn-sm" to={`/app/db/${form.databaseId}`}>
                     Open database
                   </Link>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : null}
+      </section>
+
+      <section className="card stack public-chats-card" aria-label="Shared AI chats">
+        <div>
+          <h3 style={{ margin: 0 }}>Shared AI chats</h3>
+          <p className="small muted" style={{ margin: "4px 0 0" }}>
+            Read-only AI conversations shared by people in this workspace.
+          </p>
+        </div>
+        {!loading && sharedChats.length === 0 ? (
+          <EmptyState
+            title="No shared AI chats yet"
+            hint="Open a chat in Lume AI and choose Share to create a read-only public link."
+          />
+        ) : null}
+        {sharedChats.length > 0 ? (
+          <div className="stack" style={{ gap: 8 }}>
+            {sharedChats.map((chat) => (
+              <article key={chat.id} className="site-row" aria-label={`Shared chat ${chat.title}`}>
+                <div className="row-between site-row-header">
+                  <div className="row" style={{ gap: 8, alignItems: "flex-start", minWidth: 0 }}>
+                    <Icon name="sparkles" size={18} />
+                    <div style={{ minWidth: 0 }}>
+                      <strong>{chat.title}</strong>
+                      <div className="small muted site-url">
+                        Shared by {chat.ownerName}
+                        {chat.sharedAt ? ` · ${formatDate(chat.sharedAt)}` : ""}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="badge badge-success">Public</span>
+                </div>
+                <div className="row site-row-actions">
+                  <a className="btn btn-sm" href={chat.url} target="_blank" rel="noreferrer">
+                    <Icon name="globe" size={13} /> Open chat
+                  </a>
+                  <button type="button" className="btn btn-sm" onClick={() => void copyLink(chat.url)}>
+                    <Icon name="link" size={13} /> Copy link
+                  </button>
+                  {props.canManage ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger"
+                      disabled={busyId === chat.id}
+                      onClick={() => void revokeSharedChat(chat)}
+                    >
+                      Stop sharing
+                    </button>
+                  ) : null}
                 </div>
               </article>
             ))}

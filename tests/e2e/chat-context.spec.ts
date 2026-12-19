@@ -5,6 +5,7 @@ import { apiPost, openDemoApp } from "./helpers";
 test.describe("Notion parity - Lume AI chat page context", () => {
   test("attaches a page as context, toggles connected apps search and shows the answer with the attached page", async ({
     page,
+    browser,
   }) => {
     test.setTimeout(120_000);
     const session = await openDemoApp(page);
@@ -129,6 +130,47 @@ test.describe("Notion parity - Lume AI chat page context", () => {
       await conversations.getByRole("button", { name: "Launch planning", exact: true }).click();
       await expect(page.getByText("When is the launch and who owns it?")).toBeVisible();
       await expect(page.getByText("The launch date is July 14 and Maya owns it.")).toBeVisible();
+
+      await page.getByRole("button", { name: "Share Launch planning" }).click();
+      const shareDialog = page.getByRole("dialog", { name: "Share chat" });
+      await expect(shareDialog).toBeVisible();
+      const shareInput = shareDialog.getByLabel("Public link");
+      const shareUrl = await shareInput.inputValue();
+      expect(shareUrl).toMatch(/\/share\/chat\/lume_chat_/);
+      const sharePath = new URL(shareUrl).pathname;
+      await shareDialog.getByRole("button", { name: "Copy link" }).click();
+      await expect(page.getByText("Link copied.")).toBeVisible();
+      await shareDialog.locator(".modal-footer").getByRole("button", { name: "Close", exact: true }).click();
+
+      const publicContext = await browser.newContext();
+      const publicPage = await publicContext.newPage();
+      try {
+        await publicPage.goto(sharePath);
+        await expect(publicPage.getByRole("heading", { name: "Launch planning", exact: true })).toBeVisible();
+        await expect(publicPage.getByText("When is the launch and who owns it?")).toBeVisible();
+        await expect(publicPage.getByText("The launch date is July 14 and Maya owns it.")).toBeVisible();
+        await expect(publicPage.getByText("Shared by Lume User")).toBeVisible();
+      } finally {
+        await publicContext.close();
+      }
+
+      await page.goto("/app/settings?tab=public-pages");
+      await expect(page.getByRole("heading", { name: "Public pages", exact: true })).toBeVisible();
+      const sharedChatsSection = page.getByRole("region", { name: "Shared AI chats" });
+      const sharedChatRow = sharedChatsSection.getByRole("article", { name: "Shared chat Launch planning" });
+      await expect(sharedChatRow).toBeVisible();
+      await expect(sharedChatRow).toContainText("Shared by Lume User");
+      await expect(sharedChatRow.getByRole("link", { name: "Open chat" })).toHaveAttribute("href", sharePath);
+      await sharedChatRow.getByRole("button", { name: "Stop sharing" }).click();
+      const revokeDialog = page.getByRole("dialog", { name: "Stop sharing chat" });
+      await expect(revokeDialog).toBeVisible();
+      await revokeDialog.getByRole("button", { name: "Stop sharing", exact: true }).click();
+      await expect(page.getByText("Chat sharing stopped.")).toBeVisible();
+      await expect(page.getByRole("heading", { name: "No shared AI chats yet" })).toBeVisible();
+      expect((await page.request.get(sharePath.replace("/share/chat/", "/api/public/chats/"))).status()).toBe(404);
+
+      await page.goto("/app/ai?tab=chat");
+      await expect(page.getByRole("button", { name: "Delete Launch planning" })).toBeVisible();
       await page.getByRole("button", { name: "Delete Launch planning" }).click();
       const deleteChatDialog = page.getByRole("dialog", { name: "Delete chat" });
       await expect(deleteChatDialog).toBeVisible();

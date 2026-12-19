@@ -35,6 +35,10 @@
       "destination": "/api/proxy?path=readyz"
     },
     {
+      "source": "/share/(.*)",
+      "destination": "/index.html"
+    },
+    {
       "source": "/p/(.*)",
       "destination": "/index.html"
     },

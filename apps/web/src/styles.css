@@ -11925,3 +11925,23 @@ a.people-profile-row:focus-visible {
 .chat-copy-btn {
   margin-left: auto;
 }
+
+/* Public shared AI chats */
+.public-chat-header {
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 24px;
+}
+.public-chat-messages {
+  gap: 12px;
+}
+.public-chat-message {
+  padding: 14px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-raised);
+}
+.public-chat-message.assistant {
+  background: var(--color-accent-subtle);
+}

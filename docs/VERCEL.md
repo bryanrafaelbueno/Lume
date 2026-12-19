@@ -78,6 +78,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 39. Chat suggestions/copy, public forms and domain auto-join: empty chat shows quick prompt suggestions and assistant answers offer `Copy message`. Settings -> Public pages lists workspace forms (`GET /api/workspaces/:wid/forms`) with response counts and `PATCH /api/forms/:viewId` public toggle. Workspace `allowedEmailDomains` accepts normalized domain lists; users registering or signing in with a matching email automatically join that workspace as members (default teams + audit). See `DEF-IMPL-097`, `forms-domains.test.ts`, and E2E `forms-domains.spec.ts`.
 
+40. Shared AI chats: migration `0023_shared_ai_chats.sql` adds `ai_sessions.share_token` and `shared_at`. Chat sessions can be shared read-only via `/share/chat/:token` (`PublicChatPage.tsx`); `POST/DELETE /api/ai/sessions/:sessionId/share`, `GET /api/workspaces/:wid/ai/shared-chats` and `GET /api/public/chats/:token` manage sharing and public transcript access; Public pages settings lists shared chats with Open/Copy/Stop sharing. `vercel.json` rewrites `/share/(.*)` to the app shell. See `DEF-IMPL-098`, `shared-chats.test.ts` and E2E `chat-context.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:

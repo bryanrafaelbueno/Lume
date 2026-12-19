@@ -23,6 +23,7 @@ import {
   TemplatesPage,
   TrashPage,
 } from "./components/ProductivityPages";
+import { PublicChatPage } from "./components/PublicChatPage";
 import { InvitePage, PublicFormPage, PublicPage } from "./components/PublicPages";
 import { RoutinesPage } from "./components/RoutinesPage";
 import { SettingsPage } from "./components/SettingsPage";
@@ -496,6 +497,8 @@ function AppInner() {
   }, [path, user]);
 
   if (path.startsWith("/p/")) return <PublicPage slug={decodeURIComponent(path.slice(3))} />;
+  const sharedChatMatch = /^\/share\/chat\/([^/]+)/.exec(path);
+  if (sharedChatMatch) return <PublicChatPage token={decodeURIComponent(sharedChatMatch[1]!)} />;
   const formMatch = /^\/f\/([^/]+)/.exec(path);
   if (formMatch) return <PublicFormPage viewId={formMatch[1]!} />;
 

@@ -11,7 +11,7 @@ import {
 import { requireAuth } from "../lib/auth";
 import { errors } from "../lib/errors";
 import { recordAudit } from "../lib/events";
-import { newId } from "../lib/ids";
+import { newId, newToken } from "../lib/ids";
 import { encryptSecret } from "../lib/secrets";
 import {
   AI_PROVIDER_INFO,
@@ -1501,10 +1501,11 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       page_id: string | null;
       status: string;
       credits_used: number;
+      share_token: string | null;
       created_at: string;
       updated_at: string;
     }>(
-      "SELECT id, agent_id, title, page_id, status, credits_used, created_at, updated_at FROM ai_sessions WHERE workspace_id = $1 AND user_id = $2 ORDER BY updated_at DESC LIMIT 100",
+      "SELECT id, agent_id, title, page_id, status, credits_used, share_token, created_at, updated_at FROM ai_sessions WHERE workspace_id = $1 AND user_id = $2 ORDER BY updated_at DESC LIMIT 100",
       [wid, auth.userId],
     );
     return {
@@ -1515,6 +1516,8 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         pageId: row.page_id,
         status: row.status,
         usageUnits: row.credits_used,
+        shared: Boolean(row.share_token),
+        shareUrl: row.share_token ? `/share/chat/${row.share_token}` : null,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
       })),
@@ -1601,6 +1604,150 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     if (result.rows[0].user_id !== auth.userId) throw errors.forbidden();
     await db.query("DELETE FROM ai_sessions WHERE id = $1", [sessionId]);
     return { ok: true };
+  });
+
+  app.post("/api/ai/sessions/:sessionId/share", async (request) => {
+    const { sessionId } = z.object({ sessionId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const result = await db.query<{ workspace_id: string; user_id: string | null; share_token: string | null }>(
+      "SELECT workspace_id, user_id, share_token FROM ai_sessions WHERE id = $1",
+      [sessionId],
+    );
+    const session = result.rows[0];
+    if (!session) throw errors.notFound("Session not found");
+    await requireWorkspaceMember(db, session.workspace_id, auth.userId);
+    if (session.user_id !== auth.userId) throw errors.forbidden("Only the chat owner can share this conversation");
+    const token = session.share_token ?? newToken("lume_chat", 24);
+    if (!session.share_token) {
+      await db.query("UPDATE ai_sessions SET share_token = $2, shared_at = now() WHERE id = $1", [sessionId, token]);
+      await recordAudit(db, {
+        workspaceId: session.workspace_id,
+        actorId: auth.userId,
+        action: "ai.chat_shared",
+        resourceType: "ai_session",
+        resourceId: sessionId,
+      });
+    }
+    return { shared: true, url: `/share/chat/${token}` };
+  });
+
+  app.delete("/api/ai/sessions/:sessionId/share", async (request) => {
+    const { sessionId } = z.object({ sessionId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const result = await db.query<{ workspace_id: string; user_id: string | null; share_token: string | null }>(
+      "SELECT workspace_id, user_id, share_token FROM ai_sessions WHERE id = $1",
+      [sessionId],
+    );
+    const session = result.rows[0];
+    if (!session) throw errors.notFound("Session not found");
+    const { membership } = await requireWorkspaceMember(db, session.workspace_id, auth.userId);
+    const canManage = ["owner", "admin"].includes(membership.role);
+    if (session.user_id !== auth.userId && !canManage) throw errors.forbidden();
+    if (session.share_token) {
+      await db.query("UPDATE ai_sessions SET share_token = NULL, shared_at = NULL WHERE id = $1", [sessionId]);
+      await recordAudit(db, {
+        workspaceId: session.workspace_id,
+        actorId: auth.userId,
+        action: "ai.chat_unshared",
+        resourceType: "ai_session",
+        resourceId: sessionId,
+      });
+    }
+    return { ok: true, shared: false };
+  });
+
+  app.get("/api/workspaces/:wid/ai/shared-chats", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    await requireWorkspaceMember(db, wid, auth.userId);
+    const rows = await db.query<{
+      id: string;
+      title: string;
+      share_token: string;
+      shared_at: string | null;
+      user_id: string | null;
+      owner_name: string | null;
+    }>(
+      `SELECT s.id, s.title, s.share_token, s.shared_at, s.user_id, u.name AS owner_name
+       FROM ai_sessions s LEFT JOIN users u ON u.id = s.user_id
+       WHERE s.workspace_id = $1 AND s.share_token IS NOT NULL
+       ORDER BY s.shared_at DESC NULLS LAST, s.updated_at DESC LIMIT 100`,
+      [wid],
+    );
+    return {
+      sharedChats: rows.rows.map((row) => ({
+        id: row.id,
+        title: row.title,
+        ownerId: row.user_id,
+        ownerName: row.owner_name || "Workspace member",
+        sharedAt: row.shared_at ? new Date(row.shared_at).toISOString() : null,
+        url: `/share/chat/${row.share_token}`,
+      })),
+    };
+  });
+
+  app.get("/api/public/chats/:token", async (request) => {
+    const { token } = z.object({ token: z.string().min(1).max(200) }).parse(request.params);
+    const result = await db.query<{
+      id: string;
+      title: string;
+      shared_at: string | null;
+      workspace_id: string;
+      workspace_name: string;
+      workspace_settings: Record<string, unknown> | null;
+      owner_name: string | null;
+    }>(
+      `SELECT s.id, s.title, s.shared_at, s.workspace_id, w.name AS workspace_name,
+              w.settings AS workspace_settings, u.name AS owner_name
+       FROM ai_sessions s
+       JOIN workspaces w ON w.id = s.workspace_id AND w.deleted_at IS NULL
+       LEFT JOIN users u ON u.id = s.user_id
+       WHERE s.share_token = $1 AND s.shared_at IS NOT NULL
+       LIMIT 1`,
+      [token],
+    );
+    const session = result.rows[0];
+    if (!session) throw errors.notFound("Shared chat not found");
+    const messages = await db.query<{
+      id: string;
+      role: string;
+      content: string;
+      citations: unknown;
+      created_at: string;
+    }>(
+      `SELECT id, role, content, citations, created_at FROM ai_messages
+       WHERE session_id = $1 AND role IN ('user', 'assistant')
+       ORDER BY created_at ASC, id ASC LIMIT 200`,
+      [session.id],
+    );
+    return {
+      chat: {
+        id: session.id,
+        title: session.title,
+        ownerName: session.owner_name || "Lume user",
+        workspaceName: session.workspace_name,
+        sharedAt: session.shared_at ? new Date(session.shared_at).toISOString() : null,
+        showPublicBadge: session.workspace_settings?.showPublicBadge !== false,
+        messages: messages.rows.map((message) => {
+          const citations = Array.isArray(message.citations)
+            ? message.citations
+                .map((item) =>
+                  item && typeof item === "object" && typeof (item as { title?: unknown }).title === "string"
+                    ? (item as { title: string }).title
+                    : "",
+                )
+                .filter(Boolean)
+            : [];
+          return {
+            id: message.id,
+            role: message.role,
+            content: message.content,
+            citations,
+            createdAt: new Date(message.created_at).toISOString(),
+          };
+        }),
+      },
+    };
   });
 
   // Connected search (FUN-101)

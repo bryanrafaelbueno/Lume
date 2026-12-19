@@ -204,7 +204,14 @@ function ChatTab(props: { workspaceId: string }) {
   const confirm = useConfirm();
   const prompt = usePrompt();
   const [sessions, setSessions] = useState<
-    Array<{ id: string; title: string; agentId: string | null; updatedAt: string }>
+    Array<{
+      id: string;
+      title: string;
+      agentId: string | null;
+      updatedAt: string;
+      shared?: boolean;
+      shareUrl?: string | null;
+    }>
   >([]);
   const [agents, setAgents] = useState<Array<{ id: string; name: string }>>([]);
   const [connectedApps, setConnectedApps] = useState<string[]>([]);
@@ -222,6 +229,7 @@ function ChatTab(props: { workspaceId: string }) {
   const [pages, setPages] = useState<Array<{ id: string; title: string; icon: string | null; inTrash?: boolean }>>([]);
   const [pagesLoading, setPagesLoading] = useState(false);
   const [chatSearch, setChatSearch] = useState("");
+  const [shareDialog, setShareDialog] = useState<{ sessionId: string; title: string; url: string } | null>(null);
   const loadSessions = useCallback(async () => {
     const [sessionResult, agentResult, connectorResult] = await Promise.all([
       api.get<{ sessions: typeof sessions }>(`/api/workspaces/${props.workspaceId}/ai/sessions`),
@@ -309,6 +317,30 @@ function ChatTab(props: { workspaceId: string }) {
     try {
       await api.patch(`/api/ai/sessions/${session.id}`, { title });
       notify("Chat renamed.");
+      await loadSessions();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
+  async function openShare(session: { id: string; title: string; shareUrl?: string | null }) {
+    try {
+      const result = session.shareUrl
+        ? { url: session.shareUrl }
+        : await api.post<{ url: string }>(`/api/ai/sessions/${session.id}/share`, {});
+      setShareDialog({ sessionId: session.id, title: session.title, url: result.url });
+      if (!session.shareUrl) await loadSessions();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
+  async function stopSharing() {
+    if (!shareDialog) return;
+    try {
+      await api.delete(`/api/ai/sessions/${shareDialog.sessionId}/share`);
+      notify("Chat sharing stopped.");
+      setShareDialog(null);
       await loadSessions();
     } catch (caught) {
       notify(errorMessage(caught), "error");
@@ -414,6 +446,15 @@ function ChatTab(props: { workspaceId: string }) {
                     onClick={() => void openSession(session.id)}
                   >
                     <span className="chat-session-title">{session.title}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn chat-session-action"
+                    aria-label={`Share ${session.title}`}
+                    title="Share chat"
+                    onClick={() => void openShare(session)}
+                  >
+                    <Icon name="link" size={13} />
                   </button>
                   <button
                     type="button"
@@ -679,6 +720,51 @@ function ChatTab(props: { workspaceId: string }) {
               ))}
             </ul>
           ) : null}
+        </Modal>
+      ) : null}
+      {shareDialog ? (
+        <Modal
+          title="Share chat"
+          onClose={() => setShareDialog(null)}
+          footer={
+            <>
+              <button type="button" className="btn btn-danger" onClick={() => void stopSharing()}>
+                Stop sharing
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => setShareDialog(null)}>
+                Close
+              </button>
+            </>
+          }
+        >
+          <p className="small" style={{ marginTop: 0 }}>
+            Anyone with this read-only link can view &quot;{shareDialog.title}&quot; and its messages.
+          </p>
+          <div className="field">
+            <label className="label" htmlFor="chat-share-link">
+              Public link
+            </label>
+            <div className="row" style={{ gap: 8 }}>
+              <input
+                id="chat-share-link"
+                className="input"
+                readOnly
+                value={`${window.location.origin}${shareDialog.url}`}
+              />
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  void copyTextToClipboard(`${window.location.origin}${shareDialog.url}`).then((copied) => {
+                    if (copied) notify("Link copied.");
+                    else notify("Could not copy link.", "error");
+                  });
+                }}
+              >
+                Copy link
+              </button>
+            </div>
+          </div>
         </Modal>
       ) : null}
     </>
