@@ -70,6 +70,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 35. User preferences: migration `0021_user_preferences.sql` adds `users.week_starts_on` and `users.startup_page`. Settings -> Profile lets each user choose Sunday/Monday week starts and whether `/app` opens the last visited page or Home; calendars and date pickers follow the week start. Workspace settings include `showPublicBadge` to show or hide the `Published with Lume` badge/footer on public pages. See `DEF-IMPL-093`, `user-preferences.test.ts`, and E2E `preferences.spec.ts`.
 
+36. Direct `/app` entry: `vercel.json` rewrites bare `/app` (in addition to `/app/(.*)`) to `/index.html` so reloading or opening `/app` directly works; the startup preference redirects to Home or the last visited page client-side. See `DEF-IMPL-094`.
+
 ## Environment variables
 
 Injected by the Neon integration:
