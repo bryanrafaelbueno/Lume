@@ -445,6 +445,14 @@ export async function createRecordInternal(
     titleProperty && typeof validated[titleProperty.name] === "string"
       ? (validated[titleProperty.name] as string)
       : "Untitled";
+  let wikiDatabase = false;
+  if (database.page_id) {
+    const parentPage = await db.query<{ layout: Record<string, unknown> }>("SELECT layout FROM pages WHERE id = $1", [
+      database.page_id,
+    ]);
+    const wiki = parentPage.rows[0]?.layout?.wiki as { databaseId?: unknown } | undefined;
+    wikiDatabase = wiki?.databaseId === database.id;
+  }
 
   const result = await db.transaction(async (tx) => {
     const parentType = "page";
@@ -490,11 +498,13 @@ export async function createRecordInternal(
         input.parentRecordId ?? null,
       ],
     );
-    // Update page layout with database/record pointers.
-    await tx.query("UPDATE pages SET layout = layout || $2::jsonb WHERE id = $1", [
-      page.id,
-      JSON.stringify({ databaseId: database.id, dataSourceId: input.dataSourceId, recordId }),
-    ]);
+    // Database record pages redirect to their database; wiki pages stay editable pages.
+    if (!wikiDatabase) {
+      await tx.query("UPDATE pages SET layout = layout || $2::jsonb WHERE id = $1", [
+        page.id,
+        JSON.stringify({ databaseId: database.id, dataSourceId: input.dataSourceId, recordId }),
+      ]);
+    }
     return { record: inserted.rows[0]!, page };
   });
 
@@ -2174,9 +2184,17 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       }
       return { view: viewJson(view), dataSourceId, accessLevel: access.level, dashboard: results };
     }
+    const ownerFilter =
+      view.config?.ownedByViewer === true
+        ? {
+            property: typeof view.config.ownerProperty === "string" ? view.config.ownerProperty : "Owner",
+            contains: auth.userId,
+          }
+        : null;
     const result = await queryView(db, {
       workspaceId: database.workspace_id,
       viewId,
+      ...(ownerFilter ? { filter: ownerFilter } : {}),
       ...(query.limit !== undefined ? { limit: query.limit } : {}),
       ...(query.cursor ? { cursor: query.cursor } : {}),
     });

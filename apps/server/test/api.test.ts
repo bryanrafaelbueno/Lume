@@ -1948,3 +1948,217 @@ describe("API - page updates, metrics and viewing history privacy", () => {
     expect([403, 404]).toContain(outsiderReads.statusCode);
   });
 });
+
+describe("API - wiki mode, default views and undo", () => {
+  it("converts a page to a wiki, imports child pages, creates pages, filters owned views and undoes losslessly", async () => {
+    const stamp = Date.now();
+    const owner = await register(`wiki-owner-${stamp}@example.com`, "Wiki Owner");
+    const member = await register(`wiki-member-${stamp}@example.com`, "Wiki Member");
+    const workspace = await createWorkspace(owner, `Wiki Workspace ${stamp}`);
+    const page = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/pages`,
+      headers: authHeaders(owner),
+      payload: { title: "Team Wiki", text: "Welcome to the wiki" },
+    });
+    expect(page.statusCode, page.body).toBe(201);
+    const pageId = (page.json() as { page: { id: string } }).page.id;
+    const existingChild = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/pages`,
+      headers: authHeaders(owner),
+      payload: { title: "Existing Guide", parentType: "page", parentId: pageId },
+    });
+    expect(existingChild.statusCode, existingChild.body).toBe(201);
+    const existingChildId = (existingChild.json() as { page: { id: string } }).page.id;
+
+    const invite = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/invitations`,
+      headers: authHeaders(owner),
+      payload: { email: `wiki-member-${stamp}@example.com`, role: "member" },
+    });
+    expect(invite.statusCode, invite.body).toBe(201);
+    const inviteToken = (invite.json() as { inviteToken: string }).inviteToken;
+    const accept = await built.app.inject({
+      method: "POST",
+      url: `/api/invitations/${inviteToken}/accept`,
+      headers: authHeaders(member),
+    });
+    expect(accept.statusCode, accept.body).toBe(200);
+    const share = await built.app.inject({
+      method: "PUT",
+      url: `/api/pages/${pageId}/access`,
+      headers: authHeaders(owner),
+      payload: {
+        generalAccess: "workspace",
+        entries: [{ principalKind: "user", principalId: member.userId, level: "edit" }],
+      },
+    });
+    expect(share.statusCode, share.body).toBe(200);
+
+    const memberConvert = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/wiki`,
+      headers: authHeaders(member),
+    });
+    expect(memberConvert.statusCode, memberConvert.body).toBe(403);
+
+    const converted = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/wiki`,
+      headers: authHeaders(owner),
+    });
+    expect(converted.statusCode, converted.body).toBe(201);
+    const convertedBody = converted.json() as {
+      wiki: { databaseId: string; dataSourceId: string; allPagesViewId: string; ownedByViewId: string };
+      importedPages: number;
+    };
+    expect(convertedBody.importedPages).toBe(1);
+    expect(convertedBody.wiki.databaseId).toBeTruthy();
+
+    const duplicateConvert = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/wiki`,
+      headers: authHeaders(owner),
+    });
+    expect(duplicateConvert.statusCode, duplicateConvert.body).toBe(409);
+
+    const pageAfterConvert = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageId}`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(pageAfterConvert.statusCode, pageAfterConvert.body).toBe(200);
+    const pageLayout = (pageAfterConvert.json() as { page: { layout: Record<string, unknown> } }).page.layout;
+    expect((pageLayout.wiki as { databaseId: string }).databaseId).toBe(convertedBody.wiki.databaseId);
+    expect(JSON.stringify(pageAfterConvert.json())).toContain("Welcome to the wiki");
+
+    const allPages = await built.app.inject({
+      method: "GET",
+      url: `/api/views/${convertedBody.wiki.allPagesViewId}/query`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(allPages.statusCode, allPages.body).toBe(200);
+    const allRecords = (
+      allPages.json() as { records: Array<{ pageId: string | null; properties: Record<string, unknown> }> }
+    ).records;
+    expect(allRecords.map((record) => record.properties.Name)).toEqual(["Existing Guide"]);
+    expect(allRecords[0]?.pageId).toBe(existingChildId);
+
+    const ownerOwnedView = await built.app.inject({
+      method: "GET",
+      url: `/api/views/${convertedBody.wiki.ownedByViewId}/query`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(ownerOwnedView.statusCode, ownerOwnedView.body).toBe(200);
+    expect((ownerOwnedView.json() as { records: unknown[] }).records).toHaveLength(1);
+    const memberOwnedBefore = await built.app.inject({
+      method: "GET",
+      url: `/api/views/${convertedBody.wiki.ownedByViewId}/query`,
+      headers: { cookie: member.cookie },
+    });
+    expect(memberOwnedBefore.statusCode, memberOwnedBefore.body).toBe(200);
+    expect((memberOwnedBefore.json() as { records: unknown[] }).records).toHaveLength(0);
+
+    const memberPage = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/wiki/pages`,
+      headers: authHeaders(member),
+      payload: { title: "Member Page" },
+    });
+    expect(memberPage.statusCode, memberPage.body).toBe(201);
+    const memberPageBody = memberPage.json() as {
+      record: { id: string };
+      page: { id: string; parentId: string; icon: null };
+    };
+    expect(memberPageBody.page.parentId).toBe(pageId);
+    expect(memberPageBody.page.icon).toBeNull();
+    const memberPageDetail = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${memberPageBody.page.id}`,
+      headers: { cookie: member.cookie },
+    });
+    expect(memberPageDetail.statusCode, memberPageDetail.body).toBe(200);
+    const memberPageLayout = (
+      memberPageDetail.json() as { page: { layout: Record<string, unknown>; accessLevel: string } }
+    ).page;
+    expect(memberPageLayout.layout.databaseId).toBeUndefined();
+    expect(memberPageLayout.accessLevel).not.toBe("none");
+
+    const memberOwnedAfter = await built.app.inject({
+      method: "GET",
+      url: `/api/views/${convertedBody.wiki.ownedByViewId}/query`,
+      headers: { cookie: member.cookie },
+    });
+    const memberOwnedRecords = (memberOwnedAfter.json() as { records: Array<{ properties: Record<string, unknown> }> })
+      .records;
+    expect(memberOwnedRecords).toHaveLength(1);
+    expect(memberOwnedRecords[0]?.properties.Name).toBe("Member Page");
+    expect(memberOwnedRecords[0]?.properties.Owner).toEqual([member.userId]);
+
+    const rename = await built.app.inject({
+      method: "PATCH",
+      url: `/api/pages/${memberPageBody.page.id}`,
+      headers: authHeaders(member),
+      payload: { title: "Renamed Wiki Page" },
+    });
+    expect(rename.statusCode, rename.body).toBe(200);
+    const allAfterCreate = await built.app.inject({
+      method: "GET",
+      url: `/api/views/${convertedBody.wiki.allPagesViewId}/query`,
+      headers: { cookie: owner.cookie },
+    });
+    const allNames = (allAfterCreate.json() as { records: Array<{ properties: Record<string, unknown> }> }).records.map(
+      (record) => record.properties.Name,
+    );
+    expect(allNames.sort()).toEqual(["Existing Guide", "Renamed Wiki Page"]);
+
+    const memberUndo = await built.app.inject({
+      method: "DELETE",
+      url: `/api/pages/${pageId}/wiki`,
+      headers: authHeaders(member),
+    });
+    expect(memberUndo.statusCode, memberUndo.body).toBe(403);
+    const undo = await built.app.inject({
+      method: "DELETE",
+      url: `/api/pages/${pageId}/wiki`,
+      headers: authHeaders(owner),
+    });
+    expect(undo.statusCode, undo.body).toBe(200);
+    const pageAfterUndo = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageId}`,
+      headers: { cookie: owner.cookie },
+    });
+    const layoutAfterUndo = (pageAfterUndo.json() as { page: { layout: Record<string, unknown> } }).page.layout;
+    expect(layoutAfterUndo.wiki).toBeUndefined();
+    const databaseAfterUndo = await built.app.inject({
+      method: "GET",
+      url: `/api/databases/${convertedBody.wiki.databaseId}`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(databaseAfterUndo.statusCode).toBe(404);
+    const keptChild = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${memberPageBody.page.id}`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(keptChild.statusCode, keptChild.body).toBe(200);
+    expect((keptChild.json() as { page: { parentId: string } }).page.parentId).toBe(pageId);
+    const keptExisting = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${existingChildId}`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(keptExisting.statusCode, keptExisting.body).toBe(200);
+
+    const reconvert = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/wiki`,
+      headers: authHeaders(owner),
+    });
+    expect(reconvert.statusCode, reconvert.body).toBe(201);
+    expect((reconvert.json() as { importedPages: number }).importedPages).toBe(2);
+  });
+});

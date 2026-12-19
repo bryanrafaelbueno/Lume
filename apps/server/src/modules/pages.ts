@@ -769,6 +769,26 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       ],
     );
     const page = updated.rows[0]!;
+    if (input.title !== undefined) {
+      const linkedRecords = await db.query<{
+        id: string;
+        data_source_id: string;
+        properties: Record<string, unknown>;
+      }>("SELECT id, data_source_id, properties FROM records WHERE page_id = $1 AND deleted_at IS NULL", [pageId]);
+      for (const record of linkedRecords.rows) {
+        const titleProperty = await db.query<{ name: string }>(
+          "SELECT name FROM database_properties WHERE data_source_id = $1 AND type = 'title' LIMIT 1",
+          [record.data_source_id],
+        );
+        const titleName = titleProperty.rows[0]?.name;
+        if (!titleName) continue;
+        const nextProperties = { ...(record.properties ?? {}), [titleName]: input.title.slice(0, 300) };
+        await db.query("UPDATE records SET properties = $2::jsonb, updated_at = now() WHERE id = $1", [
+          record.id,
+          JSON.stringify(nextProperties),
+        ]);
+      }
+    }
     await rebuildPageDerivedData(db, page);
     if (input.title !== undefined) {
       const pageAccess = await requirePageAccess(db, {

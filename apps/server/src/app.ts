@@ -34,6 +34,7 @@ import { registerProductivityRoutes } from "./modules/productivity";
 import { registerPublicApiRoutes } from "./modules/publicApi";
 import { registerSearchRoutes } from "./modules/search";
 import { registerSystemRoutes } from "./modules/system";
+import { registerWikiRoutes } from "./modules/wiki";
 import { registerWorkspaceRoutes } from "./modules/workspaces";
 
 export interface BuildAppOptions {
@@ -203,6 +204,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   registerWorkspaceRoutes(app, ctx);
   registerPageRoutes(app, ctx);
   registerDatabaseRoutes(app, ctx);
+  registerWikiRoutes(app, ctx);
   registerDeveloperRoutes(app, ctx);
   registerCollabRoutes(app, ctx);
   registerFileRoutes(app, ctx);

@@ -126,6 +126,7 @@ import {
   useToast,
 } from "./ui";
 import { VerificationCell } from "./VerificationCell";
+import { type WikiInfo, WikiView } from "./WikiView";
 
 interface PageDetail {
   page: PageSummary & {
@@ -960,6 +961,7 @@ export function EditorPage(props: {
   const [translateOpen, setTranslateOpen] = useState(false);
   const [translateLanguage, setTranslateLanguage] = useState("English");
   const [copyingPageContents, setCopyingPageContents] = useState(false);
+  const [wikiTab, setWikiTab] = useState<"home" | "all" | "mine">("home");
   const [movePageOpen, setMovePageOpen] = useState(false);
   const [movePages, setMovePages] = useState<PageSummary[]>([]);
   const [moveParentId, setMoveParentId] = useState("");
@@ -1146,6 +1148,10 @@ export function EditorPage(props: {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    setWikiTab("home");
+  }, [props.pageId]);
 
   useEffect(() => {
     const databaseId =
@@ -2158,6 +2164,56 @@ export function EditorPage(props: {
         ...patch,
       },
     });
+  }
+
+  async function enableWiki() {
+    setMoreOpen(false);
+    try {
+      const result = await api.post<{ wiki: WikiInfo; importedPages: number }>(`/api/pages/${props.pageId}/wiki`, {});
+      setDetail((current) =>
+        current
+          ? {
+              ...current,
+              page: { ...current.page, layout: { ...(current.page.layout ?? {}), wiki: result.wiki } },
+            }
+          : current,
+      );
+      setWikiTab("home");
+      props.onPagesChanged();
+      notify(
+        result.importedPages > 0
+          ? `Page turned into a wiki. ${result.importedPages} subpage(s) added.`
+          : "Page turned into a wiki.",
+      );
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
+  async function disableWiki() {
+    setMoreOpen(false);
+    if (
+      !(await confirm({
+        title: "Undo wiki",
+        message: "Remove the wiki views? Wiki pages stay as regular subpages under this page.",
+        confirmLabel: "Undo wiki",
+      }))
+    )
+      return;
+    try {
+      await api.delete(`/api/pages/${props.pageId}/wiki`);
+      setDetail((current) => {
+        if (!current) return current;
+        const nextLayout = { ...(current.page.layout ?? {}) };
+        delete nextLayout.wiki;
+        return { ...current, page: { ...current.page, layout: nextLayout } };
+      });
+      setWikiTab("home");
+      props.onPagesChanged();
+      notify("Wiki removed. Pages were kept.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
   }
 
   async function openMovePage() {
@@ -4069,6 +4125,25 @@ export function EditorPage(props: {
   const selectionAiLeft = selectionMenu
     ? Math.min(Math.max(selectionMenu.left - 4, 12), Math.max(12, window.innerWidth - 388))
     : 0;
+  const wikiInfo: WikiInfo | null = (() => {
+    const raw = detail?.page.layout?.wiki;
+    if (!raw || typeof raw !== "object") return null;
+    const record = raw as Record<string, unknown>;
+    if (
+      typeof record.databaseId !== "string" ||
+      typeof record.dataSourceId !== "string" ||
+      typeof record.allPagesViewId !== "string" ||
+      typeof record.ownedByViewId !== "string"
+    ) {
+      return null;
+    }
+    return {
+      databaseId: record.databaseId,
+      dataSourceId: record.dataSourceId,
+      allPagesViewId: record.allPagesViewId,
+      ownedByViewId: record.ownedByViewId,
+    };
+  })();
 
   return (
     <div
@@ -4177,6 +4252,11 @@ export function EditorPage(props: {
         ) : saveState === "saved" ? (
           <span role="status" aria-live="polite" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
             <Icon name="check" size={12} /> {t("editor.saved")}
+          </span>
+        ) : null}
+        {wikiInfo ? (
+          <span className="badge badge-muted wiki-badge">
+            <Icon name="layout-template" size={12} /> Wiki
           </span>
         ) : null}
         {presence.filter((item) => item.userId !== props.userId).length > 0 ? (
@@ -4475,12 +4555,15 @@ export function EditorPage(props: {
                   onClick={async () => {
                     setMoreOpen(false);
                     try {
-                      const created = await api.post<{ page: PageSummary }>(
-                        `/api/workspaces/${props.workspaceId}/pages`,
-                        { title: "", parentType: "page", parentId: props.pageId },
-                      );
+                      const created = wikiInfo
+                        ? await api.post<{ page: { id: string } }>(`/api/pages/${props.pageId}/wiki/pages`, {})
+                        : await api.post<{ page: PageSummary }>(`/api/workspaces/${props.workspaceId}/pages`, {
+                            title: "",
+                            parentType: "page",
+                            parentId: props.pageId,
+                          });
                       props.onPagesChanged();
-                      notify("Subpage created.");
+                      notify(wikiInfo ? "Wiki page created." : "Subpage created.");
                       navigate(`/app/page/${created.page.id}`);
                     } catch (caught) {
                       notify(errorMessage(caught), "error");
@@ -4488,6 +4571,29 @@ export function EditorPage(props: {
                   }}
                 >
                   <Icon name="file-text" size={14} /> Add subpage
+                </button>
+              ) : null}
+              {canEdit &&
+              detail.page.accessLevel === "full" &&
+              !wikiInfo &&
+              ["workspace", "page"].includes(detail.page.parentType) ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  role="menuitem"
+                  onClick={() => void enableWiki()}
+                >
+                  <Icon name="layout-template" size={14} /> Turn into wiki
+                </button>
+              ) : null}
+              {wikiInfo && detail.page.accessLevel === "full" ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  role="menuitem"
+                  onClick={() => void disableWiki()}
+                >
+                  <Icon name="x" size={14} /> Undo wiki
                 </button>
               ) : null}
               {canEdit ? (
@@ -4681,50 +4787,87 @@ export function EditorPage(props: {
         </div>
       ) : null}
 
-      <div
-        className="block-list"
-        role="list"
-        aria-label="Page blocks"
-        ref={blockListRef}
-        onDragOver={(event) => {
-          if (!dragSourceRef.current || !isBlockDrag(event.dataTransfer)) return;
-          event.preventDefault();
-          if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
-          const target = findDropTargetAtPoint(event.clientY);
-          if (target?.blockId) updateDropTarget(target.blockId, target.position);
-        }}
-        onDrop={(event) => {
-          if (!dragSourceRef.current || !isBlockDrag(event.dataTransfer)) return;
-          event.preventDefault();
-          const source = dragSourceRef.current;
-          const target = findDropTargetAtPoint(event.clientY);
-          resetBlockDrag();
-          if (source && target?.blockId) void moveBlockRelative(source, target.blockId, target.position);
-        }}
-      >
-        {flat.length === 0 ? (
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={() => void addBlock(null, "paragraph")}
-            disabled={!canEdit}
+      {wikiInfo ? (
+        <div className="tabs wiki-tabs" role="tablist" aria-label="Wiki views">
+          {(
+            [
+              ["home", "Home"],
+              ["all", "All pages"],
+              ["mine", "Pages I own"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={wikiTab === key}
+              className={`tab${wikiTab === key ? " active" : ""}`}
+              onClick={() => setWikiTab(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {!wikiInfo || wikiTab === "home" ? (
+        <>
+          <div
+            className="block-list"
+            role="list"
+            aria-label="Page blocks"
+            ref={blockListRef}
+            onDragOver={(event) => {
+              if (!dragSourceRef.current || !isBlockDrag(event.dataTransfer)) return;
+              event.preventDefault();
+              if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+              const target = findDropTargetAtPoint(event.clientY);
+              if (target?.blockId) updateDropTarget(target.blockId, target.position);
+            }}
+            onDrop={(event) => {
+              if (!dragSourceRef.current || !isBlockDrag(event.dataTransfer)) return;
+              event.preventDefault();
+              const source = dragSourceRef.current;
+              const target = findDropTargetAtPoint(event.clientY);
+              resetBlockDrag();
+              if (source && target?.blockId) void moveBlockRelative(source, target.blockId, target.position);
+            }}
           >
-            {t("editor.addBlock")}
-          </button>
-        ) : null}
-        {flat
-          .filter(({ block }) => !hiddenBlockIds.has(block.id))
-          .map(({ block, depth }) => renderBlockItem(block, depth + (toggleIndentBoost.get(block.id) ?? 0)))}
-      </div>
-      {canEdit && !locked && flat.length > 0 ? (
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          style={{ marginTop: 8 }}
-          onClick={() => void addBlock(flat[flat.length - 1]?.block.id ?? null)}
-        >
-          <Icon name="plus" size={14} /> Add block
-        </button>
+            {flat.length === 0 ? (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => void addBlock(null, "paragraph")}
+                disabled={!canEdit}
+              >
+                {t("editor.addBlock")}
+              </button>
+            ) : null}
+            {flat
+              .filter(({ block }) => !hiddenBlockIds.has(block.id))
+              .map(({ block, depth }) => renderBlockItem(block, depth + (toggleIndentBoost.get(block.id) ?? 0)))}
+          </div>
+          {canEdit && !locked && flat.length > 0 ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ marginTop: 8 }}
+              onClick={() => void addBlock(flat[flat.length - 1]?.block.id ?? null)}
+            >
+              <Icon name="plus" size={14} /> Add block
+            </button>
+          ) : null}
+        </>
+      ) : wikiInfo ? (
+        <WikiView
+          key={`${wikiInfo.databaseId}:${wikiTab}`}
+          pageId={props.pageId}
+          workspaceId={props.workspaceId}
+          userId={props.userId}
+          wiki={wikiInfo}
+          scope={wikiTab === "mine" ? "mine" : "all"}
+          canEdit={canEdit}
+        />
       ) : null}
 
       {slash ? (

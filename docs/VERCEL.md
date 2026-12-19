@@ -46,6 +46,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 23. Page updates and metrics: migration `0017_page_insights.sql` adds view tracking and sharing preferences. `More page actions` -> `Updates and metrics` shows page updates, total and 28-day views, viewers, a per-user viewing-history sharing switch, and created/last-edited metadata. See `DEF-IMPL-081` and E2E `page-insights.spec.ts`.
 
+24. Wiki mode: standalone pages with full access can be turned into a wiki from `More page actions` -> `Turn into wiki`, exposing `Home`, `All pages` and `Pages I own` views with Owner, Verification, Created and Last edited metadata; `Undo wiki` keeps all pages. See `DEF-IMPL-082` and E2E `wiki-mode.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:
