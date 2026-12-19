@@ -42,6 +42,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 21. Calendar parity and record deep links: event buttons open an `Event details` dialog (formatted date/time range, location, description, linked page) with `Edit event` using the custom `DateTimeField` controls and `PATCH /api/calendar/events/:id`, in-app delete confirmation, optional location on creation, and database date entries deep-link to `/app/db/:databaseId?record=:recordId` which synchronizes with `RecordPeek`.
 
+22. Page content copy and AI translation: `More page actions` exposes `Copy page contents` (Markdown export copied to clipboard) and `Translate page` (target-language `SelectMenu`, AI page-edit preview with explicit `Replace page`), with the actions menu capped to the viewport. See `DEF-IMPL-080` and E2E `page-actions-parity.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:

@@ -31,6 +31,8 @@ export function PageAiDrawer(props: {
   workspaceId: string;
   pageTitle: string;
   canEdit: boolean;
+  initialQuestion?: string;
+  autoSend?: boolean;
   onClose: () => void;
   onApplied: () => Promise<void> | void;
 }) {
@@ -43,6 +45,7 @@ export function PageAiDrawer(props: {
   const [applying, setApplying] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const initialSentRef = useRef(false);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -104,6 +107,12 @@ export function PageAiDrawer(props: {
     }
   }
 
+  useEffect(() => {
+    if (!props.autoSend || !props.initialQuestion || initialSentRef.current) return;
+    initialSentRef.current = true;
+    void send(props.initialQuestion);
+  }, [props.autoSend, props.initialQuestion]);
+
   async function applyToPage(message: DrawerMessage, mode: "replace" | "append") {
     const key = `${message.id}:${mode}`;
     if (applying) return;
@@ -142,6 +151,12 @@ export function PageAiDrawer(props: {
         </button>
       </header>
       <div className="ai-drawer-body" ref={listRef}>
+        {props.autoSend ? (
+          <div className="banner" style={{ marginBottom: 10 }}>
+            Review the generated Markdown below, then choose <strong>Replace page</strong> to apply it. The page stays
+            unchanged until you apply.
+          </div>
+        ) : null}
         {messages.length === 0 ? (
           <EmptyState
             title="Edit this page with AI"

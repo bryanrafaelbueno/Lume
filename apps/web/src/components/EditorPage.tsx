@@ -223,6 +223,21 @@ const CODE_LANGUAGE_OPTIONS: readonly SelectMenuOption[] = [
   { value: "xml", label: "XML" },
 ];
 
+const TRANSLATION_LANGUAGES: readonly SelectMenuOption[] = [
+  { value: "English", label: "English", icon: "globe" },
+  { value: "Portuguese (Brazil)", label: "Portuguese (Brazil)", icon: "globe" },
+  { value: "Spanish", label: "Spanish", icon: "globe" },
+  { value: "French", label: "French", icon: "globe" },
+  { value: "German", label: "German", icon: "globe" },
+  { value: "Italian", label: "Italian", icon: "globe" },
+  { value: "Japanese", label: "Japanese", icon: "globe" },
+  { value: "Korean", label: "Korean", icon: "globe" },
+  { value: "Chinese (Simplified)", label: "Chinese (Simplified)", icon: "globe" },
+  { value: "Russian", label: "Russian", icon: "globe" },
+  { value: "Arabic", label: "Arabic", icon: "globe" },
+  { value: "Hindi", label: "Hindi", icon: "globe" },
+];
+
 const ACCESS_LEVEL_LABELS: Record<string, string> = {
   view: "Can view",
   comment: "Can comment",
@@ -938,8 +953,13 @@ export function EditorPage(props: {
   } | null>(null);
   const [blockMenu, setBlockMenu] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [moreMenuMaxHeight, setMoreMenuMaxHeight] = useState<number | null>(null);
   const [layoutOpen, setLayoutOpen] = useState(false);
   const [pageAiOpen, setPageAiOpen] = useState(false);
+  const [pageAiPrompt, setPageAiPrompt] = useState<string | null>(null);
+  const [translateOpen, setTranslateOpen] = useState(false);
+  const [translateLanguage, setTranslateLanguage] = useState("English");
+  const [copyingPageContents, setCopyingPageContents] = useState(false);
   const [movePageOpen, setMovePageOpen] = useState(false);
   const [movePages, setMovePages] = useState<PageSummary[]>([]);
   const [moveParentId, setMoveParentId] = useState("");
@@ -4287,7 +4307,11 @@ export function EditorPage(props: {
             aria-label="More actions"
             aria-haspopup="menu"
             aria-expanded={moreOpen}
-            onClick={() => setMoreOpen((open) => !open)}
+            onClick={(event) => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              setMoreMenuMaxHeight(Math.max(220, Math.floor(window.innerHeight - rect.bottom - 24)));
+              setMoreOpen((open) => !open);
+            }}
           >
             <Icon name="more-horizontal" size={16} />
           </button>
@@ -4296,6 +4320,7 @@ export function EditorPage(props: {
               className={`editor-more-menu${layoutOpen ? " layout-open" : ""}`}
               role="menu"
               aria-label="More page actions"
+              style={moreMenuMaxHeight ? { maxHeight: moreMenuMaxHeight } : undefined}
             >
               <button
                 type="button"
@@ -4314,6 +4339,31 @@ export function EditorPage(props: {
               >
                 <Icon name={detail.page.following ? "bell" : "bell-off"} size={14} />{" "}
                 {detail.page.following ? "Following" : "Follow"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                role="menuitem"
+                disabled={copyingPageContents}
+                onClick={async () => {
+                  setMoreOpen(false);
+                  if (copyingPageContents) return;
+                  setCopyingPageContents(true);
+                  try {
+                    const markdown = await api.get<string>(
+                      `/api/workspaces/${props.workspaceId}/export?pageId=${encodeURIComponent(props.pageId)}&format=markdown`,
+                    );
+                    const copied = await copyTextToClipboard(markdown);
+                    if (copied) notify("Page contents copied as Markdown.");
+                    else notify("Could not copy page contents. Use Export .markdown instead.", "error");
+                  } catch (caught) {
+                    notify(errorMessage(caught), "error");
+                  } finally {
+                    setCopyingPageContents(false);
+                  }
+                }}
+              >
+                <Icon name="copy" size={14} /> {copyingPageContents ? "Copying page contents..." : "Copy page contents"}
               </button>
               <button
                 type="button"
@@ -4354,11 +4404,25 @@ export function EditorPage(props: {
                 role="menuitem"
                 onClick={() => {
                   setMoreOpen(false);
+                  setPageAiPrompt(null);
                   setPageAiOpen(true);
                 }}
               >
                 <Icon name="sparkles" size={14} /> Edit with AI
               </button>
+              {canEdit && !locked ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    setTranslateOpen(true);
+                  }}
+                >
+                  <Icon name="globe" size={14} /> Translate page
+                </button>
+              ) : null}
               {canEdit ? (
                 <button
                   type="button"
@@ -4899,6 +4963,56 @@ export function EditorPage(props: {
         </Modal>
       ) : null}
 
+      {translateOpen ? (
+        <Modal
+          title="Translate page"
+          onClose={() => setTranslateOpen(false)}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setTranslateOpen(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!translateLanguage}
+                onClick={() => {
+                  const language = translateLanguage;
+                  setTranslateOpen(false);
+                  setPageAiPrompt(
+                    `Translate this page into ${language}. Keep the Markdown structure, headings, lists, tables, toggles, code blocks, equations and links. Preserve names, numbers and URLs. Return only the translated Markdown for the whole page so it can replace the current content.`,
+                  );
+                  setPageAiOpen(true);
+                }}
+              >
+                <Icon name="globe" size={14} /> Translate with AI
+              </button>
+            </>
+          }
+        >
+          <p className="small" style={{ marginTop: 0 }}>
+            Lume AI translates the page content into the language you choose and shows a Markdown preview. The page is
+            only changed when you select <strong>Replace page</strong> in the review panel.
+          </p>
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label className="label" htmlFor="translate-language">
+              Translate to
+            </label>
+            <SelectMenu
+              id="translate-language"
+              value={translateLanguage}
+              options={TRANSLATION_LANGUAGES}
+              onChange={setTranslateLanguage}
+              ariaLabel="Target language"
+            />
+          </div>
+          <p className="small muted" style={{ marginBottom: 0 }}>
+            AI must be configured for this workspace. Complex formatting may be simplified to Markdown; review the
+            preview before replacing the page.
+          </p>
+        </Modal>
+      ) : null}
+
       {suggestBlockDraft ? (
         <Modal
           title="Suggest block"
@@ -5067,11 +5181,17 @@ export function EditorPage(props: {
       ) : null}
       {pageAiOpen ? (
         <PageAiDrawer
+          key={pageAiPrompt ?? "page-ai"}
           pageId={props.pageId}
           workspaceId={props.workspaceId}
           pageTitle={title}
           canEdit={canEdit && !locked}
-          onClose={() => setPageAiOpen(false)}
+          initialQuestion={pageAiPrompt ?? undefined}
+          autoSend={Boolean(pageAiPrompt)}
+          onClose={() => {
+            setPageAiOpen(false);
+            setPageAiPrompt(null);
+          }}
           onApplied={async () => {
             await refreshBlocks();
             props.onPagesChanged();
@@ -10976,6 +11096,7 @@ function AiPanel(props: {
   const [result, setResult] = useState<string | null>(null);
   const [writing, setWriting] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [targetLanguage, setTargetLanguage] = useState("English");
 
   async function ask() {
     const trimmed = question.trim();
@@ -11030,6 +11151,7 @@ function AiPanel(props: {
         text: text.slice(0, 60_000),
         pageId: props.pageId,
         ...(action === "custom" ? { instruction: instruction.trim() } : {}),
+        ...(action === "translate" ? { language: targetLanguage } : {}),
       });
       setResult(response.text);
     } catch (caught) {
@@ -11183,7 +11305,7 @@ function AiPanel(props: {
                   { value: "explain", label: "Explain", icon: "message-circle" },
                   { value: "reformat", label: "Reformat", icon: "list" },
                   { value: "summarize", label: "Summarize", icon: "file-text" },
-                  { value: "translate", label: "Translate to English", icon: "globe" },
+                  { value: "translate", label: "Translate", icon: "globe" },
                   { value: "tone", label: "Formal tone", icon: "type" },
                   { value: "continue", label: "Continue writing", icon: "type" },
                   { value: "custom", label: "Custom prompt", icon: "sparkles" },
@@ -11217,6 +11339,20 @@ function AiPanel(props: {
                 placeholder="e.g. Turn this into a concise project brief"
                 value={instruction}
                 onChange={(event) => setInstruction(event.target.value)}
+              />
+            </div>
+          ) : null}
+          {action === "translate" ? (
+            <div className="field" style={{ marginBottom: 0 }}>
+              <label className="label" htmlFor="ai-panel-language">
+                Target language
+              </label>
+              <SelectMenu
+                id="ai-panel-language"
+                value={targetLanguage}
+                options={TRANSLATION_LANGUAGES}
+                onChange={setTargetLanguage}
+                ariaLabel="Target language"
               />
             </div>
           ) : null}
