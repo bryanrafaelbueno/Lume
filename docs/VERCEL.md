@@ -88,6 +88,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 44. Interface preferences: migration `0025_user_interface_preferences.sql` adds `users.enter_for_new_line`, `users.date_format` and `users.auto_timezone`. Settings -> Profile `Preferences` configures Theme (`Light`, `Dark`, `High contrast`, `Use system setting` via `theme.ts`), `Press Enter to add a new line` for AI/comment composers, `Date format for @date mentions` (`relative`, `mdy`, `dmy`, `ymd`, applied in editor/public/public-collab rendering through core `dateMentionInfo`) and `Detect timezone automatically` (device timezone applied on startup when enabled). `GET /api/auth/me` and `PATCH /api/users/me` expose/validate the new fields. See `DEF-IMPL-102`, `user-preferences.test.ts` and E2E `interface-preferences.spec.ts`.
 
+45. Page notification modes and lazy brand icons: migration `0026_page_follow_modes.sql` adds `follows.mode` (`all`/`mentions`). `GET /api/pages/:pageId` returns `followMode`; `POST /api/pages/:pageId/follow` accepts `{ mode }` and `DELETE` turns notifications off. Comment notifications notify the page creator, reply parent author, mentions and followers filtered by mode. `More page actions` exposes `Page notifications`: `All comments`, `Replies and mentions`, `Off`. `IconPicker` opens on local Lume icons and loads remote brand icons/catalog only when All or a brand category is chosen. See `DEF-IMPL-103`, `page-follow.test.ts` and E2E `page-notifications.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:

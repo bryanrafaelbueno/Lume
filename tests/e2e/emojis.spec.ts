@@ -22,6 +22,10 @@ test.describe("Notion parity - workspace custom emojis", () => {
       owner.csrfToken,
     );
     const pageId = createdPage.page.id;
+    let brandSvgRequests = 0;
+    page.on("request", (request) => {
+      if (request.url().includes("/api/icons/svg")) brandSvgRequests += 1;
+    });
     try {
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#7aa2ff"/><circle cx="9" cy="10" r="1.2" fill="#ffffff"/><circle cx="15" cy="10" r="1.2" fill="#ffffff"/></svg>`;
       const upload = await page.request.post(`/api/workspaces/${workspaceId}/files`, {
@@ -70,6 +74,8 @@ test.describe("Notion parity - workspace custom emojis", () => {
       await page.getByRole("button", { name: "Change page icon" }).click();
       const iconDialog = page.getByRole("dialog", { name: "Choose an icon" });
       await expect(iconDialog).toBeVisible();
+      await expect(iconDialog.getByRole("button", { name: /^Lume/ })).toHaveAttribute("aria-pressed", "true");
+      await expect.poll(() => brandSvgRequests).toBe(0);
       await iconDialog.getByRole("button", { name: /^Emojis/ }).click();
       await iconDialog.getByLabel("Search icons").fill("party-bird");
       await expect(iconDialog.getByRole("button", { name: "Select workspace emoji party-bird" })).toBeVisible();

@@ -493,11 +493,16 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     const breadcrumbs = await getBreadcrumbs(db, page);
     let favorite = false;
     let following = false;
+    let followMode: "all" | "mentions" | null = null;
     if (auth.userId) {
       const fav = await db.query("SELECT 1 FROM favorites WHERE user_id = $1 AND page_id = $2", [auth.userId, pageId]);
       favorite = Boolean(fav.rows[0]);
-      const follow = await db.query("SELECT 1 FROM follows WHERE user_id = $1 AND page_id = $2", [auth.userId, pageId]);
+      const follow = await db.query<{ mode: string }>("SELECT mode FROM follows WHERE user_id = $1 AND page_id = $2", [
+        auth.userId,
+        pageId,
+      ]);
       following = Boolean(follow.rows[0]);
+      if (follow.rows[0]) followMode = follow.rows[0].mode === "mentions" ? "mentions" : "all";
       await db.query(
         `INSERT INTO recent_items (user_id, workspace_id, page_id, accessed_at) VALUES ($1, $2, $3, now())
          ON CONFLICT (user_id, workspace_id, page_id) DO UPDATE SET accessed_at = now()`,
@@ -532,6 +537,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         accessLevel: access.level,
         isFavorite: favorite,
         following,
+        followMode,
         breadcrumbs,
       },
       blocks: buildBlockTree(flat).map((node) => blockJson(node)),
@@ -1191,11 +1197,13 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     const auth = requireAuth(request);
     const page = await getPageRow(db, pageId);
     await requirePageView(db, { workspaceId: page.workspace_id, auth, pageId });
-    await db.query("INSERT INTO follows (user_id, page_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [
-      auth.userId,
-      pageId,
-    ]);
-    return { ok: true, following: true };
+    const input = z.object({ mode: z.enum(["all", "mentions"]).default("all") }).parse(request.body ?? {});
+    await db.query(
+      `INSERT INTO follows (user_id, page_id, mode) VALUES ($1, $2, $3)
+       ON CONFLICT (user_id, page_id) DO UPDATE SET mode = EXCLUDED.mode`,
+      [auth.userId, pageId, input.mode],
+    );
+    return { ok: true, following: true, followMode: input.mode };
   });
 
   app.delete("/api/pages/:pageId/follow", async (request) => {
@@ -1204,7 +1212,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     const page = await getPageRow(db, pageId);
     await requirePageView(db, { workspaceId: page.workspace_id, auth, pageId });
     await db.query("DELETE FROM follows WHERE user_id = $1 AND page_id = $2", [auth.userId, pageId]);
-    return { ok: true, following: false };
+    return { ok: true, following: false, followMode: null };
   });
 
   app.get("/api/workspaces/:wid/recent", async (request) => {

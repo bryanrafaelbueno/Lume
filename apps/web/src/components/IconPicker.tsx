@@ -323,7 +323,12 @@ export function IconPicker(props: {
   const initial = useMemo(() => parsePageIcon(props.value), [props.value]);
   const [draft, setDraft] = useState<string>(() => (props.value?.trim() ? props.value : "file-text"));
   const [tint, setTint] = useState<string | null>(initial.tint);
-  const [tab, setTab] = useState<string>(initial.kind === "emoji" ? "emojis" : "all");
+  const [tab, setTab] = useState<string>(() => {
+    if (initial.kind === "emoji") return "emojis";
+    if (initial.kind === "custom") return "workspace";
+    if (initial.kind === "brand") return "all";
+    return "lume";
+  });
   const [emojiCategory, setEmojiCategory] = useState<string>("all");
   const [query, setQuery] = useState("");
   const [applying, setApplying] = useState(false);
@@ -346,8 +351,9 @@ export function IconPicker(props: {
       .catch(() => undefined);
   }, [props.workspaceId]);
 
+  const needsBrandCatalog = tab !== "lume" && tab !== "emojis" && tab !== "workspace";
   useEffect(() => {
-    if (brandCatalog) return;
+    if (!needsBrandCatalog || brandCatalog) return;
     let cancelled = false;
     setCatalogLoading(true);
     setCatalogError(false);
@@ -365,7 +371,7 @@ export function IconPicker(props: {
     return () => {
       cancelled = true;
     };
-  }, [brandCatalog, catalogReload]);
+  }, [needsBrandCatalog, brandCatalog, catalogReload]);
 
   useEffect(() => {
     setBrandLimit(BRAND_ICON_PAGE_SIZE);

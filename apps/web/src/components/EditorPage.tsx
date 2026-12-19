@@ -137,6 +137,7 @@ interface PageDetail {
     accessLevel: string;
     breadcrumbs: Array<{ id: string; title: string; type: string }>;
     following: boolean;
+    followMode?: "all" | "mentions" | null;
     isFavorite: boolean;
   };
   blocks: Block[];
@@ -4423,24 +4424,59 @@ export function EditorPage(props: {
               aria-label="More page actions"
               style={moreMenuMaxHeight ? { maxHeight: moreMenuMaxHeight } : undefined}
             >
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost"
-                role="menuitem"
-                aria-pressed={detail.page.following}
-                onClick={async () => {
-                  setMoreOpen(false);
-                  try {
-                    await api.post(`/api/pages/${props.pageId}/follow`, {});
-                    await load();
-                  } catch (caught) {
-                    notify(errorMessage(caught), "error");
-                  }
-                }}
-              >
-                <Icon name={detail.page.following ? "bell" : "bell-off"} size={14} />{" "}
-                {detail.page.following ? "Following" : "Follow"}
-              </button>
+              <div className="menu-label">Page notifications</div>
+              {(
+                [
+                  {
+                    mode: "all" as const,
+                    label: "All comments",
+                    icon: "bell" as const,
+                    toast: "You will be notified about all comments on this page.",
+                  },
+                  {
+                    mode: "mentions" as const,
+                    label: "Replies and mentions",
+                    icon: "message-circle" as const,
+                    toast: "You will be notified about replies and mentions on this page.",
+                  },
+                  {
+                    mode: null,
+                    label: "Off",
+                    icon: "bell-off" as const,
+                    toast: "Page notifications turned off.",
+                  },
+                ] as const
+              ).map((option) => {
+                const currentMode = detail.page.followMode ?? (detail.page.following ? "all" : null);
+                const selected = currentMode === option.mode;
+                return (
+                  <button
+                    key={option.mode ?? "off"}
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    role="menuitemradio"
+                    aria-checked={selected}
+                    onClick={async () => {
+                      setMoreOpen(false);
+                      try {
+                        if (option.mode) {
+                          await api.post(`/api/pages/${props.pageId}/follow`, { mode: option.mode });
+                        } else {
+                          await api.delete(`/api/pages/${props.pageId}/follow`);
+                        }
+                        await load();
+                        notify(option.toast);
+                      } catch (caught) {
+                        notify(errorMessage(caught), "error");
+                      }
+                    }}
+                  >
+                    <Icon name={option.icon} size={14} />
+                    <span style={{ flex: 1 }}>{option.label}</span>
+                    {selected ? <Icon name="check" size={14} /> : null}
+                  </button>
+                );
+              })}
               <button
                 type="button"
                 className="btn btn-sm btn-ghost"

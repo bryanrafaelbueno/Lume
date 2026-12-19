@@ -203,12 +203,14 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
         mentions: z.array(z.string()).optional(),
       })
       .parse(request.body);
+    let parentAuthorId: string | null = null;
     if (input.parentId) {
-      const parent = await db.query<{ page_id: string }>(
-        "SELECT page_id FROM comments WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL",
+      const parent = await db.query<{ page_id: string; author_id: string | null }>(
+        "SELECT page_id, author_id FROM comments WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL",
         [input.parentId, page.workspace_id],
       );
       if (!parent.rows[0] || parent.rows[0].page_id !== pageId) throw errors.validation("Invalid parent comment");
+      parentAuthorId = parent.rows[0].author_id;
     }
     const commentId = newId("cmt");
     await db.transaction(async (tx) => {
@@ -236,17 +238,29 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
         ]);
       }
     });
-    // Notify page creator, followers and mentioned users (excluding author).
+    // Notify page creator, reply author, mentioned users and followers according to their mode.
     const recipients = new Set<string>();
+    const mentioned = new Set<string>();
     if (page.created_by && page.created_by !== auth.userId) recipients.add(page.created_by);
-    const followers = await db.query<{ user_id: string }>("SELECT user_id FROM follows WHERE page_id = $1", [pageId]);
-    for (const follower of followers.rows) if (follower.user_id !== auth.userId) recipients.add(follower.user_id);
+    if (parentAuthorId && parentAuthorId !== auth.userId) recipients.add(parentAuthorId);
     for (const mention of input.mentions ?? []) {
       const user = await db.query<{ id: string }>("SELECT id FROM users WHERE id = $1 OR lower(email) = lower($2)", [
         mention,
         mention,
       ]);
-      if (user.rows[0] && user.rows[0].id !== auth.userId) recipients.add(user.rows[0].id);
+      if (user.rows[0] && user.rows[0].id !== auth.userId) {
+        mentioned.add(user.rows[0].id);
+        recipients.add(user.rows[0].id);
+      }
+    }
+    const followers = await db.query<{ user_id: string; mode: string }>(
+      "SELECT user_id, mode FROM follows WHERE page_id = $1",
+      [pageId],
+    );
+    for (const follower of followers.rows) {
+      if (follower.user_id === auth.userId) continue;
+      if (follower.mode === "mentions" && !mentioned.has(follower.user_id)) continue;
+      recipients.add(follower.user_id);
     }
     for (const userId of recipients) {
       await createNotification(db, {
