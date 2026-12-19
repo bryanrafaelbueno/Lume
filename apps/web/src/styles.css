@@ -10033,3 +10033,70 @@ video.public-media-player {
 .basic-property-link:hover {
   color: var(--color-accent-default);
 }
+
+/* Button action record configuration helpers */
+.button-field-stack {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.button-variable-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.button-variable-chip {
+  padding: 2px 7px;
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-base);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.button-variable-chip:hover {
+  border-color: var(--color-accent-default);
+  color: var(--color-text-primary);
+}
+
+.button-property-value-control {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.button-property-value-control .date-field-trigger {
+  flex: 1;
+  min-width: 0;
+}
+
+.button-variable-token {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.button-variable-token code {
+  padding: 2px 6px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-base);
+  color: var(--color-accent-subtle-text);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.button-property-row > .relation-cell {
+  flex: 1;
+  min-width: 0;
+}

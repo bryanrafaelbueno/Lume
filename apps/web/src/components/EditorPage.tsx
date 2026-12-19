@@ -98,7 +98,7 @@ import {
   type TextColor,
 } from "./richTextDisplay";
 import { SelectMenu, type SelectMenuOption } from "./SelectMenu";
-import { optionColor, StatusPill, StatusPillSelect } from "./StatusPillSelect";
+import { normalizeSelectOptions, optionColor, StatusPill, StatusPillSelect } from "./StatusPillSelect";
 import { arrangeSubitemRows, type OrderedSubitemRow, readSubitemDisplayMode } from "./subitems";
 import { useColumnLayout } from "./tableLayout";
 import { UploadProgress } from "./UploadProgress";
@@ -7451,9 +7451,9 @@ function ButtonBlock(props: {
   const [databases, setDatabases] = useState<Array<{ id: string; name: string }>>([]);
   const [members, setMembers] = useState<Array<{ userId: string; name: string; email: string }>>([]);
   const [automations, setAutomations] = useState<Array<{ id: string; name: string }>>([]);
-  const [databaseProperties, setDatabaseProperties] = useState<Record<string, Array<{ name: string; type: string }>>>(
-    {},
-  );
+  const [databaseProperties, setDatabaseProperties] = useState<
+    Record<string, Array<{ name: string; type: string; config: Record<string, unknown> }>>
+  >({});
   useEffect(() => {
     if (!editing) return;
     let cancelled = false;
@@ -7466,13 +7466,18 @@ function ButtonBlock(props: {
           result.databases.map(async (database) => {
             try {
               const detail = await api.get<{
-                database: { dataSources: Array<{ properties: Array<{ name: string; type: string }> }> };
+                database: {
+                  dataSources: Array<{
+                    properties: Array<{ name: string; type: string; config?: Record<string, unknown> }>;
+                  }>;
+                };
               }>(`/api/databases/${database.id}`);
               return [
                 database.id,
                 (detail.database.dataSources[0]?.properties ?? []).map((property) => ({
                   name: property.name,
                   type: property.type,
+                  config: property.config ?? {},
                 })),
               ] as const;
             } catch {
@@ -7673,7 +7678,17 @@ function ButtonBlock(props: {
           id={`button-db-${props.block.id}-${index}`}
           value={databaseId}
           options={options}
-          onChange={(value) => setActionConfig(index, { databaseId: value })}
+          onChange={(value) => {
+            if (value === databaseId) return;
+            const patch: Record<string, unknown> = { databaseId: value };
+            if (action.type === "add_record" || action.type === "add_page" || action.type === "edit_pages") {
+              patch.propertyEdits = [];
+            }
+            if (action.type === "edit_pages") {
+              patch.filters = [{ property: "", operator: "equals", value: "" }];
+            }
+            setActionConfig(index, patch);
+          }}
           ariaLabel={`Button action database ${index + 1}`}
         />
       </div>
@@ -7713,8 +7728,143 @@ function ButtonBlock(props: {
         <span className="button-config-section-label">Properties</span>
         {edits.map((edit, editIndex) => {
           const propertyOptions = [...baseOptions];
-          if (edit.property && !properties.some((property) => property.name === edit.property)) {
+          const property = properties.find((item) => item.name === edit.property);
+          if (edit.property && !property) {
             propertyOptions.push({ value: edit.property, label: edit.property, icon: "type" });
+          }
+          const propertyType = property?.type ?? "text";
+          const valueLabel = `Button property value ${index + 1}.${editIndex + 1}`;
+          const setValue = (value: string) =>
+            updateActionList(
+              "propertyEdits",
+              index,
+              edits.map((item, itemIndex) => (itemIndex === editIndex ? { ...item, value } : item)),
+            );
+          const placeholder =
+            propertyType === "number"
+              ? "e.g. 42 or a variable"
+              : propertyType === "url"
+                ? "https://example.com"
+                : propertyType === "email"
+                  ? "name@example.com"
+                  : propertyType === "phone"
+                    ? "+55 11 99999-0000"
+                    : "Value or {{today}}";
+          let valueControl: ReactNode;
+          if (!edit.property) {
+            valueControl = (
+              <input
+                className="input input-sm"
+                aria-label={valueLabel}
+                placeholder="Choose a property first"
+                disabled
+              />
+            );
+          } else if (propertyType === "checkbox") {
+            const checked = ["true", "1", "yes", "on", "checked"].includes(edit.value.trim().toLowerCase());
+            valueControl = (
+              <SelectMenu
+                value={checked ? "true" : "false"}
+                options={[
+                  { value: "true", label: "Checked", icon: "check-circle" },
+                  { value: "false", label: "Unchecked", icon: "x" },
+                ]}
+                ariaLabel={valueLabel}
+                onChange={(value) => setValue(value)}
+              />
+            );
+          } else if (propertyType === "select" || propertyType === "status") {
+            const optionDefs = normalizeSelectOptions(property?.config?.options);
+            const selectOptions: SelectMenuOption[] = [
+              { value: "", label: "No value", icon: "minus" },
+              ...optionDefs.map((option) => ({
+                value: option.value,
+                label: option.value,
+                icon: "circle-dot" as IconName,
+              })),
+              ...(edit.value && !optionDefs.some((option) => option.value === edit.value)
+                ? [{ value: edit.value, label: edit.value, icon: "circle-dot" as IconName }]
+                : []),
+            ];
+            valueControl = (
+              <SelectMenu
+                value={edit.value}
+                options={selectOptions}
+                ariaLabel={valueLabel}
+                onChange={(value) => setValue(value)}
+              />
+            );
+          } else if (propertyType === "multi_select") {
+            valueControl = (
+              <MultiSelectCell
+                property={{
+                  id: `button-property-${edit.property}`,
+                  name: edit.property,
+                  type: propertyType,
+                  config: property?.config ?? {},
+                }}
+                value={edit.value}
+                canEdit
+                workspaceId={props.workspaceId}
+                ariaLabel={valueLabel}
+                onChange={(next) => setValue(next.join(", "))}
+              />
+            );
+          } else if (propertyType === "date") {
+            const variableDate = /^\{\{\s*[^}]+\s*\}\}$/.test(edit.value.trim());
+            valueControl = (
+              <div className="button-property-value-control">
+                {variableDate ? (
+                  <div className="button-variable-token">
+                    <code>{edit.value}</code>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      aria-label={`Pick a date for button property ${index + 1}.${editIndex + 1}`}
+                      onClick={() => setValue("")}
+                    >
+                      Pick date
+                    </button>
+                  </div>
+                ) : (
+                  <DateField value={edit.value} onChange={(next) => setValue(next ?? "")} ariaLabel={valueLabel} />
+                )}
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  aria-label={`Use today for button property ${index + 1}.${editIndex + 1}`}
+                  onClick={() => setValue("{{today}}")}
+                >
+                  Today
+                </button>
+              </div>
+            );
+          } else {
+            valueControl = (
+              <input
+                id={`button-action-prop-${props.block.id}-${index}-${editIndex}`}
+                className="input input-sm"
+                aria-label={valueLabel}
+                placeholder={placeholder}
+                inputMode={
+                  propertyType === "number"
+                    ? "decimal"
+                    : propertyType === "url"
+                      ? "url"
+                      : propertyType === "email"
+                        ? "email"
+                        : propertyType === "phone"
+                          ? "tel"
+                          : undefined
+                }
+                defaultValue={edit.value}
+                key={`${editIndex}:${edit.property}:${propertyType}:${edit.value}`}
+                onBlur={(event) => {
+                  if (event.target.value === edit.value) return;
+                  setValue(event.target.value);
+                }}
+              />
+            );
           }
           return (
             <div key={`${editIndex}:${edit.property}`} className="button-property-row">
@@ -7722,31 +7872,18 @@ function ButtonBlock(props: {
                 value={edit.property}
                 options={propertyOptions}
                 ariaLabel={`Button property name ${index + 1}.${editIndex + 1}`}
-                onChange={(value) =>
-                  updateActionList(
-                    "propertyEdits",
-                    index,
-                    edits.map((item, itemIndex) => (itemIndex === editIndex ? { ...item, property: value } : item)),
-                  )
-                }
-              />
-              <input
-                className="input input-sm"
-                aria-label={`Button property value ${index + 1}.${editIndex + 1}`}
-                placeholder="Value"
-                defaultValue={edit.value}
-                key={`${editIndex}:${edit.property}:${edit.value}`}
-                onBlur={(event) => {
-                  if (event.target.value === edit.value) return;
+                onChange={(value) => {
+                  if (value === edit.property) return;
                   updateActionList(
                     "propertyEdits",
                     index,
                     edits.map((item, itemIndex) =>
-                      itemIndex === editIndex ? { ...item, value: event.target.value } : item,
+                      itemIndex === editIndex ? { ...item, property: value, value: "" } : item,
                     ),
                   );
                 }}
               />
+              {valueControl}
               <button
                 type="button"
                 className="btn btn-sm btn-ghost button-action-remove"
@@ -8076,19 +8213,51 @@ function ButtonBlock(props: {
             <label className="label" htmlFor={`button-action-title-${props.block.id}-${index}`}>
               Record title
             </label>
-            <input
-              id={`button-action-title-${props.block.id}-${index}`}
-              className="input input-sm"
-              aria-label={`Button record title ${index + 1}`}
-              placeholder="New record title"
-              defaultValue={String(action.config?.title ?? "New record")}
-              key={`${index}:add_record:${String(action.config?.title ?? "")}`}
-              onBlur={(event) => {
-                const next = event.target.value;
-                if (next === String(action.config?.title ?? "")) return;
-                setActionConfig(index, { title: next });
-              }}
-            />
+            <div className="button-field-stack">
+              <input
+                id={`button-action-title-${props.block.id}-${index}`}
+                className="input input-sm"
+                aria-label={`Button record title ${index + 1}`}
+                placeholder="New record title"
+                defaultValue={String(action.config?.title ?? "New record")}
+                key={`${index}:add_record:${String(action.config?.title ?? "")}`}
+                onBlur={(event) => {
+                  const next = event.target.value;
+                  if (next === String(action.config?.title ?? "")) return;
+                  setActionConfig(index, { title: next });
+                }}
+              />
+              <div
+                className="button-variable-chips"
+                role="group"
+                aria-label={`Variables for record title ${index + 1}`}
+              >
+                <span className="small muted">Insert:</span>
+                {(
+                  [
+                    ["{{today}}", "Today"],
+                    ["{{page.title}}", "Page title"],
+                    ["{{user.name}}", "User name"],
+                  ] as const
+                ).map(([token, variableLabel]) => (
+                  <button
+                    key={token}
+                    type="button"
+                    className="chip button-variable-chip"
+                    aria-label={`Insert ${token} into record title`}
+                    onClick={() => {
+                      const input = document.getElementById(
+                        `button-action-title-${props.block.id}-${index}`,
+                      ) as HTMLInputElement | null;
+                      const base = (input?.value ?? String(action.config?.title ?? "")).trimEnd();
+                      setActionConfig(index, { title: base ? `${base} ${token}` : token });
+                    }}
+                  >
+                    {variableLabel}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
           {renderPropertyEdits(action, index, databaseId)}
           <p className="small button-config-hint">
