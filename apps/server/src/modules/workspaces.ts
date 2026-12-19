@@ -46,6 +46,7 @@ const ALLOWED_SETTINGS = new Set([
   "allowedEmailDomains",
   "breakGlassUserIds",
   "defaultPageVisibility",
+  "showPublicBadge",
 ]);
 
 const sidebarPreferencesSchema = z.object({

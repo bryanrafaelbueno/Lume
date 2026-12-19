@@ -463,6 +463,7 @@ export function PublicPage(props: { slug: string }) {
     breadcrumbs?: Array<{ id: string; title: string; slug?: string | null }>;
     children: Array<{ id: string; title: string; icon: string | null; slug: string | null }>;
     workspaceName: string;
+    showPublicBadge?: boolean;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -503,7 +504,9 @@ export function PublicPage(props: { slug: string }) {
             </span>
             <span>{data.workspaceName || "Lume Workspace"}</span>
           </div>
-          <span className="small">Published with Lume · updated on {formatDate(data.page.updatedAt)}</span>
+          {data.showPublicBadge !== false ? (
+            <span className="small">Published with Lume · updated on {formatDate(data.page.updatedAt)}</span>
+          ) : null}
         </header>
         {data.page.cover ? (
           <div
@@ -559,7 +562,7 @@ export function PublicPage(props: { slug: string }) {
           }}
           className="row-between"
         >
-          <span className="small">Made with Lume Workspace.</span>
+          <span className="small">{data.showPublicBadge !== false ? "Made with Lume Workspace." : ""}</span>
           <Link to={`/app/page/${data.page.id}`} className="btn btn-sm">
             Open in Lume
           </Link>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { formatDate, useLocale } from "../i18n";
 import type { PageSummary, UserSummary, Workspace } from "../types";
+import { setUserAppPreferences } from "../userPreferences";
 import { AccessRequestsPanel } from "./AccessRequestsPanel";
 import type { CurrentUser } from "./Auth";
 import { ConnectionsPanel } from "./ConnectionsPanel";
@@ -113,6 +114,8 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
   const { notify } = useToast();
   const [name, setName] = useState(props.user.name);
   const [timezone, setTimezone] = useState(props.user.timezone || "UTC");
+  const [weekStartsOn, setWeekStartsOn] = useState<0 | 1>(props.user.weekStartsOn === 1 ? 1 : 0);
+  const [startupPage, setStartupPage] = useState<"last" | "home">(props.user.startupPage === "home" ? "home" : "last");
   const [avatarIcon, setAvatarIcon] = useState<string | null>(props.user.avatarIcon ?? null);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [mfaSetup, setMfaSetup] = useState<{ secret: string; otpauthUrl: string; qrDataUrl?: string | null } | null>(
@@ -144,6 +147,10 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
   useEffect(() => {
     setAvatarIcon(props.user.avatarIcon ?? null);
   }, [props.user.avatarIcon]);
+  useEffect(() => {
+    setWeekStartsOn(props.user.weekStartsOn === 1 ? 1 : 0);
+    setStartupPage(props.user.startupPage === "home" ? "home" : "last");
+  }, [props.user.weekStartsOn, props.user.startupPage]);
   async function applyProfileIcon(value: string | null) {
     try {
       const result = await api.patch<{ user: CurrentUser }>("/api/users/me", { avatarIcon: value });
@@ -159,6 +166,12 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
       const result = await api.patch<{ user: CurrentUser }>("/api/users/me", {
         name,
         timezone,
+        weekStartsOn,
+        startupPage,
+      });
+      setUserAppPreferences({
+        weekStartsOn: result.user.weekStartsOn === 1 ? 1 : 0,
+        startupPage: result.user.startupPage === "home" ? "home" : "last",
       });
       props.onUserUpdate(result.user);
       notify("Profile updated.");
@@ -208,6 +221,39 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
               onChange={(event) => setTimezone(event.target.value)}
               placeholder="America/Sao_Paulo"
             />
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="profile-week-start">
+              Start week on
+            </label>
+            <SelectMenu
+              id="profile-week-start"
+              value={String(weekStartsOn)}
+              ariaLabel="Start week on"
+              options={[
+                { value: "0", label: "Sunday", icon: "calendar" },
+                { value: "1", label: "Monday", icon: "calendar" },
+              ]}
+              onChange={(value) => setWeekStartsOn(value === "1" ? 1 : 0)}
+            />
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="profile-startup">
+              Open at startup
+            </label>
+            <SelectMenu
+              id="profile-startup"
+              value={startupPage}
+              ariaLabel="Open at startup"
+              options={[
+                { value: "last", label: "Last visited page", icon: "history" },
+                { value: "home", label: "Home", icon: "home" },
+              ]}
+              onChange={(value) => setStartupPage(value === "home" ? "home" : "last")}
+            />
+            <p className="small muted" style={{ marginTop: 4 }}>
+              Choose what opens when you go to /app or switch workspaces.
+            </p>
           </div>
           <div className="field">
             <label className="label">Email</label>
@@ -529,6 +575,7 @@ function WorkspaceTab(props: {
     ["limitTeamspaceCreationToOwners", "Only owners can create teamspaces"],
     ["allowMembersInviteGuests", "Members can invite guests"],
     ["allowPageAccessRequests", "Allow access requests"],
+    ["showPublicBadge", "Show 'Published with Lume' badge on public pages"],
     ["aiEnabled", "Enable AI features"],
     ["aiPiiRedaction", "Redact PII before sending to AI"],
     ["aiRequireConsent", "Require consent for meeting recordings"],
@@ -538,7 +585,8 @@ function WorkspaceTab(props: {
     try {
       const editableSettings: Record<string, unknown> = {};
       for (const [key] of flags) {
-        if (key in settings) editableSettings[key] = Boolean(settings[key]);
+        if (key === "showPublicBadge") editableSettings[key] = settings[key] !== false;
+        else if (key in settings) editableSettings[key] = Boolean(settings[key]);
       }
       const result = await api.patch<{ workspace: Workspace }>(`/api/workspaces/${props.workspaceId}`, {
         name,
@@ -599,7 +647,7 @@ function WorkspaceTab(props: {
             <label key={key} className="checkbox-row">
               <input
                 type="checkbox"
-                checked={Boolean(settings[key])}
+                checked={key === "showPublicBadge" ? settings[key] !== false : Boolean(settings[key])}
                 onChange={(event) => setSettings({ ...settings, [key]: event.target.checked })}
               />{" "}
               {label}

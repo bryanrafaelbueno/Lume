@@ -37,6 +37,7 @@ export interface PublicPageData {
   breadcrumbs?: Array<{ id: string; title: string; slug?: string | null }>;
   children: Array<{ id: string; title: string; icon: string | null; slug: string | null }>;
   workspaceName: string;
+  showPublicBadge?: boolean;
 }
 
 function PublicRichText(props: { spans: RichTextSpan[] }) {
@@ -954,7 +955,7 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
           }}
           className="row-between"
         >
-          <span className="small">Made with Lume Workspace.</span>
+          <span className="small">{initial.showPublicBadge !== false ? "Made with Lume Workspace." : ""}</span>
           <Link to={`/app/page/${initial.page.id}`} className="btn btn-sm">
             Open in Lume
           </Link>

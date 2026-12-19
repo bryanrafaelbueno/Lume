@@ -1,0 +1,111 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type BuiltApp, buildApp } from "../src/app";
+
+let built: BuiltApp;
+
+async function register(email: string, name: string) {
+  const response = await built.app.inject({
+    method: "POST",
+    url: "/api/auth/register",
+    payload: { email, name, password: "StrongPassword123" },
+  });
+  expect(response.statusCode, response.body).toBe(201);
+  const body = response.json() as {
+    csrfToken: string;
+    user: { id: string; weekStartsOn: number; startupPage: string };
+  };
+  const setCookie = response.headers["set-cookie"];
+  const cookie = String(Array.isArray(setCookie) ? setCookie[0] : setCookie).split(";")[0]!;
+  return { cookie, csrf: body.csrfToken, user: body.user };
+}
+
+function headers(session: { cookie: string; csrf: string }) {
+  return { cookie: session.cookie, "x-csrf-token": session.csrf };
+}
+
+beforeAll(async () => {
+  built = await buildApp({ config: { nodeEnv: "test", signingSecret: "prefs-test-secret" }, memoryDb: true });
+});
+afterAll(async () => {
+  await built.close();
+});
+
+describe("User preferences and public badge setting", () => {
+  it("stores week start and startup page with validation and hides public badge when disabled", async () => {
+    const stamp = Date.now();
+    const user = await register(`prefs-${stamp}@example.com`, "Prefs User");
+    expect(user.user.weekStartsOn).toBe(0);
+    expect(user.user.startupPage).toBe("last");
+
+    const saved = await built.app.inject({
+      method: "PATCH",
+      url: "/api/users/me",
+      headers: headers(user),
+      payload: { weekStartsOn: 1, startupPage: "home" },
+    });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect((saved.json() as { user: { weekStartsOn: number; startupPage: string } }).user).toMatchObject({
+      weekStartsOn: 1,
+      startupPage: "home",
+    });
+    const me = await built.app.inject({ method: "GET", url: "/api/auth/me", headers: { cookie: user.cookie } });
+    expect(me.statusCode, me.body).toBe(200);
+    expect((me.json() as { user: { weekStartsOn: number; startupPage: string } }).user).toMatchObject({
+      weekStartsOn: 1,
+      startupPage: "home",
+    });
+    const invalidWeek = await built.app.inject({
+      method: "PATCH",
+      url: "/api/users/me",
+      headers: headers(user),
+      payload: { weekStartsOn: 2 },
+    });
+    expect(invalidWeek.statusCode).toBe(400);
+    const invalidStartup = await built.app.inject({
+      method: "PATCH",
+      url: "/api/users/me",
+      headers: headers(user),
+      payload: { startupPage: "other" },
+    });
+    expect(invalidStartup.statusCode).toBe(400);
+
+    const ws = await built.app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      headers: headers(user),
+      payload: { name: "Badge Workspace" },
+    });
+    expect(ws.statusCode, ws.body).toBe(201);
+    const workspaceId = (ws.json() as { workspace: { id: string } }).workspace.id;
+    const page = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/pages`,
+      headers: headers(user),
+      payload: { title: "Badge Page", text: "Public badge page." },
+    });
+    expect(page.statusCode, page.body).toBe(201);
+    const pageId = (page.json() as { page: { id: string } }).page.id;
+    const access = await built.app.inject({
+      method: "PUT",
+      url: `/api/pages/${pageId}/access`,
+      headers: headers(user),
+      payload: { generalAccess: "public", publicLevel: "view" },
+    });
+    expect(access.statusCode, access.body).toBe(200);
+    const slug = (access.json() as { generalAccess: { slug: string } }).generalAccess.slug;
+    const publicDefault = await built.app.inject({ method: "GET", url: `/api/public/pages/${slug}` });
+    expect(publicDefault.statusCode, publicDefault.body).toBe(200);
+    expect((publicDefault.json() as { showPublicBadge: boolean }).showPublicBadge).toBe(true);
+
+    const disabled = await built.app.inject({
+      method: "PATCH",
+      url: `/api/workspaces/${workspaceId}`,
+      headers: headers(user),
+      payload: { settings: { showPublicBadge: false } },
+    });
+    expect(disabled.statusCode, disabled.body).toBe(200);
+    const publicHidden = await built.app.inject({ method: "GET", url: `/api/public/pages/${slug}` });
+    expect(publicHidden.statusCode, publicHidden.body).toBe(200);
+    expect((publicHidden.json() as { showPublicBadge: boolean }).showPublicBadge).toBe(false);
+  });
+});

@@ -16,6 +16,8 @@ export interface CurrentUser {
   timezone: string;
   isOrgOwner: boolean;
   mfaEnabled: boolean;
+  weekStartsOn?: 0 | 1;
+  startupPage?: "last" | "home";
 }
 
 export function AuthPage(props: {

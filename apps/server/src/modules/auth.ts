@@ -79,6 +79,8 @@ export function publicUser(row: {
   timezone: string;
   is_org_owner: boolean;
   mfa_enabled: boolean;
+  week_starts_on?: number | string | null;
+  startup_page?: string | null;
 }) {
   return {
     id: row.id,
@@ -91,6 +93,8 @@ export function publicUser(row: {
     timezone: row.timezone,
     isOrgOwner: row.is_org_owner,
     mfaEnabled: row.mfa_enabled,
+    weekStartsOn: Number(row.week_starts_on ?? 0) === 1 ? 1 : 0,
+    startupPage: row.startup_page === "home" ? "home" : "last",
   };
 }
 
@@ -205,6 +209,8 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
           .regex(/^#[0-9a-fA-F]{6}$/)
           .optional(),
         avatarIcon: z.string().max(1000).nullable().optional(),
+        weekStartsOn: z.number().int().min(0).max(1).optional(),
+        startupPage: z.enum(["last", "home"]).optional(),
       })
       .parse(request.body);
     const current = await db.query<{
@@ -218,6 +224,8 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
       timezone: string;
       is_org_owner: boolean;
       mfa_enabled: boolean;
+      week_starts_on: number;
+      startup_page: string;
     }>("SELECT * FROM users WHERE id = $1", [userId]);
     const user = current.rows[0];
     if (!user) throw errors.unauthorized();
@@ -234,7 +242,8 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     const updated = await db.query<typeof user>(
       `UPDATE users SET name = COALESCE($2, name), locale = COALESCE($3, locale), theme = COALESCE($4, theme),
         timezone = COALESCE($5, timezone), avatar_color = COALESCE($6, avatar_color),
-        avatar_icon = CASE WHEN $7::boolean THEN $8::text ELSE avatar_icon END, updated_at = now()
+        avatar_icon = CASE WHEN $7::boolean THEN $8::text ELSE avatar_icon END,
+        week_starts_on = COALESCE($9, week_starts_on), startup_page = COALESCE($10, startup_page), updated_at = now()
        WHERE id = $1 RETURNING *`,
       [
         userId,
@@ -245,6 +254,8 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
         input.avatarColor ?? null,
         hasAvatarIcon,
         avatarIcon,
+        input.weekStartsOn ?? null,
+        input.startupPage ?? null,
       ],
     );
     return { user: publicUser(updated.rows[0]!) };

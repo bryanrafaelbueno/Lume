@@ -1,0 +1,2 @@
+ALTER TABLE users DROP COLUMN IF EXISTS startup_page;
+ALTER TABLE users DROP COLUMN IF EXISTS week_starts_on;

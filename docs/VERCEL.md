@@ -68,6 +68,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 34. Public pages and sites: Settings -> `Public pages` (`PublicPagesPanel.tsx`) publishes a page as a site at `/p/<slug>` (auto-suggested slug, page becomes public with view access), edits the address, unpublishes/republishes and removes the site while preserving the page public link; it also lists public page links with copy/open actions. APIs: `GET/POST /api/workspaces/:wid/sites`, `PATCH/DELETE /api/sites/:siteId` with owner/admin permissions and uniqueness checks. Custom domains and shared AI chats are not implemented; see `DEF-IMPL-092` and E2E `sites.spec.ts`.
 
+35. User preferences: migration `0021_user_preferences.sql` adds `users.week_starts_on` and `users.startup_page`. Settings -> Profile lets each user choose Sunday/Monday week starts and whether `/app` opens the last visited page or Home; calendars and date pickers follow the week start. Workspace settings include `showPublicBadge` to show or hide the `Published with Lume` badge/footer on public pages. See `DEF-IMPL-093`, `user-preferences.test.ts`, and E2E `preferences.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:

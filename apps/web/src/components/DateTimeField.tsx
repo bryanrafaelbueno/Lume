@@ -1,5 +1,6 @@
 import { type CSSProperties, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useUserAppPreferences } from "../userPreferences";
 import { Icon } from "./Icon";
 import { SelectMenu, type SelectMenuOption } from "./SelectMenu";
 
@@ -50,6 +51,7 @@ export function DateTimeField(props: {
   mode?: "datetime" | "time";
   className?: string;
 }) {
+  const { weekStartsOn } = useUserAppPreferences();
   const mode = props.mode ?? "datetime";
   const initialTime = mode === "time" ? parseTime(props.value) : parseDateTime(props.value);
   const [open, setOpen] = useState(false);
@@ -146,7 +148,7 @@ export function DateTimeField(props: {
 
   const year = cursor.getFullYear();
   const month = cursor.getMonth();
-  const startOffset = new Date(year, month, 1).getDay();
+  const startOffset = (new Date(year, month, 1).getDay() - weekStartsOn + 7) % 7;
   const cells = Array.from({ length: 42 }, (_, index) => new Date(year, month, 1 - startOffset + index));
   const todayIso = toIsoDate(new Date());
   const monthLabel = cursor.toLocaleDateString("en-US", { month: "long", year: "numeric" });
@@ -200,9 +202,11 @@ export function DateTimeField(props: {
                     </button>
                   </div>
                   <div className="date-picker-weekdays" aria-hidden="true">
-                    {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((day) => (
-                      <span key={day}>{day}</span>
-                    ))}
+                    {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]
+                      .map((_, index, days) => days[(index + weekStartsOn) % 7])
+                      .map((day) => (
+                        <span key={day}>{day}</span>
+                      ))}
                   </div>
                   <div className="date-picker-grid">
                     {cells.map((date) => {

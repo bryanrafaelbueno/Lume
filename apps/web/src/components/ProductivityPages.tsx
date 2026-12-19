@@ -3,6 +3,7 @@ import { api } from "../api";
 import { formatDate } from "../i18n";
 import { Link, navigate } from "../navigation";
 import type { PageSummary } from "../types";
+import { useUserAppPreferences } from "../userPreferences";
 import { DateTimeField } from "./DateTimeField";
 import { Icon, PageIcon } from "./Icon";
 import { SelectMenu } from "./SelectMenu";
@@ -1409,6 +1410,7 @@ export function AutomationsPage(props: { workspaceId: string }) {
 
 export function CalendarPage(props: { workspaceId: string }) {
   const { notify } = useToast();
+  const { weekStartsOn } = useUserAppPreferences();
   const confirm = useConfirm();
   const [cursor, setCursor] = useState(() => {
     const now = new Date();
@@ -1454,7 +1456,7 @@ export function CalendarPage(props: { workspaceId: string }) {
   const [savingEvent, setSavingEvent] = useState(false);
   const year = cursor.getFullYear();
   const month = cursor.getMonth();
-  const startOffset = new Date(year, month, 1).getDay();
+  const startOffset = (new Date(year, month, 1).getDay() - weekStartsOn + 7) % 7;
   const cells = Array.from({ length: 42 }, (_, index) => new Date(year, month, 1 - startOffset + index));
   type CalendarEntry = {
     id: string;
@@ -1662,11 +1664,13 @@ export function CalendarPage(props: { workspaceId: string }) {
       </div>
       {data.error ? <ErrorBanner message={data.error} /> : null}
       <div className="calendar-grid" role="grid" aria-label="Monthly calendar">
-        {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
-          <div key={day} className="calendar-weekday">
-            {day}
-          </div>
-        ))}
+        {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+          .map((_, index, days) => days[(index + weekStartsOn) % 7])
+          .map((day) => (
+            <div key={day} className="calendar-weekday">
+              {day}
+            </div>
+          ))}
         {cells.map((date) => {
           const iso = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
           return (

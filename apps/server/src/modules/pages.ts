@@ -1673,6 +1673,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       [page.workspace_id],
     );
     if (workspace.rows[0]?.settings.disablePublicLinks === true) throw errors.notFound("Public page not found");
+    const showPublicBadge = workspace.rows[0]?.settings.showPublicBadge !== false;
     if (
       page.public_expires_at &&
       new Date(page.public_expires_at).getTime() < Date.now() &&
@@ -1735,6 +1736,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       workspaceName:
         (await db.query<{ name: string }>("SELECT name FROM workspaces WHERE id = $1", [page.workspace_id])).rows[0]
           ?.name ?? "",
+      showPublicBadge,
     };
   });
 

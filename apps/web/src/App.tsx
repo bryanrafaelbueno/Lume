@@ -32,6 +32,7 @@ import { StyleguidePage } from "./components/StyleguidePage";
 import { DialogProvider, ErrorBanner, errorMessage, LoadingBlock, ToastProvider } from "./components/ui";
 import { navigate, useLocation } from "./navigation";
 import type { PageSummary, Workspace } from "./types";
+import { getUserAppPreferences, setUserAppPreferences } from "./userPreferences";
 
 const THEME_KEY = "lume_theme";
 type ThemeMode = "light" | "dark" | "high";
@@ -113,6 +114,13 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
     applyTheme(theme);
   }, [theme]);
 
+  useEffect(() => {
+    setUserAppPreferences({
+      weekStartsOn: props.user.weekStartsOn === 1 ? 1 : 0,
+      startupPage: props.user.startupPage === "home" ? "home" : "last",
+    });
+  }, [props.user.weekStartsOn, props.user.startupPage]);
+
   const loadWorkspaces = useCallback(async () => {
     try {
       const result = await api.get<{ workspaces: Workspace[] }>("/api/workspaces");
@@ -162,6 +170,10 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
     const path = location.pathname;
     if (path !== "/app" && path !== "/") return;
     if (!workspace || !pagesLoaded) return;
+    if (getUserAppPreferences().startupPage === "home") {
+      navigate("/app/home", true);
+      return;
+    }
     let cancelled = false;
     const visible = pages.filter((page) => !page.inTrash);
     const validSavedRoute = (candidate: string | null): string | null => {

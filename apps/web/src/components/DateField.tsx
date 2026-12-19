@@ -1,5 +1,6 @@
 import { type CSSProperties, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useUserAppPreferences } from "../userPreferences";
 import { Icon } from "./Icon";
 
 function parseIsoDate(value: string | null | undefined): Date | null {
@@ -31,6 +32,7 @@ export function DateField(props: {
   /** Keep focus in the current editor while using the picker (for inline mention menus). */
   preserveFocus?: boolean;
 }) {
+  const { weekStartsOn } = useUserAppPreferences();
   const selected = parseIsoDate(props.value);
   const [open, setOpen] = useState(false);
   const [cursor, setCursor] = useState(() => {
@@ -90,7 +92,7 @@ export function DateField(props: {
 
   const year = cursor.getFullYear();
   const month = cursor.getMonth();
-  const startOffset = new Date(year, month, 1).getDay();
+  const startOffset = (new Date(year, month, 1).getDay() - weekStartsOn + 7) % 7;
   const cells = Array.from({ length: 42 }, (_, index) => new Date(year, month, 1 - startOffset + index));
   const todayIso = toIsoDate(new Date());
   const monthLabel = cursor.toLocaleDateString("en-US", { month: "long", year: "numeric" });
@@ -144,9 +146,11 @@ export function DateField(props: {
                 </button>
               </div>
               <div className="date-picker-weekdays" aria-hidden="true">
-                {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((day) => (
-                  <span key={day}>{day}</span>
-                ))}
+                {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]
+                  .map((_, index, days) => days[(index + weekStartsOn) % 7])
+                  .map((day) => (
+                    <span key={day}>{day}</span>
+                  ))}
               </div>
               <div className="date-picker-grid">
                 {cells.map((date) => {
