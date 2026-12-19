@@ -44,6 +44,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 22. Page content copy and AI translation: `More page actions` exposes `Copy page contents` (Markdown export copied to clipboard) and `Translate page` (target-language `SelectMenu`, AI page-edit preview with explicit `Replace page`), with the actions menu capped to the viewport. See `DEF-IMPL-080` and E2E `page-actions-parity.spec.ts`.
 
+23. Page updates and metrics: migration `0017_page_insights.sql` adds view tracking and sharing preferences. `More page actions` -> `Updates and metrics` shows page updates, total and 28-day views, viewers, a per-user viewing-history sharing switch, and created/last-edited metadata. See `DEF-IMPL-081` and E2E `page-insights.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:

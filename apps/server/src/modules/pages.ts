@@ -73,6 +73,38 @@ function pageJson(page: PageRow) {
   };
 }
 
+function insightUpdateSummary(action: string, metadata: Record<string, unknown>): string {
+  if (action === "page.updated") {
+    const fields = Array.isArray(metadata.fields)
+      ? (metadata.fields as unknown[]).filter((field): field is string => typeof field === "string")
+      : [];
+    const labels: Record<string, string> = {
+      title: "page title",
+      icon: "page icon",
+      cover: "page cover",
+      layout: "page layout",
+      description: "page description",
+    };
+    const firstField = fields[0];
+    if (fields.length === 1 && firstField && labels[firstField]) return `updated the ${labels[firstField]}`;
+    return "updated the page";
+  }
+  const summaries: Record<string, string> = {
+    "page.created": "created the page",
+    "page.moved": "moved the page",
+    "page.locked": "locked the page",
+    "page.unlocked": "unlocked the page",
+    "page.trashed": "moved the page to trash",
+    "page.restored": "restored the page from trash",
+    "page.duplicated": "duplicated the page",
+    "page.version_restored": "restored a page version",
+    "page.ai_markdown_applied": "applied AI-generated content",
+    "page.access_updated": "updated page access",
+    "page.access_revoked": "revoked page access",
+  };
+  return summaries[action] ?? action.replace(/^page\./, "").replace(/_/g, " ");
+}
+
 function blockJson(block: BlockRow | BlockNode): Record<string, unknown> {
   return {
     id: block.id,
@@ -470,6 +502,18 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
          ON CONFLICT (user_id, workspace_id, page_id) DO UPDATE SET accessed_at = now()`,
         [auth.userId, page.workspace_id, pageId],
       );
+      const recentView = await db.query(
+        "SELECT 1 FROM page_views WHERE page_id = $1 AND user_id = $2 AND viewed_at > now() - interval '30 minutes' LIMIT 1",
+        [pageId, auth.userId],
+      );
+      if (!recentView.rows[0]) {
+        await db.query("INSERT INTO page_views (id, workspace_id, page_id, user_id) VALUES ($1, $2, $3, $4)", [
+          newId("pvw"),
+          page.workspace_id,
+          pageId,
+          auth.userId,
+        ]);
+      }
     }
     const backlinks = await db.query<{ count: string }>(
       "SELECT count(*)::text AS count FROM page_links WHERE target_page_id = $1",
@@ -497,6 +541,182 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         canRestore: canPerform(access.level, "restore"),
       },
     };
+  });
+
+  app.get("/api/pages/:pageId/insights", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const page = await getPageRow(db, pageId);
+    await requirePageView(db, { workspaceId: page.workspace_id, auth, pageId });
+
+    const auditRows = await db.query<{
+      id: string;
+      action: string;
+      metadata: Record<string, unknown>;
+      created_at: string;
+      actor_name: string | null;
+    }>(
+      `SELECT a.id, a.action, a.metadata, a.created_at, u.name AS actor_name
+       FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_id
+       WHERE a.workspace_id = $1 AND a.resource_type = 'page' AND a.resource_id = $2
+       ORDER BY a.created_at DESC LIMIT 40`,
+      [page.workspace_id, pageId],
+    );
+    const versionRows = await db.query<{
+      id: string;
+      version: number;
+      label: string | null;
+      created_at: string;
+      created_by_name: string | null;
+    }>(
+      `SELECT v.id, v.version, v.label, v.created_at, u.name AS created_by_name
+       FROM page_versions v LEFT JOIN users u ON u.id = v.created_by
+       WHERE v.page_id = $1 ORDER BY v.created_at DESC LIMIT 30`,
+      [pageId],
+    );
+    const hasCreatedAudit = auditRows.rows.some((row) => row.action === "page.created");
+    const updates: Array<{
+      id: string;
+      action: string;
+      actorName: string | null;
+      summary: string;
+      createdAt: string;
+    }> = auditRows.rows.map((row) => ({
+      id: `audit:${row.id}`,
+      action: row.action,
+      actorName: row.actor_name,
+      summary: insightUpdateSummary(row.action, row.metadata ?? {}),
+      createdAt: row.created_at,
+    }));
+    for (const version of versionRows.rows) {
+      const label = version.label ?? "";
+      if (label === "created") {
+        if (hasCreatedAudit) continue;
+        updates.push({
+          id: `version:${version.id}`,
+          action: "page.created",
+          actorName: version.created_by_name,
+          summary: "created the page",
+          createdAt: version.created_at,
+        });
+      } else if (label === "autosave" || label === "") {
+        updates.push({
+          id: `version:${version.id}`,
+          action: "page.edited",
+          actorName: version.created_by_name,
+          summary: "edited the page",
+          createdAt: version.created_at,
+        });
+      } else if (label !== "pre-update" && !label.startsWith("before-restore")) {
+        updates.push({
+          id: `version:${version.id}`,
+          action: "page.version_saved",
+          actorName: version.created_by_name,
+          summary: `saved version ${version.version}${label ? `: ${label}` : ""}`,
+          createdAt: version.created_at,
+        });
+      }
+    }
+    updates.sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime());
+    const dedupedUpdates: typeof updates = [];
+    for (const update of updates) {
+      const duplicate = dedupedUpdates.some(
+        (item) =>
+          item.summary === update.summary &&
+          item.actorName === update.actorName &&
+          Math.abs(new Date(item.createdAt).getTime() - new Date(update.createdAt).getTime()) < 5000,
+      );
+      if (!duplicate) dedupedUpdates.push(update);
+      if (dedupedUpdates.length >= 25) break;
+    }
+
+    const totalViewsRow = await db.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM page_views WHERE page_id = $1",
+      [pageId],
+    );
+    const start = new Date();
+    start.setUTCHours(0, 0, 0, 0);
+    start.setUTCDate(start.getUTCDate() - 27);
+    const dailyRows = await db.query<{ day: string; count: string }>(
+      `SELECT to_char(viewed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, count(*)::text AS count
+       FROM page_views WHERE page_id = $1 AND viewed_at >= $2::timestamptz
+       GROUP BY day`,
+      [pageId, start.toISOString()],
+    );
+    const dailyCounts = new Map(dailyRows.rows.map((row) => [row.day, Number(row.count)]));
+    const days = Array.from({ length: 28 }, (_, index) => {
+      const date = new Date(start);
+      date.setUTCDate(start.getUTCDate() + index);
+      const key = date.toISOString().slice(0, 10);
+      return { date: key, count: dailyCounts.get(key) ?? 0 };
+    });
+    const viewerRows = await db.query<{
+      user_id: string;
+      name: string | null;
+      avatar_icon: string | null;
+      views: string;
+      last_viewed_at: string;
+    }>(
+      `SELECT pv.user_id, u.name, u.avatar_icon, count(*)::text AS views, max(pv.viewed_at) AS last_viewed_at
+       FROM page_views pv
+       LEFT JOIN users u ON u.id = pv.user_id
+       LEFT JOIN page_view_preferences pref ON pref.user_id = pv.user_id AND pref.page_id = pv.page_id
+       WHERE pv.page_id = $1 AND pv.user_id IS NOT NULL
+         AND (COALESCE(pref.share_history, true) = true OR pv.user_id = $2)
+       GROUP BY pv.user_id, u.name, u.avatar_icon
+       ORDER BY max(pv.viewed_at) DESC LIMIT 20`,
+      [pageId, auth.userId],
+    );
+    const pageMeta = (
+      await db.query<{
+        created_by_name: string | null;
+        updated_by_name: string | null;
+        created_at: string;
+        updated_at: string;
+      }>(
+        `SELECT cu.name AS created_by_name, uu.name AS updated_by_name, p.created_at, p.updated_at
+         FROM pages p LEFT JOIN users cu ON cu.id = p.created_by LEFT JOIN users uu ON uu.id = p.updated_by
+         WHERE p.id = $1`,
+        [pageId],
+      )
+    ).rows[0];
+    const preference = await db.query<{ share_history: boolean }>(
+      "SELECT share_history FROM page_view_preferences WHERE user_id = $1 AND page_id = $2",
+      [auth.userId, pageId],
+    );
+    return {
+      updates: dedupedUpdates,
+      metrics: {
+        totalViews: Number(totalViewsRow.rows[0]?.count ?? 0),
+        days,
+        viewers: viewerRows.rows.map((row) => ({
+          userId: row.user_id,
+          name: row.name ?? "Unknown user",
+          avatarIcon: row.avatar_icon,
+          views: Number(row.views),
+          lastViewedAt: row.last_viewed_at,
+          isSelf: row.user_id === auth.userId,
+        })),
+        createdBy: { name: pageMeta?.created_by_name ?? null, at: pageMeta?.created_at ?? page.created_at },
+        lastEditedBy: { name: pageMeta?.updated_by_name ?? null, at: pageMeta?.updated_at ?? page.updated_at },
+        myShareHistory: preference.rows[0]?.share_history ?? true,
+      },
+    };
+  });
+
+  app.patch("/api/pages/:pageId/insights/preferences", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const page = await getPageRow(db, pageId);
+    await requirePageView(db, { workspaceId: page.workspace_id, auth, pageId });
+    const input = z.object({ shareHistory: z.boolean() }).parse(request.body ?? {});
+    await db.query(
+      `INSERT INTO page_view_preferences (user_id, page_id, workspace_id, share_history)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (user_id, page_id) DO UPDATE SET share_history = EXCLUDED.share_history, updated_at = now()`,
+      [auth.userId, pageId, page.workspace_id, input.shareHistory],
+    );
+    return { shareHistory: input.shareHistory };
   });
 
   app.patch("/api/pages/:pageId", async (request) => {

@@ -965,9 +965,9 @@ export function EditorPage(props: {
   const [moveParentId, setMoveParentId] = useState("");
   const [movePageLoading, setMovePageLoading] = useState(false);
   const [movePageSaving, setMovePageSaving] = useState(false);
-  const [panel, setPanel] = useState<"comments" | "history" | "share" | "ai" | "backlinks" | "suggestions" | null>(
-    null,
-  );
+  const [panel, setPanel] = useState<
+    "comments" | "history" | "share" | "ai" | "backlinks" | "suggestions" | "insights" | null
+  >(null);
   const [commentsRevision, setCommentsRevision] = useState(0);
   const [suggesting, setSuggesting] = useState(false);
   const suggestingRef = useRef(false);
@@ -4404,6 +4404,17 @@ export function EditorPage(props: {
                 role="menuitem"
                 onClick={() => {
                   setMoreOpen(false);
+                  setPanel("insights");
+                }}
+              >
+                <Icon name="trending-up" size={14} /> Updates and metrics
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                role="menuitem"
+                onClick={() => {
+                  setMoreOpen(false);
                   setPageAiPrompt(null);
                   setPageAiOpen(true);
                 }}
@@ -5154,6 +5165,7 @@ export function EditorPage(props: {
           }}
         />
       ) : null}
+      {panel === "insights" ? <PageInsightsPanel pageId={props.pageId} onClose={() => setPanel(null)} /> : null}
       {panel === "backlinks" ? <BacklinksPanel pageId={props.pageId} onClose={() => setPanel(null)} /> : null}
       {panel === "share" ? (
         <SharePanel
@@ -10373,6 +10385,220 @@ function CommentsPanel(props: {
           You have read-only access to comments. Updates appear automatically.
         </p>
       )}
+    </Modal>
+  );
+}
+
+function PageInsightsPanel(props: { pageId: string; onClose: () => void }) {
+  const { notify } = useToast();
+  const [tab, setTab] = useState<"updates" | "metrics">("updates");
+  const [data, setData] = useState<{
+    updates: Array<{ id: string; action: string; actorName: string | null; summary: string; createdAt: string }>;
+    metrics: {
+      totalViews: number;
+      days: Array<{ date: string; count: number }>;
+      viewers: Array<{
+        userId: string;
+        name: string;
+        avatarIcon: string | null;
+        views: number;
+        lastViewedAt: string;
+        isSelf: boolean;
+      }>;
+      createdBy: { name: string | null; at: string };
+      lastEditedBy: { name: string | null; at: string };
+      myShareHistory: boolean;
+    };
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [savingShare, setSavingShare] = useState(false);
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      setData(await api.get(`/api/pages/${props.pageId}/insights`));
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setLoading(false);
+    }
+  }, [props.pageId]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  async function setShareHistory(next: boolean) {
+    if (!data || savingShare) return;
+    setSavingShare(true);
+    try {
+      await api.patch(`/api/pages/${props.pageId}/insights/preferences`, { shareHistory: next });
+      setData((current) => (current ? { ...current, metrics: { ...current.metrics, myShareHistory: next } } : current));
+      notify(next ? "Viewing history shared with page editors." : "Viewing history hidden from page editors.");
+      if (next) await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setSavingShare(false);
+    }
+  }
+  const metrics = data?.metrics ?? null;
+  const maxDaily = metrics ? Math.max(1, ...metrics.days.map((day) => day.count)) : 1;
+  const rangeTotal = metrics ? metrics.days.reduce((sum, day) => sum + day.count, 0) : 0;
+  return (
+    <Modal title="Updates and metrics" onClose={props.onClose} wide>
+      <div className="tabs" role="tablist" aria-label="Page insights">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "updates"}
+          className={`tab${tab === "updates" ? " active" : ""}`}
+          onClick={() => setTab("updates")}
+        >
+          Updates
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "metrics"}
+          className={`tab${tab === "metrics" ? " active" : ""}`}
+          onClick={() => setTab("metrics")}
+        >
+          Metrics
+        </button>
+      </div>
+      {error ? <ErrorBanner message={error} /> : null}
+      {loading && !data ? <LoadingBlock /> : null}
+      {data && tab === "updates" ? (
+        <section aria-label="Page updates">
+          {data.updates.length === 0 ? (
+            <EmptyState
+              title="No updates yet"
+              hint="Page activity will appear here as people create and edit the page."
+            />
+          ) : (
+            <div className="panel" style={{ padding: 0 }}>
+              {data.updates.map((update) => (
+                <div key={update.id} className="item-row insights-update-row">
+                  <span className="insights-update-icon" aria-hidden="true">
+                    <Icon name="history" size={14} />
+                  </span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div>
+                      <strong>{update.actorName ?? "Someone"}</strong> {update.summary}
+                    </div>
+                    <div className="small">{formatDate(update.createdAt)}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : null}
+      {data && metrics && tab === "metrics" ? (
+        <section aria-label="Page metrics" className="stack" style={{ gap: 16 }}>
+          <div className="insights-stat-grid">
+            <div className="panel insights-stat">
+              <span className="small">Total views</span>
+              <strong className="insights-stat-value">{metrics.totalViews}</strong>
+            </div>
+            <div className="panel insights-stat">
+              <span className="small">Views in the last 28 days</span>
+              <strong className="insights-stat-value">{rangeTotal}</strong>
+            </div>
+          </div>
+          <section aria-label="Views in the last 28 days">
+            <div className="row-between" style={{ marginBottom: 6 }}>
+              <h3 style={{ margin: 0, fontSize: "var(--text-md)" }}>Views in the last 28 days</h3>
+              <span className="small">Peak: {maxDaily}</span>
+            </div>
+            <div
+              className="insights-chart"
+              role="img"
+              aria-label={`Daily views for the last 28 days: ${metrics.days.map((day) => `${day.date}: ${day.count}`).join(", ")}`}
+            >
+              {metrics.days.map((day) => (
+                <div key={day.date} className="insights-chart-day" title={`${day.date}: ${day.count} view(s)`}>
+                  <div
+                    className="insights-chart-bar"
+                    style={{ height: `${Math.max(2, Math.round((day.count / maxDaily) * 100))}%` }}
+                  />
+                </div>
+              ))}
+            </div>
+            <div className="row-between small" style={{ marginTop: 4 }}>
+              <span>{metrics.days[0]?.date}</span>
+              <span>{metrics.days[metrics.days.length - 1]?.date}</span>
+            </div>
+          </section>
+          <section aria-label="Viewers">
+            <h3 style={{ margin: "0 0 6px", fontSize: "var(--text-md)" }}>Viewers</h3>
+            {metrics.viewers.length === 0 ? (
+              <p className="small" style={{ margin: 0 }}>
+                No views recorded yet. Open this page to record the first view.
+              </p>
+            ) : (
+              <div className="panel" style={{ padding: 0 }}>
+                {metrics.viewers.map((viewer) => (
+                  <div key={viewer.userId} className="item-row">
+                    <Avatar name={viewer.name} icon={viewer.avatarIcon} size={24} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <strong>{viewer.name}</strong>
+                      {viewer.isSelf ? (
+                        <span className="badge badge-muted" style={{ marginLeft: 6 }}>
+                          You
+                        </span>
+                      ) : null}
+                      <div className="small">
+                        {viewer.views} view{viewer.views === 1 ? "" : "s"} · last viewed{" "}
+                        {formatDate(viewer.lastViewedAt)}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+          <div className="panel insights-share-row">
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <strong>Share my viewing history</strong>
+              <div className="small">
+                Page editors can see your name and when you viewed this page. When off, you still appear in your own
+                viewers list and views are still counted.
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={metrics.myShareHistory}
+              aria-label="Share my viewing history with page editors"
+              className="insights-switch"
+              disabled={savingShare}
+              onClick={() => void setShareHistory(!metrics.myShareHistory)}
+            >
+              <span>{metrics.myShareHistory ? "Allowed" : "Hidden"}</span>
+              <span className={`page-layout-switch${metrics.myShareHistory ? " on" : ""}`} aria-hidden="true">
+                <span />
+              </span>
+            </button>
+          </div>
+          <section aria-label="Editors">
+            <h3 style={{ margin: "0 0 6px", fontSize: "var(--text-md)" }}>Editors</h3>
+            <div className="panel">
+              <div className="row-between insights-editor-row">
+                <span className="small">Created by</span>
+                <span>
+                  <strong>{metrics.createdBy.name ?? "Unknown"}</strong> · {formatDate(metrics.createdBy.at)}
+                </span>
+              </div>
+              <div className="row-between insights-editor-row">
+                <span className="small">Last edited by</span>
+                <span>
+                  <strong>{metrics.lastEditedBy.name ?? "Unknown"}</strong> · {formatDate(metrics.lastEditedBy.at)}
+                </span>
+              </div>
+            </div>
+          </section>
+        </section>
+      ) : null}
     </Modal>
   );
 }

@@ -1790,3 +1790,161 @@ describe("API - databases, relations, rollup, formulas, views and forms (VFY-TC-
     expect(duplicateTexts).toContain("Run {{title}} on {{today}} at {{now}}");
   });
 });
+
+describe("API - page updates, metrics and viewing history privacy", () => {
+  it("records throttled page views, builds updates and metrics, and honors viewer sharing preferences", async () => {
+    const stamp = Date.now();
+    const owner = await register(`insights-owner-${stamp}@example.com`, "Insights Owner");
+    const member = await register(`insights-member-${stamp}@example.com`, "Insights Member");
+    const outsider = await register(`insights-outsider-${stamp}@example.com`, "Insights Outsider");
+    const workspace = await createWorkspace(owner, `Insights Workspace ${stamp}`);
+    const page = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/pages`,
+      headers: authHeaders(owner),
+      payload: { title: "Insights page", text: "Metrics body" },
+    });
+    expect(page.statusCode, page.body).toBe(201);
+    const pageId = (page.json() as { page: { id: string } }).page.id;
+
+    const invite = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/invitations`,
+      headers: authHeaders(owner),
+      payload: { email: `insights-member-${stamp}@example.com`, role: "member" },
+    });
+    expect(invite.statusCode, invite.body).toBe(201);
+    const token = (invite.json() as { inviteToken: string }).inviteToken;
+    const accept = await built.app.inject({
+      method: "POST",
+      url: `/api/invitations/${token}/accept`,
+      headers: authHeaders(member),
+    });
+    expect(accept.statusCode, accept.body).toBe(200);
+    const share = await built.app.inject({
+      method: "PUT",
+      url: `/api/pages/${pageId}/access`,
+      headers: authHeaders(owner),
+      payload: { generalAccess: "workspace" },
+    });
+    expect(share.statusCode, share.body).toBe(200);
+
+    const renamed = await built.app.inject({
+      method: "PATCH",
+      url: `/api/pages/${pageId}`,
+      headers: authHeaders(owner),
+      payload: { title: "Insights page renamed" },
+    });
+    expect(renamed.statusCode, renamed.body).toBe(200);
+    const version = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/versions`,
+      headers: authHeaders(owner),
+      payload: { label: "Review draft" },
+    });
+    expect(version.statusCode, version.body).toBe(201);
+
+    for (let index = 0; index < 2; index += 1) {
+      const ownerView = await built.app.inject({
+        method: "GET",
+        url: `/api/pages/${pageId}`,
+        headers: { cookie: owner.cookie },
+      });
+      expect(ownerView.statusCode, ownerView.body).toBe(200);
+    }
+    const memberView = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageId}`,
+      headers: { cookie: member.cookie },
+    });
+    expect(memberView.statusCode, memberView.body).toBe(200);
+
+    const insights = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageId}/insights`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(insights.statusCode, insights.body).toBe(200);
+    const body = insights.json() as {
+      updates: Array<{ actorName: string | null; summary: string }>;
+      metrics: {
+        totalViews: number;
+        days: Array<{ date: string; count: number }>;
+        viewers: Array<{ name: string; views: number; isSelf: boolean }>;
+        createdBy: { name: string | null };
+        lastEditedBy: { name: string | null };
+        myShareHistory: boolean;
+      };
+    };
+    expect(body.updates.some((update) => update.summary === "updated the page title")).toBe(true);
+    expect(body.updates.some((update) => update.summary.includes("Review draft"))).toBe(true);
+    expect(body.metrics.totalViews).toBe(2);
+    expect(body.metrics.days).toHaveLength(28);
+    expect(body.metrics.days[27]?.count).toBe(2);
+    expect(body.metrics.viewers.map((viewer) => viewer.name).sort()).toEqual(["Insights Member", "Insights Owner"]);
+    expect(body.metrics.viewers.find((viewer) => viewer.isSelf)?.name).toBe("Insights Owner");
+    expect(body.metrics.viewers.find((viewer) => viewer.name === "Insights Owner")?.views).toBe(1);
+    expect(body.metrics.createdBy.name).toBe("Insights Owner");
+    expect(body.metrics.lastEditedBy.name).toBe("Insights Owner");
+    expect(body.metrics.myShareHistory).toBe(true);
+
+    const hidden = await built.app.inject({
+      method: "PATCH",
+      url: `/api/pages/${pageId}/insights/preferences`,
+      headers: authHeaders(member),
+      payload: { shareHistory: false },
+    });
+    expect(hidden.statusCode, hidden.body).toBe(200);
+    expect((hidden.json() as { shareHistory: boolean }).shareHistory).toBe(false);
+    const ownerReads = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageId}/insights`,
+      headers: { cookie: owner.cookie },
+    });
+    const ownerBody = ownerReads.json() as typeof body;
+    expect(ownerBody.metrics.totalViews).toBe(2);
+    expect(ownerBody.metrics.viewers.map((viewer) => viewer.name)).toEqual(["Insights Owner"]);
+    const memberReads = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageId}/insights`,
+      headers: { cookie: member.cookie },
+    });
+    expect(memberReads.statusCode, memberReads.body).toBe(200);
+    const memberBody = memberReads.json() as typeof body;
+    expect(memberBody.metrics.myShareHistory).toBe(false);
+    expect(memberBody.metrics.viewers.map((viewer) => viewer.name).sort()).toEqual([
+      "Insights Member",
+      "Insights Owner",
+    ]);
+    expect(memberBody.metrics.viewers.find((viewer) => viewer.isSelf)?.name).toBe("Insights Member");
+    const ownerHidden = await built.app.inject({
+      method: "PATCH",
+      url: `/api/pages/${pageId}/insights/preferences`,
+      headers: authHeaders(owner),
+      payload: { shareHistory: false },
+    });
+    expect(ownerHidden.statusCode, ownerHidden.body).toBe(200);
+    const memberAfterOwnerOptOut = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageId}/insights`,
+      headers: { cookie: member.cookie },
+    });
+    const memberAfterBody = memberAfterOwnerOptOut.json() as typeof body;
+    expect(memberAfterBody.metrics.totalViews).toBe(2);
+    expect(memberAfterBody.metrics.viewers.map((viewer) => viewer.name)).toEqual(["Insights Member"]);
+
+    const badPreference = await built.app.inject({
+      method: "PATCH",
+      url: `/api/pages/${pageId}/insights/preferences`,
+      headers: authHeaders(member),
+      payload: { shareHistory: "yes" },
+    });
+    expect(badPreference.statusCode).toBe(400);
+    const outsiderReads = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageId}/insights`,
+      headers: { cookie: outsider.cookie },
+    });
+    expect([403, 404]).toContain(outsiderReads.statusCode);
+  });
+});
