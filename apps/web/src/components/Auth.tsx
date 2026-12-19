@@ -18,6 +18,9 @@ export interface CurrentUser {
   mfaEnabled: boolean;
   weekStartsOn?: 0 | 1;
   startupPage?: "last" | "home";
+  enterForNewLine?: boolean;
+  dateFormat?: "relative" | "mdy" | "dmy" | "ymd";
+  autoTimezone?: boolean;
   notificationPreferences?: {
     comments: boolean;
     sharing: boolean;

@@ -1,5 +1,6 @@
 import {
   CALLOUT_ICONS,
+  type DateMentionFormat,
   dateMentionInfo,
   isSafeUrl,
   markdownToBlocks,
@@ -31,6 +32,7 @@ import { formatDate, useLocale } from "../i18n";
 import { Link, navigate } from "../navigation";
 import type { Block, DatabaseBundle, PageSummary, PropertyDef, RecordRow, RichTextSpan, ViewDef } from "../types";
 import { type UploadProgressState, uploadWorkspaceFile } from "../upload";
+import { composerShortcutHint, isComposerSendShortcut, useUserAppPreferences } from "../userPreferences";
 import { AccessRequestCard } from "./AccessRequestCard";
 import {
   CopyCodeButton,
@@ -353,6 +355,7 @@ function blockText(block: Block): string {
 }
 
 function RichTextDisplay(props: { spans: RichTextSpan[] }) {
+  const { dateFormat } = useUserAppPreferences();
   if (!props.spans || props.spans.length === 0) return null;
   return (
     <>
@@ -388,7 +391,7 @@ function RichTextDisplay(props: { spans: RichTextSpan[] }) {
           );
         }
         if (span.mention?.type === "date") {
-          const info = dateMentionInfo(span.mention.date);
+          const info = dateMentionInfo(span.mention.date, new Date(), dateFormat);
           return (
             <span key={index} className="inline-date-mention" title={info.title}>
               {info.label}
@@ -473,7 +476,11 @@ function escapeHtmlText(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-function richTextToEditableHtml(spans: RichTextSpan[] | undefined, fallbackText = ""): string {
+function richTextToEditableHtml(
+  spans: RichTextSpan[] | undefined,
+  fallbackText = "",
+  dateFormat: DateMentionFormat = "relative",
+): string {
   const list = spans && spans.length > 0 ? spans : fallbackText ? [{ text: fallbackText }] : [];
   return list
     .map((span) => {
@@ -495,7 +502,7 @@ function richTextToEditableHtml(spans: RichTextSpan[] | undefined, fallbackText 
         const pageId = escapeHtmlText(span.mention.id);
         html = `<span class="inline-page-mention" data-mention-page-id="${pageId}" contenteditable="false">${html}</span>`;
       } else if (span.mention?.type === "date") {
-        const info = dateMentionInfo(span.mention.date);
+        const info = dateMentionInfo(span.mention.date, new Date(), dateFormat);
         html = `<span class="inline-date-mention" data-mention-date="${escapeHtmlText(info.key)}" title="${escapeHtmlText(info.title)}" contenteditable="false">${escapeHtmlText(info.label)}</span>`;
       } else if (span.mention?.type === "user" && span.mention.id) {
         const userId = escapeHtmlText(span.mention.id);
@@ -910,6 +917,7 @@ export function EditorPage(props: {
   onPagesChanged: () => void;
 }) {
   const { t } = useLocale();
+  const { enterForNewLine, dateFormat } = useUserAppPreferences();
   const { notify } = useToast();
   const confirm = useConfirm();
   const prompt = usePrompt();
@@ -1566,7 +1574,7 @@ export function EditorPage(props: {
     if (!pageMention) return [];
     const query = pageMention.query.trim().toLowerCase();
     return (["today", "tomorrow", "yesterday"] as const)
-      .map((key) => ({ key, info: dateMentionInfo(key) }))
+      .map((key) => ({ key, info: dateMentionInfo(key, new Date(), dateFormat) }))
       .filter(
         (option) =>
           !query ||
@@ -1574,7 +1582,7 @@ export function EditorPage(props: {
           option.info.label.toLowerCase().startsWith(query) ||
           option.info.formatted.toLowerCase().startsWith(query),
       );
-  }, [pageMention]);
+  }, [pageMention, dateFormat]);
   const mentionCustomDateVisible = useMemo(() => {
     if (!pageMention) return false;
     const query = pageMention.query.trim().toLowerCase();
@@ -2489,7 +2497,7 @@ export function EditorPage(props: {
         notify("Suggestion submitted for review.");
         const element = editableRefs.current.get(block.id);
         if (element) {
-          element.innerHTML = richTextToEditableHtml(block.richText ?? [], blockText(block));
+          element.innerHTML = richTextToEditableHtml(block.richText ?? [], blockText(block), dateFormat);
         }
         await loadSuggestions();
         await refreshBlocks();
@@ -2497,7 +2505,7 @@ export function EditorPage(props: {
         notify(errorMessage(caught), "error");
         const element = editableRefs.current.get(block.id);
         if (element) {
-          element.innerHTML = richTextToEditableHtml(block.richText ?? [], blockText(block));
+          element.innerHTML = richTextToEditableHtml(block.richText ?? [], blockText(block), dateFormat);
         }
       }
       return;
@@ -2755,7 +2763,7 @@ export function EditorPage(props: {
         const element = editableRefs.current.get(startBlock.id);
         if (!element) return;
         const mergedText = spansPlainText(merged);
-        element.innerHTML = richTextToEditableHtml(merged, mergedText);
+        element.innerHTML = richTextToEditableHtml(merged, mergedText, dateFormat);
         syncLocalBlockText(startBlock.id, mergedText);
         element.focus();
         if (caretOffset <= 0 && !(element.textContent ?? "").replace(/\u200B/g, "")) {
@@ -3380,7 +3388,7 @@ export function EditorPage(props: {
     );
     if (!hasFormatting) return false;
     const template = document.createElement("template");
-    template.innerHTML = richTextToEditableHtml(spans, token);
+    template.innerHTML = richTextToEditableHtml(spans, token, dateFormat);
     const fragment = template.content;
     const parent = last.parentNode;
     if (!parent) return false;
@@ -3436,7 +3444,7 @@ export function EditorPage(props: {
               : []
             : parseInlineMarkdown(shortcut.rest);
         const plain = spansPlainText(spans);
-        element.innerHTML = richTextToEditableHtml(spans, plain);
+        element.innerHTML = richTextToEditableHtml(spans, plain, dateFormat);
         placeCaretAtEnd(element);
         setSlash(null);
         syncLocalBlockText(block.id, plain);
@@ -3518,7 +3526,7 @@ export function EditorPage(props: {
       );
       if (hasFormatting) {
         spans = parsed;
-        element.innerHTML = richTextToEditableHtml(spans, text);
+        element.innerHTML = richTextToEditableHtml(spans, text, dateFormat);
       }
     }
     if (text.startsWith("/") && slash) return;
@@ -3558,7 +3566,7 @@ export function EditorPage(props: {
       const spans = only.richText ?? [];
       const element = editableRefs.current.get(block.id);
       if (element) {
-        element.innerHTML = richTextToEditableHtml(spans, spansPlainText(spans));
+        element.innerHTML = richTextToEditableHtml(spans, spansPlainText(spans), dateFormat);
         placeCaretAtEnd(element);
       }
       syncLocalBlockText(block.id, spansPlainText(spans));
@@ -3577,7 +3585,7 @@ export function EditorPage(props: {
         const firstText = spansPlainText(firstSpans);
         const firstElement = editableRefs.current.get(block.id);
         if (firstElement) {
-          firstElement.innerHTML = richTextToEditableHtml(firstSpans, firstText);
+          firstElement.innerHTML = richTextToEditableHtml(firstSpans, firstText, dateFormat);
           syncLocalBlockText(block.id, firstText);
           placeCaretAtEnd(firstElement);
         }
@@ -3615,7 +3623,7 @@ export function EditorPage(props: {
     setPageMention(null);
     setSlash(null);
     setMentionDateOpen(false);
-    element.innerHTML = richTextToEditableHtml(next);
+    element.innerHTML = richTextToEditableHtml(next, "", dateFormat);
     syncLocalBlockText(block.id, spansPlainText(next));
     element.focus();
     const nextOffset = active.start + mentionSpan.text.length;
@@ -3629,7 +3637,7 @@ export function EditorPage(props: {
   }
 
   function insertDateMention(dateValue: string) {
-    const info = dateMentionInfo(dateValue);
+    const info = dateMentionInfo(dateValue, new Date(), dateFormat);
     if (!info.key) return;
     insertMentionSpan({ text: info.label, mention: { type: "date", date: info.key } });
   }
@@ -3758,7 +3766,7 @@ export function EditorPage(props: {
     spans: RichTextSpan[],
     restore?: { start: number; end: number; focus?: boolean },
   ) {
-    element.innerHTML = richTextToEditableHtml(spans);
+    element.innerHTML = richTextToEditableHtml(spans, "", dateFormat);
     if (!suggestingRef.current) syncLocalBlockText(block.id, spansPlainText(spans));
     void updateBlock(block, { richText: spans });
     if (restore) {
@@ -3916,7 +3924,7 @@ export function EditorPage(props: {
       const next = replaceRichTextRange(spans, start, end, replacement);
       closeSelectionMenu();
       element.focus();
-      element.innerHTML = richTextToEditableHtml(next);
+      element.innerHTML = richTextToEditableHtml(next, "", dateFormat);
       if (!suggestingRef.current) syncLocalBlockText(block.id, spansPlainText(next));
       void updateBlock(block, { richText: next });
       if (!suggestingRef.current) {
@@ -5389,7 +5397,7 @@ export function EditorPage(props: {
               disabled={Boolean(selectionAiBusy)}
               onChange={(event) => setSelectionAiPrompt(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
+                if (isComposerSendShortcut(event, enterForNewLine)) {
                   event.preventDefault();
                   void runSelectionAi("custom", selectionAiPrompt);
                 }
@@ -5806,9 +5814,10 @@ function EditorBlock(props: {
   onRefresh?: () => Promise<void>;
 }) {
   const { block, depth } = props;
+  const { dateFormat } = useUserAppPreferences();
   const text = blockText(block);
   const [equationDraft, setEquationDraft] = useState<string | null>(null);
-  const editableHtml = richTextToEditableHtml(block.richText, text);
+  const editableHtml = richTextToEditableHtml(block.richText, text, dateFormat);
   const editableHtmlRef = useRef(editableHtml);
   editableHtmlRef.current = editableHtml;
   const editableNodeRef = useRef<HTMLDivElement | null>(null);
@@ -9949,6 +9958,7 @@ function CommentsPanel(props: {
 }) {
   const { notify } = useToast();
   const confirm = useConfirm();
+  const { enterForNewLine } = useUserAppPreferences();
   const [members, setMembers] = useState<Array<{ userId: string; name: string; email: string }>>([]);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionIds, setMentionIds] = useState<string[]>([]);
@@ -10298,7 +10308,7 @@ function CommentsPanel(props: {
                     event.stopPropagation();
                     setEditingId(null);
                     setEditText("");
-                  } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                  } else if (isComposerSendShortcut(event, enterForNewLine) && editText.trim()) {
                     event.preventDefault();
                     void saveEdit(comment.id);
                   }
@@ -10436,9 +10446,15 @@ function CommentsPanel(props: {
               <textarea
                 className="textarea"
                 aria-label={`Reply to ${comment.authorName}`}
-                placeholder="Write a reply..."
+                placeholder={`Write a reply... (${composerShortcutHint(enterForNewLine)})`}
                 value={replyText}
                 onChange={(event) => setReplyText(event.target.value)}
+                onKeyDown={(event) => {
+                  if (isComposerSendShortcut(event, enterForNewLine)) {
+                    event.preventDefault();
+                    if (replyText.trim() && !replyBusy) void submitReply(comment.id);
+                  }
+                }}
               />
               <div className="row" style={{ justifyContent: "space-between", marginTop: 6, alignItems: "flex-end" }}>
                 {attachmentComposer(replyAttachments, setReplyAttachments, "reply", "Attach files to reply")}
@@ -10530,6 +10546,12 @@ function CommentsPanel(props: {
               setText(value);
               const match = /@([\w.-]*)$/.exec(value);
               setMentionQuery(match ? match[1]!.toLowerCase() : null);
+            }}
+            onKeyDown={(event) => {
+              if (isComposerSendShortcut(event, enterForNewLine)) {
+                event.preventDefault();
+                if (text.trim()) void submit();
+              }
             }}
           />
           <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-end" }}>
@@ -11470,6 +11492,7 @@ function AiPanel(props: {
   onClose: () => void;
 }) {
   const { notify } = useToast();
+  const { enterForNewLine } = useUserAppPreferences();
   const [tab, setTab] = useState<"ask" | "write">(props.initialTab);
   const [messages, setMessages] = useState<AiPanelMessage[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -11653,11 +11676,11 @@ function AiPanel(props: {
               className="textarea"
               style={{ flex: 1, minHeight: 60 }}
               aria-label="Ask Lume AI about this page"
-              placeholder="Ask AI about this page… (Enter sends, Shift+Enter adds a line break)"
+              placeholder={`Ask AI about this page… (${composerShortcutHint(enterForNewLine)})`}
               value={question}
               onChange={(event) => setQuestion(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
+                if (isComposerSendShortcut(event, enterForNewLine)) {
                   event.preventDefault();
                   void ask();
                 }

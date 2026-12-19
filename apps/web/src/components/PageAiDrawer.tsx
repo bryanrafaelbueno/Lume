@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { formatDate } from "../i18n";
 import { Link } from "../navigation";
+import { composerShortcutHint, isComposerSendShortcut, useUserAppPreferences } from "../userPreferences";
 import { Icon } from "./Icon";
 import { MarkdownView } from "./MarkdownView";
 import { EmptyState, errorMessage, Spinner, useToast } from "./ui";
@@ -37,6 +38,7 @@ export function PageAiDrawer(props: {
   onApplied: () => Promise<void> | void;
 }) {
   const { notify } = useToast();
+  const { enterForNewLine } = useUserAppPreferences();
   const [messages, setMessages] = useState<DrawerMessage[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
@@ -245,12 +247,12 @@ export function PageAiDrawer(props: {
           className="textarea"
           rows={3}
           aria-label="Ask AI to edit this page"
-          placeholder="Ask AI to rewrite this page, add sections or use connected apps…"
+          placeholder={`Ask AI to rewrite this page, add sections or use connected apps… (${composerShortcutHint(enterForNewLine)})`}
           value={question}
           disabled={asking}
           onChange={(event) => setQuestion(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
+            if (isComposerSendShortcut(event, enterForNewLine)) {
               event.preventDefault();
               void send();
             }

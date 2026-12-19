@@ -1,3 +1,4 @@
+import { normalizeDateMentionFormat } from "@lume/core";
 import { useCallback, useEffect, useState } from "react";
 import { api, setCsrfToken } from "./api";
 import { AdminPage } from "./components/AdminPage";
@@ -33,11 +34,9 @@ import { SprintsPage } from "./components/SprintsPage";
 import { StyleguidePage } from "./components/StyleguidePage";
 import { DialogProvider, ErrorBanner, errorMessage, LoadingBlock, ToastProvider } from "./components/ui";
 import { navigate, useLocation } from "./navigation";
+import { applyThemePreference, getThemePreference, themeFallbackFromUser, useThemePreference } from "./theme";
 import type { PageSummary, Workspace } from "./types";
-import { getUserAppPreferences, setUserAppPreferences } from "./userPreferences";
-
-const THEME_KEY = "lume_theme";
-type ThemeMode = "light" | "dark" | "high";
+import { detectDeviceTimezone, getUserAppPreferences, setUserAppPreferences } from "./userPreferences";
 
 const LAST_ROUTE_PREFIX = "lume_last_route:";
 
@@ -84,21 +83,6 @@ function WorkspaceEmptyState(props: { workspace: Workspace; onChanged: () => voi
   );
 }
 
-function applyTheme(mode: ThemeMode) {
-  const root = document.documentElement;
-  if (mode === "dark") {
-    root.dataset.theme = "dark";
-    delete root.dataset.contrast;
-  } else if (mode === "high") {
-    root.dataset.theme = "dark";
-    root.dataset.contrast = "high";
-  } else {
-    root.dataset.theme = "light";
-    delete root.dataset.contrast;
-  }
-  window.localStorage.setItem(THEME_KEY, mode);
-}
-
 function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUser) => void; onLogout: () => void }) {
   const location = useLocation();
   const [workspaces, setWorkspaces] = useState<Workspace[] | null>(null);
@@ -106,22 +90,38 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
   const [pages, setPages] = useState<PageSummary[]>([]);
   const [pagesLoaded, setPagesLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [theme, setTheme] = useState<ThemeMode>(
-    () => (window.localStorage.getItem(THEME_KEY) as ThemeMode) || (props.user.theme === "light" ? "light" : "dark"),
-  );
+  const {
+    preference: themePreference,
+    resolved: theme,
+    setPreference: setThemePreference,
+  } = useThemePreference(themeFallbackFromUser(props.user.theme));
   const [newWorkspaceName, setNewWorkspaceName] = useState("");
   const [creating, setCreating] = useState(false);
-
-  useEffect(() => {
-    applyTheme(theme);
-  }, [theme]);
 
   useEffect(() => {
     setUserAppPreferences({
       weekStartsOn: props.user.weekStartsOn === 1 ? 1 : 0,
       startupPage: props.user.startupPage === "home" ? "home" : "last",
+      enterForNewLine: props.user.enterForNewLine === true,
+      dateFormat: normalizeDateMentionFormat(props.user.dateFormat),
     });
-  }, [props.user.weekStartsOn, props.user.startupPage]);
+  }, [props.user.weekStartsOn, props.user.startupPage, props.user.enterForNewLine, props.user.dateFormat]);
+
+  useEffect(() => {
+    if (!props.user.autoTimezone) return;
+    const detected = detectDeviceTimezone();
+    if (!detected || detected === props.user.timezone) return;
+    let cancelled = false;
+    void api
+      .patch<{ user: CurrentUser }>("/api/users/me", { timezone: detected })
+      .then((result) => {
+        if (!cancelled) props.onUserUpdate(result.user);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [props.user.autoTimezone, props.user.timezone, props.onUserUpdate]);
 
   const loadWorkspaces = useCallback(async () => {
     try {
@@ -454,9 +454,15 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
       onLogout={props.onLogout}
       theme={theme}
       onCycleTheme={() => {
-        const next = theme === "light" ? "dark" : theme === "dark" ? "high" : "light";
-        applyTheme(next);
-        setTheme(next);
+        const next =
+          themePreference === "light"
+            ? "dark"
+            : themePreference === "dark"
+              ? "high"
+              : themePreference === "high"
+                ? "system"
+                : "light";
+        setThemePreference(next);
       }}
     >
       {content}
@@ -471,8 +477,7 @@ function AppInner() {
   const path = location.pathname;
 
   useEffect(() => {
-    if (["light", "dark", "high"].includes(window.localStorage.getItem(THEME_KEY) ?? ""))
-      applyTheme(window.localStorage.getItem(THEME_KEY) as ThemeMode);
+    applyThemePreference(getThemePreference("dark"), { persist: false });
     api
       .get<{ user: CurrentUser; csrfToken?: string }>("/api/auth/me")
       .then((result) => {

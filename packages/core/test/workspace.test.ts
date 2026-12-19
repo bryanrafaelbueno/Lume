@@ -9,6 +9,7 @@ import {
   htmlToBlocks,
   interpolateTemplate,
   markdownToBlocks,
+  normalizeDateMentionFormat,
   parseCsv,
   parseInlineMarkdown,
   rebalancePositions,
@@ -275,6 +276,15 @@ describe("Import/Export - VFY-TC-017 mapping and validation", () => {
     expect(dateInfo.iso).toBe("2026-12-20");
     expect(dateMentionInfo("yesterday", new Date(2026, 11, 19)).iso).toBe("2026-12-18");
     expect(dateMentionInfo("2026-12-25", new Date(2026, 11, 19)).label).toBe("Dec 25, 2026");
+    expect(dateMentionInfo("today", new Date(2026, 11, 19), "mdy")).toMatchObject({
+      label: "Dec 19, 2026",
+      title: "Dec 19, 2026",
+      relative: false,
+    });
+    expect(dateMentionInfo("tomorrow", new Date(2026, 11, 19), "dmy").label).toBe("20 Dec 2026");
+    expect(dateMentionInfo("2026-12-25", new Date(2026, 11, 19), "ymd").label).toBe("2026-12-25");
+    expect(normalizeDateMentionFormat("bogus")).toBe("relative");
+    expect(normalizeDateMentionFormat("dmy")).toBe("dmy");
     const dateMentionBlock = [
       {
         type: "paragraph",

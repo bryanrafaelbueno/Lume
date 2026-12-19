@@ -4,6 +4,7 @@ import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protoc
 import * as Y from "yjs";
 import { Link } from "../navigation";
 import type { Block, RichTextSpan } from "../types";
+import { useUserAppPreferences } from "../userPreferences";
 import { EquationDisplay, LinkBlock, PublicMediaBlock } from "./BlockContent";
 import { coverBackgroundStyleFor } from "./coverDisplay";
 import {
@@ -41,6 +42,7 @@ export interface PublicPageData {
 }
 
 function PublicRichText(props: { spans: RichTextSpan[] }) {
+  const { dateFormat } = useUserAppPreferences();
   return (
     <>
       {(props.spans ?? []).map((span, index) => {
@@ -75,7 +77,7 @@ function PublicRichText(props: { spans: RichTextSpan[] }) {
           );
         }
         if (span.mention?.type === "date") {
-          const info = dateMentionInfo(span.mention.date);
+          const info = dateMentionInfo(span.mention.date, new Date(), dateFormat);
           return (
             <span key={index} className="inline-date-mention" title={info.title}>
               {info.label}

@@ -1,9 +1,11 @@
+import { type DateMentionFormat, normalizeDateMentionFormat } from "@lume/core";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { formatDate, useLocale } from "../i18n";
 import { Link, navigate, useLocation } from "../navigation";
+import { type ThemePreference, themeFallbackFromUser, useThemePreference } from "../theme";
 import type { PageSummary, UserSummary, Workspace } from "../types";
-import { setUserAppPreferences } from "../userPreferences";
+import { detectDeviceTimezone, setUserAppPreferences } from "../userPreferences";
 import { AccessRequestsPanel } from "./AccessRequestsPanel";
 import type { CurrentUser } from "./Auth";
 import { ConnectionsPanel } from "./ConnectionsPanel";
@@ -328,8 +330,14 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
   const { notify } = useToast();
   const [name, setName] = useState(props.user.name);
   const [timezone, setTimezone] = useState(props.user.timezone || "UTC");
+  const [autoTimezone, setAutoTimezone] = useState(props.user.autoTimezone === true);
   const [weekStartsOn, setWeekStartsOn] = useState<0 | 1>(props.user.weekStartsOn === 1 ? 1 : 0);
   const [startupPage, setStartupPage] = useState<"last" | "home">(props.user.startupPage === "home" ? "home" : "last");
+  const [enterForNewLine, setEnterForNewLine] = useState(props.user.enterForNewLine === true);
+  const [dateFormat, setDateFormat] = useState<DateMentionFormat>(normalizeDateMentionFormat(props.user.dateFormat));
+  const { preference: themePreference, setPreference: setThemePreference } = useThemePreference(
+    themeFallbackFromUser(props.user.theme),
+  );
   const [avatarIcon, setAvatarIcon] = useState<string | null>(props.user.avatarIcon ?? null);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [mfaSetup, setMfaSetup] = useState<{ secret: string; otpauthUrl: string; qrDataUrl?: string | null } | null>(
@@ -364,7 +372,16 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
   useEffect(() => {
     setWeekStartsOn(props.user.weekStartsOn === 1 ? 1 : 0);
     setStartupPage(props.user.startupPage === "home" ? "home" : "last");
-  }, [props.user.weekStartsOn, props.user.startupPage]);
+    setEnterForNewLine(props.user.enterForNewLine === true);
+    setDateFormat(normalizeDateMentionFormat(props.user.dateFormat));
+    setAutoTimezone(props.user.autoTimezone === true);
+  }, [
+    props.user.weekStartsOn,
+    props.user.startupPage,
+    props.user.enterForNewLine,
+    props.user.dateFormat,
+    props.user.autoTimezone,
+  ]);
   async function applyProfileIcon(value: string | null) {
     try {
       const result = await api.patch<{ user: CurrentUser }>("/api/users/me", { avatarIcon: value });
@@ -377,15 +394,22 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
   }
   async function saveProfile() {
     try {
+      const timezoneToSave = autoTimezone ? (detectDeviceTimezone() ?? timezone) : timezone;
       const result = await api.patch<{ user: CurrentUser }>("/api/users/me", {
         name,
-        timezone,
+        timezone: timezoneToSave,
         weekStartsOn,
         startupPage,
+        enterForNewLine,
+        dateFormat,
+        autoTimezone,
       });
+      setTimezone(result.user.timezone);
       setUserAppPreferences({
         weekStartsOn: result.user.weekStartsOn === 1 ? 1 : 0,
         startupPage: result.user.startupPage === "home" ? "home" : "last",
+        enterForNewLine: result.user.enterForNewLine === true,
+        dateFormat: normalizeDateMentionFormat(result.user.dateFormat),
       });
       props.onUserUpdate(result.user);
       notify("Profile updated.");
@@ -434,9 +458,30 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
               id="profile-tz"
               className="input"
               value={timezone}
+              disabled={autoTimezone}
               onChange={(event) => setTimezone(event.target.value)}
               placeholder="America/Sao_Paulo"
             />
+            <label className="checkbox-row" style={{ marginTop: 8 }}>
+              <input
+                type="checkbox"
+                checked={autoTimezone}
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  setAutoTimezone(checked);
+                  if (checked) {
+                    const detected = detectDeviceTimezone();
+                    if (detected) setTimezone(detected);
+                  }
+                }}
+              />
+              Detect timezone automatically
+            </label>
+            <p className="small muted" style={{ marginTop: 4 }}>
+              {autoTimezone
+                ? `Using this device's timezone (${timezone}). Manual time zone is ignored while enabled.`
+                : "Uses this device's timezone for reminders, notifications and dates when enabled."}
+            </p>
           </div>
           <div className="field">
             <label className="label" htmlFor="profile-week-start">
@@ -474,6 +519,64 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
           <div className="field">
             <label className="label">Email</label>
             <div className="panel">{props.user.email}</div>
+          </div>
+        </section>
+        <section className="card">
+          <IconHeading icon="sliders" style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>
+            Preferences
+          </IconHeading>
+          <div className="field">
+            <label className="label" htmlFor="profile-theme">
+              Theme
+            </label>
+            <SelectMenu
+              id="profile-theme"
+              value={themePreference}
+              ariaLabel="Theme"
+              options={[
+                { value: "light", label: "Light", icon: "sun" },
+                { value: "dark", label: "Dark", icon: "moon" },
+                { value: "high", label: "High contrast", icon: "contrast" },
+                { value: "system", label: "Use system setting", icon: "monitor" },
+              ]}
+              onChange={(value) => setThemePreference(value as ThemePreference)}
+            />
+            <p className="small muted" style={{ marginTop: 4 }}>
+              Choose light, dark, high contrast or match this device. Applies immediately on this device.
+            </p>
+          </div>
+          <div className="field">
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={enterForNewLine}
+                onChange={(event) => setEnterForNewLine(event.target.checked)}
+              />
+              Press Enter to add a new line
+            </label>
+            <p className="small muted" style={{ marginTop: 4 }}>
+              Applies to Lume AI chat and comments. When enabled, use Ctrl/Cmd+Enter to send.
+            </p>
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="profile-date-format">
+              Date format for @date mentions
+            </label>
+            <SelectMenu
+              id="profile-date-format"
+              value={dateFormat}
+              ariaLabel="Date format"
+              options={[
+                { value: "relative", label: "Relative (Today, Tomorrow)", icon: "calendar" },
+                { value: "mdy", label: "Month day, year (Dec 25, 2026)", icon: "calendar" },
+                { value: "dmy", label: "Day month, year (25 Dec 2026)", icon: "calendar" },
+                { value: "ymd", label: "Year-month-day (2026-12-25)", icon: "calendar" },
+              ]}
+              onChange={(value) => setDateFormat(normalizeDateMentionFormat(value))}
+            />
+            <p className="small muted" style={{ marginTop: 4 }}>
+              Sets how relative and custom dates appear when you insert an @date mention.
+            </p>
           </div>
         </section>
         <section className="card">

@@ -1,3 +1,4 @@
+import { normalizeDateMentionFormat } from "@lume/core";
 import type { FastifyInstance } from "fastify";
 import QRCode from "qrcode";
 import { z } from "zod";
@@ -84,6 +85,9 @@ export function publicUser(row: {
   week_starts_on?: number | string | null;
   startup_page?: string | null;
   notification_preferences?: unknown;
+  enter_for_new_line?: boolean | null;
+  date_format?: string | null;
+  auto_timezone?: boolean | null;
 }) {
   return {
     id: row.id,
@@ -99,6 +103,9 @@ export function publicUser(row: {
     weekStartsOn: Number(row.week_starts_on ?? 0) === 1 ? 1 : 0,
     startupPage: row.startup_page === "home" ? "home" : "last",
     notificationPreferences: normalizeNotificationPreferences(row.notification_preferences),
+    enterForNewLine: Boolean(row.enter_for_new_line),
+    dateFormat: normalizeDateMentionFormat(row.date_format),
+    autoTimezone: Boolean(row.auto_timezone),
   };
 }
 
@@ -260,6 +267,9 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
         avatarIcon: z.string().max(1000).nullable().optional(),
         weekStartsOn: z.number().int().min(0).max(1).optional(),
         startupPage: z.enum(["last", "home"]).optional(),
+        enterForNewLine: z.boolean().optional(),
+        dateFormat: z.enum(["relative", "mdy", "dmy", "ymd"]).optional(),
+        autoTimezone: z.boolean().optional(),
         notificationPreferences: z
           .object({
             comments: z.boolean().optional(),
@@ -284,6 +294,9 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
       week_starts_on: number;
       startup_page: string;
       notification_preferences: unknown;
+      enter_for_new_line: boolean;
+      date_format: string;
+      auto_timezone: boolean;
     }>("SELECT * FROM users WHERE id = $1", [userId]);
     const user = current.rows[0];
     if (!user) throw errors.unauthorized();
@@ -308,7 +321,9 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
         timezone = COALESCE($5, timezone), avatar_color = COALESCE($6, avatar_color),
         avatar_icon = CASE WHEN $7::boolean THEN $8::text ELSE avatar_icon END,
         week_starts_on = COALESCE($9, week_starts_on), startup_page = COALESCE($10, startup_page),
-        notification_preferences = COALESCE($11::jsonb, notification_preferences), updated_at = now()
+        notification_preferences = COALESCE($11::jsonb, notification_preferences),
+        enter_for_new_line = COALESCE($12, enter_for_new_line), date_format = COALESCE($13, date_format),
+        auto_timezone = COALESCE($14, auto_timezone), updated_at = now()
        WHERE id = $1 RETURNING *`,
       [
         userId,
@@ -322,6 +337,9 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
         input.weekStartsOn ?? null,
         input.startupPage ?? null,
         nextNotificationPreferences ? JSON.stringify(nextNotificationPreferences) : null,
+        input.enterForNewLine ?? null,
+        input.dateFormat ?? null,
+        input.autoTimezone ?? null,
       ],
     );
     return { user: publicUser(updated.rows[0]!) };

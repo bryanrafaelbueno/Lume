@@ -4,6 +4,7 @@ import { api } from "../api";
 import { formatDate } from "../i18n";
 import { Link, navigate } from "../navigation";
 import type { Block, RichTextSpan } from "../types";
+import { useUserAppPreferences } from "../userPreferences";
 import { CodeBlockDisplay, EquationDisplay, LinkBlock, PublicMediaBlock } from "./BlockContent";
 import { coverBackgroundStyleFor } from "./coverDisplay";
 import { PublicFormEmbed } from "./DatabasePage";
@@ -24,6 +25,7 @@ import { SimpleTableDisplay } from "./SimpleTableView";
 import { ErrorBanner, errorMessage, LoadingBlock } from "./ui";
 
 function PublicRichText(props: { spans: RichTextSpan[] }) {
+  const { dateFormat } = useUserAppPreferences();
   return (
     <>
       {(props.spans ?? []).map((span, index) => {
@@ -58,7 +60,7 @@ function PublicRichText(props: { spans: RichTextSpan[] }) {
           );
         }
         if (span.mention?.type === "date") {
-          const info = dateMentionInfo(span.mention.date);
+          const info = dateMentionInfo(span.mention.date, new Date(), dateFormat);
           return (
             <span key={index} className="inline-date-mention" title={info.title}>
               {info.label}

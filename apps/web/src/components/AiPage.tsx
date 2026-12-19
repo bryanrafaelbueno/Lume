@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { formatDate } from "../i18n";
 import { Link } from "../navigation";
+import { composerShortcutHint, isComposerSendShortcut, useUserAppPreferences } from "../userPreferences";
 import { copyTextToClipboard } from "./clipboard";
 import { Icon, PageIcon } from "./Icon";
 import { MarkdownView } from "./MarkdownView";
@@ -203,6 +204,7 @@ function ChatTab(props: { workspaceId: string }) {
   const { notify } = useToast();
   const confirm = useConfirm();
   const prompt = usePrompt();
+  const { enterForNewLine } = useUserAppPreferences();
   const [sessions, setSessions] = useState<
     Array<{
       id: string;
@@ -642,13 +644,13 @@ function ChatTab(props: { workspaceId: string }) {
               placeholder={
                 attachedPage
                   ? `Ask about ${attachedPage.title}…`
-                  : "Ask about your pages… (Enter sends, Shift+Enter adds a line break)"
+                  : `Ask about your pages… (${composerShortcutHint(enterForNewLine)})`
               }
               aria-label="Message to Lume AI"
               value={input}
               onChange={(event) => setInput(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
+                if (isComposerSendShortcut(event, enterForNewLine)) {
                   event.preventDefault();
                   void send();
                 }

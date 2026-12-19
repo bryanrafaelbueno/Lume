@@ -12,7 +12,14 @@ async function register(email: string, name: string) {
   expect(response.statusCode, response.body).toBe(201);
   const body = response.json() as {
     csrfToken: string;
-    user: { id: string; weekStartsOn: number; startupPage: string };
+    user: {
+      id: string;
+      weekStartsOn: number;
+      startupPage: string;
+      enterForNewLine: boolean;
+      dateFormat: string;
+      autoTimezone: boolean;
+    };
   };
   const setCookie = response.headers["set-cookie"];
   const cookie = String(Array.isArray(setCookie) ? setCookie[0] : setCookie).split(";")[0]!;
@@ -31,6 +38,58 @@ afterAll(async () => {
 });
 
 describe("User preferences and public badge setting", () => {
+  it("stores interface preferences for new-line Enter, date format and automatic timezone with validation", async () => {
+    const stamp = Date.now();
+    const user = await register(`interface-prefs-${stamp}@example.com`, "Interface Prefs User");
+    expect(user.user).toMatchObject({
+      enterForNewLine: false,
+      dateFormat: "relative",
+      autoTimezone: false,
+    });
+    const saved = await built.app.inject({
+      method: "PATCH",
+      url: "/api/users/me",
+      headers: headers(user),
+      payload: {
+        enterForNewLine: true,
+        dateFormat: "dmy",
+        autoTimezone: true,
+        timezone: "America/Sao_Paulo",
+      },
+    });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(
+      (
+        saved.json() as {
+          user: { enterForNewLine: boolean; dateFormat: string; autoTimezone: boolean; timezone: string };
+        }
+      ).user,
+    ).toMatchObject({
+      enterForNewLine: true,
+      dateFormat: "dmy",
+      autoTimezone: true,
+      timezone: "America/Sao_Paulo",
+    });
+    const me = await built.app.inject({ method: "GET", url: "/api/auth/me", headers: { cookie: user.cookie } });
+    expect(me.statusCode, me.body).toBe(200);
+    expect(
+      (me.json() as { user: { enterForNewLine: boolean; dateFormat: string; autoTimezone: boolean } }).user,
+    ).toMatchObject({
+      enterForNewLine: true,
+      dateFormat: "dmy",
+      autoTimezone: true,
+    });
+    for (const payload of [{ dateFormat: "dmyy" }, { enterForNewLine: "yes" }, { autoTimezone: "yes" }]) {
+      const invalid = await built.app.inject({
+        method: "PATCH",
+        url: "/api/users/me",
+        headers: headers(user),
+        payload,
+      });
+      expect(invalid.statusCode, `${JSON.stringify(payload)} ${invalid.body}`).toBe(400);
+    }
+  });
+
   it("stores week start and startup page with validation and hides public badge when disabled", async () => {
     const stamp = Date.now();
     const user = await register(`prefs-${stamp}@example.com`, "Prefs User");

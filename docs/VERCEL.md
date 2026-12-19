@@ -86,6 +86,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 43. Custom emoji UX fixes: Settings -> Emoji `Add emoji` actions are real buttons that open the file chooser (keyboard/click), Enter submits the New/Rename emoji dialogs, the list updates immediately from create/rename/delete responses, and files are accepted by extension fallback when MIME is missing. `IconPicker` shows workspace custom emojis in both `Workspace` and `Emojis` tabs (including search). See `DEF-IMPL-101` and E2E `emojis.spec.ts`.
 
+44. Interface preferences: migration `0025_user_interface_preferences.sql` adds `users.enter_for_new_line`, `users.date_format` and `users.auto_timezone`. Settings -> Profile `Preferences` configures Theme (`Light`, `Dark`, `High contrast`, `Use system setting` via `theme.ts`), `Press Enter to add a new line` for AI/comment composers, `Date format for @date mentions` (`relative`, `mdy`, `dmy`, `ymd`, applied in editor/public/public-collab rendering through core `dateMentionInfo`) and `Detect timezone automatically` (device timezone applied on startup when enabled). `GET /api/auth/me` and `PATCH /api/users/me` expose/validate the new fields. See `DEF-IMPL-102`, `user-preferences.test.ts` and E2E `interface-preferences.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:
