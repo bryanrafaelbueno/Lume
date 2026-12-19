@@ -14,6 +14,8 @@ const ENGLISH_MESSAGES: Record<string, string> = {
   "visibility.publicHint": "Anyone with the link can edit live",
   "nav.inbox": "Inbox",
   "nav.calendar": "Calendar",
+  "nav.home": "Home",
+  "nav.meetings": "Meetings",
   "nav.library": "Library",
   "nav.templates": "Templates",
   "nav.automations": "Automations",

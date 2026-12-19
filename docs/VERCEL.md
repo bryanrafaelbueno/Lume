@@ -58,6 +58,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 29. Sprints: migration `0020_sprints.sql` adds `databases.sprint_config`. Task databases can enable sprints from their `Sprints` settings modal (duration 1-8 weeks, start weekday, incomplete-task handling). `/app/sprints` shows all sprint boards and a Current/Next/Backlog planning board with per-task sprint assignment, rollover on `Complete current sprint`, and safe disable. See `DEF-IMPL-087` and E2E `sprints.spec.ts`.
 
+30. Home and Meetings: `/app/home` (`HomePage.tsx`) greets the user, offers `New page`, `Search` and `Ask Lume AI` actions, quick links and widgets for My tasks, upcoming events (calendar plus database dates), recent pages, meeting notes and agent routines. `/app/meetings` (`MeetingsPage.tsx`) shows upcoming meetings, the `Lume Notetaker` transcription status with a Settings -> AI link, and meeting history. `AiPage` supports `?tab=` deep links and the sidebar exposes `Home` and `Meetings`. See `DEF-IMPL-088` and E2E `home-meetings.spec.ts`. Automatic meeting-bot capture and audio transcription require external recording/transcription providers and credentials, which are optional workspace settings.
+
 ## Environment variables
 
 Injected by the Neon integration:

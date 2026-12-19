@@ -8,9 +8,11 @@ import { DatabasePage } from "./components/DatabasePage";
 import { DevelopersPage } from "./components/DevelopersPage";
 import { EditorPage } from "./components/EditorPage";
 import { HelpCenterPage } from "./components/HelpCenterPage";
+import { HomePage } from "./components/HomePage";
 import { Icon } from "./components/Icon";
 import { LibraryPage } from "./components/LibraryPage";
 import { MailPage } from "./components/MailPage";
+import { MeetingsPage } from "./components/MeetingsPage";
 import { MyTasksPage } from "./components/MyTasksPage";
 import {
   AutomationsPage,
@@ -327,6 +329,9 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
         }}
       />
     );
+  else if (path.startsWith("/app/home"))
+    content = <HomePage workspaceId={workspace.id} userId={props.user.id} userName={props.user.name} />;
+  else if (path.startsWith("/app/meetings")) content = <MeetingsPage workspaceId={workspace.id} />;
   else if (path.startsWith("/app/search")) content = <SearchPage workspaceId={workspace.id} />;
   else if (path.startsWith("/app/inbox")) content = <InboxPage workspaceId={workspace.id} />;
   else if (path.startsWith("/app/trash"))

@@ -25,7 +25,16 @@ interface Citation {
 }
 
 export function AiPage(props: { workspaceId: string }) {
-  const [tab, setTab] = useState<string>("chat");
+  const [tab, setTabState] = useState<string>(() => {
+    const requested = new URLSearchParams(window.location.search).get("tab");
+    return TABS.some(([id]) => id === requested) ? (requested as string) : "chat";
+  });
+  function setTab(next: string) {
+    setTabState(next);
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", next);
+    window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+  }
   const [configured, setConfigured] = useState<boolean | null>(null);
   useEffect(() => {
     api

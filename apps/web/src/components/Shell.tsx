@@ -1215,6 +1215,18 @@ export function Shell(props: {
             </div>
           ) : (
             <>
+              <Link to="/app/home" className={`sidebar-link${isActive("/app/home") ? " active" : ""}`}>
+                <span className="sidebar-icon">
+                  <Icon name="home" size={15} />
+                </span>{" "}
+                {t("nav.home")}
+              </Link>
+              <Link to="/app/meetings" className={`sidebar-link${isActive("/app/meetings") ? " active" : ""}`}>
+                <span className="sidebar-icon">
+                  <Icon name="video" size={15} />
+                </span>{" "}
+                {t("nav.meetings")}
+              </Link>
               {sidebarPrefs.appOrder.map((id) => {
                 if (sidebarPrefs.hiddenApps.includes(id)) return null;
                 const def = SIDEBAR_APP_DEFS.find((item) => item.id === id);

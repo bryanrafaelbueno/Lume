@@ -52,6 +52,8 @@ export function SearchPage(props: { workspaceId: string }) {
     () =>
       [
         { label: "New blank page", path: "__new_page__", hint: "create page" },
+        { label: "Open Home", path: "/app/home", hint: "dashboard tasks events" },
+        { label: "Open Meetings", path: "/app/meetings", hint: "notetaker notes calendar" },
         { label: "Open Inbox", path: "/app/inbox", hint: "notifications" },
         { label: "Open Calendar", path: "/app/calendar", hint: "events" },
         { label: "Open Lume AI", path: "/app/ai", hint: "ai chat agents" },
