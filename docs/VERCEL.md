@@ -60,6 +60,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 30. Home and Meetings: `/app/home` (`HomePage.tsx`) greets the user, offers `New page`, `Search` and `Ask Lume AI` actions, quick links and widgets for My tasks, upcoming events (calendar plus database dates), recent pages, meeting notes and agent routines. `/app/meetings` (`MeetingsPage.tsx`) shows upcoming meetings, the `Lume Notetaker` transcription status with a Settings -> AI link, and meeting history. `AiPage` supports `?tab=` deep links and the sidebar exposes `Home` and `Meetings`. See `DEF-IMPL-088` and E2E `home-meetings.spec.ts`. Automatic meeting-bot capture and audio transcription require external recording/transcription providers and credentials, which are optional workspace settings.
 
+31. Skills and Library sections: `GET /api/workspaces/:wid/ai/skills` returns owner metadata and allows creators or workspace admins to edit/delete skills. `/app/skills` (`SkillsPage.tsx`) and the reusable `SkillsManager.tsx` provide search, create/edit, run with output, and confirmed delete; the AI Skills tab uses the same manager. Library adds `Meeting notes` and `Skills` tabs alongside the page sections. AI Chat supports attaching a page as context (`pageId`) and toggling `Search connected apps` (`useConnectors`). See `DEF-IMPL-089`, E2E `skills.spec.ts` and `chat-context.spec.ts`. External provider features (automatic Notetaker capture, multimodal chat/browser, Figma public approval) and billing/Marketplace remain out of scope or blocked as documented.
+
 ## Environment variables
 
 Injected by the Neon integration:

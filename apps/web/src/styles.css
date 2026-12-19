@@ -11393,3 +11393,160 @@ button.comment-anchor-chip:hover {
     grid-template-columns: 1fr;
   }
 }
+
+/* Skills */
+.skills-toolbar {
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.skills-search {
+  width: 280px;
+  max-width: 100%;
+}
+.skills-hint {
+  margin: -2px 0 0;
+}
+.skills-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+}
+.skill-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  min-width: 0;
+}
+.skill-card-header {
+  align-items: flex-start;
+  gap: 8px;
+}
+.skill-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: var(--color-accent-subtle);
+  color: var(--color-accent-subtle-text);
+  flex-shrink: 0;
+}
+.skill-name {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.skill-description {
+  margin: 0;
+  color: var(--color-text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  flex: 1;
+}
+.skill-card-actions {
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: auto;
+}
+.skill-run-output {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 360px;
+  overflow: auto;
+}
+
+/* Library meeting notes */
+.library-meetings-list {
+  padding: 0;
+}
+.library-meeting-row {
+  align-items: flex-start;
+  gap: 10px;
+}
+.library-meeting-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: var(--color-surface-sunken);
+  color: var(--color-text-secondary);
+  flex-shrink: 0;
+}
+.library-meeting-summary {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* AI chat context */
+.chat-toolbar {
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.chat-attachment {
+  gap: 4px;
+  max-width: min(100%, 360px);
+}
+.chat-attachment-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-attachment-remove {
+  width: 22px !important;
+  height: 22px !important;
+  padding: 2px !important;
+}
+.chat-connectors-toggle {
+  margin: 0;
+  white-space: nowrap;
+}
+.chat-page-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 300px;
+  overflow: auto;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.chat-page-list li {
+  margin: 0;
+}
+.chat-page-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-primary);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+.chat-page-option:hover,
+.chat-page-option:focus-visible {
+  background: var(--color-surface-hover);
+  border-color: var(--color-border-subtle);
+  outline: none;
+}
+.chat-page-option:focus-visible {
+  box-shadow: 0 0 0 2px var(--color-border-focus);
+}
+@media (max-width: 640px) {
+  .skills-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -2200,9 +2200,16 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       description: string;
       instructions: string;
       files: unknown[];
+      created_by: string | null;
+      owner_name: string | null;
       created_at: string;
+      updated_at: string;
     }>(
-      "SELECT id, name, description, instructions, files, created_at FROM ai_skills WHERE workspace_id = $1 ORDER BY name",
+      `SELECT s.id, s.name, s.description, s.instructions, s.files, s.created_by,
+              COALESCE(NULLIF(u.name, ''), u.email, '') AS owner_name,
+              s.created_at, s.updated_at
+       FROM ai_skills s LEFT JOIN users u ON u.id = s.created_by
+       WHERE s.workspace_id = $1 ORDER BY s.name ASC, s.created_at ASC`,
       [wid],
     );
     return {
@@ -2212,7 +2219,11 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         description: row.description,
         instructions: row.instructions,
         files: row.files,
+        createdBy: row.created_by,
+        ownerName: row.owner_name || "Workspace member",
+        isOwner: row.created_by === auth.userId,
         createdAt: row.created_at,
+        updatedAt: row.updated_at,
       })),
     };
   });
@@ -2245,10 +2256,17 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.patch("/api/ai/skills/:skillId", async (request) => {
     const { skillId } = z.object({ skillId: z.string() }).parse(request.params);
     const auth = requireAuth(request);
-    const row = await db.query<{ workspace_id: string }>("SELECT workspace_id FROM ai_skills WHERE id = $1", [skillId]);
+    const row = await db.query<{ workspace_id: string; created_by: string | null }>(
+      "SELECT workspace_id, created_by FROM ai_skills WHERE id = $1",
+      [skillId],
+    );
     if (!row.rows[0]) throw errors.notFound("Skill not found");
     const { membership } = await requireWorkspaceMember(db, row.rows[0].workspace_id, auth.userId);
     if (membership.role === "guest" || membership.role === "restricted") throw errors.forbidden();
+    const canManage = ["owner", "admin"].includes(membership.role);
+    if (row.rows[0].created_by && row.rows[0].created_by !== auth.userId && !canManage) {
+      throw errors.forbidden("Only the skill creator or a workspace admin can edit this skill");
+    }
     const input = z
       .object({
         name: z.string().trim().min(1).max(100).optional(),
@@ -2276,10 +2294,17 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.delete("/api/ai/skills/:skillId", async (request) => {
     const { skillId } = z.object({ skillId: z.string() }).parse(request.params);
     const auth = requireAuth(request);
-    const row = await db.query<{ workspace_id: string }>("SELECT workspace_id FROM ai_skills WHERE id = $1", [skillId]);
+    const row = await db.query<{ workspace_id: string; created_by: string | null }>(
+      "SELECT workspace_id, created_by FROM ai_skills WHERE id = $1",
+      [skillId],
+    );
     if (!row.rows[0]) throw errors.notFound("Skill not found");
     const { membership } = await requireWorkspaceMember(db, row.rows[0].workspace_id, auth.userId);
-    if (!["owner", "admin"].includes(membership.role)) throw errors.forbidden();
+    if (membership.role === "guest" || membership.role === "restricted") throw errors.forbidden();
+    const canManage = ["owner", "admin"].includes(membership.role);
+    if (!canManage && row.rows[0].created_by !== auth.userId) {
+      throw errors.forbidden("Only the skill creator or a workspace admin can delete this skill");
+    }
     await db.query("DELETE FROM ai_skills WHERE id = $1", [skillId]);
     return { ok: true };
   });

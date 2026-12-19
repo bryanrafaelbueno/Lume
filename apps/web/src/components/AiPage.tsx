@@ -5,6 +5,7 @@ import { Link } from "../navigation";
 import { Icon, PageIcon } from "./Icon";
 import { MarkdownView } from "./MarkdownView";
 import { SelectMenu } from "./SelectMenu";
+import { SkillsManager } from "./SkillsManager";
 import { EmptyState, errorMessage, LoadingBlock, Modal, Spinner, useConfirm, useToast } from "./ui";
 
 const TABS = [
@@ -80,7 +81,7 @@ export function AiPage(props: { workspaceId: string }) {
       {tab === "search" ? <SearchTab workspaceId={props.workspaceId} /> : null}
       {tab === "meetings" ? <MeetingsTab workspaceId={props.workspaceId} /> : null}
       {tab === "agents" ? <AgentsTab workspaceId={props.workspaceId} /> : null}
-      {tab === "skills" ? <SkillsTab workspaceId={props.workspaceId} /> : null}
+      {tab === "skills" ? <SkillsManager workspaceId={props.workspaceId} /> : null}
       {tab === "external" ? <ExternalAgentsTab workspaceId={props.workspaceId} /> : null}
       {tab === "usage" ? <UsageTab workspaceId={props.workspaceId} /> : null}
     </div>
@@ -188,6 +189,12 @@ function ChatTab(props: { workspaceId: string }) {
   const [input, setInput] = useState("");
   const [agentId, setAgentId] = useState("");
   const [busy, setBusy] = useState(false);
+  const [attachedPage, setAttachedPage] = useState<{ id: string; title: string; icon: string | null } | null>(null);
+  const [useConnectors, setUseConnectors] = useState(true);
+  const [attachOpen, setAttachOpen] = useState(false);
+  const [pageQuery, setPageQuery] = useState("");
+  const [pages, setPages] = useState<Array<{ id: string; title: string; icon: string | null; inTrash?: boolean }>>([]);
+  const [pagesLoading, setPagesLoading] = useState(false);
   const loadSessions = useCallback(async () => {
     const [sessionResult, agentResult, connectorResult] = await Promise.all([
       api.get<{ sessions: typeof sessions }>(`/api/workspaces/${props.workspaceId}/ai/sessions`),
@@ -237,6 +244,8 @@ function ChatTab(props: { workspaceId: string }) {
         sessionId,
         message: text,
         ...(agentId ? { agentId } : {}),
+        ...(attachedPage ? { pageId: attachedPage.id } : {}),
+        useConnectors,
       });
       setSessionId(result.sessionId);
       setMessages((current) => [
@@ -256,155 +265,271 @@ function ChatTab(props: { workspaceId: string }) {
       setBusy(false);
     }
   }
+  async function openPagePicker() {
+    setAttachOpen(true);
+    setPageQuery("");
+    setPagesLoading(true);
+    try {
+      const result = await api.get<{
+        pages: Array<{ id: string; title: string; icon: string | null; inTrash?: boolean }>;
+      }>(`/api/workspaces/${props.workspaceId}/pages`);
+      setPages(result.pages.filter((page) => !page.inTrash));
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setPagesLoading(false);
+    }
+  }
+
+  const pageTerm = pageQuery.trim().toLowerCase();
+  const filteredPages = pages
+    .filter((page) => !pageTerm || (page.title || "Untitled").toLowerCase().includes(pageTerm))
+    .slice(0, 50);
+
   return (
-    <div className="grid-2" style={{ gridTemplateColumns: "260px minmax(0,1fr)", alignItems: "start" }}>
-      <aside className="card" style={{ padding: 0 }}>
-        <div style={{ padding: 10 }}>
-          <button
-            type="button"
-            className="btn btn-primary btn-block btn-sm"
-            onClick={() => {
-              setSessionId(null);
-              setMessages([]);
-            }}
-          >
-            <Icon name="plus" size={14} /> New conversation
-          </button>
-        </div>
-        {sessions.map((session) => (
-          <button
-            key={session.id}
-            type="button"
-            className={`menu-item${session.id === sessionId ? " active" : ""}`}
-            onClick={() => void openSession(session.id)}
-          >
-            <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis" }}>{session.title}</span>
-          </button>
-        ))}
-        {sessions.length === 0 ? (
-          <p className="small" style={{ padding: 10 }}>
-            No conversations yet.
-          </p>
-        ) : null}
-      </aside>
-      <section className="card stack">
-        <div className="field" style={{ marginBottom: 0 }}>
-          <div className="row">
-            <label className="label" htmlFor="ai-agent">
-              Agent
-            </label>
-            <div style={{ width: 260 }}>
-              <SelectMenu
-                id="ai-agent"
-                value={agentId}
-                ariaLabel="Agent"
-                options={[
-                  { value: "", label: "Personal AI (user permissions)", icon: "user" },
-                  ...agents.map((agent) => ({
-                    value: agent.id,
-                    label: `Agent: ${agent.name}`,
-                    icon: "sparkles" as const,
-                  })),
-                ]}
-                onChange={setAgentId}
-              />
-            </div>
-          </div>
-          {agentId ? (
-            <p className="small" style={{ margin: 0 }}>
-              This agent only uses pages granted to it in the Agents tab (Page access). Switch to Personal AI to use
-              your connected app sources.
-            </p>
-          ) : (
-            <p className="small" style={{ margin: 0 }}>
-              {connectedApps.length > 0 ? (
-                <>
-                  Personal AI can search your connected apps: <strong>{connectedApps.join(", ")}</strong>.{" "}
-                  <Link className="ai-connection-link" to="/app/settings?tab=connections">
-                    Manage connections
-                  </Link>
-                </>
-              ) : (
-                <>
-                  No connected apps yet.{" "}
-                  <Link className="ai-connection-link" to="/app/settings?tab=connections">
-                    Connect GitHub or Google
-                  </Link>{" "}
-                  to let Personal AI search them.
-                </>
-              )}
-            </p>
-          )}
-        </div>
-        <div className="stack" style={{ minHeight: 220, maxHeight: 440, overflowY: "auto" }}>
-          {messages.length === 0 ? (
-            <EmptyState
-              title="Ask the workspace something"
-              hint="Answers use only pages and sources you can access, with citations."
-            />
-          ) : null}
-          {messages.map((message) => (
-            <div
-              key={message.id}
-              className="comment"
-              style={{
-                background: message.role === "user" ? "var(--color-surface-sunken)" : "var(--color-accent-subtle)",
+    <>
+      <div className="grid-2" style={{ gridTemplateColumns: "260px minmax(0,1fr)", alignItems: "start" }}>
+        <aside className="card" style={{ padding: 0 }}>
+          <div style={{ padding: 10 }}>
+            <button
+              type="button"
+              className="btn btn-primary btn-block btn-sm"
+              onClick={() => {
+                setSessionId(null);
+                setMessages([]);
+                setAttachedPage(null);
               }}
             >
-              <div className="comment-meta">
-                <strong>{message.role === "user" ? "You" : "Lume AI"}</strong>
-                <span>{formatDate(message.createdAt)}</span>
+              <Icon name="plus" size={14} /> New conversation
+            </button>
+          </div>
+          {sessions.map((session) => (
+            <button
+              key={session.id}
+              type="button"
+              className={`menu-item${session.id === sessionId ? " active" : ""}`}
+              onClick={() => void openSession(session.id)}
+            >
+              <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis" }}>{session.title}</span>
+            </button>
+          ))}
+          {sessions.length === 0 ? (
+            <p className="small" style={{ padding: 10 }}>
+              No conversations yet.
+            </p>
+          ) : null}
+        </aside>
+        <section className="card stack">
+          <div className="field" style={{ marginBottom: 0 }}>
+            <div className="row">
+              <label className="label" htmlFor="ai-agent">
+                Agent
+              </label>
+              <div style={{ width: 260 }}>
+                <SelectMenu
+                  id="ai-agent"
+                  value={agentId}
+                  ariaLabel="Agent"
+                  options={[
+                    { value: "", label: "Personal AI (user permissions)", icon: "user" },
+                    ...agents.map((agent) => ({
+                      value: agent.id,
+                      label: `Agent: ${agent.name}`,
+                      icon: "sparkles" as const,
+                    })),
+                  ]}
+                  onChange={setAgentId}
+                />
               </div>
-              {message.role === "assistant" ? (
-                <MarkdownView content={message.content} />
-              ) : (
-                <p style={{ whiteSpace: "pre-wrap" }}>{message.content}</p>
-              )}
-              {message.citations?.length ? (
-                <div className="row" style={{ marginTop: 8 }}>
-                  {message.citations.map((citation, index) =>
-                    citation.pageId.startsWith("connector:") ? (
-                      <span key={`${citation.pageId}-${index}`} className="chip" title={citation.snippet}>
-                        <Icon name="plug" size={14} /> {citation.title}
-                      </span>
-                    ) : (
-                      <Link key={`${citation.pageId}-${index}`} className="chip" to={`/app/page/${citation.pageId}`}>
-                        <Icon name="file-text" size={14} /> {citation.title}
-                      </Link>
-                    ),
-                  )}
+            </div>
+            {agentId ? (
+              <p className="small" style={{ margin: 0 }}>
+                This agent only uses pages granted to it in the Agents tab (Page access). Switch to Personal AI to use
+                your connected app sources.
+              </p>
+            ) : (
+              <p className="small" style={{ margin: 0 }}>
+                {connectedApps.length > 0 ? (
+                  <>
+                    Personal AI can search your connected apps: <strong>{connectedApps.join(", ")}</strong>.{" "}
+                    <Link className="ai-connection-link" to="/app/settings?tab=connections">
+                      Manage connections
+                    </Link>
+                  </>
+                ) : (
+                  <>
+                    No connected apps yet.{" "}
+                    <Link className="ai-connection-link" to="/app/settings?tab=connections">
+                      Connect GitHub or Google
+                    </Link>{" "}
+                    to let Personal AI search them.
+                  </>
+                )}
+              </p>
+            )}
+          </div>
+          <div className="stack" style={{ minHeight: 220, maxHeight: 440, overflowY: "auto" }}>
+            {messages.length === 0 ? (
+              <EmptyState
+                title="Ask the workspace something"
+                hint="Answers use only pages and sources you can access, with citations."
+              />
+            ) : null}
+            {messages.map((message) => (
+              <div
+                key={message.id}
+                className="comment"
+                style={{
+                  background: message.role === "user" ? "var(--color-surface-sunken)" : "var(--color-accent-subtle)",
+                }}
+              >
+                <div className="comment-meta">
+                  <strong>{message.role === "user" ? "You" : "Lume AI"}</strong>
+                  <span>{formatDate(message.createdAt)}</span>
                 </div>
+                {message.role === "assistant" ? (
+                  <MarkdownView content={message.content} />
+                ) : (
+                  <p style={{ whiteSpace: "pre-wrap" }}>{message.content}</p>
+                )}
+                {message.citations?.length ? (
+                  <div className="row" style={{ marginTop: 8 }}>
+                    {message.citations.map((citation, index) =>
+                      citation.pageId.startsWith("connector:") ? (
+                        <span key={`${citation.pageId}-${index}`} className="chip" title={citation.snippet}>
+                          <Icon name="plug" size={14} /> {citation.title}
+                        </span>
+                      ) : (
+                        <Link key={`${citation.pageId}-${index}`} className="chip" to={`/app/page/${citation.pageId}`}>
+                          <Icon name="file-text" size={14} /> {citation.title}
+                        </Link>
+                      ),
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            ))}
+            {busy ? <div className="small">Lume AI is responding…</div> : null}
+          </div>
+          <div className="row-between chat-toolbar">
+            <div className="row" style={{ gap: 8, flexWrap: "wrap", minWidth: 0 }}>
+              <button type="button" className="btn btn-sm" onClick={() => void openPagePicker()}>
+                <Icon name="paperclip" size={14} /> Attach page
+              </button>
+              {attachedPage ? (
+                <span className="chip chat-attachment">
+                  <PageIcon icon={attachedPage.icon ?? "file-text"} size={14} />
+                  <span className="chat-attachment-title">{attachedPage.title}</span>
+                  <button
+                    type="button"
+                    className="icon-btn chat-attachment-remove"
+                    aria-label="Remove attached page"
+                    onClick={() => setAttachedPage(null)}
+                  >
+                    <Icon name="x" size={12} />
+                  </button>
+                </span>
               ) : null}
             </div>
-          ))}
-          {busy ? <div className="small">Lume AI is responding…</div> : null}
-        </div>
-        <div className="row" style={{ alignItems: "flex-end" }}>
-          <textarea
-            className="textarea"
-            style={{ flex: 1, minHeight: 60 }}
-            placeholder="Ask about your pages… (Enter sends, Shift+Enter adds a line break)"
-            aria-label="Message to Lume AI"
-            value={input}
-            onChange={(event) => setInput(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                void send();
+            {!agentId ? (
+              <label className="checkbox-row chat-connectors-toggle">
+                <input
+                  type="checkbox"
+                  checked={useConnectors}
+                  onChange={(event) => setUseConnectors(event.target.checked)}
+                />
+                Search connected apps
+              </label>
+            ) : null}
+          </div>
+          <div className="row" style={{ alignItems: "flex-end" }}>
+            <textarea
+              className="textarea"
+              style={{ flex: 1, minHeight: 60 }}
+              placeholder={
+                attachedPage
+                  ? `Ask about ${attachedPage.title}…`
+                  : "Ask about your pages… (Enter sends, Shift+Enter adds a line break)"
               }
-            }}
-          />
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={!input.trim() || busy}
-            onClick={() => void send()}
-          >
-            Send
-          </button>
-        </div>
-      </section>
-    </div>
+              aria-label="Message to Lume AI"
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  void send();
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!input.trim() || busy}
+              onClick={() => void send()}
+            >
+              Send
+            </button>
+          </div>
+        </section>
+      </div>
+      {attachOpen ? (
+        <Modal
+          title="Attach a page"
+          onClose={() => setAttachOpen(false)}
+          footer={
+            <button type="button" className="btn" onClick={() => setAttachOpen(false)}>
+              Cancel
+            </button>
+          }
+        >
+          <p className="small" style={{ marginTop: 0 }}>
+            Attach a page to give this conversation its full content as context. You can remove it at any time.
+          </p>
+          <div className="field">
+            <label className="label" htmlFor="chat-page-search">
+              Search pages
+            </label>
+            <input
+              id="chat-page-search"
+              className="input"
+              data-autofocus
+              placeholder="Search pages by title"
+              value={pageQuery}
+              onChange={(event) => setPageQuery(event.target.value)}
+            />
+          </div>
+          {pagesLoading ? <LoadingBlock label="Loading pages…" /> : null}
+          {!pagesLoading && filteredPages.length === 0 ? (
+            <p className="small muted" style={{ marginBottom: 0 }}>
+              No pages match your search.
+            </p>
+          ) : null}
+          {!pagesLoading && filteredPages.length > 0 ? (
+            <ul className="chat-page-list" aria-label="Available pages">
+              {filteredPages.map((pageItem) => (
+                <li key={pageItem.id}>
+                  <button
+                    type="button"
+                    className="chat-page-option"
+                    onClick={() => {
+                      setAttachedPage({
+                        id: pageItem.id,
+                        title: pageItem.title || "Untitled",
+                        icon: pageItem.icon ?? null,
+                      });
+                      setAttachOpen(false);
+                    }}
+                  >
+                    <PageIcon icon={pageItem.icon ?? "file-text"} size={15} />
+                    <span>{pageItem.title || "Untitled"}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </Modal>
+      ) : null}
+    </>
   );
 }
 
@@ -965,138 +1090,6 @@ function AgentsTab(props: { workspaceId: string }) {
       {accessAgent ? (
         <AgentAccessModal workspaceId={props.workspaceId} agent={accessAgent} onClose={() => setAccessAgent(null)} />
       ) : null}
-    </div>
-  );
-}
-
-function SkillsTab(props: { workspaceId: string }) {
-  const { notify } = useToast();
-  const [skills, setSkills] = useState<Array<{ id: string; name: string; description: string; instructions: string }>>(
-    [],
-  );
-  const [name, setName] = useState("");
-  const [instructions, setInstructions] = useState("");
-  const [runSkillId, setRunSkillId] = useState("");
-  const [runInput, setRunInput] = useState("");
-  const [runOutput, setRunOutput] = useState<string | null>(null);
-  const load = useCallback(async () => {
-    setSkills((await api.get<{ skills: typeof skills }>(`/api/workspaces/${props.workspaceId}/ai/skills`)).skills);
-  }, [props.workspaceId]);
-  useEffect(() => {
-    void load().catch(() => undefined);
-  }, [load]);
-  return (
-    <div className="stack">
-      <section className="card">
-        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>New Skill</h2>
-        <div className="row" style={{ alignItems: "flex-start" }}>
-          <div style={{ flex: 1 }}>
-            <div className="field">
-              <label className="label" htmlFor="skill-name">
-                Name
-              </label>
-              <input id="skill-name" className="input" value={name} onChange={(event) => setName(event.target.value)} />
-            </div>
-            <div className="field">
-              <label className="label" htmlFor="skill-instructions">
-                Instructions
-              </label>
-              <textarea
-                id="skill-instructions"
-                className="textarea"
-                value={instructions}
-                onChange={(event) => setInstructions(event.target.value)}
-              />
-            </div>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={!name.trim() || !instructions.trim()}
-              onClick={async () => {
-                try {
-                  await api.post(`/api/workspaces/${props.workspaceId}/ai/skills`, {
-                    name,
-                    instructions,
-                  });
-                  setName("");
-                  setInstructions("");
-                  await load();
-                  notify("Skill created.");
-                } catch (caught) {
-                  notify(errorMessage(caught), "error");
-                }
-              }}
-            >
-              Create skill
-            </button>
-          </div>
-        </div>
-      </section>
-      <section className="card">
-        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Available skills</h2>
-        {skills.length === 0 ? (
-          <p className="small">No skills.</p>
-        ) : (
-          skills.map((skill) => (
-            <div key={skill.id} className="item-row">
-              <div style={{ flex: 1 }}>
-                <strong>{skill.name}</strong>
-                <div className="small">{skill.instructions.slice(0, 180)}</div>
-              </div>
-              <button type="button" className="btn btn-sm" onClick={() => setRunSkillId(skill.id)}>
-                Run
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-danger"
-                onClick={async () => {
-                  await api.delete(`/api/ai/skills/${skill.id}`);
-                  await load();
-                }}
-              >
-                Delete
-              </button>
-            </div>
-          ))
-        )}
-        {runSkillId ? (
-          <div className="panel" style={{ marginTop: 10 }}>
-            <div className="field">
-              <label className="label" htmlFor="skill-run">
-                Input for the skill
-              </label>
-              <textarea
-                id="skill-run"
-                className="textarea"
-                value={runInput}
-                onChange={(event) => setRunInput(event.target.value)}
-              />
-            </div>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              disabled={!runInput.trim()}
-              onClick={async () => {
-                try {
-                  const result = await api.post<{ output: string }>(`/api/ai/skills/${runSkillId}/run`, {
-                    input: runInput,
-                  });
-                  setRunOutput(result.output);
-                } catch (caught) {
-                  notify(errorMessage(caught), "error");
-                }
-              }}
-            >
-              Run skill
-            </button>
-            {runOutput ? (
-              <pre className="code-block" style={{ marginTop: 8, whiteSpace: "pre-wrap" }}>
-                {runOutput}
-              </pre>
-            ) : null}
-          </div>
-        ) : null}
-      </section>
     </div>
   );
 }

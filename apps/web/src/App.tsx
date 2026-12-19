@@ -26,6 +26,7 @@ import { InvitePage, PublicFormPage, PublicPage } from "./components/PublicPages
 import { RoutinesPage } from "./components/RoutinesPage";
 import { SettingsPage } from "./components/SettingsPage";
 import { Shell } from "./components/Shell";
+import { SkillsPage } from "./components/SkillsPage";
 import { SprintsPage } from "./components/SprintsPage";
 import { StyleguidePage } from "./components/StyleguidePage";
 import { DialogProvider, ErrorBanner, errorMessage, LoadingBlock, ToastProvider } from "./components/ui";
@@ -348,6 +349,7 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
   else if (path.startsWith("/app/sprints")) content = <SprintsPage workspaceId={workspace.id} />;
   else if (path.startsWith("/app/tasks")) content = <MyTasksPage workspaceId={workspace.id} />;
   else if (path.startsWith("/app/help")) content = <HelpCenterPage />;
+  else if (path.startsWith("/app/skills")) content = <SkillsPage workspaceId={workspace.id} />;
   else if (path.startsWith("/app/library"))
     content = (
       <LibraryPage

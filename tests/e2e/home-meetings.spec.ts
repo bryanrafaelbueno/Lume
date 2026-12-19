@@ -105,6 +105,17 @@ test.describe("Notion parity - Home, Meetings hub and AI Meeting Notes deep link
       await page.getByRole("link", { name: "Open Meetings" }).first().click();
       await expect(page).toHaveURL(/\/app\/meetings$/);
       await expect(page.getByRole("region", { name: "Meeting history" })).toContainText(noteTitle);
+
+      await page.goto("/app/library");
+      const libraryTabs = page.getByRole("tablist", { name: "Library sections" });
+      await expect(libraryTabs.getByRole("tab", { name: /^Meeting notes/ })).toContainText("1");
+      await libraryTabs.getByRole("tab", { name: /^Meeting notes/ }).click();
+      const meetingList = page.getByRole("list", { name: "Meeting notes" });
+      await expect(meetingList).toContainText(noteTitle);
+      await page.getByLabel("Search meeting notes").fill("does-not-exist");
+      await expect(page.getByText("No meeting notes match your search")).toBeVisible();
+      await page.getByLabel("Search meeting notes").fill(noteTitle);
+      await expect(meetingList).toContainText(noteTitle);
     } finally {
       await page.request.put(`/api/workspaces/${workspaceId}/ai/config`, {
         headers: { "x-csrf-token": session.csrfToken },
