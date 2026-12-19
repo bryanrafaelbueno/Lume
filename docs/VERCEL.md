@@ -48,6 +48,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 24. Wiki mode: standalone pages with full access can be turned into a wiki from `More page actions` -> `Turn into wiki`, exposing `Home`, `All pages` and `Pages I own` views with Owner, Verification, Created and Last edited metadata; `Undo wiki` keeps all pages. See `DEF-IMPL-082` and E2E `wiki-mode.spec.ts`.
 
+25. Workspace Library: sidebar `Library` opens `/app/library` with `All`, `Recents`, `Favorites`, `Teamspaces`, `Shared` and `Private` sections, search, sorting, per-page favorites, and bulk favorite/trash actions with confirmation. See `DEF-IMPL-083` and E2E `library.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:

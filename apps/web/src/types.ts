@@ -27,6 +27,8 @@ export interface PageSummary {
   teamspaceId?: string | null;
   accessLevel?: string;
   isFavorite?: boolean;
+  createdBy?: string | null;
+  updatedBy?: string | null;
   publicSlug?: string | null;
   publicLevel?: string;
   generalAccess?: string;

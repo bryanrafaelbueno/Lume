@@ -4,7 +4,15 @@ export type SidebarAppId = (typeof SIDEBAR_APP_IDS)[number];
 export const SIDEBAR_BUILTIN_SECTIONS = ["private", "productivity", "administration"] as const;
 export type SidebarBuiltinSectionId = (typeof SIDEBAR_BUILTIN_SECTIONS)[number];
 
-export const SIDEBAR_BUILTIN_LINKS = ["templates", "automations", "trash", "settings", "admin", "developers"] as const;
+export const SIDEBAR_BUILTIN_LINKS = [
+  "library",
+  "templates",
+  "automations",
+  "trash",
+  "settings",
+  "admin",
+  "developers",
+] as const;
 export type SidebarBuiltinLinkId = (typeof SIDEBAR_BUILTIN_LINKS)[number];
 
 export interface SidebarShortcut {

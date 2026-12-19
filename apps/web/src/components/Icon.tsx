@@ -108,6 +108,11 @@ const ICONS = {
     </>
   ),
   folder: <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v8.8h-17z" />,
+  library: (
+    <>
+      <path d="M4 5h4v14H4zM10 5h4v14h-4zM15.5 6.2l3.8-1 2.7 13.6-3.8 1z" />
+    </>
+  ),
   database: (
     <>
       <ellipse cx="12" cy="5.8" rx="7.5" ry="3" />

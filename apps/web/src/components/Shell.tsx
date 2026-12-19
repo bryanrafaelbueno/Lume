@@ -35,6 +35,7 @@ const SIDEBAR_APP_DEFS: ReadonlyArray<{
 ];
 
 const SIDEBAR_LINK_DEFS: Record<SidebarBuiltinLinkId, { to: string; labelKey: string; icon: IconName }> = {
+  library: { to: "/app/library", labelKey: "nav.library", icon: "library" },
   templates: { to: "/app/templates", labelKey: "nav.templates", icon: "layout-template" },
   automations: { to: "/app/automations", labelKey: "nav.automations", icon: "zap" },
   trash: { to: "/app/trash", labelKey: "nav.trash", icon: "trash" },
@@ -47,7 +48,7 @@ const SIDEBAR_SECTION_DEFS: Record<
   "productivity" | "administration",
   { label: string; linkIds: SidebarBuiltinLinkId[] }
 > = {
-  productivity: { label: "Productivity", linkIds: ["templates", "automations", "trash"] },
+  productivity: { label: "Productivity", linkIds: ["library", "templates", "automations", "trash"] },
   administration: { label: "Administration", linkIds: ["settings", "admin", "developers"] },
 };
 

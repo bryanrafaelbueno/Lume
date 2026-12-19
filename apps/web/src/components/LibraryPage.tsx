@@ -1,0 +1,389 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api } from "../api";
+import { formatDate } from "../i18n";
+import { Link } from "../navigation";
+import type { PageSummary } from "../types";
+import { Icon, PageIcon } from "./Icon";
+import { SelectMenu } from "./SelectMenu";
+import { EmptyState, ErrorBanner, errorMessage, LoadingBlock, useConfirm, useToast } from "./ui";
+
+type LibraryTab = "all" | "recents" | "favorites" | "teamspaces" | "shared" | "private";
+type LibrarySort = "updated" | "created" | "title" | "viewed";
+
+const LIBRARY_TABS: ReadonlyArray<{ id: LibraryTab; label: string }> = [
+  { id: "all", label: "All" },
+  { id: "recents", label: "Recents" },
+  { id: "favorites", label: "Favorites" },
+  { id: "teamspaces", label: "Teamspaces" },
+  { id: "shared", label: "Shared" },
+  { id: "private", label: "Private" },
+];
+
+function pageHref(page: PageSummary): string {
+  const databaseId =
+    page.layout && typeof page.layout.databaseId === "string" && page.layout.databaseId ? page.layout.databaseId : null;
+  if (databaseId) {
+    const recordId =
+      page.layout && typeof page.layout.recordId === "string" && page.layout.recordId ? page.layout.recordId : null;
+    return `/app/db/${databaseId}${recordId ? `?record=${encodeURIComponent(recordId)}` : ""}`;
+  }
+  return `/app/page/${page.id}`;
+}
+
+function pageIsDatabase(page: PageSummary): boolean {
+  return Boolean(page.layout && typeof page.layout.databaseId === "string" && page.layout.databaseId);
+}
+
+function accessBadge(page: PageSummary): string {
+  if (page.generalAccess === "public") return "Public";
+  if (page.generalAccess === "workspace") return "Workspace";
+  return "Private";
+}
+
+export function LibraryPage(props: { workspaceId: string; onChanged: () => void }) {
+  const { notify } = useToast();
+  const confirm = useConfirm();
+  const [pages, setPages] = useState<PageSummary[]>([]);
+  const [recentAt, setRecentAt] = useState<Map<string, string>>(() => new Map());
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<LibraryTab>("all");
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<LibrarySort>("updated");
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const [pagesResponse, recentResponse] = await Promise.all([
+        api.get<{ pages: PageSummary[] }>(`/api/workspaces/${props.workspaceId}/pages`),
+        api.get<{ recent: Array<{ id: string; accessedAt?: string }> }>(`/api/workspaces/${props.workspaceId}/recent`),
+      ]);
+      setPages(pagesResponse.pages.filter((page) => !page.inTrash));
+      setRecentAt(
+        new Map(
+          recentResponse.recent
+            .filter((item) => typeof item.accessedAt === "string")
+            .map((item) => [item.id, item.accessedAt!]),
+        ),
+      );
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setLoading(false);
+    }
+  }, [props.workspaceId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    setSelected((current) => {
+      const available = new Set(pages.map((page) => page.id));
+      const next = new Set([...current].filter((id) => available.has(id)));
+      return next.size === current.size ? current : next;
+    });
+  }, [pages]);
+
+  const tabPages = useMemo(() => {
+    if (tab === "recents") return pages.filter((page) => recentAt.has(page.id));
+    if (tab === "favorites") return pages.filter((page) => page.isFavorite);
+    if (tab === "teamspaces") return pages.filter((page) => Boolean(page.teamspaceId));
+    if (tab === "shared")
+      return pages.filter((page) => page.generalAccess === "workspace" || page.generalAccess === "public");
+    if (tab === "private") return pages.filter((page) => !page.generalAccess || page.generalAccess === "private");
+    return pages;
+  }, [pages, recentAt, tab]);
+
+  const visiblePages = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const filtered = term
+      ? tabPages.filter((page) => (page.title || "Untitled").toLowerCase().includes(term))
+      : tabPages;
+    const effectiveSort: LibrarySort = tab === "recents" && sort === "updated" ? "viewed" : sort;
+    return [...filtered].sort((left, right) => {
+      if (effectiveSort === "viewed") {
+        return (recentAt.get(right.id) ?? "").localeCompare(recentAt.get(left.id) ?? "");
+      }
+      if (effectiveSort === "created") {
+        return (right.createdAt ?? "").localeCompare(left.createdAt ?? "");
+      }
+      if (effectiveSort === "title") {
+        return (left.title || "Untitled").localeCompare(right.title || "Untitled", "en-US", { sensitivity: "base" });
+      }
+      return (right.updatedAt ?? "").localeCompare(left.updatedAt ?? "");
+    });
+  }, [recentAt, search, sort, tab, tabPages]);
+
+  const selectedIds = useMemo(() => [...selected], [selected]);
+  const selectedOnTab = useMemo(() => visiblePages.filter((page) => selected.has(page.id)), [selected, visiblePages]);
+  const allVisibleSelected = visiblePages.length > 0 && selectedOnTab.length === visiblePages.length;
+
+  function switchTab(next: LibraryTab) {
+    setTab(next);
+    setSelected(new Set());
+  }
+
+  function toggleSelected(id: string) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSelectAllVisible() {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (allVisibleSelected) {
+        for (const page of visiblePages) next.delete(page.id);
+      } else {
+        for (const page of visiblePages) next.add(page.id);
+      }
+      return next;
+    });
+  }
+
+  async function toggleFavorite(page: PageSummary) {
+    try {
+      if (page.isFavorite) await api.delete(`/api/pages/${page.id}/favorite`);
+      else await api.post(`/api/pages/${page.id}/favorite`, {});
+      await load();
+      props.onChanged();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
+  async function bulkFavorite(remove: boolean) {
+    if (selectedIds.length === 0 || busy) return;
+    setBusy(true);
+    try {
+      const outcomes = await Promise.allSettled(
+        selectedIds.map((id) =>
+          remove ? api.delete(`/api/pages/${id}/favorite`) : api.post(`/api/pages/${id}/favorite`, {}),
+        ),
+      );
+      const succeeded = outcomes.filter((outcome) => outcome.status === "fulfilled").length;
+      const failed = outcomes.length - succeeded;
+      setSelected(new Set());
+      await load();
+      props.onChanged();
+      const verb = remove ? "removed from favorites" : "added to favorites";
+      if (failed > 0) notify(`${succeeded} page(s) ${verb}. ${failed} could not be updated.`, "error");
+      else notify(`${succeeded} page(s) ${verb}.`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function bulkTrash() {
+    if (selectedIds.length === 0 || busy) return;
+    const approved = await confirm({
+      title: "Move pages to trash",
+      message: `Move ${selectedIds.length} selected page(s) to trash? You can restore them from Trash.`,
+      confirmLabel: "Move to trash",
+      danger: true,
+    });
+    if (!approved) return;
+    setBusy(true);
+    try {
+      let moved = 0;
+      let failed = 0;
+      for (const id of selectedIds) {
+        try {
+          await api.delete(`/api/pages/${id}`);
+          moved += 1;
+        } catch {
+          failed += 1;
+        }
+      }
+      setSelected(new Set());
+      await load();
+      props.onChanged();
+      if (failed > 0) notify(`Moved ${moved} page(s) to trash. ${failed} could not be moved.`, "error");
+      else notify(`Moved ${moved} page(s) to trash.`);
+      if (moved > 0) window.setTimeout(() => notify(`${moved} page(s) can be restored from Trash.`), 2200);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const currentTabLabel = LIBRARY_TABS.find((item) => item.id === tab)?.label ?? "All";
+  const sortValue: LibrarySort = tab === "recents" && sort === "updated" ? "viewed" : sort;
+
+  return (
+    <div className="page-container library-page">
+      <div className="page-header">
+        <div>
+          <h1>Library</h1>
+          <p className="page-subtitle">Find, organize and manage pages across your workspace.</p>
+        </div>
+        <span className="badge badge-muted">{pages.length} page(s)</span>
+      </div>
+      <div className="tabs" role="tablist" aria-label="Library sections">
+        {LIBRARY_TABS.map((item) => {
+          const count =
+            item.id === "all"
+              ? pages.length
+              : item.id === "recents"
+                ? pages.filter((page) => recentAt.has(page.id)).length
+                : item.id === "favorites"
+                  ? pages.filter((page) => page.isFavorite).length
+                  : item.id === "teamspaces"
+                    ? pages.filter((page) => Boolean(page.teamspaceId)).length
+                    : item.id === "shared"
+                      ? pages.filter((page) => page.generalAccess === "workspace" || page.generalAccess === "public")
+                          .length
+                      : pages.filter((page) => !page.generalAccess || page.generalAccess === "private").length;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === item.id}
+              className={`tab${tab === item.id ? " active" : ""}`}
+              onClick={() => switchTab(item.id)}
+            >
+              {item.label} <span className="library-tab-count">{count}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="row-between library-toolbar">
+        <div className="row" style={{ gap: 8, flexWrap: "wrap", flex: 1 }}>
+          <input
+            className="input library-search"
+            placeholder="Search pages"
+            aria-label="Search library"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+          <div style={{ width: 190 }}>
+            <SelectMenu
+              value={sortValue}
+              ariaLabel="Sort library"
+              options={[
+                ...(tab === "recents" ? [{ value: "viewed", label: "Recently viewed", icon: "clock" as const }] : []),
+                { value: "updated", label: "Last edited", icon: "history" },
+                { value: "created", label: "Recently created", icon: "plus" },
+                { value: "title", label: "Title A-Z", icon: "type" },
+              ]}
+              onChange={(value) => setSort(value as LibrarySort)}
+            />
+          </div>
+        </div>
+        <label className="checkbox-row library-select-all">
+          <input
+            type="checkbox"
+            checked={allVisibleSelected}
+            disabled={visiblePages.length === 0}
+            onChange={toggleSelectAllVisible}
+          />
+          Select all visible pages
+        </label>
+      </div>
+
+      {selectedIds.length > 0 ? (
+        <div className="library-bulk-bar" role="region" aria-label="Bulk actions">
+          <strong>{selectedIds.length} selected</strong>
+          <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void bulkFavorite(false)}>
+              <Icon name="star" size={13} /> Add to favorites
+            </button>
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void bulkFavorite(true)}>
+              <Icon name="star-filled" size={13} /> Remove from favorites
+            </button>
+            <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => void bulkTrash()}>
+              <Icon name="trash" size={13} /> Move to trash
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              disabled={busy}
+              onClick={() => setSelected(new Set())}
+            >
+              Clear selection
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}
+      {loading && pages.length === 0 ? <LoadingBlock /> : null}
+      {!loading && !error && visiblePages.length === 0 ? (
+        <EmptyState
+          title={search.trim() ? "No pages match your search" : `No pages in ${currentTabLabel}`}
+          hint={
+            search.trim()
+              ? "Try another title or clear the search."
+              : tab === "recents"
+                ? "Pages you open will appear here for quick access."
+                : tab === "favorites"
+                  ? "Star pages to keep them close in Favorites."
+                  : tab === "teamspaces"
+                    ? "Pages inside teamspaces will appear here."
+                    : tab === "shared"
+                      ? "Pages shared with the workspace or public will appear here."
+                      : "Create a page from the sidebar to see it here."
+          }
+        />
+      ) : null}
+      {pages.length > 0 ? (
+        <div className="panel library-list" role="list" aria-label="Library pages">
+          {visiblePages.map((page) => {
+            const title = page.title || "Untitled";
+            const isSelected = selected.has(page.id);
+            const accessedAt = recentAt.get(page.id);
+            const isDatabase = pageIsDatabase(page);
+            return (
+              <div key={page.id} className={`item-row library-row${isSelected ? " selected" : ""}`} role="listitem">
+                <input
+                  type="checkbox"
+                  className="library-row-check"
+                  aria-label={`Select ${title}`}
+                  checked={isSelected}
+                  onChange={() => toggleSelected(page.id)}
+                />
+                <PageIcon icon={page.icon ?? (isDatabase ? "database" : "file-text")} size={18} />
+                <div className="library-row-main">
+                  <Link className="library-row-link" to={pageHref(page)}>
+                    {title}
+                  </Link>
+                  <div className="small library-row-meta">
+                    <span>{isDatabase ? "Database" : "Page"}</span>
+                    <span>· Edited {formatDate(page.updatedAt)}</span>
+                    {accessedAt ? <span>· Viewed {formatDate(accessedAt)}</span> : null}
+                  </div>
+                </div>
+                <div className="row library-row-badges" style={{ gap: 6, flexWrap: "wrap" }}>
+                  {page.teamspaceId ? <span className="badge badge-muted">Teamspace</span> : null}
+                  <span className="badge badge-muted">{accessBadge(page)}</span>
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn library-favorite-btn"
+                  aria-pressed={Boolean(page.isFavorite)}
+                  aria-label={page.isFavorite ? `Remove ${title} from favorites` : `Add ${title} to favorites`}
+                  title={page.isFavorite ? "Remove from favorites" : "Add to favorites"}
+                  onClick={() => void toggleFavorite(page)}
+                >
+                  <Icon name={page.isFavorite ? "star-filled" : "star"} size={16} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+      {selectedOnTab.length > 0 ? (
+        <p className="small muted library-selection-note">
+          {selectedOnTab.length} of {visiblePages.length} visible page(s) selected. Bulk actions apply to all selected
+          pages.
+        </p>
+      ) : null}
+    </div>
+  );
+}

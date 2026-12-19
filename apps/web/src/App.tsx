@@ -8,6 +8,7 @@ import { DatabasePage } from "./components/DatabasePage";
 import { DevelopersPage } from "./components/DevelopersPage";
 import { EditorPage } from "./components/EditorPage";
 import { Icon } from "./components/Icon";
+import { LibraryPage } from "./components/LibraryPage";
 import { MailPage } from "./components/MailPage";
 import {
   AutomationsPage,
@@ -327,6 +328,16 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
   else if (path.startsWith("/app/trash"))
     content = (
       <TrashPage
+        workspaceId={workspace.id}
+        onChanged={() => {
+          void loadPages();
+          void loadWorkspaces();
+        }}
+      />
+    );
+  else if (path.startsWith("/app/library"))
+    content = (
+      <LibraryPage
         workspaceId={workspace.id}
         onChanged={() => {
           void loadPages();

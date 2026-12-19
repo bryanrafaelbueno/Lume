@@ -494,7 +494,7 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       expect(drawerPayload.mode).toBe("page_edit");
       expect(drawerPayload.pageId).toBe(pageId);
       expect(drawerPayload.useConnectors).toBe(true);
-      await expect(drawer.getByText("New section")).toBeVisible();
+      await expect(drawer.getByRole("heading", { name: "New section" })).toBeVisible();
       await drawer.getByRole("button", { name: "Replace page" }).click();
       expect(
         receivedBodies.some((body) => body.includes("ready-to-use Markdown") && body.includes("Do not refuse")),
