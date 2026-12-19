@@ -58,6 +58,7 @@ export function SearchPage(props: { workspaceId: string }) {
         { label: "Open Library", path: "/app/library", hint: "all pages workspace" },
         { label: "Open Help center", path: "/app/help", hint: "documentation shortcuts support" },
         { label: "Open My tasks", path: "/app/tasks", hint: "assigned tasks" },
+        { label: "Open Sprint boards", path: "/app/sprints", hint: "sprints planning backlog" },
         { label: "Open Agent routines", path: "/app/routines", hint: "ai agents schedules" },
         { label: "Open Templates", path: "/app/templates", hint: "marketplace" },
         { label: "Open Automations", path: "/app/automations", hint: "rules buttons" },

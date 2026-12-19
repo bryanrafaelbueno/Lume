@@ -33,6 +33,7 @@ export interface DatabaseRow {
   updated_at: string;
   archived_at: string | null;
   task_config?: Record<string, unknown> | null;
+  sprint_config?: Record<string, unknown> | null;
 }
 
 export interface DataSourceRow {

@@ -7,13 +7,13 @@ import { errors } from "../lib/errors";
 import { recordAudit } from "../lib/events";
 import { loadDatabase, loadDatabaseBundle, queryDataSource } from "../services/databaseService";
 
-interface TaskConfig {
+export interface TaskConfig {
   statusProperty: string;
   assigneeProperty: string;
   dueProperty: string;
 }
 
-function parseTaskConfig(raw: unknown): TaskConfig | null {
+export function parseTaskConfig(raw: unknown): TaskConfig | null {
   if (!raw || typeof raw !== "object") return null;
   const record = raw as Record<string, unknown>;
   if (
@@ -44,13 +44,13 @@ async function requireTaskDatabaseEditor(ctx: AppContext, request: FastifyReques
   return { database, access, userId: auth.userId };
 }
 
-function textValue(value: unknown): string {
+export function taskTextValue(value: unknown): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "string") return value;
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   if (Array.isArray(value))
     return value
-      .map((item) => textValue(item))
+      .map((item) => taskTextValue(item))
       .filter(Boolean)
       .join(", ");
   if (typeof value === "object") {
@@ -62,7 +62,7 @@ function textValue(value: unknown): string {
   return String(value);
 }
 
-function dueDateOf(value: unknown): string | null {
+export function taskDueDateOf(value: unknown): string | null {
   if (typeof value === "string" && value.trim()) return value.trim().slice(0, 10);
   if (value && typeof value === "object" && !Array.isArray(value)) {
     const start = (value as Record<string, unknown>).start;
@@ -71,8 +71,8 @@ function dueDateOf(value: unknown): string | null {
   return null;
 }
 
-function statusIsDone(value: unknown, options: unknown): boolean {
-  const statusText = textValue(value).trim();
+export function taskStatusIsDone(value: unknown, options: unknown): boolean {
+  const statusText = taskTextValue(value).trim();
   if (!statusText) return false;
   if (Array.isArray(options)) {
     for (const option of options) {
@@ -224,7 +224,8 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: AppContext): void 
           const statusOptions = statusProperty?.config?.options ?? [];
           const statusValue = statusProperty ? record.properties[config.statusProperty] : null;
           const dueValue = dueProperty ? record.properties[config.dueProperty] : null;
-          const title = (titleProperty ? textValue(record.properties[titleProperty.name]) : "").trim() || "Untitled";
+          const title =
+            (titleProperty ? taskTextValue(record.properties[titleProperty.name]) : "").trim() || "Untitled";
           databaseIncluded = true;
           if (statusProperty && !databaseStatusProperty) {
             databaseStatusProperty = { name: statusProperty.name, options: statusOptions };
@@ -241,8 +242,8 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: AppContext): void 
             title,
             status: statusValue ?? null,
             due: dueValue ?? null,
-            dueDate: dueDateOf(dueValue),
-            done: statusIsDone(statusValue, statusOptions),
+            dueDate: taskDueDateOf(dueValue),
+            done: taskStatusIsDone(statusValue, statusOptions),
             updatedAt: record.updatedAt,
             createdAt: record.createdAt,
           });

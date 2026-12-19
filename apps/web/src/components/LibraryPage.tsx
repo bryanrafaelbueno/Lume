@@ -226,6 +226,9 @@ export function LibraryPage(props: { workspaceId: string; onChanged: () => void 
           <Link className="btn btn-sm" to="/app/tasks">
             <Icon name="todo-list" size={14} /> My tasks
           </Link>
+          <Link className="btn btn-sm" to="/app/sprints">
+            <Icon name="refresh" size={14} /> Sprints
+          </Link>
           <Link className="btn btn-sm" to="/app/routines">
             <Icon name="clock" size={14} /> Agent routines
           </Link>

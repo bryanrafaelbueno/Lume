@@ -1,7 +1,7 @@
 import { parseVerificationValue } from "@lume/core";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
-import { Link } from "../navigation";
+import { Link, navigate } from "../navigation";
 import type { DatabaseBundle, PropertyDef, RecordRow, ViewDef } from "../types";
 import { ConnectorCell, isConnectorPropertyType } from "./ConnectorCell";
 import { copyTextToClipboard } from "./clipboard";
@@ -330,6 +330,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
   const [templatesModalOpen, setTemplatesModalOpen] = useState(false);
   const [accessRulesOpen, setAccessRulesOpen] = useState(false);
   const [taskDatabaseOpen, setTaskDatabaseOpen] = useState(false);
+  const [sprintSettingsOpen, setSprintSettingsOpen] = useState(false);
   const [dangerRecord, setDangerRecord] = useState<string | null>(null);
   const [templates, setTemplates] = useState<RecordTemplate[]>([]);
   const [selectedTemplate, setSelectedTemplate] = useState("");
@@ -974,6 +975,17 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
                 <Icon name="todo-list" size={16} />
               </button>
             ) : null}
+            {capabilities.canEditStructure && bundle.database.taskConfig ? (
+              <button
+                type="button"
+                className="icon-btn db-icon-action"
+                aria-label="Sprints"
+                title="Sprints"
+                onClick={() => setSprintSettingsOpen(true)}
+              >
+                <Icon name="refresh" size={16} />
+              </button>
+            ) : null}
             <button
               type="button"
               className="icon-btn db-icon-action"
@@ -1451,6 +1463,14 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           properties={properties}
           taskConfig={bundle.database.taskConfig ?? null}
           onClose={() => setTaskDatabaseOpen(false)}
+          onChanged={() => load()}
+        />
+      ) : null}
+      {sprintSettingsOpen ? (
+        <SprintSettingsModal
+          databaseId={bundle.database.id}
+          sprintConfig={bundle.database.sprintConfig ?? null}
+          onClose={() => setSprintSettingsOpen(false)}
           onChanged={() => load()}
         />
       ) : null}
@@ -5333,6 +5353,179 @@ function accessLevelLabel(level: string): string {
 
 function accessLevelDescription(level: string): string {
   return ACCESS_LEVEL_OPTIONS.find((option) => option.value === level)?.description ?? "";
+}
+
+const SPRINT_WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const SPRINT_DURATIONS = [1, 2, 3, 4, 5, 6, 7, 8];
+
+function SprintSettingsModal(props: {
+  databaseId: string;
+  sprintConfig: {
+    durationWeeks: number;
+    startWeekday: number;
+    incompleteAction: string;
+    sprintDatabaseId: string;
+    sprintDataSourceId: string;
+    relationProperty: string;
+  } | null;
+  onClose: () => void;
+  onChanged: () => Promise<void> | void;
+}) {
+  const { notify } = useToast();
+  const confirm = useConfirm();
+  const [durationWeeks, setDurationWeeks] = useState(String(props.sprintConfig?.durationWeeks ?? 2));
+  const [startWeekday, setStartWeekday] = useState(String(props.sprintConfig?.startWeekday ?? 1));
+  const [incompleteAction, setIncompleteAction] = useState(props.sprintConfig?.incompleteAction ?? "next_sprint");
+  const [saving, setSaving] = useState(false);
+
+  async function save() {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const payload = {
+        durationWeeks: Number(durationWeeks),
+        startWeekday: Number(startWeekday),
+        incompleteAction,
+      };
+      if (props.sprintConfig) {
+        await api.patch(`/api/databases/${props.databaseId}/sprints/settings`, payload);
+        notify("Sprint settings saved.");
+        await props.onChanged();
+        props.onClose();
+      } else {
+        await api.post(`/api/databases/${props.databaseId}/sprints/enable`, payload);
+        notify("Sprints enabled. Current and next sprints were created.");
+        await props.onChanged();
+        props.onClose();
+        navigate(`/app/sprints?databaseId=${encodeURIComponent(props.databaseId)}`);
+      }
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function disableSprints() {
+    if (
+      !(await confirm({
+        title: "Disable sprints",
+        message:
+          "Disable sprints for this database? The sprint board, sprint database and Sprint relation are deleted permanently. Task records are kept.",
+        confirmLabel: "Disable sprints",
+        danger: true,
+      }))
+    )
+      return;
+    setSaving(true);
+    try {
+      await api.delete(`/api/databases/${props.databaseId}/sprints`);
+      notify("Sprints disabled. Task records were kept.");
+      await props.onChanged();
+      props.onClose();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Sprints"
+      onClose={() => {
+        if (!saving) props.onClose();
+      }}
+      footer={
+        <>
+          {props.sprintConfig ? (
+            <>
+              <button type="button" className="btn btn-danger" disabled={saving} onClick={() => void disableSprints()}>
+                Disable sprints
+              </button>
+              <Link
+                className="btn"
+                to={`/app/sprints?databaseId=${encodeURIComponent(props.databaseId)}`}
+                onClick={props.onClose}
+              >
+                Open sprint board
+              </Link>
+              <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void save()}>
+                {saving ? <Spinner /> : "Save changes"}
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="button" className="btn" disabled={saving} onClick={props.onClose}>
+                Cancel
+              </button>
+              <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void save()}>
+                {saving ? <Spinner /> : "Enable sprints"}
+              </button>
+            </>
+          )}
+        </>
+      }
+    >
+      <p className="small" style={{ marginTop: 0 }}>
+        {props.sprintConfig
+          ? "Adjust how future sprints are planned and what happens to incomplete tasks when you complete the current sprint."
+          : "Enable sprints to create a sprint database with a current and a next sprint, plus a Sprint relation on this task database. Plan current, next and backlog work from the sprint board."}
+      </p>
+      <div className="field">
+        <label className="label" htmlFor="sprint-duration">
+          Sprint duration
+        </label>
+        <SelectMenu
+          id="sprint-duration"
+          value={durationWeeks}
+          ariaLabel="Sprint duration"
+          options={SPRINT_DURATIONS.map((weeks) => ({
+            value: String(weeks),
+            label: `${weeks} week${weeks === 1 ? "" : "s"}`,
+            icon: "calendar" as const,
+          }))}
+          onChange={setDurationWeeks}
+        />
+      </div>
+      <div className="field">
+        <label className="label" htmlFor="sprint-start-weekday">
+          Sprints start on
+        </label>
+        <SelectMenu
+          id="sprint-start-weekday"
+          value={startWeekday}
+          ariaLabel="Sprints start on"
+          options={SPRINT_WEEKDAYS.map((day, index) => ({
+            value: String(index),
+            label: day,
+            icon: "calendar" as const,
+          }))}
+          onChange={setStartWeekday}
+        />
+      </div>
+      <div className="field">
+        <label className="label" htmlFor="sprint-incomplete-action">
+          Incomplete tasks when completing a sprint
+        </label>
+        <SelectMenu
+          id="sprint-incomplete-action"
+          value={incompleteAction}
+          ariaLabel="Incomplete tasks when completing a sprint"
+          options={[
+            { value: "next_sprint", label: "Move to next sprint", icon: "arrow-right" },
+            { value: "backlog", label: "Move to backlog", icon: "inbox" },
+            { value: "keep", label: "Keep in completed sprint", icon: "archive" },
+          ]}
+          onChange={setIncompleteAction}
+        />
+      </div>
+      <p className="small muted" style={{ marginBottom: 0 }}>
+        Completing a sprint marks it Completed, promotes the next sprint to Current, creates a new Next sprint and keeps
+        completed tasks in their sprint.
+      </p>
+    </Modal>
+  );
 }
 
 function TaskDatabaseModal(props: {

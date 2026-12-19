@@ -134,6 +134,14 @@ export interface DatabaseBundle {
     description: string;
     archivedAt?: string | null;
     taskConfig?: { statusProperty: string; assigneeProperty: string; dueProperty: string } | null;
+    sprintConfig?: {
+      durationWeeks: number;
+      startWeekday: number;
+      incompleteAction: string;
+      sprintDatabaseId: string;
+      sprintDataSourceId: string;
+      relationProperty: string;
+    } | null;
   };
   dataSources: DataSource[];
   views: ViewDef[];

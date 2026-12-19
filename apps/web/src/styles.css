@@ -11209,3 +11209,53 @@ button.comment-anchor-chip:hover {
     justify-content: flex-start;
   }
 }
+
+/* Sprint boards */
+.sprint-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+.sprint-board-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.sprint-column {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.sprint-column-header {
+  border-bottom: 1px solid var(--color-border-subtle);
+  padding-bottom: 8px;
+}
+.sprint-column-empty {
+  margin: 0;
+  padding: 8px 0;
+}
+.sprint-task {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-raised);
+}
+.sprint-task .select-menu {
+  width: 100%;
+}
+.sprint-board-card {
+  gap: 10px;
+}
+@media (max-width: 900px) {
+  .sprint-board-grid {
+    grid-template-columns: 1fr;
+  }
+}

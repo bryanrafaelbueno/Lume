@@ -56,6 +56,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 28. Teamspace actions and Help center: Teamspaces settings now support Duplicate (copies privacy, description and default level without pages or members) and Leave (with ownership handoff, default teamspace protection and confirmation). The sidebar `Help and resources` menu opens the in-app `/app/help` Help Center with shortcuts, guides, what's new and GitHub documentation/issues links. See `DEF-IMPL-086` and E2E `teamspaces-help.spec.ts`.
 
+29. Sprints: migration `0020_sprints.sql` adds `databases.sprint_config`. Task databases can enable sprints from their `Sprints` settings modal (duration 1-8 weeks, start weekday, incomplete-task handling). `/app/sprints` shows all sprint boards and a Current/Next/Backlog planning board with per-task sprint assignment, rollover on `Complete current sprint`, and safe disable. See `DEF-IMPL-087` and E2E `sprints.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:

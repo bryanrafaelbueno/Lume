@@ -1,0 +1,1 @@
+ALTER TABLE databases ADD COLUMN IF NOT EXISTS sprint_config JSONB;

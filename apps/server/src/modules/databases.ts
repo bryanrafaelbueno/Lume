@@ -62,6 +62,7 @@ function serializableBundle(bundle: DatabaseBundle) {
       updatedAt: bundle.database.updated_at,
       archivedAt: bundle.database.archived_at,
       taskConfig: bundle.database.task_config ?? null,
+      sprintConfig: bundle.database.sprint_config ?? null,
     },
     dataSources: bundle.dataSources.map((ds) => ({
       id: ds.id,
