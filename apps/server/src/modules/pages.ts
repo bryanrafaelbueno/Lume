@@ -1,13 +1,16 @@
 import {
   canPerform,
   generateFractionalIndex,
+  getPlanLimits,
   markdownToBlocks,
   type RichTextSpan,
   rebalancePositions,
+  UPLOAD_LIMITS,
 } from "@lume/core";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../context";
+import type { DbClient } from "../db/client";
 import {
   type AccessResult,
   assertPageUnlocked,
@@ -21,6 +24,7 @@ import { requireAuth } from "../lib/auth";
 import { errors } from "../lib/errors";
 import { publishEvent, recordAudit, removeSearchDocument } from "../lib/events";
 import { newId } from "../lib/ids";
+import { signFileAccess } from "../lib/storage";
 import {
   type BlockNode,
   type BlockRow,
@@ -30,6 +34,7 @@ import {
   listBlocksFlat,
   maybeSnapshotPage,
   nextPositionInSet,
+  normalizeCodeAndEquationText,
   rebuildPageDerivedData,
   snapshotPage,
   updateBlockRow,
@@ -85,6 +90,72 @@ function blockJson(block: BlockRow | BlockNode): Record<string, unknown> {
       ? { children: block.children.map((child) => blockJson(child)) }
       : {}),
   };
+}
+
+function requestBaseUrl(request: FastifyRequest): string {
+  const forwardedProto = request.headers["x-forwarded-proto"];
+  const forwardedHost = request.headers["x-forwarded-host"];
+  const protocol =
+    typeof forwardedProto === "string" && forwardedProto.trim()
+      ? forwardedProto.split(",")[0]!.trim()
+      : request.protocol;
+  const host =
+    typeof forwardedHost === "string" && forwardedHost.trim()
+      ? forwardedHost.split(",")[0]!.trim()
+      : typeof request.headers.host === "string"
+        ? request.headers.host
+        : "localhost";
+  return `${protocol}://${host}`;
+}
+
+/** Re-signs stored file URLs on public page blocks so shared media keeps working after signed URLs expire. */
+async function attachFreshPublicFileUrls(
+  db: DbClient,
+  signingSecret: string,
+  request: FastifyRequest,
+  blocks: Array<Record<string, unknown>>,
+  workspaceId: string,
+): Promise<Array<Record<string, unknown>>> {
+  const fileIds = new Set<string>();
+  const visit = (items: Array<Record<string, unknown>>) => {
+    for (const block of items) {
+      const content = block.content as Record<string, unknown> | undefined;
+      if (content && typeof content.fileId === "string" && content.fileId) fileIds.add(content.fileId);
+      if (Array.isArray(block.children)) visit(block.children as Array<Record<string, unknown>>);
+    }
+  };
+  visit(blocks);
+  if (fileIds.size === 0) return blocks;
+  const rows = await db.query<{ id: string }>(
+    "SELECT id FROM files WHERE id = ANY($1::text[]) AND workspace_id = $2 AND status = 'uploaded' AND deleted_at IS NULL",
+    [[...fileIds], workspaceId],
+  );
+  if (rows.rows.length === 0) return blocks;
+  const fresh = new Map<string, string>();
+  const baseUrl = requestBaseUrl(request);
+  for (const row of rows.rows) {
+    const expiresAt = Date.now() + UPLOAD_LIMITS.signedUrlTtlMs;
+    const signature = signFileAccess(signingSecret, row.id, expiresAt);
+    fresh.set(
+      row.id,
+      `${baseUrl}/api/files/${encodeURIComponent(row.id)}/content?expires=${expiresAt}&signature=${signature}`,
+    );
+  }
+  const rewrite = (items: Array<Record<string, unknown>>): Array<Record<string, unknown>> =>
+    items.map((block) => {
+      const content = block.content as Record<string, unknown> | undefined;
+      const fileId = content && typeof content.fileId === "string" ? content.fileId : "";
+      const nextContent = fileId && fresh.has(fileId) ? { ...content, url: fresh.get(fileId) } : content;
+      const nextChildren = Array.isArray(block.children)
+        ? rewrite(block.children as Array<Record<string, unknown>>)
+        : undefined;
+      return {
+        ...block,
+        ...(nextContent ? { content: nextContent } : {}),
+        ...(nextChildren ? { children: nextChildren } : {}),
+      };
+    });
+  return rewrite(blocks);
 }
 
 function isAllowedCoverUrl(value: string): boolean {
@@ -227,7 +298,7 @@ function _parseRichTextFromContent(body: Record<string, unknown>): RichTextSpan[
 }
 
 export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void {
-  const { db, realtime } = ctx;
+  const { db, realtime, config } = ctx;
 
   // -------------------------------------------------------------------------
   // Listing & creation
@@ -1365,6 +1436,8 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       }
     }
     const breadcrumbs = await getPublicBreadcrumbs(db, page);
+    const tree = buildBlockTree(rows).map((node) => blockJson(node));
+    const publicBlocks = await attachFreshPublicFileUrls(db, config.signingSecret, request, tree, page.workspace_id);
     return {
       page: {
         id: page.id,
@@ -1379,7 +1452,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         accessLevel: access.level,
         layout: page.layout,
       },
-      blocks: buildBlockTree(rows).map((node) => blockJson(node)),
+      blocks: publicBlocks,
       breadcrumbs,
       children: childSummaries,
       workspaceName:
@@ -1528,6 +1601,9 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       richText = source.rows[0].rich_text;
       syncedFrom = source.rows[0].id;
     }
+    const normalized = normalizeCodeAndEquationText(type, content, richText);
+    content = normalized.content;
+    richText = normalized.richText;
     validateBlockPayload({ type, content, richText });
     let position: string;
     if (input.afterBlockId) {
@@ -1888,8 +1964,10 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         try {
           if (op.kind === "insert") {
             if (!op.type) throw errors.validation("insert requires type");
-            const richText = op.richText !== undefined ? validateRichText(op.richText) : [];
-            validateBlockPayload({ type: op.type, content: op.content ?? {}, richText });
+            const inputRichText = op.richText !== undefined ? validateRichText(op.richText) : [];
+            const normalized = normalizeCodeAndEquationText(op.type, op.content ?? {}, inputRichText);
+            const richText = normalized.richText;
+            validateBlockPayload({ type: op.type, content: normalized.content, richText });
             let position: string;
             if (op.afterBlockId) {
               const after = await tx.query<BlockRow>(
@@ -1925,7 +2003,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
                 pageId,
                 op.parentId ?? null,
                 op.type,
-                JSON.stringify(op.content ?? {}),
+                JSON.stringify(normalized.content),
                 JSON.stringify(richText),
                 position,
                 auth.userId,
@@ -1949,8 +2027,18 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
             if (op.richText !== undefined) patch.richText = validateRichText(op.richText);
             if (op.type) patch.type = op.type;
             const nextType = patch.type ?? row.rows[0].type;
-            const nextContent = patch.content ? { ...row.rows[0].content, ...patch.content } : row.rows[0].content;
-            const nextRichText = patch.richText ?? row.rows[0].rich_text;
+            const nextContentInput = patch.content ? { ...row.rows[0].content, ...patch.content } : row.rows[0].content;
+            const normalized = normalizeCodeAndEquationText(
+              nextType,
+              nextContentInput,
+              patch.richText ?? row.rows[0].rich_text,
+              {
+                richTextProvided: patch.richText !== undefined,
+                ...(patch.content !== undefined ? { contentPatch: patch.content } : {}),
+              },
+            );
+            const nextContent = normalized.content;
+            const nextRichText = normalized.richText;
             validateBlockPayload({ type: nextType, content: nextContent, richText: nextRichText });
             await tx.query(
               "UPDATE blocks SET type = $2, content = $3::jsonb, rich_text = $4::jsonb, version = version + 1, updated_at = now() WHERE id = $1",

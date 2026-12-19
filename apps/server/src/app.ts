@@ -110,14 +110,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
     reply.header("referrer-policy", "strict-origin-when-cross-origin");
     reply.header(
       "content-security-policy",
-      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' ws: wss:; font-src 'self' data:; frame-src 'self' blob:; base-uri 'self'; form-action 'self'",
+      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' ws: wss: https:; font-src 'self' data:; frame-src 'self' blob: https:; base-uri 'self'; form-action 'self'",
     );
     reply.header("permissions-policy", "camera=(), microphone=(), geolocation=()");
     if (config.nodeEnv === "production") {
       reply.header("strict-transport-security", "max-age=31536000; includeSubDomains");
       reply.header(
         "content-security-policy",
-        "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'none'",
+        "default-src 'self'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ws: wss: https:; font-src 'self' data:; frame-src 'self' blob: https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
       );
     }
     const started = process.hrtime.bigint();

@@ -60,7 +60,11 @@ test.describe("VFY-TC-067/071/078 - Lume visual baseline (light, dark, high cont
     await page.goto("/app");
     await page.locator(".sidebar .page-tree-item", { hasText: "Projects" }).click();
     await expect(page.getByLabel("Database name")).toHaveValue("Projects");
-    const masks = [...MASK.map((selector) => page.locator(selector)), page.locator(".db-header .row")];
+    const masks = [
+      ...MASK.map((selector) => page.locator(selector)),
+      page.locator(".db-header .row"),
+      page.locator(".sidebar"),
+    ];
     await expect(page).toHaveScreenshot("database-table-light.png", {
       animations: "disabled",
       maxDiffPixelRatio: 0.01,

@@ -3,6 +3,7 @@ import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protoc
 import * as Y from "yjs";
 import { Link } from "../navigation";
 import type { Block, RichTextSpan } from "../types";
+import { EquationDisplay, LinkBlock, PublicMediaBlock } from "./BlockContent";
 import { coverBackgroundStyleFor } from "./coverDisplay";
 import {
   BreadcrumbBlock,
@@ -663,19 +664,18 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
                 </figure>
               );
             }
+            if (block.type === "video" || block.type === "audio" || block.type === "file" || block.type === "pdf")
+              return <PublicMediaBlock key={block.id} block={block} style={style} />;
             if (block.type === "bookmark" || block.type === "embed" || block.type === "link_preview")
-              return (
-                <p key={block.id} style={style}>
-                  <a href={String(block.content.url ?? "#")} target="_blank" rel="noopener noreferrer">
-                    <Icon name="link" size={14} /> {String(block.content.title ?? block.content.url ?? "")}
-                  </a>
-                </p>
-              );
+              return <LinkBlock key={block.id} block={block} style={style} />;
             if (block.type === "equation")
               return (
-                <p key={block.id} className="block-equation" style={style}>
-                  {String(block.content.expression ?? publicBlockText(block))}
-                </p>
+                <div key={block.id} className="block-equation-card public-equation" style={style}>
+                  <EquationDisplay
+                    expression={String(block.content.expression ?? publicBlockText(block))}
+                    emptyLabel="Empty equation."
+                  />
+                </div>
               );
             if (block.type === "to_do")
               return (

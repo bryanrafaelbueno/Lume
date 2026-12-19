@@ -3,6 +3,7 @@ import { api } from "../api";
 import { formatDate } from "../i18n";
 import { Link, navigate } from "../navigation";
 import type { Block, RichTextSpan } from "../types";
+import { CodeBlockDisplay, EquationDisplay, LinkBlock, PublicMediaBlock } from "./BlockContent";
 import { coverBackgroundStyleFor } from "./coverDisplay";
 import { PublicFormEmbed } from "./DatabasePage";
 import {
@@ -117,9 +118,12 @@ function PublicBlocks(props: {
         if (block.type === "divider") return <hr key={block.id} />;
         if (block.type === "code")
           return (
-            <pre key={block.id} className="code-block" {...common}>
-              <code>{text || String(block.content.code ?? "")}</code>
-            </pre>
+            <CodeBlockDisplay
+              key={block.id}
+              code={text || String(block.content.code ?? "")}
+              language={typeof block.content.language === "string" ? block.content.language : undefined}
+              style={common.style}
+            />
           );
         if (block.type === "quote")
           return (
@@ -206,19 +210,15 @@ function PublicBlocks(props: {
             </figure>
           );
         }
+        if (block.type === "video" || block.type === "audio" || block.type === "file" || block.type === "pdf")
+          return <PublicMediaBlock key={block.id} block={block} style={common.style} />;
         if (block.type === "bookmark" || block.type === "embed" || block.type === "link_preview")
-          return (
-            <p key={block.id} {...common}>
-              <a href={String(block.content.url ?? "#")} target="_blank" rel="noopener noreferrer">
-                <Icon name="link" size={14} /> {String(block.content.title ?? block.content.url ?? "")}
-              </a>
-            </p>
-          );
+          return <LinkBlock key={block.id} block={block} style={common.style} />;
         if (block.type === "equation")
           return (
-            <p key={block.id} className="block-equation" {...common}>
-              {String(block.content.expression ?? text)}
-            </p>
+            <div key={block.id} className="block-equation-card public-equation" style={common.style}>
+              <EquationDisplay expression={String(block.content.expression ?? text)} emptyLabel="Empty equation." />
+            </div>
           );
         if (text)
           return (

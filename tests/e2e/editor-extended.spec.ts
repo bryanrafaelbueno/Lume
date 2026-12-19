@@ -370,7 +370,7 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await expect(editable.last()).toBeFocused();
       await page.keyboard.type("```ts");
       await page.keyboard.press("Enter");
-      await expect(page.locator(".block-code")).toContainText("ts");
+      await expect(page.locator(".block-code")).toContainText("TypeScript");
       const codeEditable = page.locator(".block-code .block-editable");
       await expect(codeEditable).toBeFocused();
       await page.keyboard.type("const x = 1;");

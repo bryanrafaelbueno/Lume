@@ -47,6 +47,7 @@ import {
   listBlocksFlat,
   maybeSnapshotPage,
   nextPositionInSet,
+  normalizeCodeAndEquationText,
   rebuildPageDerivedData,
   snapshotPage,
   updateBlockRow,
@@ -530,7 +531,8 @@ function parseChildrenInput(
     if (type === "child_page") content.title = payload.title ?? "";
     if (type === "button") content.actions = Array.isArray(payload.actions) ? payload.actions : [];
     if (type === "table") content.rows = Array.isArray(payload.rows) ? payload.rows : [];
-    return { type, content, richText };
+    const normalized = normalizeCodeAndEquationText(type, content, richText);
+    return { type, content: normalized.content, richText: normalized.richText };
   });
 }
 

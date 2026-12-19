@@ -353,6 +353,143 @@ describe("API - pages, blocks, versions, trash and sharing (VFY-TC-026/027/033/0
     expect((replay.json() as { results: Array<{ status: string }> }).results[0]?.status).toBe("duplicate");
   });
 
+  it("mirrors code and equation text between rich text and content for exports and search", async () => {
+    const code = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/blocks`,
+      headers: authHeaders(session),
+      payload: { type: "code", richText: [{ text: "const total = 1;" }], content: { language: "javascript" } },
+    });
+    expect(code.statusCode, code.body).toBe(201);
+    const codeBody = code.json() as {
+      block: { id: string; content: { language: string; code: string }; richText: Array<{ text: string }> };
+    };
+    expect(codeBody.block.content).toMatchObject({ language: "javascript", code: "const total = 1;" });
+
+    const equation = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/blocks`,
+      headers: authHeaders(session),
+      payload: { type: "equation", content: { expression: "a^2 + b^2 = c^2" } },
+    });
+    expect(equation.statusCode, equation.body).toBe(201);
+    const equationBody = equation.json() as {
+      block: { id: string; content: { expression: string }; richText: Array<{ text: string }> };
+    };
+    expect(equationBody.block.content.expression).toBe("a^2 + b^2 = c^2");
+    expect(equationBody.block.richText[0]?.text).toBe("a^2 + b^2 = c^2");
+
+    const editedEquation = await built.app.inject({
+      method: "PATCH",
+      url: `/api/blocks/${equationBody.block.id}`,
+      headers: authHeaders(session),
+      payload: { richText: [{ text: "E = mc^2" }] },
+    });
+    expect(editedEquation.statusCode, editedEquation.body).toBe(200);
+    expect((editedEquation.json() as { block: { content: { expression: string } } }).block.content.expression).toBe(
+      "E = mc^2",
+    );
+
+    const batchUpdate = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/blocks/batch`,
+      headers: authHeaders(session),
+      payload: {
+        clientId: "rich-text-client",
+        ops: [
+          {
+            opId: `op-code-${Date.now()}`,
+            kind: "update",
+            blockId: codeBody.block.id,
+            richText: [{ text: "const total = 2;" }],
+            content: { language: "typescript" },
+          },
+        ],
+      },
+    });
+    expect(batchUpdate.statusCode, batchUpdate.body).toBe(200);
+    type BatchBlock = { id: string; content: Record<string, unknown>; children?: BatchBlock[] };
+    const flatten = (items: BatchBlock[]): BatchBlock[] =>
+      items.flatMap((item) => [item, ...flatten(item.children ?? [])]);
+    const updatedCode = flatten((batchUpdate.json() as { blocks: BatchBlock[] }).blocks).find(
+      (item) => item.id === codeBody.block.id,
+    );
+    expect(updatedCode?.content).toMatchObject({ language: "typescript", code: "const total = 2;" });
+
+    const paragraph = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/blocks`,
+      headers: authHeaders(session),
+      payload: { type: "paragraph", richText: [{ text: "print('hi')" }] },
+    });
+    const paragraphId = (paragraph.json() as { block: { id: string } }).block.id;
+    const turned = await built.app.inject({
+      method: "POST",
+      url: `/api/blocks/${paragraphId}/turn-into`,
+      headers: authHeaders(session),
+      payload: { type: "code" },
+    });
+    expect(turned.statusCode, turned.body).toBe(200);
+    expect((turned.json() as { block: { content: { code: string } } }).block.content.code).toBe("print('hi')");
+
+    const cleared = await built.app.inject({
+      method: "PATCH",
+      url: `/api/blocks/${paragraphId}`,
+      headers: authHeaders(session),
+      payload: { richText: [] },
+    });
+    expect(cleared.statusCode, cleared.body).toBe(200);
+    expect((cleared.json() as { block: { content: { code: string } } }).block.content.code).toBe("");
+  });
+
+  it("re-signs stored file URLs on public page blocks", async () => {
+    const boundary = `----lume-public-media-${Date.now()}`;
+    const upload = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/files`,
+      headers: { ...authHeaders(session), "content-type": `multipart/form-data; boundary=${boundary}` },
+      payload: `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="guide.txt"\r\nContent-Type: text/plain\r\n\r\npublic media body\r\n--${boundary}--\r\n`,
+    });
+    expect(upload.statusCode, upload.body).toBe(201);
+    const file = (upload.json() as { file: { id: string; downloadUrl: string } }).file;
+    const block = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/blocks`,
+      headers: authHeaders(session),
+      payload: {
+        type: "file",
+        content: { fileId: file.id, url: "https://example.invalid/expired", caption: "Public guide" },
+      },
+    });
+    expect(block.statusCode, block.body).toBe(201);
+    const blockId = (block.json() as { block: { id: string } }).block.id;
+    const access = await built.app.inject({
+      method: "PUT",
+      url: `/api/pages/${pageId}/access`,
+      headers: authHeaders(session),
+      payload: { generalAccess: "public", publicLevel: "view" },
+    });
+    expect(access.statusCode, access.body).toBe(200);
+    const slug = (access.json() as { generalAccess: { slug: string } }).generalAccess.slug;
+    const publicRead = await built.app.inject({ method: "GET", url: `/api/public/pages/${slug}` });
+    expect(publicRead.statusCode, publicRead.body).toBe(200);
+    const publicBlock = (publicRead.json() as { blocks: Array<{ id: string; content: { url?: string } }> }).blocks.find(
+      (item) => item.id === blockId,
+    );
+    expect(publicBlock?.content.url).toContain(`/api/files/${file.id}/content?expires=`);
+    const signed = new URL(publicBlock!.content.url!);
+    const content = await built.app.inject({ method: "GET", url: `${signed.pathname}${signed.search}` });
+    expect(content.statusCode, content.body).toBe(200);
+    expect(content.body).toContain("public media body");
+    expect(content.headers["content-disposition"]).toContain("inline");
+    const deleted = await built.app.inject({
+      method: "DELETE",
+      url: `/api/files/${file.id}`,
+      headers: authHeaders(session),
+    });
+    expect(deleted.statusCode, deleted.body).toBe(200);
+  });
+
   it("versions, compares diff and restores a version", async () => {
     const versions = await built.app.inject({
       method: "GET",

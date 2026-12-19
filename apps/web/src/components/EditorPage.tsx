@@ -29,6 +29,16 @@ import { formatDate, useLocale } from "../i18n";
 import { Link, navigate } from "../navigation";
 import type { Block, DatabaseBundle, PageSummary, PropertyDef, RecordRow, RichTextSpan, ViewDef } from "../types";
 import { type UploadProgressState, uploadWorkspaceFile } from "../upload";
+import {
+  CopyCodeButton,
+  codeLanguageLabel,
+  EquationDisplay,
+  LinkBlock,
+  MediaEmbedFrame,
+  MediaFileCard,
+  PdfPreview,
+  resolveEmbedUrl,
+} from "./BlockContent";
 import { ConnectorCell, isConnectorPropertyType } from "./ConnectorCell";
 import { CoverPicker } from "./CoverPicker";
 import { copyTextToClipboard } from "./clipboard";
@@ -174,6 +184,35 @@ const PAGE_FONT_OPTIONS = [
   { value: "serif", label: "Serif" },
   { value: "mono", label: "Mono" },
 ] as const;
+
+const CODE_LANGUAGE_OPTIONS: readonly SelectMenuOption[] = [
+  { value: "plain text", label: "Plain text" },
+  { value: "javascript", label: "JavaScript" },
+  { value: "typescript", label: "TypeScript" },
+  { value: "jsx", label: "JSX" },
+  { value: "tsx", label: "TSX" },
+  { value: "python", label: "Python" },
+  { value: "json", label: "JSON" },
+  { value: "bash", label: "Bash" },
+  { value: "sql", label: "SQL" },
+  { value: "html", label: "HTML" },
+  { value: "css", label: "CSS" },
+  { value: "markdown", label: "Markdown" },
+  { value: "java", label: "Java" },
+  { value: "c", label: "C" },
+  { value: "cpp", label: "C++" },
+  { value: "csharp", label: "C#" },
+  { value: "go", label: "Go" },
+  { value: "rust", label: "Rust" },
+  { value: "ruby", label: "Ruby" },
+  { value: "php", label: "PHP" },
+  { value: "swift", label: "Swift" },
+  { value: "kotlin", label: "Kotlin" },
+  { value: "yaml", label: "YAML" },
+  { value: "dockerfile", label: "Dockerfile" },
+  { value: "graphql", label: "GraphQL" },
+  { value: "xml", label: "XML" },
+];
 
 const ACCESS_LEVEL_LABELS: Record<string, string> = {
   view: "Can view",
@@ -5012,6 +5051,36 @@ export function EditorPage(props: {
   );
 }
 
+function CodeBlockHeader(props: {
+  language: string;
+  code: string;
+  editable: boolean;
+  onUpdate: (patch: { content?: Record<string, unknown> }) => void;
+}) {
+  const language = props.language.trim() || "plain text";
+  const options = useMemo(() => {
+    if (CODE_LANGUAGE_OPTIONS.some((option) => option.value === language)) return CODE_LANGUAGE_OPTIONS;
+    return [{ value: language, label: codeLanguageLabel(language) }, ...CODE_LANGUAGE_OPTIONS];
+  }, [language]);
+  return (
+    <div className="block-code-language code-editor-header">
+      <span className="code-editor-label">
+        <Icon name="code" size={14} /> Code
+      </span>
+      <div className="row code-editor-actions">
+        <SelectMenu
+          value={language}
+          options={options}
+          onChange={(value) => props.onUpdate({ content: { language: value } })}
+          ariaLabel="Code language"
+          disabled={!props.editable}
+        />
+        <CopyCodeButton text={props.code} />
+      </div>
+    </div>
+  );
+}
+
 function EditorBlock(props: {
   block: Block;
   depth: number;
@@ -5055,6 +5124,7 @@ function EditorBlock(props: {
 }) {
   const { block, depth } = props;
   const text = blockText(block);
+  const [equationDraft, setEquationDraft] = useState<string | null>(null);
   const editableHtml = richTextToEditableHtml(block.richText, text);
   const editableHtmlRef = useRef(editableHtml);
   editableHtmlRef.current = editableHtml;
@@ -5292,27 +5362,49 @@ function EditorBlock(props: {
               {editableNode}
             </div>
           ) : block.type === "code" ? (
-            <div className="block-code" style={{ flex: 1 }}>
-              <div className="block-code-language">
-                <span>{String(block.content.language ?? "plain text")}</span>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(String(block.content.code ?? text)).catch(() => undefined);
-                  }}
-                >
-                  Copy
-                </button>
-              </div>
+            <div className="block-code code-editor-card" style={{ flex: 1 }}>
+              <CodeBlockHeader
+                language={typeof block.content.language === "string" ? block.content.language : "plain text"}
+                code={text || String(block.content.code ?? "")}
+                editable={props.editable}
+                onUpdate={props.onUpdate}
+              />
               <div
                 {...editableProps}
-                className="block-editable"
+                className="block-editable block-code-input"
                 style={{ fontFamily: "var(--font-mono)", whiteSpace: "pre-wrap" }}
               />
             </div>
           ) : block.type === "equation" ? (
-            <div className="block-equation">{editableNode}</div>
+            <div className="block-equation-card block-equation">
+              <div className="equation-card-header">
+                <span className="code-editor-label">
+                  <Icon name="sigma" size={14} /> Equation
+                </span>
+                <span className="small muted">LaTeX</span>
+              </div>
+              {props.editable ? (
+                <div
+                  {...editableProps}
+                  className="block-editable equation-input"
+                  style={{ fontFamily: "var(--font-mono)" }}
+                  onInput={(event) => {
+                    setEquationDraft(event.currentTarget.textContent ?? "");
+                    props.onInput();
+                  }}
+                  onBlur={() => {
+                    props.onBlur();
+                    setEquationDraft(null);
+                  }}
+                />
+              ) : null}
+              <div className="equation-preview" aria-label="Equation preview">
+                <EquationDisplay
+                  expression={equationDraft ?? (text || String(block.content.expression ?? ""))}
+                  emptyLabel={props.editable ? "Type a LaTeX expression to see the preview." : "Empty equation."}
+                />
+              </div>
+            </div>
           ) : block.type === "image" ||
             block.type === "video" ||
             block.type === "audio" ||
@@ -5332,24 +5424,7 @@ function EditorBlock(props: {
             bookmarkPageId ? (
               <PageMentionCard pageId={bookmarkPageId} />
             ) : (
-              <div className="block-bookmark">
-                <div style={{ fontWeight: 600 }}>{String(block.content.title ?? text ?? "Link")}</div>
-                <a href={String(block.content.url ?? "#")} target="_blank" rel="noopener noreferrer">
-                  {String(block.content.url ?? "Set URL")}
-                </a>
-                <div style={{ marginTop: 6, display: "flex", gap: 4 }}>
-                  <input
-                    className="input input-sm"
-                    aria-label="Bookmark URL"
-                    defaultValue={String(block.content.url ?? "")}
-                    disabled={!props.editable}
-                    onBlur={(event) => {
-                      if (event.target.value !== (block.content.url ?? ""))
-                        props.onUpdate({ content: { url: event.target.value } });
-                    }}
-                  />
-                </div>
-              </div>
+              <LinkBlock block={block} editable={props.editable} onUpdate={props.onUpdate} />
             )
           ) : block.type === "child_page" ? (
             <Link to={`/app/page/${String(block.content.pageId ?? "")}`} className="block-bookmark">
@@ -5713,6 +5788,13 @@ function MediaBlock(props: {
   const isImage = props.block.type === "image";
   const hasMedia = Boolean(resolvedUrl || fileId);
   const showEditor = props.editable && (editing || !hasMedia);
+  const videoEmbedSrc =
+    props.block.type === "video" && resolvedUrl ? resolveEmbedUrl(resolvedUrl, { videoOnly: true }) : null;
+  const mediaCaptionLabel = isImage
+    ? "Image caption"
+    : props.block.type === "pdf"
+      ? "PDF caption"
+      : `${props.block.type.charAt(0).toUpperCase()}${props.block.type.slice(1)} caption`;
   const cleanPreview =
     hasMedia && !showEditor ? (
       <div
@@ -5796,20 +5878,36 @@ function MediaBlock(props: {
           )
         ) : null}
         {props.block.type === "video" && resolvedUrl ? (
-          <video
-            className="block-media-clean"
-            controls
-            src={resolvedUrl}
-            onError={() => notify("Could not load this video.", "error")}
-          />
+          videoEmbedSrc ? (
+            <MediaEmbedFrame src={videoEmbedSrc} title={blockCaption || "Embedded video"} />
+          ) : (
+            <video
+              className="block-media-clean"
+              controls
+              src={resolvedUrl}
+              aria-label={blockCaption || "Video"}
+              onError={() => notify("Could not load this video.", "error")}
+            />
+          )
         ) : null}
         {props.block.type === "audio" && resolvedUrl ? (
-          <audio controls src={resolvedUrl} onError={() => notify("Could not load this audio.", "error")} />
+          <div className="media-audio-card">
+            <span className="media-file-icon" aria-hidden="true">
+              <Icon name="audio" size={18} />
+            </span>
+            <audio
+              controls
+              src={resolvedUrl}
+              aria-label={blockCaption || "Audio"}
+              onError={() => notify("Could not load this audio.", "error")}
+            />
+          </div>
         ) : null}
-        {["file", "pdf"].includes(props.block.type) ? (
-          <a className="block-media-file-link" href={resolvedUrl} target="_blank" rel="noopener noreferrer">
-            <Icon name="paperclip" size={15} /> {String(props.block.content.caption || "Open file")}
-          </a>
+        {["file", "pdf"].includes(props.block.type) && resolvedUrl ? (
+          <div className="media-file-stack">
+            <MediaFileCard url={resolvedUrl} name={blockCaption} kind={props.block.type === "pdf" ? "pdf" : "file"} />
+            {props.block.type === "pdf" ? <PdfPreview url={resolvedUrl} name={blockCaption} /> : null}
+          </div>
         ) : null}
         {!isImage && props.editable ? (
           <button
@@ -5901,6 +5999,30 @@ function MediaBlock(props: {
         {isImage && !props.editable && blockCaption ? (
           <p className="block-image-caption-display small">{blockCaption}</p>
         ) : null}
+        {!isImage && props.editable ? (
+          <input
+            className="block-image-caption-input media-caption-input"
+            aria-label={mediaCaptionLabel}
+            placeholder={
+              props.block.type === "file" || props.block.type === "pdf"
+                ? "Add a file name or caption..."
+                : "Add a caption..."
+            }
+            value={captionDraft}
+            maxLength={500}
+            onChange={(event) => setCaptionDraft(event.target.value)}
+            onBlur={commitCaption}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                event.currentTarget.blur();
+              }
+            }}
+          />
+        ) : null}
+        {!isImage && !props.editable && blockCaption && props.block.type !== "file" && props.block.type !== "pdf" ? (
+          <p className="block-image-caption-display small">{blockCaption}</p>
+        ) : null}
       </div>
     ) : null;
 
@@ -5941,6 +6063,17 @@ function MediaBlock(props: {
                 <input
                   type="file"
                   className="sr-only"
+                  accept={
+                    props.block.type === "image"
+                      ? "image/*"
+                      : props.block.type === "video"
+                        ? "video/*"
+                        : props.block.type === "audio"
+                          ? "audio/*"
+                          : props.block.type === "pdf"
+                            ? "application/pdf"
+                            : undefined
+                  }
                   aria-label={isImage ? "Upload image" : "Upload file"}
                   disabled={uploading}
                   onChange={async (event) => {

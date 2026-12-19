@@ -1,5 +1,6 @@
 import { parseInlineMarkdown } from "@lume/core";
 import { Fragment, type ReactNode } from "react";
+import { EquationDisplay } from "./BlockContent";
 import { Icon } from "./Icon";
 
 interface MdListItem {
@@ -275,7 +276,7 @@ function renderBlock(block: MdBlock, key: number): ReactNode {
     case "equation":
       return (
         <div key={key} className="ai-md-equation">
-          {block.expression}
+          <EquationDisplay expression={block.expression} emptyLabel="Empty equation." />
         </div>
       );
     default:

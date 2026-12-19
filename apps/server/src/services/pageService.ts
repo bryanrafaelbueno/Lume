@@ -75,6 +75,47 @@ export function validateBlockPayload(input: {
   if (blockErrors.length > 0) throw errors.validation("Invalid block", blockErrors);
 }
 
+/**
+ * Code and equation blocks keep their plain text in `richText` for the editor while
+ * exports, search and the public API read `content.code` / `content.expression`.
+ * This helper mirrors edits between both representations so they never diverge.
+ */
+export function normalizeCodeAndEquationText(
+  type: string,
+  content: Record<string, unknown>,
+  richText: RichTextSpan[],
+  options: { richTextProvided?: boolean; contentPatch?: Record<string, unknown> } = {},
+): { content: Record<string, unknown>; richText: RichTextSpan[] } {
+  if (type !== "code" && type !== "equation") return { content, richText };
+  const key = type === "code" ? "code" : "expression";
+  const text = plainText(richText);
+  const hasExplicit = options.contentPatch !== undefined && Object.hasOwn(options.contentPatch, key);
+  const explicitValue = hasExplicit ? options.contentPatch?.[key] : undefined;
+  if (options.richTextProvided) {
+    if (text === "" && hasExplicit) {
+      const explicit = typeof explicitValue === "string" ? explicitValue : "";
+      return {
+        content: { ...content, [key]: explicit },
+        richText: explicit ? [{ text: explicit }] : [],
+      };
+    }
+    return { content: { ...content, [key]: text }, richText };
+  }
+  if (hasExplicit) {
+    const explicit = typeof explicitValue === "string" ? explicitValue : "";
+    return {
+      content: { ...content, [key]: explicit },
+      richText: explicit ? [{ text: explicit }] : [],
+    };
+  }
+  if (text.length > 0) return { content: { ...content, [key]: text }, richText };
+  const stored = typeof content[key] === "string" ? (content[key] as string) : "";
+  return {
+    content: { ...content, [key]: stored },
+    richText: stored ? [{ text: stored }] : richText,
+  };
+}
+
 export function validateRichText(richText: unknown): RichTextSpan[] {
   if (richText === undefined) return [];
   if (!Array.isArray(richText)) throw errors.validation("richText must be a list");
@@ -325,7 +366,8 @@ export async function createPage(db: DbClient, input: CreatePageInput): Promise<
     input.blocks && input.blocks.length > 0 ? input.blocks : [{ type: "paragraph", content: {}, richText: [] }];
   let previousPosition: string | null = null;
   for (const block of blocks) {
-    validateBlockPayload(block);
+    const normalized = normalizeCodeAndEquationText(block.type, block.content ?? {}, block.richText ?? []);
+    validateBlockPayload({ type: block.type, content: normalized.content, richText: normalized.richText });
     const blockPosition: string = block.position ?? generateFractionalIndex(previousPosition, null);
     previousPosition = blockPosition;
     await db.query(
@@ -337,8 +379,8 @@ export async function createPage(db: DbClient, input: CreatePageInput): Promise<
         page.id,
         block.parentId ?? null,
         block.type,
-        JSON.stringify(block.content ?? {}),
-        JSON.stringify(block.richText ?? []),
+        JSON.stringify(normalized.content),
+        JSON.stringify(normalized.richText),
         blockPosition,
         input.createdBy,
       ],
@@ -438,8 +480,13 @@ export async function updateBlockRow(
     throw errors.forbidden("Synced block instances are read-only; edit the original block");
   }
   const nextType = patch.type ?? block.type;
-  const nextContent = patch.content !== undefined ? { ...block.content, ...patch.content } : block.content;
-  const nextRichText = patch.richText ?? block.rich_text;
+  const mergedContent = patch.content !== undefined ? { ...block.content, ...patch.content } : block.content;
+  const normalized = normalizeCodeAndEquationText(nextType, mergedContent, patch.richText ?? block.rich_text, {
+    richTextProvided: patch.richText !== undefined,
+    ...(patch.content !== undefined ? { contentPatch: patch.content } : {}),
+  });
+  const nextContent = normalized.content;
+  const nextRichText = normalized.richText;
   validateBlockPayload({ type: nextType, content: nextContent, richText: nextRichText });
   const updated = await db.query<BlockRow>(
     `UPDATE blocks SET type = $2, content = $3::jsonb, rich_text = $4::jsonb, archived = COALESCE($5, archived),

@@ -16,6 +16,7 @@ import {
   getPageRow,
   listBlocksFlat,
   nextPositionInSet,
+  normalizeCodeAndEquationText,
   rebuildPageDerivedData,
   updateBlockRow,
   validateBlockPayload,
@@ -655,7 +656,8 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       const blockType = proposed.type ?? "paragraph";
       const content = proposed.content ?? {};
       const richText = validateRichText(proposed.richText ?? []);
-      validateBlockPayload({ type: blockType, content, richText });
+      const normalized = normalizeCodeAndEquationText(blockType, content, richText);
+      validateBlockPayload({ type: blockType, content: normalized.content, richText: normalized.richText });
       const parentId = original.parentId ?? null;
       const afterBlockId = original.afterBlockId ?? null;
       if (parentId) {
@@ -696,8 +698,8 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
           suggestion.page_id,
           parentId,
           blockType,
-          JSON.stringify(content),
-          JSON.stringify(richText),
+          JSON.stringify(normalized.content),
+          JSON.stringify(normalized.richText),
           position,
           suggestion.author_id,
         ],

@@ -237,6 +237,13 @@ const ICONS = {
       <path d="M14 10.5a4 4 0 0 0-5.6-.2l-2.3 2.3a4 4 0 0 0 5.6 5.6l1.2-1.2" />
     </>
   ),
+  "external-link": (
+    <>
+      <path d="M14 4h6v6" />
+      <path d="M20 4l-9 9" />
+      <path d="M18 13.5V20H4V6h6.5" />
+    </>
+  ),
   bell: (
     <>
       <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z" />
