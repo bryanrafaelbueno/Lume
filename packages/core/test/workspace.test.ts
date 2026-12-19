@@ -218,6 +218,16 @@ describe("Import/Export - VFY-TC-017 mapping and validation", () => {
     expect(out).toContain("![Alt](https://example.com/pic.png)");
     expect(out).toContain("$$a^2 + b^2$$");
     expect(blocksToHtml(blocks)).toContain("<h1>Title</h1>");
+    const deepBlocks = markdownToBlocks(
+      ["#### Detail", "Paragraph line", "#### Next heading", "", "1) first", "2) second"].join("\n"),
+    );
+    expect(deepBlocks.map((block) => block.type)).toEqual([
+      "heading_4",
+      "paragraph",
+      "heading_4",
+      "numbered_list_item",
+      "numbered_list_item",
+    ]);
     const mentionBlocks = [
       {
         type: "paragraph",

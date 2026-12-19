@@ -10100,3 +10100,30 @@ video.public-media-player {
   flex: 1;
   min-width: 0;
 }
+
+/* Public semantic lists and nested indentation */
+.public-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 2px 0 10px;
+  padding-left: 24px;
+  line-height: 1.6;
+}
+
+.public-list-ordered {
+  list-style: decimal;
+}
+
+.public-list-bulleted {
+  list-style: disc;
+}
+
+.public-list li::marker {
+  color: var(--color-text-tertiary);
+}
+
+.public-list .public-list {
+  margin: 4px 0 2px;
+  padding-left: 22px;
+}

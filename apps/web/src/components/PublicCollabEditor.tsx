@@ -121,6 +121,23 @@ function guestColor(id: string): string {
 export function PublicCollabEditor(props: { slug: string; initial: PublicPageData }) {
   const { slug, initial } = props;
   const flatBlocks = useMemo(() => flattenPublicBlocks(initial.blocks), [initial.blocks]);
+  const numberedMarkers = useMemo(() => {
+    const markers = new Map<string, number>();
+    const walk = (blocks: Block[]) => {
+      let current = 0;
+      for (const block of blocks) {
+        if (block.type === "numbered_list_item") {
+          current += 1;
+          markers.set(block.id, current);
+        } else {
+          current = 0;
+        }
+        if (block.children && block.children.length > 0) walk(block.children);
+      }
+    };
+    walk(initial.blocks);
+    return markers;
+  }, [initial.blocks]);
   const tocHeadings = useMemo(() => collectTableOfContents(initial.blocks), [initial.blocks]);
   const identity = useMemo(() => {
     try {
@@ -518,7 +535,6 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
   const selfPresence = presence.find((item) => item.userId === selfUserId);
   const myName = selfPresence?.name ?? identity.name;
   const editable = connection !== "forbidden" && initial.page.canEdit && !locked;
-  let bulletCounter = 0;
 
   return (
     <main className="public-page">
@@ -725,7 +741,7 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
               block.type === "bulleted_list_item"
                 ? "• "
                 : block.type === "numbered_list_item"
-                  ? `${(bulletCounter += 1)}. `
+                  ? `${numberedMarkers.get(block.id) ?? 1}. `
                   : "";
             const calloutTone = block.type === "callout" ? calloutColor(block.content.color) : "default";
             const calloutBackground = block.type === "callout" ? highlightColorCss(calloutTone) : null;

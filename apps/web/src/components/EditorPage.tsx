@@ -832,7 +832,7 @@ function markdownBlockShortcut(
   if (currentType !== "paragraph") return null;
   const heading = /^(#{1,6})\s([\s\S]*)$/.exec(text);
   if (heading) {
-    return { type: `heading_${Math.min(3, heading[1]!.length)}`, rest: heading[2] ?? "", content: {} };
+    return { type: `heading_${Math.min(4, heading[1]!.length)}`, rest: heading[2] ?? "", content: {} };
   }
   const bullet = /^[-*+]\s([\s\S]*)$/.exec(text);
   if (bullet) return { type: "bulleted_list_item", rest: bullet[1] ?? "", content: {} };
@@ -2572,6 +2572,54 @@ export function EditorPage(props: {
     }
   }
 
+  function previousSiblingBlock(block: Block): Block | null {
+    const siblings = flat.filter((item) => item.block.parentId === block.parentId).map((item) => item.block);
+    const index = siblings.findIndex((item) => item.id === block.id);
+    return index > 0 ? (siblings[index - 1] ?? null) : null;
+  }
+
+  async function indentListItem(block: Block, previous: Block): Promise<void> {
+    if (suggestingRef.current) {
+      await proposeSuggestion({
+        action: "move",
+        blockId: block.id,
+        proposed: { parentId: previous.id },
+      });
+      return;
+    }
+    try {
+      await api.post(`/api/blocks/${block.id}/move`, { parentId: previous.id });
+      await refreshBlocks();
+      focusBlockSoon(block.id);
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
+  async function outdentListItem(block: Block): Promise<void> {
+    if (!block.parentId) return;
+    const parent = flat.find((item) => item.block.id === block.parentId)?.block;
+    if (!parent || ["column", "tab", "column_list", "table"].includes(parent.type)) return;
+    if (suggestingRef.current) {
+      await proposeSuggestion({
+        action: "move",
+        blockId: block.id,
+        proposed: { parentId: parent.parentId ?? null, afterBlockId: parent.id },
+      });
+      return;
+    }
+    try {
+      await api.post(`/api/blocks/${block.id}/move`, {
+        parentId: parent.parentId ?? null,
+        afterBlockId: parent.id,
+      });
+      await refreshBlocks();
+      focusBlockSoon(block.id);
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
   function isBlockAncestor(ancestorId: string, candidateId: string): boolean {
     let current = flat.find((item) => item.block.id === candidateId)?.block;
     const seen = new Set<string>();
@@ -2943,6 +2991,26 @@ export function EditorPage(props: {
       setPageMention(null);
       return;
     }
+    if (
+      event.key === "Tab" &&
+      canEdit &&
+      (block.type === "bulleted_list_item" || block.type === "numbered_list_item" || block.type === "to_do")
+    ) {
+      const shiftTab = event.shiftKey;
+      const previous = shiftTab ? null : previousSiblingBlock(block);
+      const parent = shiftTab && block.parentId ? flat.find((item) => item.block.id === block.parentId)?.block : null;
+      if (shiftTab) {
+        if (!parent || ["column", "tab", "column_list", "table"].includes(parent.type)) return;
+      } else if (!previous) {
+        return;
+      }
+      event.preventDefault();
+      void persistEditableText(block).then(async () => {
+        if (shiftTab) await outdentListItem(block);
+        else if (previous) await indentListItem(block, previous);
+      });
+      return;
+    }
     if (suggestingRef.current) {
       if (event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
@@ -3194,9 +3262,7 @@ export function EditorPage(props: {
     syncLocalBlockText(block.id, text);
   }
 
-  function onEditableBlur(block: Block) {
-    setActiveBlockId((current) => (current === block.id ? null : current));
-    if (pageMention?.blockId === block.id) setPageMention(null);
+  async function persistEditableText(block: Block): Promise<void> {
     const element = editableRefs.current.get(block.id);
     if (!element || !canEdit) return;
     let spans = domToRichText(element);
@@ -3225,9 +3291,15 @@ export function EditorPage(props: {
     if (!suggestingRef.current) syncLocalBlockText(block.id, text);
     const nextRichText = text ? spans : [];
     if (blockText(block) === text && JSON.stringify(block.richText ?? []) === JSON.stringify(nextRichText)) return;
-    void updateBlock(block, { richText: nextRichText }).then(() => {
+    await updateBlock(block, { richText: nextRichText }).then(() => {
       if (block.type === "synced_block") void refreshBlocks();
     });
+  }
+
+  function onEditableBlur(block: Block) {
+    setActiveBlockId((current) => (current === block.id ? null : current));
+    if (pageMention?.blockId === block.id) setPageMention(null);
+    void persistEditableText(block);
   }
 
   function onEditablePaste(event: React.ClipboardEvent<HTMLDivElement>, block: Block) {

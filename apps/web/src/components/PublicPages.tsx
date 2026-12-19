@@ -74,9 +74,47 @@ function PublicBlocks(props: {
   currentTitle?: string;
   workspaceName?: string;
 }) {
+  const segments: Array<{ kind: "block"; block: Block } | { kind: "list"; ordered: boolean; blocks: Block[] }> = [];
+  for (const block of props.blocks) {
+    if (block.type === "bulleted_list_item" || block.type === "numbered_list_item") {
+      const ordered = block.type === "numbered_list_item";
+      const last = segments[segments.length - 1];
+      if (last?.kind === "list" && last.ordered === ordered) last.blocks.push(block);
+      else segments.push({ kind: "list", ordered, blocks: [block] });
+    } else {
+      segments.push({ kind: "block", block });
+    }
+  }
   return (
     <>
-      {props.blocks.map((block) => {
+      {segments.map((segment) => {
+        if (segment.kind === "list") {
+          const ListTag = segment.ordered ? "ol" : "ul";
+          return (
+            <ListTag
+              key={`list-${segment.blocks[0]?.id ?? "items"}`}
+              className={`public-list ${segment.ordered ? "public-list-ordered" : "public-list-bulleted"}`}
+              style={{ marginLeft: (props.depth ?? 0) * 20 }}
+            >
+              {segment.blocks.map((item) => (
+                <li key={item.id}>
+                  <PublicRichText spans={item.richText} />
+                  {item.children && item.children.length > 0 ? (
+                    <PublicBlocks
+                      blocks={item.children}
+                      depth={(props.depth ?? 0) + 1}
+                      headings={props.headings}
+                      breadcrumbs={props.breadcrumbs}
+                      currentTitle={props.currentTitle}
+                      workspaceName={props.workspaceName}
+                    />
+                  ) : null}
+                </li>
+              ))}
+            </ListTag>
+          );
+        }
+        const block = segment.block;
         const text = (block.richText ?? []).map((span) => span.text).join("");
         const common = { style: { marginLeft: (props.depth ?? 0) * 20 } };
         if (block.type === "table_of_contents")
@@ -156,18 +194,6 @@ function PublicBlocks(props: {
           return (
             <p key={block.id} {...common}>
               <input type="checkbox" disabled checked={Boolean(block.content.checked)} /> {text}
-            </p>
-          );
-        if (block.type === "bulleted_list_item")
-          return (
-            <p key={block.id} {...common}>
-              • <PublicRichText spans={block.richText} />
-            </p>
-          );
-        if (block.type === "numbered_list_item")
-          return (
-            <p key={block.id} {...common}>
-              1. <PublicRichText spans={block.richText} />
             </p>
           );
         if (block.type === "image" && typeof block.content.url === "string") {

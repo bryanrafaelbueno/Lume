@@ -259,7 +259,7 @@ export function markdownToBlocks(markdown: string): ParsedBlock[] {
     while (
       index < lines.length &&
       lines[index]!.trim() !== "" &&
-      !/^(#{1,3}\s|[-*+]\s|\d+\.\s|>\s|```)/.test(lines[index]!)
+      !/^(#{1,4}\s|[-*+]\s|\d+[.)]\s|>\s|```)/.test(lines[index]!)
     ) {
       paragraph.push(lines[index]!.trim());
       index += 1;
