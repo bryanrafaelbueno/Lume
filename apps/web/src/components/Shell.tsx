@@ -87,6 +87,7 @@ export function Shell(props: {
   const [creatingDatabase, setCreatingDatabase] = useState(false);
   const [deletingPageId, setDeletingPageId] = useState<string | null>(null);
   const [visibilityMenu, setVisibilityMenu] = useState(false);
+  const [helpMenuOpen, setHelpMenuOpen] = useState(false);
   const [visibility, setVisibility] = useState<"private" | "workspace" | "public">("private");
   const [publicSlug, setPublicSlug] = useState<string | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
@@ -95,6 +96,7 @@ export function Shell(props: {
   const userMenuRef = useRef<HTMLDivElement>(null);
   const createMenuRef = useRef<HTMLDivElement>(null);
   const visibilityMenuRef = useRef<HTMLDivElement>(null);
+  const helpMenuRef = useRef<HTMLDivElement>(null);
   const pageDragRef = useRef<string | null>(null);
   const [draggedPageId, setDraggedPageId] = useState<string | null>(null);
   const [dropPageId, setDropPageId] = useState<string | null>(null);
@@ -134,7 +136,8 @@ export function Shell(props: {
     setUserMenu(false);
     setCreateMenu(false);
     setVisibilityMenu(false);
-  }, [location.pathname]);
+    setHelpMenuOpen(false);
+  }, [location.pathname, location.search]);
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -174,6 +177,7 @@ export function Shell(props: {
         setUserMenu(false);
         setCreateMenu(false);
         setVisibilityMenu(false);
+        setHelpMenuOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -187,6 +191,7 @@ export function Shell(props: {
       if (userMenuRef.current && !userMenuRef.current.contains(target)) setUserMenu(false);
       if (createMenuRef.current && !createMenuRef.current.contains(target)) setCreateMenu(false);
       if (visibilityMenuRef.current && !visibilityMenuRef.current.contains(target)) setVisibilityMenu(false);
+      if (helpMenuRef.current && !helpMenuRef.current.contains(target)) setHelpMenuOpen(false);
     };
     document.addEventListener("mousedown", onClick);
     return () => document.removeEventListener("mousedown", onClick);
@@ -1313,6 +1318,74 @@ export function Shell(props: {
         </nav>
 
         <div className="sidebar-footer">
+          <div className="sidebar-help-menu" ref={helpMenuRef}>
+            <button
+              type="button"
+              className="sidebar-link sidebar-footer-link"
+              aria-haspopup="menu"
+              aria-expanded={helpMenuOpen}
+              onClick={() => {
+                setHelpMenuOpen((open) => !open);
+                setWorkspaceMenu(false);
+                setUserMenu(false);
+                setCreateMenu(false);
+                setVisibilityMenu(false);
+              }}
+            >
+              <span className="sidebar-icon">
+                <Icon name="help" size={14} />
+              </span>{" "}
+              Help and resources
+            </button>
+            {helpMenuOpen ? (
+              <div
+                className="menu help-menu"
+                role="menu"
+                aria-label="Help and resources"
+                style={{ bottom: "calc(100% + 6px)", left: 0, right: 0 }}
+              >
+                <Link to="/app/help" className="menu-item" role="menuitem" onClick={() => setHelpMenuOpen(false)}>
+                  <Icon name="help" size={14} /> Help center
+                </Link>
+                <Link
+                  to="/app/help?section=shortcuts"
+                  className="menu-item"
+                  role="menuitem"
+                  onClick={() => setHelpMenuOpen(false)}
+                >
+                  <Icon name="command" size={14} /> Keyboard shortcuts
+                </Link>
+                <Link
+                  to="/app/help?section=whats-new"
+                  className="menu-item"
+                  role="menuitem"
+                  onClick={() => setHelpMenuOpen(false)}
+                >
+                  <Icon name="sparkles" size={14} /> What&apos;s new
+                </Link>
+                <a
+                  href="https://github.com/bryanrafaelbueno/Lume/tree/main/docs"
+                  className="menu-item"
+                  role="menuitem"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setHelpMenuOpen(false)}
+                >
+                  <Icon name="file-text" size={14} /> Documentation
+                </a>
+                <a
+                  href="https://github.com/bryanrafaelbueno/Lume/issues"
+                  className="menu-item"
+                  role="menuitem"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setHelpMenuOpen(false)}
+                >
+                  <Icon name="message-circle" size={14} /> Report an issue
+                </a>
+              </div>
+            ) : null}
+          </div>
           {!sidebarCustomizing ? (
             <button
               type="button"
@@ -1324,6 +1397,7 @@ export function Shell(props: {
                 setWorkspaceMenu(false);
                 setUserMenu(false);
                 setCreateMenu(false);
+                setHelpMenuOpen(false);
               }}
             >
               <span className="sidebar-icon">

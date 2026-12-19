@@ -7,7 +7,7 @@ import { ConnectionsPanel } from "./ConnectionsPanel";
 import { Icon, PageIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
 import { SelectMenu } from "./SelectMenu";
-import { Avatar, EmptyState, errorMessage, LoadingBlock, Modal, useConfirm, useToast } from "./ui";
+import { Avatar, EmptyState, errorMessage, LoadingBlock, Modal, useConfirm, usePrompt, useToast } from "./ui";
 
 const TABS = [
   ["profile", "Profile and account"],
@@ -900,6 +900,8 @@ function MembersTab(props: { workspaceId: string }) {
 
 function TeamspacesTab(props: { workspaceId: string }) {
   const { notify } = useToast();
+  const confirm = useConfirm();
+  const prompt = usePrompt();
   const [teamspaces, setTeamspaces] = useState<
     Array<{
       id: string;
@@ -909,6 +911,9 @@ function TeamspacesTab(props: { workspaceId: string }) {
       isDefault: boolean;
       defaultLevel: string;
       archivedAt: string | null;
+      myRole: string | null;
+      canManage: boolean;
+      members: Array<{ userId: string; role: string; name: string; email: string }>;
     }>
   >([]);
   const [name, setName] = useState("");
@@ -921,6 +926,47 @@ function TeamspacesTab(props: { workspaceId: string }) {
   useEffect(() => {
     void load().catch((caught) => notify(errorMessage(caught), "error"));
   }, [load, notify]);
+
+  async function duplicateTeamspace(team: (typeof teamspaces)[number]) {
+    const nextName = await prompt({
+      title: "Duplicate teamspace",
+      message: "Copies privacy, description and default access level. Pages and members are not copied.",
+      label: "New teamspace name",
+      defaultValue: `${team.name} copy`.slice(0, 80),
+      confirmLabel: "Duplicate",
+    });
+    if (nextName === null) return;
+    const trimmed = nextName.trim();
+    if (!trimmed) {
+      notify("Enter a name for the duplicated teamspace.", "error");
+      return;
+    }
+    try {
+      await api.post(`/api/workspaces/${props.workspaceId}/teamspaces/${team.id}/duplicate`, { name: trimmed });
+      notify("Teamspace duplicated. Pages and members were not copied.");
+      await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
+  async function leaveTeamspace(team: (typeof teamspaces)[number]) {
+    const approved = await confirm({
+      title: "Leave teamspace",
+      message: `Leave "${team.name}"? You will lose teamspace access unless it is shared again.`,
+      confirmLabel: "Leave teamspace",
+      danger: true,
+    });
+    if (!approved) return;
+    try {
+      await api.delete(`/api/workspaces/${props.workspaceId}/teamspaces/${team.id}/leave`);
+      notify("You left the teamspace.");
+      await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
   return (
     <div className="stack">
       <section className="card">
@@ -957,6 +1003,7 @@ function TeamspacesTab(props: { workspaceId: string }) {
                   privacy,
                 });
                 setName("");
+                notify("Teamspace created.");
                 await load();
               } catch (caught) {
                 notify(errorMessage(caught), "error");
@@ -973,47 +1020,71 @@ function TeamspacesTab(props: { workspaceId: string }) {
           <EmptyState title="No teamspaces" />
         ) : (
           teamspaces.map((team) => (
-            <div key={team.id} className="item-row">
-              <div style={{ flex: 1 }}>
-                <strong>{team.name}</strong>
+            <div key={team.id} className="item-row teamspace-row">
+              <div style={{ flex: 1, minWidth: 180 }}>
+                <strong>{team.name}</strong>{" "}
+                <span className={`badge ${team.isDefault ? "badge-success" : "badge-muted"}`}>
+                  {team.isDefault ? "Default" : team.privacy}
+                </span>{" "}
+                {team.myRole ? <span className="badge badge-muted">{team.myRole}</span> : null}
                 <div className="small">
-                  {team.privacy} · default level {team.defaultLevel} {team.isDefault ? "· default" : ""}{" "}
-                  {team.archivedAt ? "· archived" : ""}
+                  {team.description || "No description"} · default level {team.defaultLevel} · {team.members.length}{" "}
+                  member{team.members.length === 1 ? "" : "s"}
+                  {team.archivedAt ? " · archived" : ""}
                 </div>
               </div>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={async () => {
-                  try {
-                    await api.patch(`/api/workspaces/${props.workspaceId}/teamspaces/${team.id}`, {
-                      isDefault: !team.isDefault,
-                    });
-                    await load();
-                  } catch (caught) {
-                    notify(errorMessage(caught), "error");
-                  }
-                }}
-              >
-                {team.isDefault ? "Remove default" : "Make default"}
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={async () => {
-                  try {
-                    await api.post(`/api/workspaces/${props.workspaceId}/teamspaces/${team.id}/members`, {
-                      role: "member",
-                    });
-                    notify("You joined the teamspace.");
-                    await load();
-                  } catch (caught) {
-                    notify(errorMessage(caught), "error");
-                  }
-                }}
-              >
-                Join
-              </button>
+              <div className="row teamspace-actions" style={{ gap: 6, flexWrap: "wrap" }}>
+                {team.canManage ? (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={async () => {
+                        try {
+                          await api.patch(`/api/workspaces/${props.workspaceId}/teamspaces/${team.id}`, {
+                            isDefault: !team.isDefault,
+                          });
+                          await load();
+                        } catch (caught) {
+                          notify(errorMessage(caught), "error");
+                        }
+                      }}
+                    >
+                      {team.isDefault ? "Remove default" : "Make default"}
+                    </button>
+                    <button type="button" className="btn btn-sm" onClick={() => void duplicateTeamspace(team)}>
+                      Duplicate
+                    </button>
+                  </>
+                ) : null}
+                {team.myRole ? (
+                  team.isDefault || team.archivedAt ? null : (
+                    <button type="button" className="btn btn-sm" onClick={() => void leaveTeamspace(team)}>
+                      Leave
+                    </button>
+                  )
+                ) : team.privacy === "open" ? (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={async () => {
+                      try {
+                        await api.post(`/api/workspaces/${props.workspaceId}/teamspaces/${team.id}/members`, {
+                          role: "member",
+                        });
+                        notify("You joined the teamspace.");
+                        await load();
+                      } catch (caught) {
+                        notify(errorMessage(caught), "error");
+                      }
+                    }}
+                  >
+                    Join
+                  </button>
+                ) : (
+                  <span className="small muted">Invite only</span>
+                )}
+              </div>
             </div>
           ))
         )}

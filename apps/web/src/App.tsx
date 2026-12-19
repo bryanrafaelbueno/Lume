@@ -7,6 +7,7 @@ import { AuthPage } from "./components/Auth";
 import { DatabasePage } from "./components/DatabasePage";
 import { DevelopersPage } from "./components/DevelopersPage";
 import { EditorPage } from "./components/EditorPage";
+import { HelpCenterPage } from "./components/HelpCenterPage";
 import { Icon } from "./components/Icon";
 import { LibraryPage } from "./components/LibraryPage";
 import { MailPage } from "./components/MailPage";
@@ -339,6 +340,7 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
     );
   else if (path.startsWith("/app/routines")) content = <RoutinesPage workspaceId={workspace.id} />;
   else if (path.startsWith("/app/tasks")) content = <MyTasksPage workspaceId={workspace.id} />;
+  else if (path.startsWith("/app/help")) content = <HelpCenterPage />;
   else if (path.startsWith("/app/library"))
     content = (
       <LibraryPage

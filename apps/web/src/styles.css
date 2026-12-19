@@ -11111,3 +11111,101 @@ button.comment-anchor-chip:hover {
     width: 100%;
   }
 }
+
+/* Help center and teamspace actions */
+.sidebar-help-menu {
+  position: relative;
+}
+.sidebar-help-menu > .sidebar-footer-link {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+}
+.teamspace-row {
+  flex-wrap: wrap;
+}
+.teamspace-actions {
+  justify-content: flex-end;
+}
+.help-nav {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+}
+.help-nav-link {
+  color: var(--color-text-secondary);
+  text-decoration: none;
+  font-size: var(--text-sm);
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: var(--color-surface-sunken);
+}
+.help-nav-link:hover,
+.help-nav-link:focus-visible {
+  color: var(--color-text-primary);
+  background: var(--color-surface-hover);
+}
+.help-section {
+  scroll-margin-top: 64px;
+}
+.help-section h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: var(--text-xl);
+}
+.help-section h3 {
+  margin: 8px 0 0;
+  font-size: var(--text-lg);
+}
+.help-section p,
+.help-section ul {
+  margin: 0;
+}
+.help-section ul {
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.help-shortcut-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.help-shortcut-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+.help-shortcut-row:last-child {
+  border-bottom: 0;
+}
+.help-shortcut-row kbd {
+  min-width: 160px;
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  padding: 2px 6px;
+  border: 1px solid var(--color-border-default);
+  border-radius: 5px;
+  background: var(--color-surface-sunken);
+  color: var(--color-text-primary);
+}
+@media (max-width: 560px) {
+  .help-shortcut-row kbd {
+    min-width: 0;
+  }
+  .teamspace-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}

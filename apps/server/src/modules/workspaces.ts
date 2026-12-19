@@ -752,6 +752,7 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
         `SELECT tm.user_id, tm.role, u.name, u.email FROM team_members tm JOIN users u ON u.id = tm.user_id WHERE tm.team_id = $1`,
         [team.id],
       );
+      const myMember = members.rows.find((row) => row.user_id === userId);
       result.push({
         id: team.id,
         name: team.name,
@@ -761,6 +762,8 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
         defaultLevel: team.default_level,
         archivedAt: team.archived_at,
         createdAt: team.created_at,
+        myRole: myMember?.role ?? null,
+        canManage: membership.role === "owner" || myMember?.role === "owner",
         members: members.rows.map((row) => ({
           userId: row.user_id,
           role: row.role,
@@ -895,6 +898,119 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
       resourceType: "teamspace",
       resourceId: teamId,
       metadata: { ...input },
+    });
+    return { ok: true };
+  });
+
+  app.post("/api/workspaces/:wid/teamspaces/:teamId/duplicate", async (request, reply) => {
+    const { wid, teamId } = z.object({ wid: z.string(), teamId: z.string() }).parse(request.params);
+    const userId = requireUserId(request);
+    const { membership } = await requireWorkspaceMember(db, wid, userId);
+    const teamResult = await db.query<{
+      id: string;
+      name: string;
+      description: string;
+      privacy: string;
+      is_default: boolean;
+      default_level: string;
+    }>(
+      "SELECT id, name, description, privacy, is_default, default_level FROM teams WHERE id = $1 AND workspace_id = $2",
+      [teamId, wid],
+    );
+    const team = teamResult.rows[0];
+    if (!team) throw errors.notFound("Teamspace not found");
+    const teamRole = await db.query<{ role: string }>(
+      "SELECT role FROM team_members WHERE team_id = $1 AND user_id = $2",
+      [teamId, userId],
+    );
+    if (membership.role !== "owner" && teamRole.rows[0]?.role !== "owner") {
+      throw errors.forbidden("Only workspace or teamspace owners can duplicate this teamspace");
+    }
+    const input = z
+      .object({
+        name: z.string().trim().min(1).max(80).optional(),
+      })
+      .parse(request.body ?? {});
+    const defaultName = `${team.name} copy`.slice(0, 80);
+    const name = input.name?.trim() || defaultName;
+    const newTeamId = newId("team");
+    await db.transaction(async (tx) => {
+      await tx.query(
+        `INSERT INTO teams (id, workspace_id, name, description, privacy, is_default, default_level, created_by)
+         VALUES ($1, $2, $3, $4, $5, false, $6, $7)`,
+        [newTeamId, wid, name, team.description, team.privacy, team.default_level, userId],
+      );
+      await tx.query("INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $2, 'owner')", [newTeamId, userId]);
+    });
+    await recordAudit(db, {
+      workspaceId: wid,
+      actorId: userId,
+      action: "teamspace.duplicated",
+      resourceType: "teamspace",
+      resourceId: newTeamId,
+      metadata: { sourceTeamId: teamId, name, privacy: team.privacy, defaultLevel: team.default_level },
+    });
+    reply.code(201);
+    return {
+      teamspace: {
+        id: newTeamId,
+        name,
+        description: team.description,
+        privacy: team.privacy,
+        isDefault: false,
+        defaultLevel: team.default_level,
+        archivedAt: null,
+        myRole: "owner",
+        canManage: true,
+      },
+    };
+  });
+
+  app.delete("/api/workspaces/:wid/teamspaces/:teamId/leave", async (request) => {
+    const { wid, teamId } = z.object({ wid: z.string(), teamId: z.string() }).parse(request.params);
+    const userId = requireUserId(request);
+    await requireWorkspaceMember(db, wid, userId);
+    const team = await db.query<{ id: string; name: string; is_default: boolean }>(
+      "SELECT id, name, is_default FROM teams WHERE id = $1 AND workspace_id = $2",
+      [teamId, wid],
+    );
+    if (!team.rows[0]) throw errors.notFound("Teamspace not found");
+    if (team.rows[0].is_default) {
+      throw errors.validation("The default teamspace includes all workspace members and cannot be left.");
+    }
+    const teamRole = await db.query<{ role: string }>(
+      "SELECT role FROM team_members WHERE team_id = $1 AND user_id = $2",
+      [teamId, userId],
+    );
+    if (!teamRole.rows[0]) throw errors.validation("You are not a member of this teamspace");
+    await db.transaction(async (tx) => {
+      if (teamRole.rows[0]?.role === "owner") {
+        const owners = await tx.query<{ count: string }>(
+          "SELECT count(*)::text AS count FROM team_members WHERE team_id = $1 AND role = 'owner'",
+          [teamId],
+        );
+        if (Number(owners.rows[0]?.count ?? 0) <= 1) {
+          const next = await tx.query<{ user_id: string }>(
+            "SELECT user_id FROM team_members WHERE team_id = $1 AND user_id <> $2 ORDER BY created_at ASC LIMIT 1",
+            [teamId, userId],
+          );
+          if (next.rows[0]) {
+            await tx.query("UPDATE team_members SET role = 'owner' WHERE team_id = $1 AND user_id = $2", [
+              teamId,
+              next.rows[0].user_id,
+            ]);
+          }
+        }
+      }
+      await tx.query("DELETE FROM team_members WHERE team_id = $1 AND user_id = $2", [teamId, userId]);
+    });
+    await recordAudit(db, {
+      workspaceId: wid,
+      actorId: userId,
+      action: "teamspace.left",
+      resourceType: "teamspace",
+      resourceId: teamId,
+      metadata: { name: team.rows[0].name },
     });
     return { ok: true };
   });

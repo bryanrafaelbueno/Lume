@@ -54,6 +54,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 27. Task databases and My tasks: migration `0019_task_databases.sql` adds `databases.task_config`. Databases can be converted from their `Task database` settings modal by mapping Status, Assignee and Due properties; assigned records aggregate in `/app/tasks` (linked from Library) with summary cards, filters, inline status updates, due badges and instant undo of task mode. See `DEF-IMPL-085` and E2E `my-tasks.spec.ts`.
 
+28. Teamspace actions and Help center: Teamspaces settings now support Duplicate (copies privacy, description and default level without pages or members) and Leave (with ownership handoff, default teamspace protection and confirmation). The sidebar `Help and resources` menu opens the in-app `/app/help` Help Center with shortcuts, guides, what's new and GitHub documentation/issues links. See `DEF-IMPL-086` and E2E `teamspaces-help.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:
