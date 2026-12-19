@@ -78,6 +78,16 @@ test.describe("Notion parity - interface preferences", () => {
       await tomorrowOption.click();
       await expect(editable.locator(".inline-date-mention")).toHaveText(expectedDmy);
       await page.getByLabel("Page title").click();
+      await expect
+        .poll(async () => {
+          const detail = (await (await page.request.get(`/api/pages/${pageId}`)).json()) as {
+            blocks?: Array<{ richText?: Array<{ mention?: { type?: string; date?: string } }> }>;
+          };
+          return detail.blocks?.[0]?.richText?.some(
+            (span) => span.mention?.type === "date" && span.mention.date === "tomorrow",
+          );
+        })
+        .toBe(true);
       await page.reload();
       await expect(page.locator(".block-editable").first().locator(".inline-date-mention")).toHaveText(expectedDmy);
 
