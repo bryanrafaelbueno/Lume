@@ -11945,3 +11945,38 @@ a.people-profile-row:focus-visible {
 .public-chat-message.assistant {
   background: var(--color-accent-subtle);
 }
+
+/* Workspace custom emojis */
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+}
+.emoji-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px;
+  text-align: center;
+  min-width: 0;
+}
+.emoji-preview {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-sunken);
+  flex-shrink: 0;
+}
+.emoji-name {
+  overflow-wrap: anywhere;
+}
+.emoji-actions {
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 4px;
+}

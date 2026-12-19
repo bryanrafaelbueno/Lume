@@ -53,6 +53,7 @@ const ALLOWED_SETTINGS = new Set([
   "showPeopleDirectory",
   "showPeopleHoverCards",
   "showPeopleRecentActivity",
+  "restrictCustomEmojiCreation",
 ]);
 
 const sidebarPreferencesSchema = z.object({

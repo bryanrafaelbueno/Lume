@@ -24,6 +24,7 @@ import { registerCollabRoutes } from "./modules/collab";
 import { registerCoverRoutes } from "./modules/covers";
 import { registerDatabaseRoutes } from "./modules/databases";
 import { registerDeveloperRoutes } from "./modules/developer";
+import { registerEmojiRoutes } from "./modules/emojis";
 import { registerFileRoutes } from "./modules/files";
 import { registerFormRoutes } from "./modules/forms";
 import { registerIconRoutes } from "./modules/icons";
@@ -228,6 +229,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   registerSiteRoutes(app, ctx);
   registerPeopleRoutes(app, ctx);
   registerFormRoutes(app, ctx);
+  registerEmojiRoutes(app, ctx);
   registerPublicApiRoutes(app, ctx);
   registerIntegrationRoutes(app, ctx);
   registerMailRoutes(app, ctx);

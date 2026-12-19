@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
+
 import emojiData from "../iconEmojis.json";
 import { uploadWorkspaceFile } from "../upload";
 import {
@@ -334,6 +335,16 @@ export function IconPicker(props: {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [customName, setCustomName] = useState("");
+  const [workspaceEmojis, setWorkspaceEmojis] = useState<Array<{ id: string; name: string; fileId: string }>>([]);
+
+  useEffect(() => {
+    api
+      .get<{ emojis: Array<{ id: string; name: string; fileId: string }> }>(
+        `/api/workspaces/${props.workspaceId}/emojis`,
+      )
+      .then((result) => setWorkspaceEmojis(result.emojis))
+      .catch(() => undefined);
+  }, [props.workspaceId]);
 
   useEffect(() => {
     if (brandCatalog) return;
@@ -366,6 +377,7 @@ export function IconPicker(props: {
   const tabs = useMemo(() => {
     const entries: Array<{ id: string; label: string; count: number }> = [
       { id: "all", label: "All", count: brandCatalog?.total ?? 0 },
+      { id: "workspace", label: "Workspace", count: workspaceEmojis.length },
       { id: "emojis", label: "Emojis", count: EMOJI_ITEMS.length },
       { id: "lume", label: "Lume", count: ICON_ENTRIES.length },
     ];
@@ -373,10 +385,10 @@ export function IconPicker(props: {
       entries.push({ id: category.category, label: category.category, count: category.total });
     }
     return entries;
-  }, [brandCatalog]);
+  }, [brandCatalog, workspaceEmojis.length]);
 
   const brandResults = useMemo(() => {
-    if (tab === "emojis" || tab === "lume") return [];
+    if (tab === "emojis" || tab === "lume" || tab === "workspace") return [];
     const source = brandCatalog?.icons ?? [];
     return source.filter((icon) => {
       if (tab !== "all" && !icon.categories.includes(tab)) return false;
@@ -397,6 +409,12 @@ export function IconPicker(props: {
       return !normalizedQuery || search.includes(normalizedQuery);
     });
   }, [tab, emojiCategory, normalizedQuery]);
+
+  const workspaceEmojiResults = useMemo(() => {
+    if (tab !== "workspace") return [];
+    if (!normalizedQuery) return workspaceEmojis;
+    return workspaceEmojis.filter((emoji) => normalize(emoji.name).includes(normalizedQuery));
+  }, [tab, normalizedQuery, workspaceEmojis]);
 
   const selectedBrandUrl = parsedDraft.kind === "brand" ? parsedDraft.brandUrl : null;
   const selectedIconName = parsedDraft.kind === "icon" ? parsedDraft.name : null;
@@ -479,7 +497,9 @@ export function IconPicker(props: {
       ? emojiResults.length === 0
       : tab === "lume"
         ? lumeResults.length === 0
-        : !catalogLoading && !catalogError && brandResults.length === 0;
+        : tab === "workspace"
+          ? workspaceEmojiResults.length === 0
+          : !catalogLoading && !catalogError && brandResults.length === 0;
 
   return (
     <Modal
@@ -608,7 +628,44 @@ export function IconPicker(props: {
         )}
 
         <div className="icon-picker-grid" role="group" aria-label="Available icons">
-          {tab === "emojis" ? (
+          {tab === "workspace" ? (
+            workspaceEmojiResults.length === 0 ? (
+              <div className="icon-picker-empty">
+                <Icon name="sparkles" size={20} />
+                <span>
+                  {workspaceEmojis.length === 0
+                    ? "No custom emojis yet. Add them in Settings -> Emoji."
+                    : "No workspace emojis match your search."}
+                </span>
+              </div>
+            ) : (
+              workspaceEmojiResults.map((emoji) => {
+                const icon = encodeCustomIcon(emoji.fileId);
+                const selected = parsedDraft.kind === "custom" && parsedDraft.customFileId === emoji.fileId;
+                return (
+                  <button
+                    key={emoji.id}
+                    type="button"
+                    className={`icon-picker-cell emoji${selected ? " selected" : ""}`}
+                    aria-label={`Select workspace emoji ${emoji.name}`}
+                    aria-pressed={selected}
+                    title={`:${emoji.name}:`}
+                    onClick={() => {
+                      setDraft(icon);
+                      setCustomName(emoji.name);
+                    }}
+                    onDoubleClick={() => {
+                      setDraft(icon);
+                      setCustomName(emoji.name);
+                      void Promise.resolve(props.onSelect(icon)).finally(() => props.onClose());
+                    }}
+                  >
+                    <PageIcon icon={icon} size={26} emojiLabel={emoji.name} />
+                  </button>
+                );
+              })
+            )
+          ) : tab === "emojis" ? (
             emojiResults.length === 0 ? (
               <div className="icon-picker-empty">
                 <Icon name="search" size={20} />

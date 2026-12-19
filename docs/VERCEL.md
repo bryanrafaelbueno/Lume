@@ -80,6 +80,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 40. Shared AI chats: migration `0023_shared_ai_chats.sql` adds `ai_sessions.share_token` and `shared_at`. Chat sessions can be shared read-only via `/share/chat/:token` (`PublicChatPage.tsx`); `POST/DELETE /api/ai/sessions/:sessionId/share`, `GET /api/workspaces/:wid/ai/shared-chats` and `GET /api/public/chats/:token` manage sharing and public transcript access; Public pages settings lists shared chats with Open/Copy/Stop sharing. `vercel.json` rewrites `/share/(.*)` to the app shell. See `DEF-IMPL-098`, `shared-chats.test.ts` and E2E `chat-context.spec.ts`.
 
+41. Workspace custom emojis: migration `0024_workspace_emojis.sql` adds `workspace_emojis`. Settings -> `Emoji` lists, uploads, renames and deletes custom emoji images; workspace flag `restrictCustomEmojiCreation` limits creation to owners/admins while creators can still edit/delete their own emojis. `IconPicker` exposes a `Workspace` tab with searchable emoji cells usable as page icons. See `DEF-IMPL-099`, `emojis.test.ts` and E2E `emojis.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:

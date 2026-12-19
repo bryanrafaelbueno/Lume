@@ -7,6 +7,7 @@ import { setUserAppPreferences } from "../userPreferences";
 import { AccessRequestsPanel } from "./AccessRequestsPanel";
 import type { CurrentUser } from "./Auth";
 import { ConnectionsPanel } from "./ConnectionsPanel";
+import { EmojiSettingsPanel } from "./EmojiSettingsPanel";
 import { Icon, PageIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
 import { NotificationPreferencesPanel } from "./NotificationPreferencesPanel";
@@ -19,6 +20,7 @@ const TABS = [
   ["profile", "Profile and account"],
   ["notifications", "Notifications"],
   ["workspace", "Workspace"],
+  ["emojis", "Emoji"],
   ["members", "Members and invitations"],
   ["requests", "Access requests"],
   ["teamspaces", "Teamspaces"],
@@ -90,6 +92,7 @@ export function SettingsPage(props: {
               onWorkspaceUpdate={props.onWorkspaceUpdate}
             />
           ) : null}
+          {tab === "emojis" ? <EmojiSettingsPanel workspaceId={props.workspaceId} /> : null}
           {tab === "members" ? <MembersTab workspaceId={props.workspaceId} /> : null}
           {tab === "requests" ? <AccessRequestsPanel workspaceId={props.workspaceId} /> : null}
           {tab === "teamspaces" ? <TeamspacesTab workspaceId={props.workspaceId} /> : null}
@@ -617,6 +620,7 @@ function WorkspaceTab(props: {
     ["showPeopleDirectory", "Enable people directory and profile pages"],
     ["showPeopleRecentActivity", "Show recent activity on people profiles"],
     ["showPeopleHoverCards", "Show profile cards when hovering over people's names"],
+    ["restrictCustomEmojiCreation", "Limit custom emoji creation to workspace owners"],
     ["aiEnabled", "Enable AI features"],
     ["aiPiiRedaction", "Redact PII before sending to AI"],
     ["aiRequireConsent", "Require consent for meeting recordings"],
