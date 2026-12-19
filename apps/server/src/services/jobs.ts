@@ -7,6 +7,7 @@ import { decryptSecret } from "../lib/secrets";
 import { applyRetentionPolicies } from "../modules/admin";
 import { rebuildSearchIndex } from "../modules/search";
 import { runAutomationsForEvent } from "./automationRunner";
+import { type AgentRoutineRow, executeAgentRoutine } from "./routineRunner";
 
 export interface JobTickResult {
   processedOutbox: number;
@@ -18,6 +19,7 @@ export interface JobTickResult {
   uploadsExpired: number;
   retentionWorkspaces: number;
   scheduledAutomations: number;
+  routineRuns: number;
   skipped?: boolean;
 }
 
@@ -43,6 +45,7 @@ export async function runJobTick(
     uploadsExpired: 0,
     retentionWorkspaces: 0,
     scheduledAutomations: 0,
+    routineRuns: 0,
   };
 
   // 1. Outbox events: mark delivered to internal consumers (search index already updated synchronously).
@@ -275,6 +278,22 @@ export async function runJobTick(
     result.scheduledAutomations += 1;
   }
 
+  // 8. Due scheduled agent routines.
+  const dueRoutines = await db.query<AgentRoutineRow>(
+    `SELECT * FROM agent_routines
+     WHERE enabled = true AND (next_run_at IS NULL OR next_run_at <= $1::timestamptz)
+     ORDER BY next_run_at ASC NULLS FIRST LIMIT 20`,
+    [now.toISOString()],
+  );
+  for (const routine of dueRoutines.rows) {
+    try {
+      await executeAgentRoutine(ctx, routine, { now });
+      result.routineRuns += 1;
+    } catch {
+      // A routine failure is stored on the run when possible; keep the tick alive for other work.
+    }
+  }
+
   return result;
 }
 
@@ -308,6 +327,7 @@ export async function runJobTickExclusive(
       uploadsExpired: 0,
       retentionWorkspaces: 0,
       scheduledAutomations: 0,
+      routineRuns: 0,
       skipped: true,
     };
   }
@@ -334,6 +354,7 @@ export async function runJobTickThrottled(ctx: AppContext, minIntervalMs = 10_00
       uploadsExpired: 0,
       retentionWorkspaces: 0,
       scheduledAutomations: 0,
+      routineRuns: 0,
       skipped: true,
     };
   }

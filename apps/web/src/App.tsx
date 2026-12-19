@@ -19,6 +19,7 @@ import {
   TrashPage,
 } from "./components/ProductivityPages";
 import { InvitePage, PublicFormPage, PublicPage } from "./components/PublicPages";
+import { RoutinesPage } from "./components/RoutinesPage";
 import { SettingsPage } from "./components/SettingsPage";
 import { Shell } from "./components/Shell";
 import { StyleguidePage } from "./components/StyleguidePage";
@@ -335,6 +336,7 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
         }}
       />
     );
+  else if (path.startsWith("/app/routines")) content = <RoutinesPage workspaceId={workspace.id} />;
   else if (path.startsWith("/app/library"))
     content = (
       <LibraryPage

@@ -222,7 +222,12 @@ export function LibraryPage(props: { workspaceId: string; onChanged: () => void 
           <h1>Library</h1>
           <p className="page-subtitle">Find, organize and manage pages across your workspace.</p>
         </div>
-        <span className="badge badge-muted">{pages.length} page(s)</span>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          <Link className="btn btn-sm" to="/app/routines">
+            <Icon name="clock" size={14} /> Agent routines
+          </Link>
+          <span className="badge badge-muted">{pages.length} page(s)</span>
+        </div>
       </div>
       <div className="tabs" role="tablist" aria-label="Library sections">
         {LIBRARY_TABS.map((item) => {

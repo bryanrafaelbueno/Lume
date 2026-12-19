@@ -50,6 +50,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 25. Workspace Library: sidebar `Library` opens `/app/library` with `All`, `Recents`, `Favorites`, `Teamspaces`, `Shared` and `Private` sections, search, sorting, per-page favorites, and bulk favorite/trash actions with confirmation. See `DEF-IMPL-083` and E2E `library.spec.ts`.
 
+26. Agent routines: migration `0018_agent_routines.sql` adds scheduled routines and run history. `/app/routines` (linked from Library) lets members create time-based routines (daily, weekdays, weekly, monthly in UTC), pick Personal AI or a custom agent, run now, review run history, edit, pause and delete; the worker tick executes due routines. See `DEF-IMPL-084` and E2E `routines.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:

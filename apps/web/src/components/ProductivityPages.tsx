@@ -55,6 +55,8 @@ export function SearchPage(props: { workspaceId: string }) {
         { label: "Open Inbox", path: "/app/inbox", hint: "notifications" },
         { label: "Open Calendar", path: "/app/calendar", hint: "events" },
         { label: "Open Lume AI", path: "/app/ai", hint: "ai chat agents" },
+        { label: "Open Library", path: "/app/library", hint: "all pages workspace" },
+        { label: "Open Agent routines", path: "/app/routines", hint: "ai agents schedules" },
         { label: "Open Templates", path: "/app/templates", hint: "marketplace" },
         { label: "Open Automations", path: "/app/automations", hint: "rules buttons" },
         { label: "Open Settings", path: "/app/settings", hint: "profile members" },
