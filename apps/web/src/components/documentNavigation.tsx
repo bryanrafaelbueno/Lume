@@ -16,8 +16,8 @@ export interface BreadcrumbTrailItem {
   href?: string;
 }
 
-export function headingAnchorId(blockId: string): string {
-  return `heading-${blockId}`;
+export function headingAnchorId(blockId: string, prefix = ""): string {
+  return `${prefix}heading-${blockId}`;
 }
 
 export function headingLevel(type: string): 1 | 2 | 3 | 4 | null {

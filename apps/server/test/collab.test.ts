@@ -153,6 +153,22 @@ describe("Collaboration - comments, threads, reactions, mentions, suggestions an
     });
     expect(reply.statusCode, reply.body).toBe(201);
 
+    // Comment author can edit content; other comment-only users cannot.
+    const editComment = await built.app.inject({
+      method: "PATCH",
+      url: `/api/comments/${commentId}`,
+      headers: headers(member),
+      payload: { content: "Edited comment mentioning @third" },
+    });
+    expect(editComment.statusCode, editComment.body).toBe(200);
+    const forbiddenCommentEdit = await built.app.inject({
+      method: "PATCH",
+      url: `/api/comments/${commentId}`,
+      headers: headers(third),
+      payload: { content: "Unauthorized edit" },
+    });
+    expect(forbiddenCommentEdit.statusCode).toBe(403);
+
     // Idempotent reaction and removal.
     const react = await built.app.inject({
       method: "POST",
@@ -193,6 +209,7 @@ describe("Collaboration - comments, threads, reactions, mentions, suggestions an
     ).comments;
     const parent = comments.find((item) => item.id === commentId);
     expect(parent).toBeTruthy();
+    expect((parent as { content?: string }).content).toBe("Edited comment mentioning @third");
     expect(JSON.stringify(parent)).toContain("👍");
     const attachment = parent?.attachments?.[0];
     expect(attachment).toMatchObject({
@@ -205,6 +222,22 @@ describe("Collaboration - comments, threads, reactions, mentions, suggestions an
     const download = await built.app.inject({ method: "GET", url: attachment!.downloadUrl });
     expect(download.statusCode, download.body).toBe(200);
     expect(download.body).toContain("attachment body");
+
+    const removeReaction = await built.app.inject({
+      method: "DELETE",
+      url: `/api/comments/${commentId}/reactions/${encodeURIComponent("👍")}`,
+      headers: headers(owner),
+    });
+    expect(removeReaction.statusCode, removeReaction.body).toBe(200);
+    const afterRemove = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageId}/comments?includeResolved=true`,
+      headers: headers(owner),
+    });
+    const afterRemoveParent = (
+      afterRemove.json() as { comments: Array<{ id: string; reactions: Record<string, string[]> }> }
+    ).comments.find((item) => item.id === commentId);
+    expect(afterRemoveParent?.reactions["👍"] ?? []).toEqual([]);
 
     // Resolving removes from the default listing and reopening restores it.
     const resolve = await built.app.inject({

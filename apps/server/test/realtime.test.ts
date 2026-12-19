@@ -207,6 +207,90 @@ describe("Real-time collaboration - 25 clients, optimistic conflict and revocati
     const finalPage = await built.app.inject({ method: "GET", url: `/api/pages/${pageId}`, headers: headers(owner) });
     expect(JSON.stringify((finalPage.json() as { blocks: unknown[] }).blocks)).toContain("Reconciled edit");
 
+    // Comment create/reaction/edit/delete events reach connected clients live.
+    const commentResponse = await built.app.inject({
+      method: "POST",
+      url: `/api/pages/${pageId}/comments`,
+      headers: headers(owner),
+      payload: { content: "Live comment" },
+    });
+    expect(commentResponse.statusCode, commentResponse.body).toBe(201);
+    const commentId = (commentResponse.json() as { comment: { id: string } }).comment.id;
+    const memberProbes = connections
+      .filter(({ session }) => session.userId === member.userId)
+      .map(({ probe }) => probe);
+    const ownerProbes = connections.filter(({ session }) => session.userId === owner.userId).map(({ probe }) => probe);
+    await Promise.all(
+      memberProbes.map((probe) =>
+        probe.waitFor((messages) =>
+          messages.some((message) => message.type === "comment.created" && message.commentId === commentId),
+        ),
+      ),
+    );
+    const reactResponse = await built.app.inject({
+      method: "POST",
+      url: `/api/comments/${commentId}/reactions`,
+      headers: headers(member),
+      payload: { emoji: "👍" },
+    });
+    expect([200, 201]).toContain(reactResponse.statusCode);
+    await Promise.all(
+      ownerProbes.map((probe) =>
+        probe.waitFor((messages) =>
+          messages.some(
+            (message) =>
+              message.type === "comment.reaction" && message.commentId === commentId && message.emoji === "👍",
+          ),
+        ),
+      ),
+    );
+    const unreactResponse = await built.app.inject({
+      method: "DELETE",
+      url: `/api/comments/${commentId}/reactions/${encodeURIComponent("👍")}`,
+      headers: headers(member),
+    });
+    expect(unreactResponse.statusCode, unreactResponse.body).toBe(200);
+    await Promise.all(
+      ownerProbes.map((probe) =>
+        probe.waitFor((messages) =>
+          messages.some(
+            (message) =>
+              message.type === "comment.reaction" &&
+              message.commentId === commentId &&
+              message.emoji === "👍" &&
+              message.removed === true,
+          ),
+        ),
+      ),
+    );
+    const commentEdit = await built.app.inject({
+      method: "PATCH",
+      url: `/api/comments/${commentId}`,
+      headers: headers(owner),
+      payload: { content: "Live comment edited" },
+    });
+    expect(commentEdit.statusCode, commentEdit.body).toBe(200);
+    await Promise.all(
+      memberProbes.map((probe) =>
+        probe.waitFor((messages) =>
+          messages.some((message) => message.type === "comment.updated" && message.commentId === commentId),
+        ),
+      ),
+    );
+    const commentDelete = await built.app.inject({
+      method: "DELETE",
+      url: `/api/comments/${commentId}`,
+      headers: headers(owner),
+    });
+    expect(commentDelete.statusCode, commentDelete.body).toBe(200);
+    await Promise.all(
+      memberProbes.map((probe) =>
+        probe.waitFor((messages) =>
+          messages.some((message) => message.type === "comment.deleted" && message.commentId === commentId),
+        ),
+      ),
+    );
+
     // Access revocation drops all member WebSockets with code 4003.
     const access = await built.app.inject({
       method: "GET",

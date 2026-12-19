@@ -630,6 +630,25 @@ describe("API - pages, blocks, versions, trash and sharing (VFY-TC-026/027/033/0
     const version = (versionsAfter.json() as { versions: Array<{ id: string; version: number }> }).versions.find(
       (item) => item.version === versionId,
     )!;
+    const preview = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageId}/versions/${version.id}`,
+      headers: { cookie: session.cookie },
+    });
+    expect(preview.statusCode, preview.body).toBe(200);
+    const previewBody = preview.json() as {
+      version: { id: string; version: number; title: string; label: string | null };
+      blocks: Array<{ type: string; content?: Record<string, unknown>; children?: unknown[] }>;
+    };
+    expect(previewBody.version).toMatchObject({ id: version.id, version: versionId, label: "milestone" });
+    expect(previewBody.version.title).toBe("My page");
+    expect(Array.isArray(previewBody.blocks)).toBe(true);
+    const missingPreview = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageId}/versions/ver_missing`,
+      headers: { cookie: session.cookie },
+    });
+    expect(missingPreview.statusCode).toBe(404);
     await built.app.inject({
       method: "PATCH",
       url: `/api/pages/${pageId}`,

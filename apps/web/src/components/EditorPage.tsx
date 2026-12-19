@@ -9,6 +9,7 @@ import {
   searchSlashCommands,
 } from "@lume/core";
 import {
+  type CSSProperties,
   type Dispatch,
   Fragment,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -87,6 +88,7 @@ import { MarkdownView } from "./MarkdownView";
 import { MultiSelectCell } from "./MultiSelectCell";
 import { PageAiDrawer } from "./PageAiDrawer";
 import { FilesPropertyCell, PlacePropertyCell, ValidatedLinkCell } from "./PropertyCells";
+import { PublicBlocks } from "./PublicPages";
 import { RelationCell } from "./RelationCell";
 import {
   calloutColor,
@@ -907,6 +909,7 @@ export function EditorPage(props: {
   const [panel, setPanel] = useState<"comments" | "history" | "share" | "ai" | "backlinks" | "suggestions" | null>(
     null,
   );
+  const [commentsRevision, setCommentsRevision] = useState(0);
   const [suggesting, setSuggesting] = useState(false);
   const suggestingRef = useRef(false);
   const [suggestions, setSuggestions] = useState<PageSuggestion[]>([]);
@@ -948,6 +951,7 @@ export function EditorPage(props: {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const editableRefs = useRef(new Map<string, HTMLDivElement>());
   const lastBlockIdRef = useRef<string | null>(null);
+  const cursorBlockRef = useRef<string | null>(null);
   const blockVersionsRef = useRef(new Map<string, number>());
   const blockPatchChainsRef = useRef(new Map<string, Promise<void>>());
   const blockPatchSeqRef = useRef(new Map<string, number>());
@@ -1213,6 +1217,9 @@ export function EditorPage(props: {
         const doc = ydocRef.current;
         if (!doc) return;
         socket.send(JSON.stringify({ type: "yjs.sync", stateVector: toBase64(Y.encodeStateVector(doc)) }));
+        if (cursorBlockRef.current) {
+          socket.send(JSON.stringify({ type: "presence.cursor", blockId: cursorBlockRef.current }));
+        }
       };
       socket.onmessage = (event) => {
         try {
@@ -1227,6 +1234,15 @@ export function EditorPage(props: {
             isLocked?: boolean;
             update?: string;
           };
+          if (
+            message.type === "comment.created" ||
+            message.type === "comment.updated" ||
+            message.type === "comment.deleted" ||
+            message.type === "comment.reaction"
+          ) {
+            setCommentsRevision((value) => value + 1);
+            return;
+          }
           if (message.type === "suggestion.reviewed") {
             void loadSuggestions();
             void refreshBlocks();
@@ -3302,6 +3318,7 @@ export function EditorPage(props: {
   function onEditableBlur(block: Block) {
     setActiveBlockId((current) => (current === block.id ? null : current));
     if (pageMention?.blockId === block.id) setPageMention(null);
+    clearCursor();
     void persistEditableText(block);
   }
 
@@ -3644,10 +3661,18 @@ export function EditorPage(props: {
 
   function sendCursor(blockId: string) {
     lastBlockIdRef.current = blockId;
+    cursorBlockRef.current = blockId;
     setActiveBlockId(blockId);
     awarenessRef.current?.setLocalStateField("cursor", { blockId });
     const socket = socketRef.current;
     if (socket && socket.readyState === 1) socket.send(JSON.stringify({ type: "presence.cursor", blockId }));
+  }
+
+  function clearCursor() {
+    cursorBlockRef.current = null;
+    awarenessRef.current?.setLocalStateField("cursor", null);
+    const socket = socketRef.current;
+    if (socket && socket.readyState === 1) socket.send(JSON.stringify({ type: "presence.cursor" }));
   }
 
   deleteMultiSelectionRef.current = deleteMultiBlockSelection;
@@ -3667,6 +3692,17 @@ export function EditorPage(props: {
   const openSuggestionCount = suggestions.filter((item) => item.status === "open").length;
   const normalizedFont = font === "serif" || font === "mono" ? font : "sans";
   const currentFontLabel = PAGE_FONT_OPTIONS.find((option) => option.value === normalizedFont)?.label ?? "Default";
+  const peersByBlock = new Map<string, Array<{ userId: string; name: string; color: string }>>();
+  for (const peer of presence) {
+    if (peer.userId === props.userId) continue;
+    const cursorBlockId = peer.cursor?.blockId;
+    if (!cursorBlockId) continue;
+    const peers = peersByBlock.get(cursorBlockId) ?? [];
+    if (!peers.some((item) => item.userId === peer.userId)) {
+      peers.push({ userId: peer.userId, name: peer.name, color: peer.color });
+    }
+    peersByBlock.set(cursorBlockId, peers);
+  }
   function isInsideTabContainer(blockId: string): boolean {
     let current = flat.find((item) => item.block.id === blockId)?.block;
     const visited = new Set<string>();
@@ -3716,6 +3752,7 @@ export function EditorPage(props: {
         onDuplicate={() => void duplicateBlock(block)}
         onSyncDuplicate={() => void syncDuplicateBlock(block)}
         onUnsync={() => void unsyncBlock(block)}
+        collaborators={peersByBlock.get(block.id) ?? []}
         onDelete={() => {
           if (suggestingRef.current) {
             setBlockMenu(null);
@@ -4687,7 +4724,23 @@ export function EditorPage(props: {
           currentUserId={props.userId}
           blocks={flat.map((item) => item.block)}
           anchor={commentAnchor}
+          revision={commentsRevision}
           onClearAnchor={() => setCommentAnchor(null)}
+          onJumpToBlock={(blockId) => {
+            setPanel(null);
+            window.setTimeout(() => {
+              const row = Array.from(document.querySelectorAll<HTMLElement>(".block-row")).find(
+                (element) => element.dataset.blockId === blockId,
+              );
+              if (!row) {
+                notify("That block is no longer on the page.", "error");
+                return;
+              }
+              row.scrollIntoView({ behavior: "smooth", block: "center" });
+              row.classList.add("block-row-flash");
+              window.setTimeout(() => row.classList.remove("block-row-flash"), 1800);
+            }, 80);
+          }}
           onClose={() => {
             setCommentAnchor(null);
             setPanel(null);
@@ -5193,6 +5246,7 @@ function EditorBlock(props: {
   onTurnInto: (type: string) => void;
   onSyncDuplicate?: () => void;
   onUpload: (file: File, onProgress?: (progress: UploadProgressState) => void) => void;
+  collaborators?: Array<{ userId: string; name: string; color: string }>;
   manageLayout?: boolean;
   renderChildBlocks?: (blocks: Block[], depth: number) => ReactNode;
   dragging?: boolean;
@@ -5305,10 +5359,12 @@ function EditorBlock(props: {
   ].includes(block.type);
   const dropClass =
     props.dropPosition === "before" ? " drop-before" : props.dropPosition === "after" ? " drop-after" : "";
+  const collaborators = props.collaborators ?? [];
+  const collaboratorNames = collaborators.map((item) => item.name).join(", ");
   return (
     <div role="listitem" style={{ marginLeft: depth * 22 }}>
       <div
-        className={`block-row${props.selected ? " selected" : ""}${props.dragging ? " dragging" : ""}${dropClass}`}
+        className={`block-row${props.selected ? " selected" : ""}${props.dragging ? " dragging" : ""}${collaborators.length > 0 ? " has-collaborators" : ""}${dropClass}`}
         data-block-id={block.id}
         onDragOver={(event) => {
           if (!props.editable || !(props.blockDragActive || isBlockDrag(event.dataTransfer))) return;
@@ -5383,6 +5439,28 @@ function EditorBlock(props: {
           </span>
         </div>
         <div style={{ flex: 1, minWidth: 0, position: "relative" }}>
+          {collaborators.length > 0 ? (
+            <span
+              className="block-collaborators"
+              role="group"
+              aria-label={`People editing this block: ${collaboratorNames}`}
+            >
+              {collaborators.slice(0, 1).map((collaborator) => (
+                <span
+                  key={collaborator.userId}
+                  className="block-collaborator-tag"
+                  style={{ "--collab-color": collaborator.color } as CSSProperties}
+                  title={`${collaborator.name} is editing this block`}
+                >
+                  <span className="block-collaborator-caret" aria-hidden="true" />
+                  <span className="block-collaborator-name">{collaborator.name}</span>
+                </span>
+              ))}
+              {collaborators.length > 1 ? (
+                <span className="block-collaborator-more">+{collaborators.length - 1}</span>
+              ) : null}
+            </span>
+          ) : null}
           {isSimpleTextBlock ? (
             <div
               className={`block-text-row${block.type === "quote" ? " block-quote" : ""}${block.type === "bulleted_list_item" ? " block-bullet" : ""}`}
@@ -9154,10 +9232,13 @@ function CommentsPanel(props: {
   currentUserId: string;
   blocks: Block[];
   anchor: { blockId: string; quote: string } | null;
+  revision: number;
   onClearAnchor: () => void;
+  onJumpToBlock: (blockId: string) => void;
   onClose: () => void;
 }) {
   const { notify } = useToast();
+  const confirm = useConfirm();
   const [members, setMembers] = useState<Array<{ userId: string; name: string; email: string }>>([]);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionIds, setMentionIds] = useState<string[]>([]);
@@ -9173,6 +9254,7 @@ function CommentsPanel(props: {
       content: string;
       resolved: boolean;
       createdAt: string;
+      updatedAt: string;
       reactions: Record<string, string[]>;
       blockId: string | null;
       attachments?: Array<{
@@ -9186,6 +9268,9 @@ function CommentsPanel(props: {
   >([]);
   const [text, setText] = useState("");
   const [includeResolved, setIncludeResolved] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editText, setEditText] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
   const [pendingAttachments, setPendingAttachments] = useState<
     Array<{ fileId: string; name: string; mimeType: string; sizeBytes: number }>
   >([]);
@@ -9209,7 +9294,18 @@ function CommentsPanel(props: {
   }, [props.pageId, includeResolved]);
   useEffect(() => {
     void load().catch((caught) => notify(errorMessage(caught), "error"));
-  }, [load, notify]);
+  }, [load, props.revision, notify]);
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "visible") void load().catch(() => undefined);
+    };
+    const timer = window.setInterval(refresh, 4000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [load]);
   useEffect(() => {
     api
       .get<{ members: Array<{ userId: string; name: string; email: string }> }>(
@@ -9377,11 +9473,85 @@ function CommentsPanel(props: {
       setReplyBusy(false);
     }
   }
+  async function saveEdit(commentId: string) {
+    if (!editText.trim() || savingEdit) return;
+    setSavingEdit(true);
+    try {
+      await api.patch(`/api/comments/${commentId}`, { content: editText.trim() });
+      setEditingId(null);
+      setEditText("");
+      await load();
+      notify("Comment updated.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+  async function toggleReaction(comment: (typeof comments)[number], emoji: string) {
+    if (!props.canComment) return;
+    const users = comment.reactions[emoji] ?? [];
+    try {
+      if (users.includes(props.currentUserId)) {
+        await api.delete(`/api/comments/${comment.id}/reactions/${encodeURIComponent(emoji)}`);
+      } else {
+        await api.post(`/api/comments/${comment.id}/reactions`, { emoji });
+      }
+      await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+  async function addReaction(commentId: string, emoji: string) {
+    try {
+      await api.post(`/api/comments/${commentId}/reactions`, { emoji });
+      await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+  async function setResolved(commentId: string, resolved: boolean) {
+    try {
+      await api.patch(`/api/comments/${commentId}`, resolved ? { resolve: true } : { reopen: true });
+      await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+  async function deleteComment(commentId: string, isReply: boolean, hasReplies: boolean) {
+    const approved = await confirm({
+      title: isReply ? "Delete reply" : "Delete comment",
+      message: isReply
+        ? "Delete this reply for everyone? This cannot be undone."
+        : hasReplies
+          ? "Delete this comment for everyone? Replies stay in the discussion. This cannot be undone."
+          : "Delete this comment for everyone? This cannot be undone.",
+      confirmLabel: "Delete comment",
+      danger: true,
+    });
+    if (!approved) return;
+    try {
+      await api.delete(`/api/comments/${commentId}`);
+      if (editingId === commentId) {
+        setEditingId(null);
+        setEditText("");
+      }
+      await load();
+      notify("Comment deleted.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
   const topLevelComments = comments.filter(
     (comment) => !comment.parentId || !comments.some((parent) => parent.id === comment.parentId),
   );
   function renderComment(comment: (typeof comments)[number], isReply = false) {
     const replies = isReply ? [] : comments.filter((item) => item.parentId === comment.id);
+    const isOwn = comment.authorId === props.currentUserId;
+    const edited =
+      Boolean(comment.createdAt && comment.updatedAt) &&
+      new Date(comment.updatedAt).getTime() > new Date(comment.createdAt).getTime();
+    const isEditing = editingId === comment.id;
     return (
       <div className="comment-thread" key={comment.id}>
         <article className={`comment${isReply ? " is-reply" : ""}${comment.resolved ? " resolved" : ""}`}>
@@ -9389,15 +9559,64 @@ function CommentsPanel(props: {
             <Avatar name={comment.authorName} color={comment.authorColor} icon={comment.authorIcon} size={22} />
             <strong>{comment.authorName}</strong>
             <span>{formatDate(comment.createdAt)}</span>
+            {edited ? <span className="comment-edited">Edited</span> : null}
             {comment.resolved ? <span className="badge badge-success">Resolved</span> : null}
           </div>
           {comment.blockId ? (
-            <div className="comment-anchor-chip" title="Comment context">
+            <button
+              type="button"
+              className="comment-anchor-chip"
+              title="Go to commented block"
+              onClick={() => props.onJumpToBlock(comment.blockId!)}
+            >
               <Icon name="message-circle" size={12} />
               <span>{commentBlockQuote(props.blocks, comment.blockId)}</span>
-            </div>
+            </button>
           ) : null}
-          <p style={{ whiteSpace: "pre-wrap" }}>{comment.content}</p>
+          {isEditing ? (
+            <div className="comment-edit-form">
+              <textarea
+                className="textarea"
+                aria-label="Edit comment"
+                value={editText}
+                onChange={(event) => setEditText(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setEditingId(null);
+                    setEditText("");
+                  } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                    event.preventDefault();
+                    void saveEdit(comment.id);
+                  }
+                }}
+              />
+              <div className="row" style={{ justifyContent: "flex-end", gap: 6, marginTop: 6 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={savingEdit}
+                  onClick={() => {
+                    setEditingId(null);
+                    setEditText("");
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  disabled={!editText.trim() || savingEdit}
+                  onClick={() => void saveEdit(comment.id)}
+                >
+                  {savingEdit ? "Saving..." : "Save comment"}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p style={{ whiteSpace: "pre-wrap" }}>{comment.content}</p>
+          )}
           {comment.attachments && comment.attachments.length > 0 ? (
             <ul className="comment-attachment-list" aria-label="Comment attachments">
               {comment.attachments.map((attachment) => (
@@ -9420,34 +9639,42 @@ function CommentsPanel(props: {
             </ul>
           ) : null}
           <div className="comment-actions">
-            {Object.entries(comment.reactions).map(([emoji, users]) => (
-              <button
-                key={emoji}
-                type="button"
-                className="chip"
-                aria-label={`${emoji} ${users.length}`}
-                onClick={async () => {
-                  await api.delete(`/api/comments/${comment.id}/reactions/${encodeURIComponent(emoji)}`);
-                  await load();
-                }}
-              >
-                <ReactionIcon emoji={emoji} size={13} /> {users.length}
-              </button>
-            ))}
-            {REACTION_EMOJIS.map((emoji) => (
-              <button
-                key={emoji}
-                type="button"
-                className="btn btn-sm btn-ghost"
-                aria-label={`React with ${emoji}`}
-                onClick={async () => {
-                  await api.post(`/api/comments/${comment.id}/reactions`, { emoji });
-                  await load();
-                }}
-              >
-                <ReactionIcon emoji={emoji} size={14} />
-              </button>
-            ))}
+            {Object.entries(comment.reactions).map(([emoji, users]) => {
+              const reacted = users.includes(props.currentUserId);
+              return (
+                <button
+                  key={emoji}
+                  type="button"
+                  className={`chip comment-reaction-chip${reacted ? " is-active" : ""}`}
+                  aria-label={`${emoji} ${users.length}`}
+                  aria-pressed={reacted}
+                  disabled={!props.canComment}
+                  title={
+                    props.canComment
+                      ? reacted
+                        ? "Remove your reaction"
+                        : "Add your reaction"
+                      : `${users.length} reaction(s)`
+                  }
+                  onClick={() => void toggleReaction(comment, emoji)}
+                >
+                  <ReactionIcon emoji={emoji} size={13} /> {users.length}
+                </button>
+              );
+            })}
+            {props.canComment
+              ? REACTION_EMOJIS.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    aria-label={`React with ${emoji}`}
+                    onClick={() => void addReaction(comment.id, emoji)}
+                  >
+                    <ReactionIcon emoji={emoji} size={14} />
+                  </button>
+                ))
+              : null}
             {props.canComment && !isReply ? (
               <button
                 type="button"
@@ -9465,25 +9692,28 @@ function CommentsPanel(props: {
               <button
                 type="button"
                 className="btn btn-sm btn-ghost"
-                onClick={async () => {
-                  await api.patch(
-                    `/api/comments/${comment.id}`,
-                    comment.resolved ? { reopen: true } : { resolve: true },
-                  );
-                  await load();
-                }}
+                onClick={() => void setResolved(comment.id, !comment.resolved)}
               >
                 {comment.resolved ? "Reopen" : "Resolve"}
               </button>
             ) : null}
-            {comment.authorId === props.currentUserId ? (
+            {isOwn && props.canComment && !isEditing ? (
               <button
                 type="button"
                 className="btn btn-sm btn-ghost"
-                onClick={async () => {
-                  await api.delete(`/api/comments/${comment.id}`);
-                  await load();
+                onClick={() => {
+                  setEditingId(comment.id);
+                  setEditText(comment.content);
                 }}
+              >
+                Edit
+              </button>
+            ) : null}
+            {isOwn ? (
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => void deleteComment(comment.id, isReply, replies.length > 0)}
               >
                 Delete
               </button>
@@ -9543,7 +9773,9 @@ function CommentsPanel(props: {
           />{" "}
           Show resolved
         </label>
-        <span className="small">{comments.length} comment(s)</span>
+        <span className="small" aria-live="polite">
+          {comments.length} comment(s)
+        </span>
       </div>
       <div className="stack">
         {comments.length === 0 ? (
@@ -9596,7 +9828,7 @@ function CommentsPanel(props: {
         </div>
       ) : (
         <p className="small" style={{ marginTop: 12 }}>
-          You have read-only access to comments.
+          You have read-only access to comments. Updates appear automatically.
         </p>
       )}
     </Modal>
@@ -9618,10 +9850,26 @@ function HistoryPanel(props: { pageId: string; canRestore: boolean; onClose: () 
   >([]);
   const [diff, setDiff] = useState<{
     version: number;
-    added: Array<{ text: string }>;
-    removed: Array<{ text: string }>;
-    changed: Array<{ before: string; after: string }>;
+    versionTitle: string;
+    currentTitle: string;
+    added: Array<{ text: string; type?: string }>;
+    removed: Array<{ text: string; type?: string }>;
+    changed: Array<{ before: string; after: string; type?: string }>;
   } | null>(null);
+  const [preview, setPreview] = useState<{
+    version: {
+      id: string;
+      version: number;
+      title: string;
+      label: string | null;
+      createdByName: string | null;
+      createdAt: string;
+    };
+    blocks: Block[];
+  } | null>(null);
+  const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
+  const [diffLoadingId, setDiffLoadingId] = useState<string | null>(null);
+  const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
   const [label, setLabel] = useState("");
   const load = useCallback(async () => {
     const result = await api.get<{ versions: typeof versions }>(`/api/pages/${props.pageId}/versions`);
@@ -9630,12 +9878,78 @@ function HistoryPanel(props: { pageId: string; canRestore: boolean; onClose: () 
   useEffect(() => {
     void load().catch((caught) => notify(errorMessage(caught), "error"));
   }, [load, notify]);
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "visible") void load().catch(() => undefined);
+    };
+    const timer = window.setInterval(refresh, 5000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [load]);
+  async function openPreview(version: (typeof versions)[number]) {
+    setPreviewLoadingId(version.id);
+    try {
+      const result = await api.get<{ version: typeof version; blocks: Block[] }>(
+        `/api/pages/${props.pageId}/versions/${version.id}`,
+      );
+      setPreview(result);
+      setDiff(null);
+      setSelectedVersionId(version.id);
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setPreviewLoadingId(null);
+    }
+  }
+  async function openDiff(version: (typeof versions)[number]) {
+    setDiffLoadingId(version.id);
+    try {
+      const result = await api.get<{
+        version: number;
+        versionTitle: string;
+        currentTitle: string;
+        diff: {
+          added: Array<{ text: string; type?: string }>;
+          removed: Array<{ text: string; type?: string }>;
+          changed: Array<{ before: string; after: string; type?: string }>;
+        };
+      }>(`/api/pages/${props.pageId}/versions/${version.id}/diff`);
+      setDiff({
+        version: result.version,
+        versionTitle: result.versionTitle,
+        currentTitle: result.currentTitle,
+        ...result.diff,
+      });
+      setPreview(null);
+      setSelectedVersionId(version.id);
+      if (
+        result.versionTitle === result.currentTitle &&
+        result.diff.added.length === 0 &&
+        result.diff.removed.length === 0 &&
+        result.diff.changed.length === 0
+      ) {
+        notify("This version matches the current page.");
+      }
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setDiffLoadingId(null);
+    }
+  }
+  function typeLabel(type?: string): string {
+    return blockTypeLabel(type || "paragraph");
+  }
+  const diffTotal = diff ? diff.added.length + diff.removed.length + diff.changed.length : 0;
   return (
     <Modal title="Version history" onClose={props.onClose} wide>
       <div className="row" style={{ marginBottom: 12 }}>
         <input
           className="input"
           style={{ flex: 1 }}
+          aria-label="Version label"
           placeholder="Version label (e.g. before review)"
           value={label}
           onChange={(event) => setLabel(event.target.value)}
@@ -9657,44 +9971,102 @@ function HistoryPanel(props: { pageId: string; canRestore: boolean; onClose: () 
           Save version
         </button>
       </div>
-      {diff ? (
-        <div className="panel" style={{ marginBottom: 12 }}>
+      {preview ? (
+        <section className="version-preview-panel" aria-label={`Preview version ${preview.version.version}`}>
           <div className="row-between">
-            <strong>Diff of version {diff.version}</strong>
+            <div>
+              <strong>
+                Previewing version {preview.version.version} · {preview.version.title || "Untitled"}
+              </strong>
+              <div className="small muted">
+                {preview.version.label ? `${preview.version.label} · ` : ""}
+                {preview.version.createdByName ?? "System"} · {formatDate(preview.version.createdAt)}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setPreview(null);
+                setSelectedVersionId(null);
+              }}
+            >
+              Close preview
+            </button>
+          </div>
+          <div className="version-preview">
+            {preview.blocks.length > 0 ? (
+              <PublicBlocks blocks={preview.blocks} idPrefix="version-" currentTitle={preview.version.title} />
+            ) : (
+              <p className="small muted">This version had no content blocks.</p>
+            )}
+          </div>
+        </section>
+      ) : null}
+      {diff ? (
+        <div className="panel version-diff-panel" aria-label={`Diff of version ${diff.version}`}>
+          <div className="row-between">
+            <strong>Comparing version {diff.version} with the current page</strong>
             <button type="button" className="btn btn-sm" onClick={() => setDiff(null)}>
               Close diff
             </button>
           </div>
-          {diff.added.map((item, index) => (
-            <div key={`a${index}`} style={{ color: "var(--color-success-fg)" }}>
-              <Icon name="plus" size={12} /> {item.text}
-            </div>
-          ))}
-          {diff.removed.map((item, index) => (
-            <div key={`r${index}`} style={{ color: "var(--color-danger-fg)" }}>
-              <Icon name="minus" size={12} /> {item.text}
-            </div>
-          ))}
-          {diff.changed.map((item, index) => (
-            <div key={`c${index}`}>
-              <span style={{ color: "var(--color-danger-fg)" }}>
-                <Icon name="minus" size={12} /> {item.before}
-              </span>{" "}
-              <Icon name="arrow-right" size={12} />{" "}
-              <span style={{ color: "var(--color-success-fg)" }}>
-                <Icon name="plus" size={12} /> {item.after}
-              </span>
-            </div>
-          ))}
-          {diff.added.length + diff.removed.length + diff.changed.length === 0 ? (
-            <p className="small">No textual differences.</p>
-          ) : null}
+          <div className="small muted" style={{ marginTop: 4 }}>
+            {diff.added.length} added · {diff.removed.length} removed · {diff.changed.length} changed
+          </div>
+          <div className="version-diff-list">
+            {diff.versionTitle !== diff.currentTitle ? (
+              <div className="version-diff-line">
+                <span className="version-diff-type">Title</span>
+                <span style={{ color: "var(--color-danger-fg)" }}>
+                  <Icon name="minus" size={12} /> {diff.versionTitle || "Untitled"}
+                </span>{" "}
+                <Icon name="arrow-right" size={12} />{" "}
+                <span style={{ color: "var(--color-success-fg)" }}>
+                  <Icon name="plus" size={12} /> {diff.currentTitle || "Untitled"}
+                </span>
+              </div>
+            ) : null}
+            {diff.added.map((item, index) => (
+              <div key={`a${index}`} className="version-diff-line" style={{ color: "var(--color-success-fg)" }}>
+                <span className="version-diff-type">{typeLabel(item.type)}</span>
+                <Icon name="plus" size={12} /> {item.text || typeLabel(item.type)}
+              </div>
+            ))}
+            {diff.removed.map((item, index) => (
+              <div key={`r${index}`} className="version-diff-line" style={{ color: "var(--color-danger-fg)" }}>
+                <span className="version-diff-type">{typeLabel(item.type)}</span>
+                <Icon name="minus" size={12} /> {item.text || typeLabel(item.type)}
+              </div>
+            ))}
+            {diff.changed.map((item, index) => (
+              <div key={`c${index}`} className="version-diff-line">
+                <span className="version-diff-type">{typeLabel(item.type)}</span>
+                <span style={{ color: "var(--color-danger-fg)" }}>
+                  <Icon name="minus" size={12} /> {item.before || typeLabel(item.type)}
+                </span>{" "}
+                <Icon name="arrow-right" size={12} />{" "}
+                <span style={{ color: "var(--color-success-fg)" }}>
+                  <Icon name="plus" size={12} /> {item.after || typeLabel(item.type)}
+                </span>
+              </div>
+            ))}
+            {diff.versionTitle === diff.currentTitle && diffTotal === 0 ? (
+              <p className="small">No differences from the current page.</p>
+            ) : null}
+          </div>
         </div>
       ) : null}
-      <div className="stack">
+      <div className="version-list">
+        {versions.length === 0 ? (
+          <EmptyState title="No versions yet" hint="Save a version to keep a named checkpoint." />
+        ) : null}
         {versions.map((version) => (
-          <div key={version.id} className="item-row">
-            <div style={{ flex: 1 }}>
+          <div
+            key={version.id}
+            className={`item-row version-row${selectedVersionId === version.id ? " is-selected" : ""}`}
+          >
+            <div style={{ flex: 1, minWidth: 0 }}>
               <strong>
                 v{version.version} · {version.title || "Untitled"}
               </strong>
@@ -9703,44 +10075,53 @@ function HistoryPanel(props: { pageId: string; canRestore: boolean; onClose: () 
                 {version.createdByName ?? "System"} · {formatDate(version.createdAt)}
               </div>
             </div>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={async () => {
-                const result = await api.get<{ diff: typeof diff }>(
-                  `/api/pages/${props.pageId}/versions/${version.id}/diff`,
-                );
-                setDiff(result.diff);
-              }}
-            >
-              View diff
-            </button>
-            {props.canRestore ? (
+            <div className="version-actions">
               <button
                 type="button"
                 className="btn btn-sm"
-                onClick={async () => {
-                  if (
-                    !(await confirm({
-                      title: "Restore version",
-                      message: `Restore version ${version.version}?`,
-                      confirmLabel: "Restore",
-                    }))
-                  )
-                    return;
-                  try {
-                    await api.post(`/api/pages/${props.pageId}/versions/${version.id}/restore`, {});
-                    notify("Version restored.");
-                    props.onRestored();
-                    await load();
-                  } catch (caught) {
-                    notify(errorMessage(caught), "error");
-                  }
-                }}
+                disabled={previewLoadingId === version.id}
+                onClick={() => void openPreview(version)}
               >
-                Restore
+                {previewLoadingId === version.id ? "Loading..." : "Preview"}
               </button>
-            ) : null}
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={diffLoadingId === version.id}
+                onClick={() => void openDiff(version)}
+              >
+                {diffLoadingId === version.id ? "Loading..." : "View diff"}
+              </button>
+              {props.canRestore ? (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={async () => {
+                    if (
+                      !(await confirm({
+                        title: "Restore version",
+                        message: `Restore version ${version.version}${version.title ? ` ("${version.title}")` : ""}? The current page is saved automatically before restoring.`,
+                        confirmLabel: "Restore",
+                      }))
+                    )
+                      return;
+                    try {
+                      await api.post(`/api/pages/${props.pageId}/versions/${version.id}/restore`, {});
+                      setPreview(null);
+                      setDiff(null);
+                      setSelectedVersionId(null);
+                      notify("Version restored.");
+                      props.onRestored();
+                      await load();
+                    } catch (caught) {
+                      notify(errorMessage(caught), "error");
+                    }
+                  }}
+                >
+                  Restore
+                </button>
+              ) : null}
+            </div>
           </div>
         ))}
       </div>

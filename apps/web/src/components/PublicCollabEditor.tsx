@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
 import { Link } from "../navigation";
@@ -182,6 +182,7 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
   const lastPollAtRef = useRef(0);
   const pendingUpdatesRef = useRef<Uint8Array[]>([]);
   const flushTimerRef = useRef<number | null>(null);
+  const cursorBlockRef = useRef<string | null>(null);
   if (textsRef.current.size === 0) {
     for (const { block } of flatBlocks) {
       const text = publicBlockText(block);
@@ -364,6 +365,9 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
       socket.onopen = () => {
         setConnection("online");
         socket.send(JSON.stringify({ type: "yjs.sync", stateVector: toBase64(Y.encodeStateVector(doc)) }));
+        if (cursorBlockRef.current) {
+          socket.send(JSON.stringify({ type: "presence.cursor", blockId: cursorBlockRef.current }));
+        }
       };
       socket.onmessage = (event) => {
         try {
@@ -505,9 +509,17 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
   }
 
   function sendCursor(blockId: string) {
+    cursorBlockRef.current = blockId;
     awarenessRef.current?.setLocalStateField("cursor", { blockId });
     const socket = socketRef.current;
     if (socket && socket.readyState === 1) socket.send(JSON.stringify({ type: "presence.cursor", blockId }));
+  }
+
+  function clearCursor() {
+    cursorBlockRef.current = null;
+    awarenessRef.current?.setLocalStateField("cursor", null);
+    const socket = socketRef.current;
+    if (socket && socket.readyState === 1) socket.send(JSON.stringify({ type: "presence.cursor" }));
   }
 
   function onBlockInput(blockId: string, element: HTMLElement) {
@@ -519,6 +531,7 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
   }
 
   function onBlockBlur(blockId: string, element: HTMLElement) {
+    clearCursor();
     if (connection === "forbidden") return;
     const text = element.innerText;
     const existing = saveTimersRef.current.get(blockId);
@@ -534,6 +547,41 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
   const publicUrl = `${window.location.origin}/p/${initial.page.publicSlug || slug}`;
   const peers = presence.filter((item) => item.userId !== selfUserId);
   const selfPresence = presence.find((item) => item.userId === selfUserId);
+  const peersByBlock = new Map<string, Array<{ userId: string; name: string; color: string }>>();
+  for (const peer of peers) {
+    const cursorBlockId = peer.cursor?.blockId;
+    if (!cursorBlockId) continue;
+    const blockPeers = peersByBlock.get(cursorBlockId) ?? [];
+    if (!blockPeers.some((item) => item.userId === peer.userId)) {
+      blockPeers.push({ userId: peer.userId, name: peer.name, color: peer.color });
+    }
+    peersByBlock.set(cursorBlockId, blockPeers);
+  }
+  function collaboratorTags(blockId: string): ReactNode {
+    const blockPeers = peersByBlock.get(blockId);
+    if (!blockPeers || blockPeers.length === 0) return null;
+    const names = blockPeers.map((item) => item.name).join(", ");
+    return (
+      <span
+        className="block-collaborators public-block-collaborators"
+        role="group"
+        aria-label={`People editing this block: ${names}`}
+      >
+        {blockPeers.slice(0, 1).map((peer) => (
+          <span
+            key={peer.userId}
+            className="block-collaborator-tag"
+            style={{ "--collab-color": peer.color } as CSSProperties}
+            title={`${peer.name} is editing this block`}
+          >
+            <span className="block-collaborator-caret" aria-hidden="true" />
+            <span className="block-collaborator-name">{peer.name}</span>
+          </span>
+        ))}
+        {blockPeers.length > 1 ? <span className="block-collaborator-more">+{blockPeers.length - 1}</span> : null}
+      </span>
+    );
+  }
   const myName = selfPresence?.name ?? identity.name;
   const editable = connection !== "forbidden" && initial.page.canEdit && !locked;
 
@@ -657,7 +705,7 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
     if (block.type === "to_do")
       return (
         <Fragment key={block.id}>
-          <p style={style} className="row">
+          <p style={style} className="row public-collab-block">
             <input type="checkbox" disabled checked={Boolean(block.content.checked)} />
             <span
               ref={attachEditableRef(block)}
@@ -670,6 +718,7 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
               onFocus={() => sendCursor(block.id)}
               onBlur={(event) => onBlockBlur(block.id, event.currentTarget)}
             />
+            {collaboratorTags(block.id)}
           </p>
           {block.children?.map((child) => renderCollabBlock(child, depth + 1))}
         </Fragment>
@@ -733,16 +782,20 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
     if (prefix)
       return (
         <Fragment key={block.id}>
-          <div style={style} className="row" data-collab-prefix={prefix}>
+          <div style={style} className="row public-collab-block" data-collab-prefix={prefix}>
             <span aria-hidden="true">{prefix}</span>
             {editableNode}
+            {collaboratorTags(block.id)}
           </div>
           {block.children?.map((child) => renderCollabBlock(child, depth + 1))}
         </Fragment>
       );
     return (
       <Fragment key={block.id}>
-        <div style={style}>{editableNode}</div>
+        <div style={style} className="public-collab-block">
+          {editableNode}
+          {collaboratorTags(block.id)}
+        </div>
         {block.children?.map((child) => renderCollabBlock(child, depth + 1))}
       </Fragment>
     );

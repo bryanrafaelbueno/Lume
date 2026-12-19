@@ -33,7 +33,7 @@ test.describe("Notion parity - comment attachments", () => {
         mimeType: "text/plain",
         buffer: Buffer.from("Attachment notes body"),
       });
-      await expect(page.getByText("File attached.")).toBeVisible();
+      await expect(page.getByText("File attached.").last()).toBeVisible();
       await expect(comments.locator(".comment-attachment-chip", { hasText: "notes.txt" })).toBeVisible();
       await comments.getByRole("button", { name: "Comment", exact: true }).click();
       const commentThread = comments.locator(".comment-thread").first();
@@ -55,7 +55,7 @@ test.describe("Notion parity - comment attachments", () => {
         mimeType: "text/plain",
         buffer: Buffer.from("Reply attachment body"),
       });
-      await expect(page.getByText("File attached.")).toBeVisible();
+      await expect(page.getByText("File attached.").last()).toBeVisible();
       await expect(comments.locator(".comment-attachment-chip", { hasText: "reply.txt" })).toBeVisible();
       await comments.getByRole("button", { name: "Send reply" }).click();
       const reply = comments.locator(".comment-replies").first();

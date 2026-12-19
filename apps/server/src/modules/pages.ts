@@ -1042,6 +1042,43 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     return { version };
   });
 
+  app.get("/api/pages/:pageId/versions/:versionId", async (request) => {
+    const { pageId, versionId } = z.object({ pageId: z.string(), versionId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const page = await getPageRow(db, pageId);
+    await requirePageView(db, { workspaceId: page.workspace_id, auth, pageId });
+    const versionRow = await db.query<{
+      id: string;
+      version: number;
+      title: string;
+      label: string | null;
+      blocks: BlockRow[];
+      created_by: string | null;
+      created_at: string;
+      created_by_name: string | null;
+    }>(
+      `SELECT v.id, v.version, v.title, v.label, v.blocks, v.created_by, v.created_at, u.name AS created_by_name
+       FROM page_versions v LEFT JOIN users u ON u.id = v.created_by
+       WHERE v.id = $1 AND v.page_id = $2`,
+      [versionId, pageId],
+    );
+    const version = versionRow.rows[0];
+    if (!version) throw errors.notFound("Version not found");
+    const snapshotBlocks = (version.blocks ?? []).filter((block) => !block.archived);
+    return {
+      version: {
+        id: version.id,
+        version: version.version,
+        title: version.title,
+        label: version.label,
+        createdBy: version.created_by,
+        createdByName: version.created_by_name,
+        createdAt: version.created_at,
+      },
+      blocks: buildBlockTree(snapshotBlocks).map((node) => blockJson(node)),
+    };
+  });
+
   app.get("/api/pages/:pageId/versions/:versionId/diff", async (request) => {
     const { pageId, versionId } = z.object({ pageId: z.string(), versionId: z.string() }).parse(request.params);
     const auth = requireAuth(request);
@@ -2130,8 +2167,9 @@ function diffBlocks(before: readonly BlockRow[], after: readonly BlockRow[]) {
 }
 
 function plainBlock(block: BlockRow): string {
+  const content = block.content ?? {};
   return (
     (block.rich_text ?? []).map((span) => span.text).join("") ||
-    String(block.content.code ?? block.content.expression ?? "")
+    String(content.code ?? content.expression ?? content.title ?? content.text ?? content.url ?? content.caption ?? "")
   );
 }

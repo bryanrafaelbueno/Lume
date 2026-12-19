@@ -67,13 +67,14 @@ function PublicRichText(props: { spans: RichTextSpan[] }) {
   );
 }
 
-function PublicBlocks(props: {
+export function PublicBlocks(props: {
   blocks: Block[];
   depth?: number;
   headings?: TocHeading[];
   breadcrumbs?: BreadcrumbTrailItem[];
   currentTitle?: string;
   workspaceName?: string;
+  idPrefix?: string;
 }) {
   const segments: Array<{ kind: "block"; block: Block } | { kind: "list"; ordered: boolean; blocks: Block[] }> = [];
   for (const block of props.blocks) {
@@ -108,6 +109,7 @@ function PublicBlocks(props: {
                       breadcrumbs={props.breadcrumbs}
                       currentTitle={props.currentTitle}
                       workspaceName={props.workspaceName}
+                      idPrefix={props.idPrefix}
                     />
                   ) : null}
                 </li>
@@ -132,6 +134,7 @@ function PublicBlocks(props: {
                       breadcrumbs={props.breadcrumbs}
                       currentTitle={props.currentTitle}
                       workspaceName={props.workspaceName}
+                      idPrefix={props.idPrefix}
                     />
                   ) : null}
                 </div>
@@ -150,6 +153,7 @@ function PublicBlocks(props: {
                   breadcrumbs={props.breadcrumbs}
                   currentTitle={props.currentTitle}
                   workspaceName={props.workspaceName}
+                  idPrefix={props.idPrefix}
                 />
               ) : null}
             </div>
@@ -170,6 +174,7 @@ function PublicBlocks(props: {
                   breadcrumbs={props.breadcrumbs}
                   currentTitle={props.currentTitle}
                   workspaceName={props.workspaceName}
+                  idPrefix={props.idPrefix}
                 />
               )}
             />
@@ -189,25 +194,49 @@ function PublicBlocks(props: {
           );
         if (block.type === "heading_1")
           return (
-            <h2 key={block.id} id={headingAnchorId(block.id)} tabIndex={-1} className="block-heading-1" {...common}>
+            <h2
+              key={block.id}
+              id={headingAnchorId(block.id, props.idPrefix)}
+              tabIndex={-1}
+              className="block-heading-1"
+              {...common}
+            >
               <PublicRichText spans={block.richText} />
             </h2>
           );
         if (block.type === "heading_2")
           return (
-            <h3 key={block.id} id={headingAnchorId(block.id)} tabIndex={-1} className="block-heading-2" {...common}>
+            <h3
+              key={block.id}
+              id={headingAnchorId(block.id, props.idPrefix)}
+              tabIndex={-1}
+              className="block-heading-2"
+              {...common}
+            >
               <PublicRichText spans={block.richText} />
             </h3>
           );
         if (block.type === "heading_3")
           return (
-            <h4 key={block.id} id={headingAnchorId(block.id)} tabIndex={-1} className="block-heading-3" {...common}>
+            <h4
+              key={block.id}
+              id={headingAnchorId(block.id, props.idPrefix)}
+              tabIndex={-1}
+              className="block-heading-3"
+              {...common}
+            >
               <PublicRichText spans={block.richText} />
             </h4>
           );
         if (block.type === "heading_4")
           return (
-            <h5 key={block.id} id={headingAnchorId(block.id)} tabIndex={-1} className="block-heading-4" {...common}>
+            <h5
+              key={block.id}
+              id={headingAnchorId(block.id, props.idPrefix)}
+              tabIndex={-1}
+              className="block-heading-4"
+              {...common}
+            >
               <PublicRichText spans={block.richText} />
             </h5>
           );
@@ -319,6 +348,7 @@ function PublicBlocks(props: {
             breadcrumbs={props.breadcrumbs}
             currentTitle={props.currentTitle}
             workspaceName={props.workspaceName}
+            idPrefix={props.idPrefix}
           />
         ) : null;
       })}

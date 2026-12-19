@@ -36,6 +36,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 18. Columns, synced blocks and tabs render on public pages and in the public collaborative editor: `ColumnListBlock` manages columns (count, `Add column`, per-column removal with confirmation, responsive stacking), `TabGroupBlock` manages tabs (accessible keyboard tablist, add/remove/rename, confirmation, label cleanup), synced sources/copies are labeled and stay in sync through `Sync as copy`/`Unsync`, and `PublicTabs` plus recursive public rendering support nested columns, tabs, lists and to-dos without authoring placeholders.
 
+19. Presence and collaboration polish: editors and the public collaborative editor show labeled peer cursor tags on the block each collaborator is focused on (cleared on blur and re-sent after reconnect). Comments update live over page WebSocket events with an HTTP polling fallback, support toggling reactions, inline editing of own comments, in-app delete confirmation, and clickable block anchors that scroll and flash the source block. Version history auto-refreshes, previews the saved snapshot through `GET /api/pages/:pageId/versions/:versionId`, and shows title/block diffs with human block type labels.
+
 ## Environment variables
 
 Injected by the Neon integration:

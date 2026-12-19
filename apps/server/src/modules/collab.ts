@@ -418,6 +418,13 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       auth.userId,
       emoji,
     ]);
+    realtime.broadcastPage(comment.page_id, {
+      type: "comment.reaction",
+      commentId,
+      emoji,
+      userId: auth.userId,
+      removed: true,
+    });
     return { ok: true };
   });
 
