@@ -37,13 +37,127 @@ function hasCapability(auth: TokenAuth, capability: Capability): boolean {
 
 const MCP_PROTOCOL_VERSION = "2025-06-18";
 const MCP_INSTRUCTIONS = "Lume Workspace MCP server. Write tools require confirm=true and appropriate capabilities.";
-const MCP_RECOMMENDED_CAPABILITIES = [
+const MCP_RECOMMENDED_CAPABILITIES: Capability[] = [
   "read_content",
   "insert_content",
   "update_content",
   "read_comments",
   "insert_comments",
 ];
+
+type McpClientConfigStyle = "mcpServers" | "servers" | "url";
+
+interface McpClientDefinition {
+  id: string;
+  name: string;
+  description: string;
+  configStyle: McpClientConfigStyle;
+}
+
+const MCP_CLIENT_CATALOG: McpClientDefinition[] = [
+  {
+    id: "claude",
+    name: "Claude",
+    description: "Add a custom connector with the endpoint URL and OAuth or a Bearer token.",
+    configStyle: "mcpServers",
+  },
+  {
+    id: "cursor",
+    name: "Cursor",
+    description: "Add this server to ~/.cursor/mcp.json.",
+    configStyle: "mcpServers",
+  },
+  {
+    id: "vscode",
+    name: "VS Code",
+    description: "Add this server to .vscode/mcp.json.",
+    configStyle: "servers",
+  },
+  {
+    id: "chatgpt",
+    name: "ChatGPT",
+    description: "Add a custom MCP connector with the endpoint URL.",
+    configStyle: "url",
+  },
+  {
+    id: "windsurf",
+    name: "Windsurf",
+    description: "Add this server to ~/.codeium/windsurf/mcp_config.json.",
+    configStyle: "mcpServers",
+  },
+  {
+    id: "cline",
+    name: "Cline",
+    description: "Add this server in Cline MCP servers settings.",
+    configStyle: "mcpServers",
+  },
+  {
+    id: "zed",
+    name: "Zed",
+    description: "Add this server to Zed context_servers settings.",
+    configStyle: "mcpServers",
+  },
+  {
+    id: "continue",
+    name: "Continue",
+    description: "Add this server to the Continue MCP configuration.",
+    configStyle: "mcpServers",
+  },
+  {
+    id: "raycast",
+    name: "Raycast",
+    description: "Add Lume as a custom MCP server in Raycast.",
+    configStyle: "mcpServers",
+  },
+  {
+    id: "codex",
+    name: "Codex",
+    description: "Add Lume to the Codex MCP server settings.",
+    configStyle: "mcpServers",
+  },
+];
+
+const MCP_CONNECTION_TYPES = [
+  {
+    id: "streamable-http",
+    label: "Streamable HTTP",
+    description: "Recommended for new clients.",
+  },
+  {
+    id: "stdio",
+    label: "STDIO (via mcp-remote)",
+    description: "Use this when the client does not support remote HTTP connections.",
+  },
+] as const;
+
+function mcpClientConfigs(
+  client: McpClientDefinition,
+  endpointUrl: string,
+  token: string,
+): Record<"streamable-http" | "stdio", string> {
+  const headers = { Authorization: `Bearer ${token}` };
+  const httpEntry = { type: "http", url: endpointUrl, headers };
+  const stdioEntry = {
+    command: "npx",
+    args: ["-y", "mcp-remote", endpointUrl, "--header", `Authorization: Bearer ${token}`],
+  };
+  if (client.configStyle === "servers") {
+    return {
+      "streamable-http": JSON.stringify({ servers: { lume: httpEntry } }, null, 2),
+      stdio: JSON.stringify({ servers: { lume: { type: "stdio", ...stdioEntry } } }, null, 2),
+    };
+  }
+  if (client.configStyle === "url") {
+    return {
+      "streamable-http": JSON.stringify({ url: endpointUrl, headers }, null, 2),
+      stdio: JSON.stringify({ mcpServers: { lume: stdioEntry } }, null, 2),
+    };
+  }
+  return {
+    "streamable-http": JSON.stringify({ mcpServers: { lume: httpEntry } }, null, 2),
+    stdio: JSON.stringify({ mcpServers: { lume: stdioEntry } }, null, 2),
+  };
+}
 
 export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, config } = ctx;
@@ -733,6 +847,10 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
     const auth = requireAuth(request);
     if (!auth.userId) throw errors.unauthorized();
     await requireWorkspaceMemberRead(wid, auth.userId);
+    const membership = await db.query<{ role: string }>(
+      "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 AND status = 'active'",
+      [wid, auth.userId],
+    );
     return {
       endpoint: "/mcp",
       transport: "streamable-http",
@@ -741,6 +859,9 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
       instructions: MCP_INSTRUCTIONS,
       recommendedCapabilities: MCP_RECOMMENDED_CAPABILITIES,
       requiresConfirmation: ["create_page", "append_blocks", "create_comment"],
+      canManage: ["owner", "admin"].includes(membership.rows[0]?.role ?? ""),
+      connectionTypes: MCP_CONNECTION_TYPES,
+      clients: MCP_CLIENT_CATALOG,
       oauth: {
         authorizationServerMetadata: "/.well-known/oauth-authorization-server",
         protectedResourceMetadata: "/.well-known/oauth-protected-resource",
@@ -757,6 +878,86 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
         inputSchema: tool.inputSchema,
       })),
     };
+  });
+
+  app.post("/api/workspaces/:wid/mcp/clients/activate", async (request, reply) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    if (auth.kind !== "session" || !auth.userId) {
+      throw errors.forbidden("MCP client activation requires a user session");
+    }
+    const membership = await getMembership(db, wid, auth.userId);
+    if (!membership) throw errors.notFound("Workspace not found");
+    if (membership.role === "guest" || membership.role === "restricted") throw errors.forbidden();
+    const input = z.object({ clientId: z.string().trim().min(1).max(80) }).parse(request.body);
+    const client = MCP_CLIENT_CATALOG.find((item) => item.id === input.clientId);
+    if (!client) throw errors.notFound("MCP client not found");
+    const capabilities = normalizeCapabilities(MCP_RECOMMENDED_CAPABILITIES);
+    const created = await createApiToken(db, {
+      userId: auth.userId,
+      workspaceId: wid,
+      name: client.name,
+      kind: "mcp",
+      capabilities,
+      expiresAt: null,
+    });
+    await recordAudit(db, {
+      workspaceId: wid,
+      actorId: auth.userId,
+      action: "mcp.client_activated",
+      resourceType: "api_token",
+      resourceId: created.id,
+      metadata: { clientId: client.id, clientName: client.name },
+    });
+    const endpointUrl = `${mcpOrigin(request)}/mcp`;
+    reply.code(201);
+    return {
+      client: {
+        id: client.id,
+        name: client.name,
+        description: client.description,
+        configStyle: client.configStyle,
+      },
+      token: created.token,
+      tokenId: created.id,
+      tokenPrefix: created.prefix,
+      endpoint: "/mcp",
+      endpointUrl,
+      capabilities,
+      configs: mcpClientConfigs(client, endpointUrl, created.token),
+      oauth: {
+        authorizationServerMetadata: "/.well-known/oauth-authorization-server",
+        protectedResourceMetadata: "/.well-known/oauth-protected-resource",
+        registrationEndpoint: "/v1/oauth/register",
+        pkce: "S256",
+      },
+    };
+  });
+
+  app.delete("/api/workspaces/:wid/mcp/clients", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    if (auth.kind !== "session" || !auth.userId) {
+      throw errors.forbidden("MCP client management requires a user session");
+    }
+    const membership = await getMembership(db, wid, auth.userId);
+    if (!membership) throw errors.notFound("Workspace not found");
+    if (!["owner", "admin"].includes(membership.role)) {
+      throw errors.forbidden("Only owners/admins can disconnect MCP clients");
+    }
+    const revoked = await db.query<{ id: string }>(
+      "UPDATE api_tokens SET revoked_at = now() WHERE workspace_id = $1 AND kind = 'mcp' AND revoked_at IS NULL RETURNING id",
+      [wid],
+    );
+    await recordAudit(db, {
+      workspaceId: wid,
+      actorId: auth.userId,
+      action: "mcp.clients_disconnected",
+      resourceType: "workspace",
+      resourceId: wid,
+      metadata: { revoked: revoked.rows.length },
+    });
+    return { ok: true, revoked: revoked.rows.length };
   });
 
   app.get("/mcp", async (_request, reply) => {

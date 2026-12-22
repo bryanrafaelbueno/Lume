@@ -13416,3 +13416,16 @@ a.people-profile-row:focus-visible {
   align-items: flex-start;
   gap: 10px;
 }
+
+.mcp-connect-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mcp-connect-steps li::marker {
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}

@@ -4,7 +4,7 @@ import { formatDate } from "../i18n";
 import { copyTextToClipboard } from "./clipboard";
 import { Icon } from "./Icon";
 import { SelectMenu } from "./SelectMenu";
-import { EmptyState, errorMessage, useConfirm, useToast } from "./ui";
+import { EmptyState, errorMessage, Modal, Spinner, useConfirm, useToast } from "./ui";
 
 const TABS = [
   ["tokens", "Tokens & API", "key"],
@@ -902,6 +902,9 @@ function McpServerTab(props: { workspaceId: string }) {
     instructions: string;
     recommendedCapabilities: string[];
     requiresConfirmation: string[];
+    canManage?: boolean;
+    connectionTypes?: Array<{ id: string; label: string; description: string }>;
+    clients?: Array<{ id: string; name: string; description: string; configStyle: string }>;
     oauth?: {
       authorizationServerMetadata: string;
       protectedResourceMetadata: string;
@@ -931,6 +934,20 @@ function McpServerTab(props: { workspaceId: string }) {
   const [capabilities, setCapabilities] = useState<string[]>(["read_content", "insert_content", "update_content"]);
   const [createdToken, setCreatedToken] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [clientSearch, setClientSearch] = useState("");
+  const [activatingClient, setActivatingClient] = useState<string | null>(null);
+  const [connectionType, setConnectionType] = useState<"streamable-http" | "stdio">("streamable-http");
+  const [activation, setActivation] = useState<{
+    client: { id: string; name: string; description: string; configStyle: string };
+    token: string;
+    tokenId: string;
+    tokenPrefix: string;
+    endpoint: string;
+    endpointUrl: string;
+    capabilities: string[];
+    configs: Record<"streamable-http" | "stdio", string>;
+  } | null>(null);
+  const [disconnecting, setDisconnecting] = useState(false);
   const load = useCallback(async () => {
     const [serverResult, tokenResult] = await Promise.all([
       api.get<NonNullable<typeof server>>(`/api/workspaces/${props.workspaceId}/mcp/server`),
@@ -956,21 +973,16 @@ function McpServerTab(props: { workspaceId: string }) {
     null,
     2,
   );
-  const clientCatalog = [
-    {
-      name: "Claude",
-      description: "Add a custom connector with the endpoint URL and OAuth or a Bearer token.",
-      config: clientConfig,
-    },
-    {
-      name: "Cursor",
-      description: "Add this server to ~/.cursor/mcp.json.",
-      config: clientConfig,
-    },
-    {
-      name: "VS Code",
-      description: "Add this server to .vscode/mcp.json.",
-      config: JSON.stringify(
+  const clients = server?.clients ?? [];
+  const normalizedClientSearch = clientSearch.trim().toLowerCase();
+  const filteredClients = clients.filter((client) => {
+    if (!normalizedClientSearch) return true;
+    return `${client.name} ${client.description} ${client.id}`.toLowerCase().includes(normalizedClientSearch);
+  });
+  function placeholderClientConfig(client: { configStyle: string }): string {
+    if (client.configStyle === "url") return endpointUrl;
+    if (client.configStyle === "servers") {
+      return JSON.stringify(
         {
           servers: {
             lume: {
@@ -982,14 +994,10 @@ function McpServerTab(props: { workspaceId: string }) {
         },
         null,
         2,
-      ),
-    },
-    {
-      name: "ChatGPT",
-      description: "Add a custom MCP connector with the endpoint URL.",
-      config: endpointUrl,
-    },
-  ];
+      );
+    }
+    return clientConfig;
+  }
   const mcpClients = tokens.filter(
     (token) => token.kind === "mcp" && token.workspaceId === props.workspaceId && !token.revokedAt,
   );
@@ -1025,6 +1033,44 @@ function McpServerTab(props: { workspaceId: string }) {
       notify(errorMessage(caught), "error");
     } finally {
       setBusy(false);
+    }
+  }
+  async function activateClient(clientId: string) {
+    if (activatingClient) return;
+    setActivatingClient(clientId);
+    try {
+      const result = await api.post<NonNullable<typeof activation>>(
+        `/api/workspaces/${props.workspaceId}/mcp/clients/activate`,
+        { clientId },
+      );
+      setConnectionType("streamable-http");
+      setActivation(result);
+      await load();
+      notify(`${result.client.name} activated; copy the token or configuration now.`);
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setActivatingClient(null);
+    }
+  }
+  async function disconnectAllClients() {
+    const approved = await confirm({
+      title: "Disconnect all MCP clients",
+      message:
+        "Revoke all active MCP tokens in this workspace? Clients using them must authenticate again to reconnect.",
+      confirmLabel: "Disconnect all",
+      danger: true,
+    });
+    if (!approved) return;
+    setDisconnecting(true);
+    try {
+      const result = await api.delete<{ revoked: number }>(`/api/workspaces/${props.workspaceId}/mcp/clients`);
+      notify(result.revoked === 1 ? "Disconnected 1 MCP client." : `Disconnected ${result.revoked} MCP clients.`);
+      await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setDisconnecting(false);
     }
   }
   async function revokeToken(token: { id: string; name: string }) {
@@ -1184,34 +1230,87 @@ function McpServerTab(props: { workspaceId: string }) {
         <pre className="code-block mcp-client-config">{clientConfig}</pre>
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Client catalog</h2>
-        <p className="small" style={{ marginTop: 0 }}>
-          Copy a ready-to-use configuration for popular MCP clients. Replace <code>YOUR_MCP_TOKEN</code> with a token
-          created above or connect via OAuth 2.1.
-        </p>
-        <div className="connections-grid">
-          {clientCatalog.map((client) => (
-            <article key={client.name} className="connection-card" aria-label={client.name}>
-              <div className="row-between" style={{ gap: 8 }}>
-                <strong>{client.name}</strong>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  aria-label={`Copy ${client.name} config`}
-                  onClick={() => void copyValue(client.config, `${client.name} configuration copied.`)}
-                >
-                  <Icon name="copy" size={13} /> Copy
-                </button>
-              </div>
-              <p className="small muted" style={{ margin: "6px 0 0" }}>
-                {client.description}
-              </p>
-            </article>
-          ))}
+        <div className="row-between" style={{ gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+          <h2 style={{ fontSize: "var(--text-lg)", margin: 0 }}>Client catalog</h2>
+          <span className="badge badge-muted">{clients.length} clients</span>
         </div>
+        <p className="small" style={{ marginTop: 0 }}>
+          Activate a client to generate a dedicated token and a ready-to-use configuration for Streamable HTTP or STDIO
+          (via <code>mcp-remote</code>). Copy the tokenless configuration to connect through OAuth 2.1 instead.
+        </p>
+        <div className="field" style={{ marginBottom: 10 }}>
+          <label className="label" htmlFor="mcp-client-search">
+            Search MCP clients
+          </label>
+          <input
+            id="mcp-client-search"
+            className="input"
+            placeholder="Search by name or description"
+            value={clientSearch}
+            onChange={(event) => setClientSearch(event.target.value)}
+          />
+        </div>
+        {filteredClients.length === 0 ? (
+          <p className="small" style={{ margin: 0 }}>
+            No MCP clients match your search.
+          </p>
+        ) : (
+          <div className="connections-grid">
+            {filteredClients.map((client) => (
+              <article key={client.id} className="connection-card" aria-label={client.name}>
+                <div className="row-between" style={{ gap: 8 }}>
+                  <strong>{client.name}</strong>
+                  <span className="badge badge-muted">
+                    {client.configStyle === "url"
+                      ? "Connector URL"
+                      : client.configStyle === "servers"
+                        ? "servers"
+                        : "mcpServers"}
+                  </span>
+                </div>
+                <p className="small muted" style={{ margin: "6px 0 8px" }}>
+                  {client.description}
+                </p>
+                <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    aria-label={`Activate ${client.name}`}
+                    disabled={activatingClient !== null}
+                    onClick={() => void activateClient(client.id)}
+                  >
+                    {activatingClient === client.id ? <Spinner /> : <Icon name="zap" size={13} />} Activate
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    aria-label={`Copy ${client.name} config`}
+                    onClick={() =>
+                      void copyValue(placeholderClientConfig(client), `${client.name} configuration copied.`)
+                    }
+                  >
+                    <Icon name="copy" size={13} /> Copy
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
       </section>
       <section className="card">
-        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Enabled MCP clients</h2>
+        <div className="row-between" style={{ gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+          <h2 style={{ fontSize: "var(--text-lg)", margin: 0 }}>Enabled MCP clients</h2>
+          {server?.canManage && mcpClients.length > 0 ? (
+            <button
+              type="button"
+              className="btn btn-sm btn-danger"
+              disabled={disconnecting}
+              onClick={() => void disconnectAllClients()}
+            >
+              {disconnecting ? <Spinner /> : <Icon name="x" size={13} />} Disconnect all clients
+            </button>
+          ) : null}
+        </div>
         {mcpClients.length === 0 ? (
           <EmptyState
             title="No MCP clients yet"
@@ -1270,6 +1369,99 @@ function McpServerTab(props: { workspaceId: string }) {
           </div>
         )}
       </section>
+      {activation ? (
+        <Modal
+          title={`Connect ${activation.client.name}`}
+          onClose={() => setActivation(null)}
+          wide
+          footer={
+            <button type="button" className="btn" onClick={() => setActivation(null)}>
+              Done
+            </button>
+          }
+        >
+          <div className="stack">
+            <p className="small" style={{ margin: 0 }}>
+              Use these steps to add Lume as an MCP server in {activation.client.name} and connect it to this workspace.
+            </p>
+            <ol className="mcp-connect-steps">
+              <li>
+                <strong>Open {activation.client.name}</strong> and find its MCP server or connector settings.
+              </li>
+              <li>
+                <strong>Choose a connection type.</strong>
+                <div className="tabs" role="tablist" aria-label="Connection type" style={{ marginTop: 6 }}>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={connectionType === "streamable-http"}
+                    className={`tab${connectionType === "streamable-http" ? " active" : ""}`}
+                    onClick={() => setConnectionType("streamable-http")}
+                  >
+                    Streamable HTTP
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={connectionType === "stdio"}
+                    className={`tab${connectionType === "stdio" ? " active" : ""}`}
+                    onClick={() => setConnectionType("stdio")}
+                  >
+                    STDIO (via mcp-remote)
+                  </button>
+                </div>
+                <p className="small muted" style={{ margin: "6px 0 0" }}>
+                  {connectionType === "streamable-http"
+                    ? "Recommended for new clients."
+                    : "Use this when the client does not support remote HTTP connections."}
+                </p>
+              </li>
+              <li>
+                <strong>Copy this configuration into {activation.client.name}.</strong>
+                <div className="row" style={{ gap: 8, marginTop: 6, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() =>
+                      void copyValue(activation.configs[connectionType], "MCP client configuration copied.")
+                    }
+                  >
+                    <Icon name="copy" size={13} /> Copy configuration
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => void copyValue(activation.endpointUrl, "MCP endpoint copied.")}
+                  >
+                    <Icon name="copy" size={13} /> Copy endpoint
+                  </button>
+                </div>
+                <pre className="code-block mcp-client-config">{activation.configs[connectionType]}</pre>
+              </li>
+              <li>
+                <strong>Start the client.</strong> It connects with the Bearer token included in the configuration.
+              </li>
+            </ol>
+            <div className="banner">
+              <div className="row-between" style={{ gap: 8, flexWrap: "wrap" }}>
+                <span>MCP token for {activation.client.name} (shown only once)</span>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => void copyValue(activation.token, "MCP token copied.")}
+                >
+                  <Icon name="copy" size={13} /> Copy token
+                </button>
+              </div>
+              <code className="code-block mcp-created-token">{activation.token}</code>
+            </div>
+            <p className="small muted" style={{ margin: 0 }}>
+              Capabilities: {activation.capabilities.join(", ")}. OAuth-capable clients can also connect through OAuth
+              2.1 without a token.
+            </p>
+          </div>
+        </Modal>
+      ) : null}
     </div>
   );
 }
