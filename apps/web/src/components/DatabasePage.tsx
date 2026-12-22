@@ -4316,15 +4316,25 @@ export function RecordPeek(props: {
       setBacklinks([]);
       return;
     }
+    const pageId = data.page.id;
     let cancelled = false;
-    api
-      .get<{ backlinks: typeof backlinks }>(`/api/pages/${data.page.id}/backlinks`)
-      .then((result) => {
-        if (!cancelled) setBacklinks(result.backlinks ?? []);
-      })
-      .catch(() => {
-        if (!cancelled) setBacklinks([]);
-      });
+    async function loadBacklinks() {
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        try {
+          const result = await api.get<{ backlinks: typeof backlinks }>(`/api/pages/${pageId}/backlinks`);
+          if (!cancelled) setBacklinks(result.backlinks ?? []);
+          return;
+        } catch {
+          if (cancelled) return;
+          if (attempt === 3) {
+            setBacklinks([]);
+            return;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+        }
+      }
+    }
+    void loadBacklinks();
     return () => {
       cancelled = true;
     };
@@ -4335,26 +4345,35 @@ export function RecordPeek(props: {
       return;
     }
     let cancelled = false;
-    api
-      .get<{ pages: Array<{ id: string; title: string; icon: string | null; inTrash?: boolean }> }>(
-        `/api/workspaces/${props.workspaceId}/pages`,
-      )
-      .then((result) => {
-        if (cancelled) return;
-        const byId = new Map(result.pages.map((pageItem) => [pageItem.id, pageItem]));
-        const selected = panelPageKey
-          .split("|")
-          .map((id) => byId.get(id))
-          .filter(
-            (pageItem): pageItem is { id: string; title: string; icon: string | null; inTrash?: boolean } =>
-              Boolean(pageItem) && !pageItem!.inTrash,
-          )
-          .map((pageItem) => ({ id: pageItem.id, title: pageItem.title || "Untitled", icon: pageItem.icon ?? null }));
-        setPanelPages(selected);
-      })
-      .catch(() => {
-        if (!cancelled) setPanelPages([]);
-      });
+    async function loadPanelPages() {
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        try {
+          const result = await api.get<{
+            pages: Array<{ id: string; title: string; icon: string | null; inTrash?: boolean }>;
+          }>(`/api/workspaces/${props.workspaceId}/pages`);
+          if (cancelled) return;
+          const byId = new Map(result.pages.map((pageItem) => [pageItem.id, pageItem]));
+          const selected = panelPageKey
+            .split("|")
+            .map((id) => byId.get(id))
+            .filter(
+              (pageItem): pageItem is { id: string; title: string; icon: string | null; inTrash?: boolean } =>
+                Boolean(pageItem) && !pageItem!.inTrash,
+            )
+            .map((pageItem) => ({ id: pageItem.id, title: pageItem.title || "Untitled", icon: pageItem.icon ?? null }));
+          setPanelPages(selected);
+          return;
+        } catch {
+          if (cancelled) return;
+          if (attempt === 3) {
+            setPanelPages([]);
+            return;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+        }
+      }
+    }
+    void loadPanelPages();
     return () => {
       cancelled = true;
     };

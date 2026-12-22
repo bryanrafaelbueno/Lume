@@ -112,6 +112,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 56. Workspace AI skill controls: workspace settings `disableSkills` and `allowSkillDownloads` are exposed in Settings -> AI (`Workspace AI controls`). Disabling skills blocks skill create/edit/delete/run with 403 and shows a read-only skills page; allowing downloads adds a `Download` action that exports a skill as Markdown. See `DEF-IMPL-114`, `skills.test.ts` and E2E `workspace-ai-controls.spec.ts`.
 
+57. Session bootstrap and RecordPeek resilience: `GET /api/auth/me` retries transient network failures with backoff before showing signed-out state (401/403 still clear immediately), and RecordPeek backlinks/panel-page requests retry transient failures instead of showing empty data. See `DEF-IMPL-115`.
+
 ## Environment variables
 
 Injected by the Neon integration:

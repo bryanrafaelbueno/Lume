@@ -1,6 +1,6 @@
 import { normalizeDateMentionFormat } from "@lume/core";
 import { useCallback, useEffect, useState } from "react";
-import { api, setCsrfToken } from "./api";
+import { ApiError, api, setCsrfToken } from "./api";
 import { AdminPage } from "./components/AdminPage";
 import { AiPage } from "./components/AiPage";
 import type { CurrentUser } from "./components/Auth";
@@ -498,15 +498,36 @@ function AppInner() {
 
   useEffect(() => {
     applyThemePreference(getThemePreference("dark"), { persist: false });
-    api
-      .get<{ user: CurrentUser; csrfToken?: string }>("/api/auth/me")
-      .then((result) => {
-        setUser(result.user);
-        if (result.csrfToken) setCsrfToken(result.csrfToken);
-        if (result.user.locale) window.localStorage.setItem("lume_locale", result.user.locale);
-      })
-      .catch(() => setUser(null))
-      .finally(() => setChecking(false));
+    let cancelled = false;
+    async function checkSession() {
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        try {
+          const result = await api.get<{ user: CurrentUser; csrfToken?: string }>("/api/auth/me");
+          if (cancelled) return;
+          setUser(result.user);
+          if (result.csrfToken) setCsrfToken(result.csrfToken);
+          if (result.user.locale) window.localStorage.setItem("lume_locale", result.user.locale);
+          return;
+        } catch (caught) {
+          if (cancelled) return;
+          if (caught instanceof ApiError && (caught.status === 401 || caught.status === 403)) {
+            setUser(null);
+            return;
+          }
+          if (attempt === 3) {
+            setUser(null);
+            return;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+        }
+      }
+    }
+    void checkSession().finally(() => {
+      if (!cancelled) setChecking(false);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
