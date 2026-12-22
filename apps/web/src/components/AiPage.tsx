@@ -245,13 +245,13 @@ function ChatTab(props: { workspaceId: string }) {
   const [shareDialog, setShareDialog] = useState<{ sessionId: string; title: string; url: string } | null>(null);
   const loadSessions = useCallback(async () => {
     const [sessionResult, agentResult, connectorResult, statusResult] = await Promise.all([
-      api.get<{ sessions: typeof sessions }>(`/api/workspaces/${props.workspaceId}/ai/sessions`),
-      api.get<{ agents: typeof agents }>(`/api/workspaces/${props.workspaceId}/ai/agents`),
-      api.get<{ providers: Array<{ provider: string; label: string; configured: boolean }> }>(
+      api.getWithRetry<{ sessions: typeof sessions }>(`/api/workspaces/${props.workspaceId}/ai/sessions`),
+      api.getWithRetry<{ agents: typeof agents }>(`/api/workspaces/${props.workspaceId}/ai/agents`),
+      api.getWithRetry<{ providers: Array<{ provider: string; label: string; configured: boolean }> }>(
         `/api/workspaces/${props.workspaceId}/ai/connectors`,
       ),
       api
-        .get<{ webSearch?: { enabled: boolean; configured: boolean } }>(
+        .getWithRetry<{ webSearch?: { enabled: boolean; configured: boolean } }>(
           `/api/workspaces/${props.workspaceId}/ai/status`,
         )
         .catch(() => ({ webSearch: undefined })),
@@ -1455,7 +1455,7 @@ function AgentMemoriesModal(props: { agent: { id: string; name: string }; onClos
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
     try {
-      const result = await api.get<{ enabled: boolean; memories: typeof memories }>(
+      const result = await api.getWithRetry<{ enabled: boolean; memories: typeof memories }>(
         `/api/ai/agents/${props.agent.id}/memories`,
       );
       setEnabled(result.enabled);
@@ -1474,10 +1474,14 @@ function AgentMemoriesModal(props: { agent: { id: string; name: string }; onClos
     if (!content) return;
     setBusy(true);
     try {
-      await api.post(`/api/ai/agents/${props.agent.id}/memories`, { content });
+      const result = await api.post<{ memory: (typeof memories)[number] }>(
+        `/api/ai/agents/${props.agent.id}/memories`,
+        { content },
+      );
       setDraft("");
-      await load();
+      setMemories((current) => [result.memory, ...current.filter((item) => item.id !== result.memory.id)]);
       notify("Agent memory saved.");
+      await load().catch(() => undefined);
     } catch (caught) {
       notify(errorMessage(caught), "error");
     } finally {
@@ -1494,8 +1498,9 @@ function AgentMemoriesModal(props: { agent: { id: string; name: string }; onClos
     if (!approved) return;
     try {
       await api.delete(`/api/ai/memories/${memory.id}`);
-      await load();
+      setMemories((current) => current.filter((item) => item.id !== memory.id));
       notify("Agent memory deleted.");
+      await load().catch(() => undefined);
     } catch (caught) {
       notify(errorMessage(caught), "error");
     }

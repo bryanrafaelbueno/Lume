@@ -69,8 +69,35 @@ export async function apiRequest<T = unknown>(path: string, options: RequestOpti
   return (await response.text()) as T;
 }
 
+/**
+ * Retries transient network/server failures for idempotent reads (for example
+ * `net::ERR_NETWORK_CHANGED` on mobile or unstable connections). Client errors
+ * such as 400/403/404 are returned immediately.
+ */
+export async function retryRequest<T>(
+  operation: () => Promise<T>,
+  options: { attempts?: number; baseDelayMs?: number } = {},
+): Promise<T> {
+  const attempts = options.attempts ?? 4;
+  const baseDelayMs = options.baseDelayMs ?? 250;
+  let lastError: unknown;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      return await operation();
+    } catch (caught) {
+      lastError = caught;
+      if (caught instanceof ApiError && caught.status >= 400 && caught.status < 500) throw caught;
+      if (attempt < attempts - 1) {
+        await new Promise((resolve) => setTimeout(resolve, baseDelayMs * (attempt + 1)));
+      }
+    }
+  }
+  throw lastError;
+}
+
 export const api = {
   get: <T = unknown>(path: string) => apiRequest<T>(path),
+  getWithRetry: <T = unknown>(path: string) => retryRequest(() => apiRequest<T>(path)),
   post: <T = unknown>(path: string, body?: unknown, headers?: Record<string, string>) =>
     apiRequest<T>(path, { method: "POST", body: body ?? {}, headers }),
   put: <T = unknown>(path: string, body?: unknown) => apiRequest<T>(path, { method: "PUT", body: body ?? {} }),

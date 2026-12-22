@@ -2199,14 +2199,14 @@ function AiSettingsTab(props: {
   const [memoryDraft, setMemoryDraft] = useState("");
   const [memoryBusy, setMemoryBusy] = useState(false);
   const loadAi = useCallback(async () => {
-    const result = await api.get<{ config: AiConfigView }>(`/api/workspaces/${props.workspaceId}/ai/config`);
+    const result = await api.getWithRetry<{ config: AiConfigView }>(`/api/workspaces/${props.workspaceId}/ai/config`);
     setConfig(result.config);
     setProvider(["openai", "anthropic", "ollama"].includes(result.config.provider) ? result.config.provider : "none");
     setBaseUrl(result.config.baseUrl ?? "");
     setModel(result.config.model ?? "");
   }, [props.workspaceId]);
   const loadTranscription = useCallback(async () => {
-    const result = await api.get<{ config: AiConfigView }>(
+    const result = await api.getWithRetry<{ config: AiConfigView }>(
       `/api/workspaces/${props.workspaceId}/ai/transcription-config`,
     );
     setTranscriptionConfig(result.config);
@@ -2215,7 +2215,7 @@ function AiSettingsTab(props: {
     setTranscriptionModel(result.config.model ?? "");
   }, [props.workspaceId]);
   const loadWebSearch = useCallback(async () => {
-    const result = await api.get<{ config: WebSearchConfigView }>(
+    const result = await api.getWithRetry<{ config: WebSearchConfigView }>(
       `/api/workspaces/${props.workspaceId}/ai/web-search-config`,
     );
     setWebSearchConfig(result.config);
@@ -2225,7 +2225,7 @@ function AiSettingsTab(props: {
     setWebSearchBaseUrl(result.config.baseUrl ?? "");
   }, [props.workspaceId]);
   const loadMemories = useCallback(async () => {
-    const result = await api.get<{ enabled: boolean; memories: AiMemory[] }>(
+    const result = await api.getWithRetry<{ enabled: boolean; memories: AiMemory[] }>(
       `/api/workspaces/${props.workspaceId}/ai/memories`,
     );
     setMemories(result.memories);
@@ -2312,15 +2312,23 @@ function AiSettingsTab(props: {
       if (webSearchProvider === "none") payload.apiKey = null;
       else if (removeWebSearchKey && !key) payload.apiKey = null;
       else if (key) payload.apiKey = key;
-      await api.put(`/api/workspaces/${props.workspaceId}/ai/web-search-config`, payload);
+      const savedConfig = await api.put<{ config: WebSearchConfigView }>(
+        `/api/workspaces/${props.workspaceId}/ai/web-search-config`,
+        payload,
+      );
       const workspaceResult = await api.patch<{ workspace: Workspace }>(`/api/workspaces/${props.workspaceId}`, {
         settings: { aiWebSearch: webSearchEnabled },
       });
       props.onWorkspaceUpdate(workspaceResult.workspace);
+      setWebSearchConfig(savedConfig.config);
+      setWebSearchProvider(
+        ["tavily", "brave", "serper"].includes(savedConfig.config.provider) ? savedConfig.config.provider : "none",
+      );
+      setWebSearchBaseUrl(savedConfig.config.baseUrl ?? "");
       setWebSearchApiKey("");
       setRemoveWebSearchKey(false);
-      await loadWebSearch();
       notify("Web search settings saved.");
+      await loadWebSearch().catch(() => undefined);
     } catch (caught) {
       notify(errorMessage(caught), "error");
     } finally {
@@ -2332,10 +2340,13 @@ function AiSettingsTab(props: {
     if (!content) return;
     setMemoryBusy(true);
     try {
-      await api.post(`/api/workspaces/${props.workspaceId}/ai/memories`, { content });
+      const result = await api.post<{ memory: AiMemory }>(`/api/workspaces/${props.workspaceId}/ai/memories`, {
+        content,
+      });
       setMemoryDraft("");
-      await loadMemories();
+      setMemories((current) => [result.memory, ...current.filter((item) => item.id !== result.memory.id)]);
       notify("Memory saved.");
+      await loadMemories().catch(() => undefined);
     } catch (caught) {
       notify(errorMessage(caught), "error");
     } finally {
@@ -2357,9 +2368,10 @@ function AiSettingsTab(props: {
       return;
     }
     try {
-      await api.patch(`/api/ai/memories/${memory.id}`, { content });
-      await loadMemories();
+      const result = await api.patch<{ memory: AiMemory }>(`/api/ai/memories/${memory.id}`, { content });
+      setMemories((current) => current.map((item) => (item.id === result.memory.id ? result.memory : item)));
       notify("Memory updated.");
+      await loadMemories().catch(() => undefined);
     } catch (caught) {
       notify(errorMessage(caught), "error");
     }
@@ -2374,8 +2386,9 @@ function AiSettingsTab(props: {
     if (!approved) return;
     try {
       await api.delete(`/api/ai/memories/${memory.id}`);
-      await loadMemories();
+      setMemories((current) => current.filter((item) => item.id !== memory.id));
       notify("Memory deleted.");
+      await loadMemories().catch(() => undefined);
     } catch (caught) {
       notify(errorMessage(caught), "error");
     }
