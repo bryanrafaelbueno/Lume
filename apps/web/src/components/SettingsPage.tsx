@@ -2,6 +2,7 @@ import {
   AI_ASSISTANT_ICON_LABELS,
   AI_ASSISTANT_ICONS,
   AI_ASSISTANT_INSTRUCTION_PRESETS,
+  AI_ASSISTANT_INSTRUCTION_TEMPLATES,
   type DateMentionFormat,
   effectiveAiModel,
   isModelAllowed,
@@ -2335,6 +2336,8 @@ function AiSettingsTab(props: {
   );
   const [assistantPagePickerOpen, setAssistantPagePickerOpen] = useState(false);
   const [assistantPageQuery, setAssistantPageQuery] = useState("");
+  const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
+  const [templateQuery, setTemplateQuery] = useState("");
   const [assistantPages, setAssistantPages] = useState<Array<{ id: string; title: string }>>([]);
   const [assistantPagesLoading, setAssistantPagesLoading] = useState(false);
   const [assistantBusy, setAssistantBusy] = useState(false);
@@ -2875,23 +2878,38 @@ function AiSettingsTab(props: {
                 {preset.label}
               </button>
             ))}
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setTemplateQuery("");
+                setTemplatePickerOpen(true);
+              }}
+            >
+              <Icon name="search" size={14} /> Browse templates
+            </button>
           </div>
           <div className="row" style={{ gap: 8, flexWrap: "wrap", marginTop: 8 }}>
             <button type="button" className="btn btn-sm" onClick={() => void openAssistantPagePicker()}>
-              <Icon name="file-text" size={14} /> Use a page
+              <Icon name="file-text" size={14} /> {assistantPage ? "Change page" : "Use a page"}
             </button>
             {assistantPage ? (
-              <span className="chip">
-                <Icon name="file-text" size={13} /> {assistantPage.title}
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label={`Remove instructions page ${assistantPage.title}`}
-                  onClick={() => setAssistantPage(null)}
-                >
-                  <Icon name="x" size={12} />
-                </button>
-              </span>
+              <>
+                <span className="chip">
+                  <Icon name="file-text" size={13} /> {assistantPage.title}
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label={`Remove instructions page ${assistantPage.title}`}
+                    onClick={() => setAssistantPage(null)}
+                  >
+                    <Icon name="x" size={12} />
+                  </button>
+                </span>
+                <Link className="btn btn-sm" to={`/app/page/${assistantPage.id}`}>
+                  <Icon name="external-link" size={14} /> Open page
+                </Link>
+              </>
             ) : null}
           </div>
           <p className="small muted" style={{ marginTop: 6 }}>
@@ -3386,6 +3404,59 @@ function AiSettingsTab(props: {
           Save settings
         </button>
       </div>
+      {templatePickerOpen ? (
+        <Modal title="Instruction templates" onClose={() => setTemplatePickerOpen(false)} wide>
+          <div className="stack">
+            <p className="small" style={{ margin: 0 }}>
+              Choose a template to prefill your assistant instructions, then customize it as needed.
+            </p>
+            <input
+              className="input"
+              aria-label="Search instruction templates"
+              placeholder="Search by name, category or description"
+              value={templateQuery}
+              onChange={(event) => setTemplateQuery(event.target.value)}
+            />
+            <div className="stack" style={{ gap: 8, maxHeight: 380, overflowY: "auto" }}>
+              {AI_ASSISTANT_INSTRUCTION_TEMPLATES.filter((template) =>
+                `${template.name} ${template.category} ${template.description}`
+                  .toLowerCase()
+                  .includes(templateQuery.trim().toLowerCase()),
+              ).length === 0 ? (
+                <p className="small" style={{ margin: 0 }}>
+                  No instruction templates match your search.
+                </p>
+              ) : (
+                AI_ASSISTANT_INSTRUCTION_TEMPLATES.filter((template) =>
+                  `${template.name} ${template.category} ${template.description}`
+                    .toLowerCase()
+                    .includes(templateQuery.trim().toLowerCase()),
+                ).map((template) => (
+                  <article key={template.id} className="connection-card" aria-label={template.name}>
+                    <div className="row-between" style={{ gap: 8 }}>
+                      <strong>{template.name}</strong>
+                      <span className="badge badge-muted">{template.category}</span>
+                    </div>
+                    <p className="small muted" style={{ margin: "6px 0 8px" }}>
+                      {template.description}
+                    </p>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={() => {
+                        setAssistantInstructions(template.instructions);
+                        setTemplatePickerOpen(false);
+                      }}
+                    >
+                      Use template
+                    </button>
+                  </article>
+                ))
+              )}
+            </div>
+          </div>
+        </Modal>
+      ) : null}
       {assistantPagePickerOpen ? (
         <Modal title="Use a page as instructions" onClose={() => setAssistantPagePickerOpen(false)} wide>
           <div className="stack">

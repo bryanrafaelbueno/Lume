@@ -44,6 +44,20 @@ test.describe("Notion parity - AI assistant personalization and default skills d
       await page.getByLabel("Assistant name").fill("Nova");
       await page.getByRole("button", { name: "Rocket", exact: true }).click();
       await expect(page.getByRole("button", { name: "Rocket", exact: true })).toHaveAttribute("aria-pressed", "true");
+      await page.getByRole("button", { name: "Browse templates", exact: true }).click();
+      const templatesDialog = page.getByRole("dialog", { name: "Instruction templates" });
+      await expect(templatesDialog).toBeVisible();
+      await templatesDialog.getByLabel("Search instruction templates").fill("code");
+      await expect(templatesDialog.getByRole("article", { name: "Code reviewer" })).toBeVisible();
+      await expect(templatesDialog.getByRole("article", { name: "Teacher" })).toHaveCount(0);
+      await templatesDialog
+        .getByRole("article", { name: "Code reviewer" })
+        .getByRole("button", { name: "Use template", exact: true })
+        .click();
+      await expect(templatesDialog).toBeHidden();
+      await expect(page.getByLabel("Assistant instructions")).toHaveValue(
+        "Act as a senior code reviewer. Focus on correctness, security, performance and maintainability. List findings by severity with file or symbol references and concrete fixes.",
+      );
       await page.getByRole("button", { name: "Use Minimalist preset", exact: true }).click();
       await expect(page.getByLabel("Assistant instructions")).toHaveValue(
         "Be concise and efficient. Prefer short answers, bullet points and direct next steps.",
@@ -90,6 +104,11 @@ test.describe("Notion parity - AI assistant personalization and default skills d
         "Be concise and efficient. Prefer short answers, bullet points and direct next steps.",
       );
       await expect(page.locator(".chip", { hasText: "Assistant Style" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Change page", exact: true })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Open page", exact: true })).toHaveAttribute(
+        "href",
+        `/app/page/${stylePage.page.id}`,
+      );
 
       // Configure the default skills database in Workspace AI controls.
       await expect(page.getByRole("heading", { name: "Workspace AI controls", exact: true })).toBeVisible();
