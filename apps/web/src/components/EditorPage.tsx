@@ -1043,6 +1043,8 @@ export function EditorPage(props: {
   const [pageComments, setPageComments] = useState<PageCommentItem[]>([]);
   const [pageDiscussionText, setPageDiscussionText] = useState("");
   const [pageDiscussionBusy, setPageDiscussionBusy] = useState(false);
+  const layoutQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const pendingLayoutRef = useRef<Record<string, unknown> | null>(null);
   const [aiContext, setAiContext] = useState<{
     blockId: string | null;
     text: string;
@@ -1655,6 +1657,10 @@ export function EditorPage(props: {
   }, [pageMention]);
   const documentHeadings = useMemo(() => collectTableOfContents(detail?.blocks ?? []), [detail?.blocks]);
   const loadedPageId = detail?.page.id ?? null;
+  useEffect(() => {
+    pendingLayoutRef.current = null;
+    layoutQueueRef.current = Promise.resolve();
+  }, [props.pageId]);
   const refreshPageComments = useCallback(async () => {
     try {
       const result = await api.get<{ comments: PageCommentItem[] }>(`/api/pages/${props.pageId}/comments`);
@@ -2262,11 +2268,32 @@ export function EditorPage(props: {
 
   function updatePageLayout(patch: Record<string, unknown>) {
     if (!detail) return;
-    void patchPage({
-      layout: {
-        ...(detail.page.layout ?? {}),
-        ...patch,
-      },
+    const nextLayout = {
+      ...(pendingLayoutRef.current ?? detail.page.layout ?? {}),
+      ...patch,
+    };
+    pendingLayoutRef.current = nextLayout;
+    setDetail((current) => (current ? { ...current, page: { ...current.page, layout: nextLayout } } : current));
+    setSaveState("saving");
+    layoutQueueRef.current = layoutQueueRef.current.then(async () => {
+      const layoutToSend = pendingLayoutRef.current;
+      if (!layoutToSend) return;
+      try {
+        const result = await api.patch<{ page: PageSummary }>(`/api/pages/${props.pageId}`, {
+          layout: layoutToSend,
+        });
+        if (pendingLayoutRef.current !== layoutToSend) return;
+        pendingLayoutRef.current = null;
+        setDetail((current) => (current ? { ...current, page: { ...current.page, ...result.page } } : current));
+        markSaved();
+        props.onPagesChanged();
+      } catch (caught) {
+        if (pendingLayoutRef.current !== layoutToSend) return;
+        pendingLayoutRef.current = null;
+        setSaveState(navigator.onLine ? "idle" : "offline");
+        notify(errorMessage(caught), "error");
+        void load();
+      }
     });
   }
 
