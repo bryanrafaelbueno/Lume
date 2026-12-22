@@ -109,6 +109,42 @@ function parseRequestBody(request: FastifyRequest): Record<string, unknown> {
   return {};
 }
 
+function isAllowedOAuthRedirect(uri: string): boolean {
+  try {
+    const parsed = new URL(uri);
+    if (parsed.protocol === "https:") return true;
+    if (parsed.protocol === "http:") {
+      return ["localhost", "127.0.0.1", "[::1]", "::1"].includes(parsed.hostname);
+    }
+    if (["javascript:", "data:", "file:", "vbscript:", "blob:"].includes(parsed.protocol)) return false;
+    return /^[a-z][a-z0-9+.-]*:$/.test(parsed.protocol);
+  } catch {
+    return false;
+  }
+}
+
+function oauthClientCredentials(
+  request: FastifyRequest,
+  body: Record<string, unknown>,
+): { clientId: string; clientSecret: string | undefined } {
+  let clientId = typeof body.client_id === "string" ? body.client_id : "";
+  let clientSecret = typeof body.client_secret === "string" ? body.client_secret : undefined;
+  const authorization = request.headers.authorization;
+  if (authorization?.startsWith("Basic ")) {
+    try {
+      const decoded = Buffer.from(authorization.slice("Basic ".length).trim(), "base64").toString("utf8");
+      const separator = decoded.indexOf(":");
+      if (separator >= 0) {
+        clientId = decodeURIComponent(decoded.slice(0, separator));
+        clientSecret = decodeURIComponent(decoded.slice(separator + 1));
+      }
+    } catch {
+      // Fall back to body credentials when Basic auth is malformed.
+    }
+  }
+  return { clientId, clientSecret };
+}
+
 function encodeCursor(offset: number): string {
   return Buffer.from(`offset:${offset}`, "utf8").toString("base64url");
 }
@@ -682,6 +718,13 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     const limit = apiLimiter.consume(auth.tokenId);
     if (!limit.allowed) throw errors.rateLimited("API rate limit exceeded");
     return auth;
+  }
+
+  function oauthOrigin(request: FastifyRequest): string {
+    const configured = config.webOrigin || config.publicUrl;
+    if (configured) return configured.replace(/\/+$/, "");
+    const host = typeof request.headers.host === "string" ? request.headers.host : `localhost:${config.port}`;
+    return `${request.protocol}://${host}`;
   }
 
   async function requireApiWorkspace(
@@ -2370,6 +2413,98 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
   // -------------------------------------------------------------------------
   // OAuth 2.1 / PKCE (FUN-114, FUN-152)
   // -------------------------------------------------------------------------
+  app.get("/.well-known/oauth-authorization-server", async (request) => {
+    const origin = oauthOrigin(request);
+    return {
+      issuer: origin,
+      authorization_endpoint: `${origin}/v1/oauth/authorize`,
+      token_endpoint: `${origin}/v1/oauth/token`,
+      registration_endpoint: `${origin}/v1/oauth/register`,
+      revocation_endpoint: `${origin}/v1/oauth/revoke`,
+      introspection_endpoint: `${origin}/v1/oauth/introspect`,
+      scopes_supported: [...VALID_CAP],
+      response_types_supported: ["code"],
+      grant_types_supported: ["authorization_code", "refresh_token"],
+      token_endpoint_auth_methods_supported: ["none", "client_secret_post", "client_secret_basic"],
+      code_challenge_methods_supported: ["S256"],
+      service_documentation: `${origin}/app/developers?tab=mcp`,
+    };
+  });
+
+  const protectedResourceMetadata = async (request: FastifyRequest) => {
+    const origin = oauthOrigin(request);
+    return {
+      resource: `${origin}/mcp`,
+      authorization_servers: [origin],
+      bearer_methods_supported: ["header"],
+      scopes_supported: [...VALID_CAP],
+      resource_name: "Lume Workspace MCP",
+    };
+  };
+  app.get("/.well-known/oauth-protected-resource", protectedResourceMetadata);
+  app.get("/.well-known/oauth-protected-resource/mcp", protectedResourceMetadata);
+
+  app.post("/v1/oauth/register", async (request, reply) => {
+    const body = parseRequestBody(request);
+    const input = z
+      .object({
+        client_name: z.string().trim().min(1).max(100).default("MCP client"),
+        redirect_uris: z.array(z.string().url().max(2000)).min(1).max(10),
+        grant_types: z.array(z.string().max(60)).optional(),
+        response_types: z.array(z.string().max(60)).optional(),
+        token_endpoint_auth_method: z.enum(["none", "client_secret_post", "client_secret_basic"]).default("none"),
+        scope: z.string().max(500).optional(),
+      })
+      .parse(body);
+    for (const uri of input.redirect_uris) {
+      if (!isAllowedOAuthRedirect(uri)) {
+        throw errors.validation("redirect_uris must use https, loopback http or a custom scheme");
+      }
+    }
+    const grantTypes = input.grant_types ?? ["authorization_code", "refresh_token"];
+    if (!grantTypes.includes("authorization_code")) {
+      throw errors.validation("grant_types must include authorization_code");
+    }
+    const responseTypes = input.response_types ?? ["code"];
+    if (!responseTypes.includes("code")) throw errors.validation("response_types must include code");
+    const requestedScopes = (input.scope ?? "").split(/\s+/).filter(Boolean);
+    const scopes =
+      requestedScopes.length > 0
+        ? [...new Set(requestedScopes)]
+        : ["read_content", "insert_content", "update_content", "read_comments", "insert_comments"];
+    for (const scope of scopes) {
+      if (!(VALID_CAP as readonly string[]).includes(scope)) throw errors.validation(`Invalid scope: ${scope}`);
+    }
+    const method = input.token_endpoint_auth_method;
+    const clientId = newId("client");
+    const clientSecret = method === "none" ? null : newToken("lume_cs", 24);
+    const id = newId("oac");
+    await db.query(
+      "INSERT INTO oauth_clients (id, name, client_id, client_secret_hash, redirect_uris, scopes, token_endpoint_auth_method) VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7)",
+      [
+        id,
+        input.client_name,
+        clientId,
+        clientSecret ? sha256(clientSecret) : "",
+        JSON.stringify(input.redirect_uris),
+        JSON.stringify(scopes),
+        method,
+      ],
+    );
+    reply.code(201);
+    return {
+      client_id: clientId,
+      ...(clientSecret ? { client_secret: clientSecret } : {}),
+      client_name: input.client_name,
+      redirect_uris: input.redirect_uris,
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      token_endpoint_auth_method: method,
+      scope: scopes.join(" "),
+      client_id_issued_at: Math.floor(Date.now() / 1000),
+    };
+  });
+
   app.get("/api/oauth/clients", async (request) => {
     const auth = requireAuth(request);
     const rows = await db.query<{
@@ -2378,10 +2513,11 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       client_id: string;
       redirect_uris: string[];
       scopes: string[];
+      token_endpoint_auth_method: string;
       created_at: string;
       revoked_at: string | null;
     }>(
-      "SELECT id, name, client_id, redirect_uris, scopes, created_at, revoked_at FROM oauth_clients WHERE created_by = $1 ORDER BY created_at DESC",
+      "SELECT id, name, client_id, redirect_uris, scopes, token_endpoint_auth_method, created_at, revoked_at FROM oauth_clients WHERE created_by = $1 ORDER BY created_at DESC",
       [auth.userId],
     );
     return {
@@ -2391,6 +2527,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         clientId: row.client_id,
         redirectUris: row.redirect_uris,
         scopes: row.scopes,
+        tokenEndpointAuthMethod: row.token_endpoint_auth_method,
         createdAt: row.created_at,
         revokedAt: row.revoked_at,
       })),
@@ -2405,21 +2542,24 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         name: z.string().trim().min(1).max(100),
         redirectUris: z.array(z.string().url().max(2000)).min(1).max(10),
         scopes: z.array(z.enum(VALID_CAP as unknown as [string, ...string[]])).min(1),
+        tokenEndpointAuthMethod: z.enum(["client_secret_post", "client_secret_basic", "none"]).optional(),
       })
       .parse(request.body);
     const id = newId("oac");
     const clientId = newId("client");
-    const clientSecret = newToken("lume_cs", 24);
+    const method = input.tokenEndpointAuthMethod ?? "client_secret_post";
+    const clientSecret = method === "none" ? null : newToken("lume_cs", 24);
     await db.query(
-      "INSERT INTO oauth_clients (id, name, client_id, client_secret_hash, redirect_uris, scopes, created_by) VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7)",
+      "INSERT INTO oauth_clients (id, name, client_id, client_secret_hash, redirect_uris, scopes, created_by, token_endpoint_auth_method) VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8)",
       [
         id,
         input.name,
         clientId,
-        sha256(clientSecret),
+        clientSecret ? sha256(clientSecret) : "",
         JSON.stringify(input.redirectUris),
         JSON.stringify(input.scopes),
         auth.userId,
+        method,
       ],
     );
     reply.code(201);
@@ -2428,9 +2568,10 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         id,
         name: input.name,
         clientId,
-        clientSecret,
+        ...(clientSecret ? { clientSecret } : {}),
         redirectUris: input.redirectUris,
         scopes: input.scopes,
+        tokenEndpointAuthMethod: method,
       },
       warning: "Save the clientSecret; it will not be shown again.",
     };
@@ -2524,23 +2665,31 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     const input = z
       .object({
         grant_type: z.enum(["authorization_code", "refresh_token"]),
-        client_id: z.string(),
-        client_secret: z.string(),
+        client_id: z.string().optional(),
+        client_secret: z.string().optional(),
         code: z.string().optional(),
         code_verifier: z.string().optional(),
         redirect_uri: z.string().optional(),
         refresh_token: z.string().optional(),
       })
       .parse(body);
+    const { clientId, clientSecret } = oauthClientCredentials(request, body);
+    if (!clientId) throw errors.validation("client_id is required");
     const client = await db.query<{
       client_id: string;
       client_secret_hash: string;
+      token_endpoint_auth_method: string;
       revoked_at: string | null;
-    }>("SELECT client_id, client_secret_hash, revoked_at FROM oauth_clients WHERE client_id = $1", [input.client_id]);
+    }>(
+      "SELECT client_id, client_secret_hash, token_endpoint_auth_method, revoked_at FROM oauth_clients WHERE client_id = $1",
+      [clientId],
+    );
+    const clientRow = client.rows[0];
+    const authMethod = clientRow?.token_endpoint_auth_method ?? "client_secret_post";
     if (
-      !client.rows[0] ||
-      client.rows[0].revoked_at ||
-      client.rows[0].client_secret_hash !== sha256(input.client_secret)
+      !clientRow ||
+      clientRow.revoked_at ||
+      (authMethod !== "none" && (!clientSecret || clientRow.client_secret_hash !== sha256(clientSecret)))
     ) {
       reply.header("www-authenticate", 'Basic realm="lume"');
       throw new AppError(401, "unauthorized", "Invalid client credentials");
@@ -2567,12 +2716,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         used_at: string | null;
       }>("SELECT * FROM oauth_codes WHERE code = $1", [codeHash]);
       const code = codeRow.rows[0];
-      if (
-        !code ||
-        code.client_id !== input.client_id ||
-        code.used_at ||
-        new Date(code.expires_at).getTime() < Date.now()
-      )
+      if (!code || code.client_id !== clientId || code.used_at || new Date(code.expires_at).getTime() < Date.now())
         throw errors.validation("Invalid or expired authorization code");
       if (input.redirect_uri && input.redirect_uri !== code.redirect_uri)
         throw errors.validation("Divergent redirect_uri");
@@ -2586,7 +2730,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         "INSERT INTO oauth_tokens (id, client_id, user_id, workspace_id, access_token_hash, refresh_token_hash, scopes, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, now() + interval '1 hour')",
         [
           newId("otk"),
-          input.client_id,
+          clientId,
           code.user_id,
           code.workspace_id ?? (await workspaceId(code.user_id)),
           sha256(accessToken),
@@ -2616,7 +2760,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
       [sha256(input.refresh_token)],
     );
     const existing = tokenRow.rows[0];
-    if (!existing || existing.client_id !== input.client_id || existing.revoked_at)
+    if (!existing || existing.client_id !== clientId || existing.revoked_at)
       throw errors.validation("Invalid refresh_token");
     const accessToken = newToken("lume_oauth", 32);
     const refreshToken = newToken("lume_refresh", 32);
@@ -2647,12 +2791,19 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
 
   app.post("/v1/oauth/introspect", async (request) => {
     const body = parseRequestBody(request);
-    const input = z.object({ token: z.string(), client_id: z.string(), client_secret: z.string() }).parse(body);
-    const client = await db.query<{ client_secret_hash: string }>(
-      "SELECT client_secret_hash FROM oauth_clients WHERE client_id = $1 AND revoked_at IS NULL",
-      [input.client_id],
+    const input = z.object({ token: z.string() }).parse(body);
+    const { clientId, clientSecret } = oauthClientCredentials(request, body);
+    if (!clientId) throw errors.validation("client_id is required");
+    const client = await db.query<{ client_secret_hash: string; token_endpoint_auth_method: string }>(
+      "SELECT client_secret_hash, token_endpoint_auth_method FROM oauth_clients WHERE client_id = $1 AND revoked_at IS NULL",
+      [clientId],
     );
-    if (!client.rows[0] || client.rows[0].client_secret_hash !== sha256(input.client_secret))
+    const clientRow = client.rows[0];
+    if (
+      !clientRow ||
+      (clientRow.token_endpoint_auth_method !== "none" &&
+        (!clientSecret || clientRow.client_secret_hash !== sha256(clientSecret)))
+    )
       throw errors.unauthorized("Invalid client credentials");
     const row = await db.query<{
       user_id: string;
@@ -2668,7 +2819,7 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
     return {
       active: true,
       scope: token.scopes.join(" "),
-      client_id: input.client_id,
+      client_id: clientId,
       sub: token.user_id,
       workspace_id: token.workspace_id,
       exp: Math.floor(new Date(token.expires_at).getTime() / 1000),
@@ -2677,16 +2828,23 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
 
   app.post("/v1/oauth/revoke", async (request) => {
     const body = parseRequestBody(request);
-    const input = z.object({ token: z.string(), client_id: z.string(), client_secret: z.string() }).parse(body);
-    const client = await db.query<{ client_secret_hash: string }>(
-      "SELECT client_secret_hash FROM oauth_clients WHERE client_id = $1 AND revoked_at IS NULL",
-      [input.client_id],
+    const input = z.object({ token: z.string() }).parse(body);
+    const { clientId, clientSecret } = oauthClientCredentials(request, body);
+    if (!clientId) throw errors.validation("client_id is required");
+    const client = await db.query<{ client_secret_hash: string; token_endpoint_auth_method: string }>(
+      "SELECT client_secret_hash, token_endpoint_auth_method FROM oauth_clients WHERE client_id = $1 AND revoked_at IS NULL",
+      [clientId],
     );
-    if (!client.rows[0] || client.rows[0].client_secret_hash !== sha256(input.client_secret))
+    const clientRow = client.rows[0];
+    if (
+      !clientRow ||
+      (clientRow.token_endpoint_auth_method !== "none" &&
+        (!clientSecret || clientRow.client_secret_hash !== sha256(clientSecret)))
+    )
       throw errors.unauthorized("Invalid client credentials");
     await db.query(
       "UPDATE oauth_tokens SET revoked_at = now() WHERE client_id = $1 AND (access_token_hash = $2 OR refresh_token_hash = $2) AND revoked_at IS NULL",
-      [input.client_id, sha256(input.token)],
+      [clientId, sha256(input.token)],
     );
     return { ok: true };
   });

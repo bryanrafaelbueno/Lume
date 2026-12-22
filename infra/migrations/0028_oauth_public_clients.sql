@@ -1,0 +1,1 @@
+ALTER TABLE oauth_clients ADD COLUMN IF NOT EXISTS token_endpoint_auth_method TEXT NOT NULL DEFAULT 'client_secret_post' CHECK (token_endpoint_auth_method IN ('client_secret_post', 'client_secret_basic', 'none'));

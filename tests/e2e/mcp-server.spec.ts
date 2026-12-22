@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { apiPost, registerViaApi, uniqueEmail } from "./helpers";
 
@@ -169,6 +170,144 @@ test.describe("Notion parity - Lume MCP server configuration", () => {
       await mcpServerLink.click();
       await expect(page).toHaveURL(/\/app\/developers\?tab=mcp$/);
       await expect(page.getByRole("heading", { name: "MCP server", exact: true })).toBeVisible();
+    } finally {
+      await page.request
+        .delete(`/api/workspaces/${workspaceId}`, { headers: { "x-csrf-token": user.csrfToken } })
+        .catch(() => undefined);
+    }
+  });
+
+  test("supports OAuth discovery, dynamic public clients, the client catalog and OAuth tokens on /mcp", async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(150_000);
+    const user = await registerViaApi(page.request, uniqueEmail("mcp-oauth-ui"), "MCP OAuth UI User");
+    const workspace = await apiPost<{ workspace: { id: string } }>(
+      page.request,
+      "/api/workspaces",
+      { name: `MCP OAuth UI Workspace ${Date.now()}` },
+      user.csrfToken,
+    );
+    const workspaceId = workspace.workspace.id;
+    const createdPage = await apiPost<{ page: { id: string } }>(
+      page.request,
+      `/api/workspaces/${workspaceId}/pages`,
+      { title: "OAuth E2E Page", text: "OAuth E2E searchable zebra content" },
+      user.csrfToken,
+    );
+    const pageId = createdPage.page.id;
+    try {
+      await page.goto("/app/developers?tab=mcp");
+      await expect(page.getByRole("heading", { name: "OAuth 2.1 for MCP clients", exact: true })).toBeVisible();
+      const mcpTab = page.locator(".mcp-server-tab");
+      await expect(mcpTab).toContainText("/.well-known/oauth-authorization-server");
+      await expect(mcpTab).toContainText("/.well-known/oauth-protected-resource");
+      await expect(mcpTab).toContainText("/v1/oauth/register");
+      await expect(mcpTab).toContainText("PKCE S256");
+      for (const clientName of ["Claude", "Cursor", "VS Code", "ChatGPT"]) {
+        await expect(mcpTab.getByRole("article", { name: clientName })).toContainText(clientName);
+        await expect(page.getByRole("button", { name: `Copy ${clientName} config`, exact: true })).toBeVisible();
+      }
+      await page.getByRole("button", { name: "Copy Cursor config", exact: true }).click();
+      await expect(page.getByText("Cursor configuration copied.").first()).toBeVisible();
+
+      const metadataResponse = await page.request.get("/.well-known/oauth-authorization-server");
+      expect(metadataResponse.ok(), await metadataResponse.text()).toBeTruthy();
+      const metadata = (await metadataResponse.json()) as {
+        authorization_endpoint: string;
+        token_endpoint: string;
+        registration_endpoint: string;
+        code_challenge_methods_supported: string[];
+        token_endpoint_auth_methods_supported: string[];
+      };
+      expect(metadata.authorization_endpoint).toMatch(/\/v1\/oauth\/authorize$/);
+      expect(metadata.token_endpoint).toMatch(/\/v1\/oauth\/token$/);
+      expect(metadata.registration_endpoint).toMatch(/\/v1\/oauth\/register$/);
+      expect(metadata.code_challenge_methods_supported).toContain("S256");
+      expect(metadata.token_endpoint_auth_methods_supported).toContain("none");
+      const protectedResponse = await page.request.get("/.well-known/oauth-protected-resource");
+      expect(protectedResponse.ok(), await protectedResponse.text()).toBeTruthy();
+      const protectedBody = (await protectedResponse.json()) as { resource: string; authorization_servers: string[] };
+      expect(protectedBody.resource).toMatch(/\/mcp$/);
+      expect(protectedBody.authorization_servers).toHaveLength(1);
+
+      const registration = await page.request.post("/v1/oauth/register", {
+        data: {
+          client_name: "MCP OAuth E2E Client",
+          redirect_uris: ["http://localhost:33418/callback"],
+          token_endpoint_auth_method: "none",
+          scope: "read_content insert_content",
+        },
+      });
+      expect(registration.status(), await registration.text()).toBe(201);
+      const client = (await registration.json()) as {
+        client_id: string;
+        client_secret?: string;
+        token_endpoint_auth_method: string;
+      };
+      expect(client.client_id).toBeTruthy();
+      expect(client.client_secret).toBeUndefined();
+      expect(client.token_endpoint_auth_method).toBe("none");
+
+      const verifier = randomBytes(32).toString("base64url");
+      const challenge = createHash("sha256").update(verifier).digest("base64url");
+      const authorizeUrl = `/v1/oauth/authorize?client_id=${client.client_id}&redirect_uri=${encodeURIComponent("http://localhost:33418/callback")}&response_type=code&code_challenge=${challenge}&code_challenge_method=S256&scope=${encodeURIComponent("read_content insert_content")}&state=e2e-oauth&workspace_id=${workspaceId}`;
+      const authorize = await page.request.get(authorizeUrl, { maxRedirects: 0 });
+      expect(authorize.status()).toBe(302);
+      const redirect = new URL(authorize.headers().location);
+      expect(redirect.searchParams.get("state")).toBe("e2e-oauth");
+      const code = redirect.searchParams.get("code")!;
+      const tokenResponse = await page.request.post("/v1/oauth/token", {
+        data: {
+          grant_type: "authorization_code",
+          client_id: client.client_id,
+          code,
+          code_verifier: verifier,
+          redirect_uri: "http://localhost:33418/callback",
+        },
+      });
+      expect(tokenResponse.ok(), await tokenResponse.text()).toBeTruthy();
+      const tokens = (await tokenResponse.json()) as { access_token: string; refresh_token: string; scope: string };
+      expect(tokens.access_token).toMatch(/^lume_oauth_/);
+      expect(tokens.scope).toBe("read_content insert_content");
+
+      const initialize = await page.request.post("/mcp", {
+        headers: { authorization: `Bearer ${tokens.access_token}` },
+        data: { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
+      });
+      expect(initialize.ok(), await initialize.text()).toBeTruthy();
+      const search = await page.request.post("/mcp", {
+        headers: { authorization: `Bearer ${tokens.access_token}` },
+        data: {
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "search_pages", arguments: { query: "zebra" } },
+        },
+      });
+      const searchBody = (await search.json()) as {
+        result: { structuredContent: { results: Array<{ pageId: string; title: string }> } };
+      };
+      expect(searchBody.result.structuredContent.results).toEqual(
+        expect.arrayContaining([expect.objectContaining({ pageId, title: "OAuth E2E Page" })]),
+      );
+      const unauthorized = await request.post("/mcp", {
+        data: { jsonrpc: "2.0", id: 3, method: "ping" },
+      });
+      expect(unauthorized.status()).toBe(401);
+      expect(unauthorized.headers()["www-authenticate"]).toContain("resource_metadata=");
+      expect(unauthorized.headers()["www-authenticate"]).toContain("/.well-known/oauth-protected-resource");
+
+      const revoke = await page.request.post("/v1/oauth/revoke", {
+        data: { token: tokens.access_token, client_id: client.client_id },
+      });
+      expect(revoke.ok(), await revoke.text()).toBeTruthy();
+      const afterRevoke = await page.request.post("/mcp", {
+        headers: { authorization: `Bearer ${tokens.access_token}` },
+        data: { jsonrpc: "2.0", id: 4, method: "ping" },
+      });
+      expect(afterRevoke.status()).toBe(401);
     } finally {
       await page.request
         .delete(`/api/workspaces/${workspaceId}`, { headers: { "x-csrf-token": user.csrfToken } })

@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type BuiltApp, buildApp } from "../src/app";
 
@@ -343,5 +344,261 @@ describe("Inbound MCP server configuration and tools", () => {
       21,
     );
     expect((forbiddenComments.json() as { result: { isError?: boolean } }).result.isError).toBe(true);
+  });
+
+  it("supports OAuth discovery, dynamic public client registration and OAuth access tokens on /mcp", async () => {
+    const stamp = Date.now();
+    const owner = await register(`mcp-oauth-${stamp}@example.com`, "MCP OAuth Owner");
+    const wsResponse = await built.app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      headers: headers(owner),
+      payload: { name: "MCP OAuth WS" },
+    });
+    expect(wsResponse.statusCode, wsResponse.body).toBe(201);
+    const workspaceId = (wsResponse.json() as { workspace: { id: string } }).workspace.id;
+    const pageResponse = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/pages`,
+      headers: headers(owner),
+      payload: { title: "OAuth MCP Page", text: "OAuth MCP searchable zebra" },
+    });
+    expect(pageResponse.statusCode, pageResponse.body).toBe(201);
+    const pageId = (pageResponse.json() as { page: { id: string } }).page.id;
+
+    const metadata = await built.app.inject({ method: "GET", url: "/.well-known/oauth-authorization-server" });
+    expect(metadata.statusCode, metadata.body).toBe(200);
+    expect(metadata.json()).toMatchObject({
+      response_types_supported: ["code"],
+      grant_types_supported: ["authorization_code", "refresh_token"],
+      code_challenge_methods_supported: ["S256"],
+      token_endpoint_auth_methods_supported: ["none", "client_secret_post", "client_secret_basic"],
+    });
+    const metadataBody = metadata.json() as {
+      authorization_endpoint: string;
+      token_endpoint: string;
+      registration_endpoint: string;
+      introspection_endpoint: string;
+      revocation_endpoint: string;
+    };
+    expect(metadataBody.authorization_endpoint).toMatch(/\/v1\/oauth\/authorize$/);
+    expect(metadataBody.token_endpoint).toMatch(/\/v1\/oauth\/token$/);
+    expect(metadataBody.registration_endpoint).toMatch(/\/v1\/oauth\/register$/);
+    expect(metadataBody.introspection_endpoint).toMatch(/\/v1\/oauth\/introspect$/);
+    expect(metadataBody.revocation_endpoint).toMatch(/\/v1\/oauth\/revoke$/);
+
+    const protectedResource = await built.app.inject({
+      method: "GET",
+      url: "/.well-known/oauth-protected-resource",
+    });
+    expect(protectedResource.statusCode, protectedResource.body).toBe(200);
+    const resourceBody = protectedResource.json() as { resource: string; authorization_servers: string[] };
+    expect(resourceBody.resource).toMatch(/\/mcp$/);
+    expect(resourceBody.authorization_servers).toHaveLength(1);
+    const pathProtectedResource = await built.app.inject({
+      method: "GET",
+      url: "/.well-known/oauth-protected-resource/mcp",
+    });
+    expect(pathProtectedResource.statusCode).toBe(200);
+
+    const registered = await built.app.inject({
+      method: "POST",
+      url: "/v1/oauth/register",
+      payload: {
+        client_name: "MCP Public Client",
+        redirect_uris: ["http://localhost:33418/callback"],
+        token_endpoint_auth_method: "none",
+        scope: "read_content insert_content",
+      },
+    });
+    expect(registered.statusCode, registered.body).toBe(201);
+    const publicClient = registered.json() as {
+      client_id: string;
+      client_secret?: string;
+      client_name: string;
+      redirect_uris: string[];
+      token_endpoint_auth_method: string;
+      scope: string;
+    };
+    expect(publicClient).toMatchObject({
+      client_name: "MCP Public Client",
+      redirect_uris: ["http://localhost:33418/callback"],
+      token_endpoint_auth_method: "none",
+      scope: "read_content insert_content",
+    });
+    expect(publicClient.client_id).toBeTruthy();
+    expect(publicClient.client_secret).toBeUndefined();
+
+    for (const [payload, message] of [
+      [{ client_name: "Bad", redirect_uris: ["http://evil.example/callback"] }, "redirect_uris must use https"],
+      [{ client_name: "Bad", redirect_uris: ["javascript:alert(1)"] }, "redirect_uris must use https"],
+      [{ client_name: "Bad", redirect_uris: ["https://app.example.com/cb"], scope: "super_admin" }, "Invalid scope"],
+      [
+        {
+          client_name: "Bad",
+          redirect_uris: ["https://app.example.com/cb"],
+          grant_types: ["refresh_token"],
+        },
+        "grant_types must include authorization_code",
+      ],
+    ] as const) {
+      const invalid = await built.app.inject({ method: "POST", url: "/v1/oauth/register", payload });
+      expect(invalid.statusCode, `${JSON.stringify(payload)} ${invalid.body}`).toBe(400);
+      expect(invalid.body).toContain(message);
+    }
+    const confidential = await built.app.inject({
+      method: "POST",
+      url: "/v1/oauth/register",
+      payload: {
+        client_name: "MCP Confidential Client",
+        redirect_uris: ["https://client.example.com/callback"],
+        token_endpoint_auth_method: "client_secret_post",
+      },
+    });
+    expect(confidential.statusCode, confidential.body).toBe(201);
+    const confidentialBody = confidential.json() as { client_id: string; client_secret?: string };
+    expect(confidentialBody.client_secret).toBeTruthy();
+
+    const verifier = randomBytes(32).toString("base64url");
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+    const authorize = await built.app.inject({
+      method: "GET",
+      url: `/v1/oauth/authorize?client_id=${publicClient.client_id}&redirect_uri=${encodeURIComponent("http://localhost:33418/callback")}&response_type=code&code_challenge=${challenge}&code_challenge_method=S256&scope=${encodeURIComponent("read_content insert_content")}&state=oauth-state&workspace_id=${workspaceId}`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(authorize.statusCode, authorize.body).toBe(302);
+    const location = new URL(String(authorize.headers.location));
+    expect(location.searchParams.get("state")).toBe("oauth-state");
+    const code = location.searchParams.get("code")!;
+    const tokenResponse = await built.app.inject({
+      method: "POST",
+      url: "/v1/oauth/token",
+      payload: {
+        grant_type: "authorization_code",
+        client_id: publicClient.client_id,
+        code,
+        code_verifier: verifier,
+        redirect_uri: "http://localhost:33418/callback",
+      },
+    });
+    expect(tokenResponse.statusCode, tokenResponse.body).toBe(200);
+    const tokens = tokenResponse.json() as {
+      access_token: string;
+      refresh_token: string;
+      scope: string;
+    };
+    expect(tokens.access_token).toMatch(/^lume_oauth_/);
+    expect(tokens.scope).toBe("read_content insert_content");
+
+    const initialized = await built.app.inject({
+      method: "POST",
+      url: "/mcp",
+      headers: { authorization: `Bearer ${tokens.access_token}` },
+      payload: { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
+    });
+    expect(initialized.statusCode, initialized.body).toBe(200);
+    const oauthSearch = await built.app.inject({
+      method: "POST",
+      url: "/mcp",
+      headers: { authorization: `Bearer ${tokens.access_token}` },
+      payload: {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "search_pages", arguments: { query: "zebra" } },
+      },
+    });
+    expect(
+      (
+        oauthSearch.json() as {
+          result: { structuredContent: { results: Array<{ pageId: string; title: string }> } };
+        }
+      ).result.structuredContent.results,
+    ).toEqual(expect.arrayContaining([expect.objectContaining({ pageId, title: "OAuth MCP Page" })]));
+    const oauthCreate = await built.app.inject({
+      method: "POST",
+      url: "/mcp",
+      headers: { authorization: `Bearer ${tokens.access_token}` },
+      payload: {
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: { name: "create_page", arguments: { title: "OAuth MCP Created", confirm: true } },
+      },
+    });
+    expect((oauthCreate.json() as { result: { isError?: boolean } }).result.isError).toBeUndefined();
+
+    const introspected = await built.app.inject({
+      method: "POST",
+      url: "/v1/oauth/introspect",
+      payload: { token: tokens.access_token, client_id: publicClient.client_id },
+    });
+    expect(introspected.statusCode, introspected.body).toBe(200);
+    expect(introspected.json()).toMatchObject({ active: true, workspace_id: workspaceId });
+
+    const refreshed = await built.app.inject({
+      method: "POST",
+      url: "/v1/oauth/token",
+      payload: {
+        grant_type: "refresh_token",
+        client_id: publicClient.client_id,
+        refresh_token: tokens.refresh_token,
+      },
+    });
+    expect(refreshed.statusCode, refreshed.body).toBe(200);
+    const refreshedTokens = refreshed.json() as { access_token: string };
+
+    const revoked = await built.app.inject({
+      method: "POST",
+      url: "/v1/oauth/revoke",
+      payload: { token: refreshedTokens.access_token, client_id: publicClient.client_id },
+    });
+    expect(revoked.statusCode, revoked.body).toBe(200);
+    const afterRevoke = await built.app.inject({
+      method: "POST",
+      url: "/mcp",
+      headers: { authorization: `Bearer ${refreshedTokens.access_token}` },
+      payload: { jsonrpc: "2.0", id: 4, method: "ping" },
+    });
+    expect(afterRevoke.statusCode).toBe(401);
+    expect(String(afterRevoke.headers["www-authenticate"])).toContain("resource_metadata=");
+    expect(String(afterRevoke.headers["www-authenticate"])).toContain("/.well-known/oauth-protected-resource");
+
+    const noAuthMcp = await built.app.inject({
+      method: "POST",
+      url: "/mcp",
+      payload: { jsonrpc: "2.0", id: 5, method: "ping" },
+    });
+    expect(noAuthMcp.statusCode).toBe(401);
+    expect(String(noAuthMcp.headers["www-authenticate"])).toContain("resource_metadata=");
+
+    const confidentialNoSecret = await built.app.inject({
+      method: "POST",
+      url: "/v1/oauth/token",
+      payload: {
+        grant_type: "authorization_code",
+        client_id: confidentialBody.client_id,
+        code: "invalid-code",
+        code_verifier: verifier,
+        redirect_uri: "https://client.example.com/callback",
+      },
+    });
+    expect(confidentialNoSecret.statusCode).toBe(401);
+
+    const serverInfo = await built.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/mcp/server`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(serverInfo.json()).toMatchObject({
+      oauth: {
+        authorizationServerMetadata: "/.well-known/oauth-authorization-server",
+        protectedResourceMetadata: "/.well-known/oauth-protected-resource",
+        registrationEndpoint: "/v1/oauth/register",
+        pkce: "S256",
+        publicClients: true,
+        dynamicClientRegistration: true,
+      },
+    });
   });
 });

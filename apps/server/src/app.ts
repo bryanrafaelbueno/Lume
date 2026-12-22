@@ -171,7 +171,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
     if (
       !request.url.startsWith("/api/auth/login") &&
       !request.url.startsWith("/api/auth/register") &&
-      !request.url.startsWith("/api/auth/password/")
+      !request.url.startsWith("/api/auth/password/") &&
+      !request.url.startsWith("/v1/oauth/") &&
+      !request.url.startsWith("/.well-known/")
     ) {
       assertCsrf(request);
     }

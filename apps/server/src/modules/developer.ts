@@ -48,6 +48,13 @@ const MCP_RECOMMENDED_CAPABILITIES = [
 export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, config } = ctx;
 
+  function mcpOrigin(request: FastifyRequest): string {
+    const configured = config.webOrigin || config.publicUrl;
+    if (configured) return configured.replace(/\/+$/, "");
+    const host = typeof request.headers.host === "string" ? request.headers.host : `localhost:${config.port}`;
+    return `${request.protocol}://${host}`;
+  }
+
   // -------------------------------------------------------------------------
   // Tokens (FUN-113)
   // -------------------------------------------------------------------------
@@ -734,6 +741,16 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
       instructions: MCP_INSTRUCTIONS,
       recommendedCapabilities: MCP_RECOMMENDED_CAPABILITIES,
       requiresConfirmation: ["create_page", "append_blocks", "create_comment"],
+      oauth: {
+        authorizationServerMetadata: "/.well-known/oauth-authorization-server",
+        protectedResourceMetadata: "/.well-known/oauth-protected-resource",
+        registrationEndpoint: "/v1/oauth/register",
+        authorizationEndpoint: "/v1/oauth/authorize",
+        tokenEndpoint: "/v1/oauth/token",
+        pkce: "S256",
+        publicClients: true,
+        dynamicClientRegistration: true,
+      },
       tools: mcpTools().map((tool) => ({
         name: tool.name,
         description: tool.description,
@@ -749,8 +766,16 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
   });
 
   app.post("/mcp", async (request, reply) => {
+    const resourceMetadata = `${mcpOrigin(request)}/.well-known/oauth-protected-resource`;
+    if (!request.auth) {
+      reply.header("www-authenticate", `Bearer resource_metadata="${resourceMetadata}"`);
+      throw errors.unauthorized();
+    }
     const auth = requireAuth(request);
-    if (auth.kind !== "token") throw errors.unauthorized("MCP requires an API token (Bearer)");
+    if (auth.kind !== "token") {
+      reply.header("www-authenticate", `Bearer resource_metadata="${resourceMetadata}"`);
+      throw errors.unauthorized("MCP requires an API token (Bearer)");
+    }
     if (!auth.workspaceId) throw errors.validation("MCP token must be linked to a workspace");
     const workspaceId = auth.workspaceId;
     const rpc = z

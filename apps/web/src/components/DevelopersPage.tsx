@@ -902,6 +902,16 @@ function McpServerTab(props: { workspaceId: string }) {
     instructions: string;
     recommendedCapabilities: string[];
     requiresConfirmation: string[];
+    oauth?: {
+      authorizationServerMetadata: string;
+      protectedResourceMetadata: string;
+      registrationEndpoint: string;
+      authorizationEndpoint: string;
+      tokenEndpoint: string;
+      pkce: string;
+      publicClients: boolean;
+      dynamicClientRegistration: boolean;
+    };
     tools: Array<{ name: string; description: string; inputSchema: Record<string, unknown> }>;
   } | null>(null);
   const [tokens, setTokens] = useState<
@@ -946,6 +956,40 @@ function McpServerTab(props: { workspaceId: string }) {
     null,
     2,
   );
+  const clientCatalog = [
+    {
+      name: "Claude",
+      description: "Add a custom connector with the endpoint URL and OAuth or a Bearer token.",
+      config: clientConfig,
+    },
+    {
+      name: "Cursor",
+      description: "Add this server to ~/.cursor/mcp.json.",
+      config: clientConfig,
+    },
+    {
+      name: "VS Code",
+      description: "Add this server to .vscode/mcp.json.",
+      config: JSON.stringify(
+        {
+          servers: {
+            lume: {
+              type: "http",
+              url: endpointUrl,
+              headers: { Authorization: "Bearer YOUR_MCP_TOKEN" },
+            },
+          },
+        },
+        null,
+        2,
+      ),
+    },
+    {
+      name: "ChatGPT",
+      description: "Add a custom MCP connector with the endpoint URL.",
+      config: endpointUrl,
+    },
+  ];
   const mcpClients = tokens.filter(
     (token) => token.kind === "mcp" && token.workspaceId === props.workspaceId && !token.revokedAt,
   );
@@ -1028,6 +1072,44 @@ function McpServerTab(props: { workspaceId: string }) {
         </div>
       </section>
       <section className="card">
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>OAuth 2.1 for MCP clients</h2>
+        <p className="small" style={{ marginTop: 0 }}>
+          MCP clients that support OAuth can discover the authorization server, register dynamically with PKCE S256 and
+          obtain workspace-scoped access tokens. Bearer MCP tokens remain available as a simpler alternative.
+        </p>
+        <div className="stack" style={{ gap: 6 }}>
+          <div className="panel" style={{ overflowWrap: "anywhere" }}>
+            <span className="small muted">Authorization server metadata</span>
+            <br />
+            <code>
+              {window.location.origin}
+              {server?.oauth?.authorizationServerMetadata ?? "/.well-known/oauth-authorization-server"}
+            </code>
+          </div>
+          <div className="panel" style={{ overflowWrap: "anywhere" }}>
+            <span className="small muted">Protected resource metadata</span>
+            <br />
+            <code>
+              {window.location.origin}
+              {server?.oauth?.protectedResourceMetadata ?? "/.well-known/oauth-protected-resource"}
+            </code>
+          </div>
+          <div className="panel" style={{ overflowWrap: "anywhere" }}>
+            <span className="small muted">Dynamic client registration</span>
+            <br />
+            <code>
+              {window.location.origin}
+              {server?.oauth?.registrationEndpoint ?? "/v1/oauth/register"}
+            </code>
+          </div>
+        </div>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+          <span className="badge badge-muted">PKCE S256</span>
+          <span className="badge badge-muted">Public clients</span>
+          <span className="badge badge-muted">Refresh tokens</span>
+        </div>
+      </section>
+      <section className="card">
         <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Create MCP token</h2>
         <p className="small" style={{ marginTop: 0 }}>
           Create a dedicated MCP client token. It is shown only once and can be revoked below.
@@ -1100,6 +1182,33 @@ function McpServerTab(props: { workspaceId: string }) {
           above.
         </p>
         <pre className="code-block mcp-client-config">{clientConfig}</pre>
+      </section>
+      <section className="card">
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Client catalog</h2>
+        <p className="small" style={{ marginTop: 0 }}>
+          Copy a ready-to-use configuration for popular MCP clients. Replace <code>YOUR_MCP_TOKEN</code> with a token
+          created above or connect via OAuth 2.1.
+        </p>
+        <div className="connections-grid">
+          {clientCatalog.map((client) => (
+            <article key={client.name} className="connection-card" aria-label={client.name}>
+              <div className="row-between" style={{ gap: 8 }}>
+                <strong>{client.name}</strong>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  aria-label={`Copy ${client.name} config`}
+                  onClick={() => void copyValue(client.config, `${client.name} configuration copied.`)}
+                >
+                  <Icon name="copy" size={13} /> Copy
+                </button>
+              </div>
+              <p className="small muted" style={{ margin: "6px 0 0" }}>
+                {client.description}
+              </p>
+            </article>
+          ))}
+        </div>
       </section>
       <section className="card">
         <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Enabled MCP clients</h2>
