@@ -129,7 +129,21 @@ const TAB_GROUPS: Array<{ id: string; label: string; tabs: SettingsTabDef[] }> =
         id: "importexport",
         label: "Import and export",
         icon: "download",
-        keywords: ["markdown", "html", "csv", "json", "zip", "backup", "pdf"],
+        keywords: [
+          "markdown",
+          "html",
+          "csv",
+          "txt",
+          "json",
+          "zip",
+          "backup",
+          "pdf",
+          "docx",
+          "epub",
+          "enex",
+          "trello",
+          "evernote",
+        ],
       },
     ],
   },
@@ -1907,6 +1921,45 @@ function GroupsTab(props: { workspaceId: string }) {
   );
 }
 
+type ImportHistoryItem = {
+  id: string;
+  format: string;
+  filename: string | null;
+  title: string | null;
+  pageCount: number;
+  databaseCount: number;
+  recordCount: number;
+  blockCount: number;
+  createdAt: string;
+};
+
+const IMPORT_FORMAT_LABELS: Record<string, string> = {
+  markdown: "Markdown",
+  html: "HTML",
+  csv: "CSV",
+  txt: "Plain text",
+  pdf: "PDF",
+  docx: "Word",
+  epub: "EPUB",
+  json: "Portable JSON",
+  enex: "Evernote",
+  trello: "Trello",
+  zip: "ZIP",
+};
+
+const BINARY_IMPORT_FORMATS = new Set(["pdf", "docx", "epub", "zip"]);
+
+function fileToBase64(file: File): Promise<string> {
+  return file.arrayBuffer().then((buffer) => {
+    const bytes = new Uint8Array(buffer);
+    let binary = "";
+    for (let index = 0; index < bytes.length; index += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+    }
+    return btoa(binary);
+  });
+}
+
 function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) {
   const { notify } = useToast();
   const [format, setFormat] = useState("markdown");
@@ -1914,54 +1967,82 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
   const [content, setContent] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  async function importFile(file: File) {
+  const [history, setHistory] = useState<ImportHistoryItem[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const binaryFormat = BINARY_IMPORT_FORMATS.has(format);
+  const loadHistory = useCallback(async () => {
+    try {
+      const result = await api.getWithRetry<{ imports: ImportHistoryItem[] }>(
+        `/api/workspaces/${props.workspaceId}/imports`,
+      );
+      setHistory(result.imports);
+    } catch {
+      // Keep the previous history when a transient read fails.
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [props.workspaceId]);
+  useEffect(() => {
+    void loadHistory();
+  }, [loadHistory]);
+  async function runImport(body: Record<string, unknown>) {
     setBusy(true);
     try {
-      const isZip = file.name.endsWith(".zip");
-      let body: Record<string, unknown>;
-      if (isZip) {
-        const buffer = await file.arrayBuffer();
-        let binary = "";
-        const bytes = new Uint8Array(buffer);
-        for (let index = 0; index < bytes.length; index += 0x8000)
-          binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
-        body = {
-          format: "zip",
-          base64: btoa(binary),
-          filename: file.name,
-          title: title || file.name,
-        };
-      } else {
-        const text = await file.text();
-        const detected = file.name.endsWith(".csv")
-          ? "csv"
-          : /\.html?$/i.test(file.name)
-            ? "html"
-            : /\.json$/i.test(file.name)
-              ? "json"
-              : "markdown";
-        body = {
-          format: detected,
-          content: text,
-          filename: file.name,
-          title: title || file.name.replace(/\.[^.]+$/, ""),
-        };
-      }
       const result = await api.post<{
         pageIds: string[];
         databaseId: string | null;
+        databaseIds?: string[];
         recordsImported: number;
         blocksImported: number;
       }>(`/api/workspaces/${props.workspaceId}/import`, body);
+      const databaseCount = result.databaseIds?.length ?? (result.databaseId ? 1 : 0);
       setStatus(
-        `Imported: ${result.pageIds.length} page(s), ${result.recordsImported} record(s), ${result.blocksImported} blocks.`,
+        `Imported: ${result.pageIds.length} page(s), ${databaseCount} database(s), ${result.recordsImported} record(s), ${result.blocksImported} blocks.`,
       );
       props.onChanged();
+      await loadHistory();
       notify("Import complete.");
     } catch (caught) {
       notify(errorMessage(caught), "error");
     } finally {
       setBusy(false);
+    }
+  }
+  async function importFile(file: File) {
+    try {
+      const extension = file.name.toLowerCase().split(".").pop() ?? "";
+      const explicitTitle = title.trim() || undefined;
+      if (BINARY_IMPORT_FORMATS.has(extension)) {
+        await runImport({
+          format: extension,
+          base64: await fileToBase64(file),
+          filename: file.name,
+          title: explicitTitle,
+        });
+        return;
+      }
+      const text = await file.text();
+      let detected = extension;
+      if (extension === "md" || extension === "markdown") detected = "markdown";
+      else if (extension === "htm" || extension === "html") detected = "html";
+      else if (extension === "json") {
+        try {
+          const parsed = JSON.parse(text) as unknown;
+          const first = Array.isArray(parsed) ? parsed[0] : parsed;
+          const candidate = first && typeof first === "object" ? (first as Record<string, unknown>) : null;
+          if (candidate && (Array.isArray(candidate.lists) || Array.isArray(candidate.cards))) detected = "trello";
+        } catch {
+          // Let the server report invalid JSON.
+        }
+      }
+      if (!["markdown", "html", "csv", "txt", "json", "enex", "trello"].includes(detected)) {
+        throw new Error(
+          "Unsupported file type. Choose a Markdown, HTML, CSV, TXT, JSON, PDF, DOCX, EPUB, ENEX or ZIP file.",
+        );
+      }
+      await runImport({ format: detected, content: text, filename: file.name, title: explicitTitle });
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
     }
   }
   return (
@@ -1984,8 +2065,14 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
                   { value: "markdown", label: "Markdown", icon: "file-text" },
                   { value: "html", label: "HTML", icon: "code" },
                   { value: "csv", label: "CSV", icon: "table" },
+                  { value: "txt", label: "Plain text (TXT)", icon: "file-text" },
+                  { value: "pdf", label: "PDF document", icon: "file" },
+                  { value: "docx", label: "Word document (DOCX)", icon: "file-text" },
+                  { value: "epub", label: "EPUB book", icon: "library" },
                   { value: "json", label: "Portable JSON (Lume export)", icon: "code" },
-                  { value: "zip", label: "ZIP (Markdown/HTML/CSV archive)", icon: "file" },
+                  { value: "enex", label: "Evernote export (ENEX)", icon: "archive" },
+                  { value: "trello", label: "Trello board (JSON)", icon: "board" },
+                  { value: "zip", label: "ZIP archive", icon: "file" },
                 ]}
                 onChange={setFormat}
               />
@@ -2001,7 +2088,7 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
                 onChange={(event) => setTitle(event.target.value)}
               />
             </div>
-            {!["zip"].includes(format) ? (
+            {!binaryFormat ? (
               <div className="field">
                 <label className="label" htmlFor="imp-content">
                   Content
@@ -2018,40 +2105,27 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
                     rows={8}
                     value={content}
                     onChange={(event) => setContent(event.target.value)}
-                    placeholder="Paste Markdown, HTML, CSV, or JSON here…"
+                    placeholder="Paste Markdown, HTML, CSV, TXT, JSON, ENEX, or Trello JSON here…"
                   />
                 </div>
               </div>
-            ) : null}
-            {!["zip"].includes(format) ? (
+            ) : (
+              <div className="banner" style={{ marginBottom: 10 }}>
+                {format === "pdf"
+                  ? "PDF documents are imported from an uploaded file using the Upload file panel."
+                  : format === "docx"
+                    ? "Word documents are imported from an uploaded .docx file using the Upload file panel."
+                    : format === "epub"
+                      ? "EPUB books are imported from an uploaded .epub file using the Upload file panel."
+                      : "ZIP archives are imported from an uploaded file using the Upload file panel."}
+              </div>
+            )}
+            {!binaryFormat ? (
               <button
                 type="button"
                 className="btn btn-primary"
                 disabled={!content.trim() || busy}
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    const result = await api.post<{
-                      pageIds: string[];
-                      databaseId: string | null;
-                      recordsImported: number;
-                      blocksImported: number;
-                    }>(`/api/workspaces/${props.workspaceId}/import`, {
-                      format,
-                      content,
-                      title: title || undefined,
-                    });
-                    setStatus(
-                      `Imported: ${result.pageIds.length} page(s), ${result.recordsImported} record(s), ${result.blocksImported} blocks.`,
-                    );
-                    props.onChanged();
-                    notify("Import complete.");
-                  } catch (caught) {
-                    notify(errorMessage(caught), "error");
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
+                onClick={() => void runImport({ format, content, title: title || undefined })}
               >
                 <Icon name="upload" size={14} /> Import content
               </button>
@@ -2062,14 +2136,15 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
               Upload file
             </IconHeading>
             <p className="small" style={{ marginBottom: 8 }}>
-              Supports .md, .html, .csv, .json, and .zip archives. Limit: 20 MiB.
+              Supports .md, .html, .csv, .txt, .json, .pdf, .docx, .epub, .enex, and .zip archives. Limit: 20 MiB.
             </p>
             <input
               type="file"
               aria-label="File to import"
-              accept=".md,.markdown,.html,.htm,.csv,.json,.zip"
+              accept=".md,.markdown,.html,.htm,.csv,.txt,.json,.pdf,.docx,.epub,.enex,.zip"
               onChange={(event) => {
                 const file = event.target.files?.[0];
+                event.target.value = "";
                 if (file) void importFile(file);
               }}
             />
@@ -2085,6 +2160,37 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
             {status}
           </div>
         ) : null}
+      </section>
+      <section className="card">
+        <IconHeading icon="history" style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>
+          Import history
+        </IconHeading>
+        <p className="small" style={{ marginBottom: 10 }}>
+          Completed imports in this workspace, newest first.
+        </p>
+        {historyLoading ? (
+          <LoadingBlock />
+        ) : history.length === 0 ? (
+          <EmptyState title="No completed imports yet" hint="Upload a file or paste content above to start." />
+        ) : (
+          <div className="stack" style={{ gap: 8 }}>
+            {history.map((item) => (
+              <div key={item.id} className="item-row">
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                    <strong>{item.title ?? item.filename ?? IMPORT_FORMAT_LABELS[item.format] ?? item.format}</strong>
+                    <span className="badge badge-muted">{IMPORT_FORMAT_LABELS[item.format] ?? item.format}</span>
+                  </div>
+                  <div className="small muted">
+                    {item.pageCount} page(s), {item.databaseCount} database(s), {item.recordCount} record(s),{" "}
+                    {item.blockCount} block(s)
+                  </div>
+                </div>
+                <span className="small muted">{formatDate(item.createdAt)}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
       <section className="card">
         <IconHeading icon="download" style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>

@@ -37,6 +37,15 @@ import {
   queryDataSource,
 } from "../services/databaseService";
 import {
+  parseDocxBlocks,
+  parseEnexNotes,
+  parseEpubBook,
+  parsePdfBlocks,
+  parseTrelloBoards,
+  parseTxtBlocks,
+  type TrelloBoardImport,
+} from "../services/importParsers";
+import {
   type BlockRow,
   buildBlockTree,
   createPage,
@@ -418,7 +427,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
     if (membership.role === "guest" || membership.role === "restricted") throw errors.forbidden();
     const input = z
       .object({
-        format: z.enum(["markdown", "html", "csv", "json", "zip"]),
+        format: z.enum(["markdown", "html", "csv", "json", "zip", "txt", "pdf", "docx", "epub", "enex", "trello"]),
         content: z
           .string()
           .max(20 * 1024 * 1024)
@@ -434,8 +443,12 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
         idempotencyKey: z.string().max(120).optional(),
       })
       .parse(request.body);
-    const rawContent =
-      input.content ?? (input.base64 ? Buffer.from(input.base64, "base64").toString("utf8") : undefined);
+    const rawBuffer = input.base64
+      ? Buffer.from(input.base64, "base64")
+      : input.content
+        ? Buffer.from(input.content, "utf8")
+        : undefined;
+    const rawContent = input.content ?? (rawBuffer ? rawBuffer.toString("utf8") : undefined);
     if (!rawContent && !input.base64) throw errors.validation("Missing import content");
     const fingerprint = createHash("sha256")
       .update(`${input.format}:${input.content ?? input.base64 ?? ""}`)
@@ -463,6 +476,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
     }
     const jobId = newId("imp");
     const createdPageIds: string[] = [];
+    const createdDatabaseIds: string[] = [];
     let createdDatabaseId: string | null = null;
     let importedRecords = 0;
     let importedBlocks = 0;
@@ -502,10 +516,75 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
       return page.id;
     };
 
-    if (input.format === "markdown" || input.format === "html") {
-      const parsed = input.format === "markdown" ? markdownToBlocks(rawContent!) : htmlToBlocks(rawContent!);
-      const title = input.title ?? input.filename?.replace(/\.(md|html?)$/i, "") ?? "Imported";
+    const createTrelloDatabase = async (board: TrelloBoardImport): Promise<void> => {
+      const listNames = [...new Set(board.lists.map((list) => list.name))];
+      const labelNames = [...new Set(board.cards.flatMap((card) => card.labels))];
+      const created = await createDatabaseInternal(ctx, {
+        workspaceId: wid,
+        name: board.name,
+        parentPageId: input.parentPageId ?? null,
+        createdBy: auth.userId,
+        properties: [
+          { name: "Name", type: "title" },
+          ...(listNames.length > 0 ? [{ name: "List", type: "select", config: { options: listNames } }] : []),
+          { name: "Description", type: "rich_text" },
+          ...(labelNames.length > 0 ? [{ name: "Labels", type: "multi_select", config: { options: labelNames } }] : []),
+          { name: "Due", type: "date" },
+          { name: "Closed", type: "checkbox" },
+        ],
+      });
+      createdDatabaseId = created.database.id;
+      createdDatabaseIds.push(created.database.id);
+      const ds = created.dataSources[0]!;
+      const listById = new Map(board.lists.map((list) => [list.id, list.name]));
+      for (const card of board.cards.slice(0, 5000)) {
+        const props: Record<string, unknown> = {
+          Name: card.name || "Untitled card",
+          Description: card.description,
+          Closed: card.closed,
+        };
+        const listName = card.listId ? listById.get(card.listId) : undefined;
+        if (listName) props.List = listName;
+        if (card.labels.length > 0) props.Labels = card.labels;
+        if (card.due) props.Due = card.due;
+        await createRecordInternal(ctx, {
+          workspaceId: wid,
+          dataSourceId: ds.id,
+          properties: props,
+          createdBy: auth.userId,
+          actorId: auth.userId,
+        });
+        importedRecords += 1;
+      }
+    };
+
+    if (input.format === "markdown" || input.format === "html" || input.format === "txt") {
+      const parsed =
+        input.format === "markdown"
+          ? markdownToBlocks(rawContent!)
+          : input.format === "html"
+            ? htmlToBlocks(rawContent!)
+            : parseTxtBlocks(rawContent!);
+      const title = input.title ?? input.filename?.replace(/\.(md|markdown|html?|txt)$/i, "") ?? "Imported";
       await createPageFromParsed(input.parentPageId ?? null, title, parsed);
+    } else if (input.format === "pdf" || input.format === "docx" || input.format === "epub") {
+      if (!rawBuffer) throw errors.validation("Missing import file");
+      const fallbackTitle = input.title ?? input.filename?.replace(/\.[^.]+$/, "") ?? "Imported";
+      if (input.format === "epub") {
+        const book = parseEpubBook(rawBuffer, fallbackTitle);
+        await createPageFromParsed(input.parentPageId ?? null, input.title ?? book.title, book.blocks);
+      } else {
+        const blocks = input.format === "pdf" ? parsePdfBlocks(rawBuffer) : parseDocxBlocks(rawBuffer);
+        await createPageFromParsed(input.parentPageId ?? null, fallbackTitle, blocks);
+      }
+    } else if (input.format === "enex") {
+      const notes = parseEnexNotes(rawContent!);
+      for (const note of notes) {
+        await createPageFromParsed(input.parentPageId ?? null, note.title, note.blocks);
+      }
+    } else if (input.format === "trello") {
+      const boards = parseTrelloBoards(rawContent!);
+      for (const board of boards) await createTrelloDatabase(board);
     } else if (input.format === "json") {
       let payload: unknown;
       try {
@@ -555,6 +634,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
             : {}),
         });
         createdDatabaseId = created.database.id;
+        createdDatabaseIds.push(created.database.id);
         for (const record of (database as { records?: Array<{ properties?: Record<string, unknown> }> }).records ??
           []) {
           const ds = created.dataSources[0]!;
@@ -642,6 +722,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
           properties,
         });
         createdDatabaseId = created.database.id;
+        createdDatabaseIds.push(created.database.id);
         const ds = created.dataSources[0]!;
         for (const row of parsed.rows.slice(0, 5000)) {
           const props: Record<string, unknown> = {};
@@ -678,7 +759,8 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
         if (name.endsWith("/")) continue;
         const data = files[name]!;
         if (data.length > 5 * 1024 * 1024) continue;
-        const text = strFromU8(data);
+        const binaryEntry = /\.(pdf|docx|epub)$/i.test(name);
+        const text = binaryEntry ? "" : strFromU8(data);
         if (/\.(md|markdown)$/i.test(name)) {
           const title = name
             .split("/")
@@ -711,6 +793,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
             properties,
           });
           createdDatabaseId = created.database.id;
+          createdDatabaseIds.push(created.database.id);
           const ds = created.dataSources[0]!;
           for (const row of parsed.rows.slice(0, 5000)) {
             await createRecordInternal(ctx, {
@@ -722,10 +805,54 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
             }).catch(() => null);
             importedRecords += 1;
           }
+        } else if (/\.txt$/i.test(name)) {
+          try {
+            const title = name
+              .split("/")
+              .pop()!
+              .replace(/\.txt$/i, "");
+            await createPageFromParsed(input.parentPageId ?? null, title, parseTxtBlocks(text));
+          } catch {
+            // Skip unreadable text files inside the archive.
+          }
+        } else if (binaryEntry) {
+          try {
+            const title = name
+              .split("/")
+              .pop()!
+              .replace(/\.[^.]+$/, "");
+            const bytes = Buffer.from(data);
+            if (/\.pdf$/i.test(name)) {
+              await createPageFromParsed(input.parentPageId ?? null, title, parsePdfBlocks(bytes));
+            } else if (/\.docx$/i.test(name)) {
+              await createPageFromParsed(input.parentPageId ?? null, title, parseDocxBlocks(bytes));
+            } else if (/\.epub$/i.test(name)) {
+              const book = parseEpubBook(bytes, title);
+              await createPageFromParsed(input.parentPageId ?? null, book.title, book.blocks);
+            }
+          } catch {
+            // Skip unreadable binary files inside the archive.
+          }
+        } else if (/\.enex$/i.test(name)) {
+          try {
+            for (const note of parseEnexNotes(text)) {
+              await createPageFromParsed(input.parentPageId ?? null, note.title, note.blocks);
+            }
+          } catch {
+            // Skip unreadable Evernote exports inside the archive.
+          }
+        } else if (/\.json$/i.test(name)) {
+          try {
+            for (const board of parseTrelloBoards(text)) await createTrelloDatabase(board);
+          } catch {
+            // Skip JSON files that are not Trello board exports.
+          }
         }
       }
       if (createdPageIds.length === 0 && !createdDatabaseId)
-        throw errors.validation("ZIP contains no supported files (Markdown, HTML or CSV)");
+        throw errors.validation(
+          "ZIP contains no supported files (Markdown, HTML, CSV, TXT, PDF, DOCX, EPUB, ENEX or Trello JSON)",
+        );
     }
     for (const pageId of createdPageIds) await rebuildPageDerivedData(db, await getPageRow(db, pageId));
     const result = {
@@ -734,6 +861,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
       fingerprint,
       pageIds: createdPageIds,
       databaseId: createdDatabaseId,
+      databaseIds: createdDatabaseIds,
       recordsImported: importedRecords,
       blocksImported: importedBlocks,
     };
@@ -745,6 +873,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
         JSON.stringify({
           format: input.format,
           filename: input.filename,
+          title: input.title ?? null,
           idempotencyKey: input.idempotencyKey ?? null,
           requestedBy: auth.userId,
         }),
@@ -779,6 +908,38 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
     });
     reply.code(201);
     return result;
+  });
+
+  app.get("/api/workspaces/:wid/imports", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    await requireWorkspaceMember(db, wid, auth.userId);
+    const rows = await db.query<{
+      id: string;
+      payload: Record<string, unknown> | null;
+      result: Record<string, unknown> | null;
+      updated_at: string;
+    }>(
+      "SELECT id, payload, result, updated_at FROM jobs WHERE workspace_id = $1 AND type = 'import' AND status = 'done' ORDER BY updated_at DESC LIMIT 50",
+      [wid],
+    );
+    return {
+      imports: rows.rows.map((row) => {
+        const pageIds = Array.isArray(row.result?.pageIds) ? (row.result?.pageIds as unknown[]) : [];
+        const databaseIds = Array.isArray(row.result?.databaseIds) ? (row.result?.databaseIds as unknown[]) : [];
+        return {
+          id: row.id,
+          format: typeof row.payload?.format === "string" ? row.payload.format : "unknown",
+          filename: typeof row.payload?.filename === "string" ? row.payload.filename : null,
+          title: typeof row.payload?.title === "string" ? row.payload.title : null,
+          pageCount: pageIds.length,
+          databaseCount: databaseIds.length,
+          recordCount: Number(row.result?.recordsImported ?? 0),
+          blockCount: Number(row.result?.blocksImported ?? 0),
+          createdAt: row.updated_at,
+        };
+      }),
+    };
   });
 
   // -------------------------------------------------------------------------
