@@ -1748,6 +1748,12 @@ function UsageTab(props: { workspaceId: string }) {
             </label>
           ))}
         </div>
+        <p className="small muted" style={{ marginTop: 8 }}>
+          Allowed AI models:{" "}
+          {Array.isArray(status.policy.allowedModels) && status.policy.allowedModels.length > 0
+            ? (status.policy.allowedModels as string[]).join(", ")
+            : "All models"}
+        </p>
         <button
           type="button"
           className="btn btn-primary"

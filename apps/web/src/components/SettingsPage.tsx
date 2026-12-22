@@ -1,4 +1,4 @@
-import { type DateMentionFormat, normalizeDateMentionFormat } from "@lume/core";
+import { type DateMentionFormat, effectiveAiModel, isModelAllowed, normalizeDateMentionFormat } from "@lume/core";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { formatDate, useLocale } from "../i18n";
@@ -2304,6 +2304,10 @@ function AiSettingsTab(props: {
   const [memoriesEnabled, setMemoriesEnabled] = useState(props.workspace.settings?.aiMemories !== false);
   const [memoryDraft, setMemoryDraft] = useState("");
   const [memoryBusy, setMemoryBusy] = useState(false);
+  const [allowedModels, setAllowedModels] = useState<string[]>([]);
+  const [modelRestrictionsEnabled, setModelRestrictionsEnabled] = useState(false);
+  const [modelDraft, setModelDraft] = useState("");
+  const [modelRestrictionsBusy, setModelRestrictionsBusy] = useState(false);
   const loadAi = useCallback(async () => {
     const result = await api.getWithRetry<{ config: AiConfigView }>(`/api/workspaces/${props.workspaceId}/ai/config`);
     setConfig(result.config);
@@ -2337,11 +2341,21 @@ function AiSettingsTab(props: {
     setMemories(result.memories);
     setMemoriesEnabled(result.enabled);
   }, [props.workspaceId]);
-  useEffect(() => {
-    void Promise.all([loadAi(), loadTranscription(), loadWebSearch(), loadMemories()]).catch((caught) =>
-      notify(errorMessage(caught), "error"),
+  const loadModelPolicy = useCallback(async () => {
+    const status = await api.getWithRetry<{ policy?: { allowedModels?: unknown } }>(
+      `/api/workspaces/${props.workspaceId}/ai/status`,
     );
-  }, [loadAi, loadTranscription, loadWebSearch, loadMemories, notify]);
+    const models = Array.isArray(status.policy?.allowedModels)
+      ? status.policy.allowedModels.filter((item): item is string => typeof item === "string")
+      : [];
+    setAllowedModels(models);
+    setModelRestrictionsEnabled(models.length > 0);
+  }, [props.workspaceId]);
+  useEffect(() => {
+    void Promise.all([loadAi(), loadTranscription(), loadWebSearch(), loadMemories(), loadModelPolicy()]).catch(
+      (caught) => notify(errorMessage(caught), "error"),
+    );
+  }, [loadAi, loadTranscription, loadWebSearch, loadMemories, loadModelPolicy, notify]);
   useEffect(() => {
     setDisableSkills(props.workspace.settings?.disableSkills === true);
     setAllowSkillDownloads(props.workspace.settings?.allowSkillDownloads !== false);
@@ -2357,6 +2371,12 @@ function AiSettingsTab(props: {
   ]);
   if (!config || !transcriptionConfig || !webSearchConfig) return <LoadingBlock />;
   const savedKeyExists = config.hasApiKey;
+  const currentAiModel = effectiveAiModel(config.provider, config.model);
+  const currentModelBlocked =
+    config.configured &&
+    modelRestrictionsEnabled &&
+    allowedModels.length > 0 &&
+    !isModelAllowed(currentAiModel, allowedModels);
   const savedTranscriptionKeyExists = transcriptionConfig.hasApiKey;
   async function saveAiConfiguration() {
     setBusy(true);
@@ -2401,6 +2421,46 @@ function AiSettingsTab(props: {
       notify(errorMessage(caught), "error");
     } finally {
       setAiControlsBusy(false);
+    }
+  }
+  function addAllowedModel() {
+    const candidate = modelDraft.trim();
+    if (!candidate) return;
+    if (!/^[a-zA-Z0-9._:/*-]+$/.test(candidate)) {
+      notify(
+        "Model names can only contain letters, numbers, dots, colons, slashes, asterisks, underscores and hyphens.",
+        "error",
+      );
+      return;
+    }
+    if (allowedModels.some((model) => model.toLowerCase() === candidate.toLowerCase())) {
+      setModelDraft("");
+      return;
+    }
+    if (allowedModels.length >= 50) {
+      notify("At most 50 models can be allowed.", "error");
+      return;
+    }
+    setAllowedModels([...allowedModels, candidate]);
+    setModelDraft("");
+  }
+  async function saveModelRestrictions() {
+    if (modelRestrictionsEnabled && allowedModels.length === 0) {
+      notify("Add at least one allowed model.", "error");
+      return;
+    }
+    setModelRestrictionsBusy(true);
+    try {
+      const models = modelRestrictionsEnabled ? allowedModels : [];
+      await api.patch(`/api/workspaces/${props.workspaceId}/ai/policies`, { allowedModels: models });
+      setAllowedModels(models);
+      setModelRestrictionsEnabled(models.length > 0);
+      notify("Model restrictions saved.");
+      await loadModelPolicy().catch(() => undefined);
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setModelRestrictionsBusy(false);
     }
   }
   async function saveWebSearchConfiguration() {
@@ -2685,6 +2745,95 @@ function AiSettingsTab(props: {
             onClick={() => void saveAiControls()}
           >
             {aiControlsBusy ? <Spinner /> : <Icon name="check" size={14} />} Save AI controls
+          </button>
+        </div>
+      </section>
+      <section className="card">
+        <IconHeading icon="sliders" style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>
+          Model restrictions
+        </IconHeading>
+        <p className="small" style={{ marginBottom: 12 }}>
+          Limit which AI models members and custom agents can use in this workspace. Leave off to allow every model
+          configured by the workspace provider.
+        </p>
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={modelRestrictionsEnabled}
+            onChange={(event) => setModelRestrictionsEnabled(event.target.checked)}
+          />
+          Restrict AI models for this workspace
+        </label>
+        {modelRestrictionsEnabled ? (
+          <>
+            <div className="row" style={{ gap: 8, marginTop: 10 }}>
+              <input
+                className="input"
+                style={{ flex: 1 }}
+                aria-label="Add allowed model"
+                placeholder="e.g. gpt-4o-mini or claude-*"
+                value={modelDraft}
+                onChange={(event) => setModelDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    addAllowedModel();
+                  }
+                }}
+              />
+              <button type="button" className="btn btn-primary" disabled={!modelDraft.trim()} onClick={addAllowedModel}>
+                <Icon name="plus" size={14} /> Add model
+              </button>
+            </div>
+            <p className="small muted" style={{ margin: "6px 0 0" }}>
+              Use * at the end for a prefix match (for example, claude-* allows every Claude model).
+            </p>
+            {allowedModels.length === 0 ? (
+              <p className="small" style={{ marginTop: 8 }}>
+                No models allowed yet.
+              </p>
+            ) : (
+              <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+                {allowedModels.map((model) => (
+                  <span key={model} className="chip">
+                    {model}
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label={`Remove ${model}`}
+                      onClick={() => setAllowedModels((current) => current.filter((item) => item !== model))}
+                    >
+                      <Icon name="x" size={12} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </>
+        ) : (
+          <p className="small muted" style={{ marginTop: 8 }}>
+            All models are allowed.
+          </p>
+        )}
+        {currentModelBlocked ? (
+          <div className="banner" style={{ marginTop: 10 }}>
+            Current model "{currentAiModel}" is not in the allowed list. AI calls will be blocked until it is allowed or
+            the workspace model changes.
+          </div>
+        ) : null}
+        {config.configured && currentAiModel ? (
+          <p className="small muted" style={{ marginTop: 8 }}>
+            Current model: {currentAiModel}
+          </p>
+        ) : null}
+        <div className="row" style={{ marginTop: 12 }}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={modelRestrictionsBusy}
+            onClick={() => void saveModelRestrictions()}
+          >
+            {modelRestrictionsBusy ? <Spinner /> : <Icon name="check" size={14} />} Save model restrictions
           </button>
         </div>
       </section>

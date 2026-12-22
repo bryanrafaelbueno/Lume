@@ -1,4 +1,10 @@
-import { type SearchDocument, searchDocuments } from "@lume/core";
+import {
+  effectiveAiModel,
+  isModelAllowed,
+  normalizeAllowedModels,
+  type SearchDocument,
+  searchDocuments,
+} from "@lume/core";
 import type { AppConfig } from "../config";
 import type { DbClient } from "../db/client";
 import { buildWorkspaceAccessMap } from "../lib/access";
@@ -624,6 +630,15 @@ export async function generateAiCompletion(
       503,
       "ai_not_configured",
       "AI is not configured. Configure an AI provider (OpenAI, Anthropic or Ollama) in this workspace or on the server to use AI features.",
+    );
+  }
+  const allowedModels = normalizeAllowedModels(policy.allowedModels);
+  const effectiveModel = effectiveAiModel(runtime.provider, runtime.model);
+  if (!isModelAllowed(effectiveModel, allowedModels)) {
+    throw new AppError(
+      403,
+      "ai_model_not_allowed",
+      `Model "${effectiveModel}" is not allowed in this workspace. Allowed models: ${allowedModels.join(", ")}.`,
     );
   }
   const _cost = AI_ACTION_COST[input.action];

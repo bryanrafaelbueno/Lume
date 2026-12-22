@@ -1,3 +1,4 @@
+export * from "./aiPolicy";
 export * from "./automations";
 export * from "./blocks";
 export * from "./database";

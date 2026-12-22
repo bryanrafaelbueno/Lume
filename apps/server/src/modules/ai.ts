@@ -1,3 +1,4 @@
+import { effectiveAiModel, isModelAllowed, normalizeAllowedModels } from "@lume/core";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../context";
@@ -1044,6 +1045,21 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     return { personalEnabled: settings.aiMemories !== false, agentEnabled: settings.aiAgentMemories === true };
   }
 
+  async function assertAgentModelAllowed(wid: string, model: string | null | undefined): Promise<void> {
+    const candidate = typeof model === "string" ? model.trim() : "";
+    if (!candidate || candidate === "default") return;
+    const policyRow = await db.query<{ settings: Record<string, unknown> }>(
+      "SELECT settings FROM ai_policies WHERE workspace_id = $1",
+      [wid],
+    );
+    const allowed = normalizeAllowedModels(policyRow.rows[0]?.settings?.allowedModels);
+    if (!isModelAllowed(candidate, allowed)) {
+      throw errors.validation(
+        `Model "${candidate}" is not allowed in this workspace. Allowed models: ${allowed.join(", ")}.`,
+      );
+    }
+  }
+
   app.get("/api/workspaces/:wid/ai/config", async (request) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
@@ -1081,6 +1097,19 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     }
     if (input.provider === "ollama" && !baseUrl) {
       throw errors.validation("Provide the Ollama base URL (e.g. http://localhost:11434).");
+    }
+    const policyRow = await db.query<{ settings: Record<string, unknown> }>(
+      "SELECT settings FROM ai_policies WHERE workspace_id = $1",
+      [wid],
+    );
+    const allowedModels = normalizeAllowedModels(policyRow.rows[0]?.settings?.allowedModels);
+    if (input.provider !== "none" && allowedModels.length > 0) {
+      const effectiveModel = effectiveAiModel(input.provider, model);
+      if (!isModelAllowed(effectiveModel, allowedModels)) {
+        throw errors.validation(
+          `Model "${effectiveModel}" is not allowed in this workspace. Allowed models: ${allowedModels.join(", ")}.`,
+        );
+      }
     }
     const nextSettings = {
       ...workspace.settings,
@@ -1523,11 +1552,30 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         allowedModels: z.array(z.string().max(60)).optional(),
       })
       .parse(request.body);
+    let normalizedAllowedModels: string[] | undefined;
+    if (input.allowedModels !== undefined) {
+      const trimmed = input.allowedModels.map((item) => item.trim());
+      if (trimmed.some((item) => !item)) throw errors.validation("Allowed model names cannot be empty");
+      if (trimmed.some((item) => !/^[a-zA-Z0-9._:/*-]+$/.test(item))) {
+        throw errors.validation(
+          "Allowed model names can only contain letters, numbers, dots, colons, slashes, asterisks, underscores and hyphens",
+        );
+      }
+      normalizedAllowedModels = normalizeAllowedModels(trimmed);
+      if (normalizedAllowedModels.length !== trimmed.length) {
+        throw errors.validation("Allowed model names must be unique");
+      }
+      if (normalizedAllowedModels.length > 50) throw errors.validation("At most 50 models can be allowed");
+    }
     const current = await db.query<{ settings: Record<string, unknown> }>(
       "SELECT settings FROM ai_policies WHERE workspace_id = $1",
       [wid],
     );
-    const next = { ...(current.rows[0]?.settings ?? {}), ...input };
+    const next = {
+      ...(current.rows[0]?.settings ?? {}),
+      ...input,
+      ...(normalizedAllowedModels !== undefined ? { allowedModels: normalizedAllowedModels } : {}),
+    };
     await db.query(
       `INSERT INTO ai_policies (workspace_id, settings, updated_at) VALUES ($1, $2::jsonb, now())
        ON CONFLICT (workspace_id) DO UPDATE SET settings = EXCLUDED.settings, updated_at = now()`,
@@ -2539,6 +2587,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         shareLevel: z.enum(["can_view", "can_edit", "full_access"]).default("can_view"),
       })
       .parse(request.body);
+    await assertAgentModelAllowed(wid, input.model);
     const id = newId("agt");
     await db.query(
       "INSERT INTO ai_agents (id, workspace_id, name, description, instructions, model, tools, triggers, enabled, share_level, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10, $11)",
@@ -2591,6 +2640,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         shareLevel: z.enum(["can_view", "can_edit", "full_access"]).optional(),
       })
       .parse(request.body);
+    await assertAgentModelAllowed(existing.rows[0].workspace_id, input.model);
     await db.query(
       `UPDATE ai_agents SET name = COALESCE($2, name), description = COALESCE($3, description), instructions = COALESCE($4, instructions),
          model = COALESCE($5, model), tools = COALESCE($6::jsonb, tools), triggers = COALESCE($7::jsonb, triggers),
