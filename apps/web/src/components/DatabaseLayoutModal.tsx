@@ -1,9 +1,22 @@
-import { useMemo, useState } from "react";
-import { type DatabasePageLayout, DEFAULT_DATABASE_PAGE_LAYOUT, normalizeDatabasePageLayout } from "../databaseLayout";
+import { useEffect, useMemo, useState } from "react";
+import { api } from "../api";
+import {
+  type DatabaseModuleId,
+  type DatabasePageLayout,
+  DEFAULT_DATABASE_PAGE_LAYOUT,
+  normalizeDatabasePageLayout,
+} from "../databaseLayout";
 import { propertyIcon } from "./databaseIcons";
-import { Icon } from "./Icon";
+import { Icon, type IconName, PageIcon } from "./Icon";
 import { SelectMenu } from "./SelectMenu";
 import { Modal, Spinner } from "./ui";
+
+const MODULE_META: Record<DatabaseModuleId, { label: string; icon: IconName }> = {
+  header: { label: "Header", icon: "layout-template" },
+  properties: { label: "Property group", icon: "list" },
+  discussions: { label: "Page discussions", icon: "message-circle" },
+  content: { label: "Content", icon: "file-text" },
+};
 
 function ToggleRow(props: {
   label: string;
@@ -30,6 +43,7 @@ function ToggleRow(props: {
 }
 
 export function DatabaseLayoutModal(props: {
+  workspaceId: string;
   properties: Array<{ name: string; type: string }>;
   initialLayout: DatabasePageLayout;
   onClose: () => void;
@@ -38,6 +52,30 @@ export function DatabaseLayoutModal(props: {
   const propertyNames = useMemo(() => props.properties.map((property) => property.name), [props.properties]);
   const [draft, setDraft] = useState<DatabasePageLayout>(() => normalizeDatabasePageLayout(props.initialLayout));
   const [saving, setSaving] = useState(false);
+  const [pages, setPages] = useState<Array<{ id: string; title: string; icon: string | null; inTrash?: boolean }>>([]);
+  const [pagesLoading, setPagesLoading] = useState(true);
+  const [pageSearch, setPageSearch] = useState("");
+  const [draggedModule, setDraggedModule] = useState<DatabaseModuleId | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<{ pages: Array<{ id: string; title: string; icon: string | null; inTrash?: boolean }> }>(
+        `/api/workspaces/${props.workspaceId}/pages`,
+      )
+      .then((result) => {
+        if (!cancelled) setPages(result.pages.filter((page) => !page.inTrash));
+      })
+      .catch(() => {
+        if (!cancelled) setPages([]);
+      })
+      .finally(() => {
+        if (!cancelled) setPagesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [props.workspaceId]);
 
   const orderedProperties = useMemo(() => {
     const byName = new Map(props.properties.map((property) => [property.name, property]));
@@ -52,6 +90,15 @@ export function DatabaseLayoutModal(props: {
     (property) => !draft.headerProperties.includes(property.name) && !draft.hiddenProperties.includes(property.name),
   );
   const visibleProperties = orderedProperties.filter((property) => !draft.hiddenProperties.includes(property.name));
+  const panelPages = useMemo(() => {
+    const byId = new Map(pages.map((page) => [page.id, page]));
+    return draft.panelPageIds.map((id) => byId.get(id) ?? { id, title: "Untitled", icon: null });
+  }, [draft.panelPageIds, pages]);
+  const filteredPages = useMemo(() => {
+    const term = pageSearch.trim().toLowerCase();
+    const list = term ? pages.filter((page) => `${page.title ?? ""}`.toLowerCase().includes(term)) : pages;
+    return list.slice(0, 60);
+  }, [pages, pageSearch]);
 
   function update(patch: Partial<DatabasePageLayout>) {
     setDraft((current) => normalizeDatabasePageLayout({ ...current, ...patch }));
@@ -73,6 +120,14 @@ export function DatabaseLayoutModal(props: {
     });
   }
 
+  function togglePanelPage(id: string) {
+    update({
+      panelPageIds: draft.panelPageIds.includes(id)
+        ? draft.panelPageIds.filter((item) => item !== id)
+        : [...draft.panelPageIds, id],
+    });
+  }
+
   function moveProperty(name: string, direction: -1 | 1) {
     const order = orderedProperties.map((property) => property.name);
     const index = order.indexOf(name);
@@ -80,6 +135,24 @@ export function DatabaseLayoutModal(props: {
     if (index < 0 || target < 0 || target >= order.length) return;
     [order[index], order[target]] = [order[target]!, order[index]!];
     update({ propertyOrder: order });
+  }
+
+  function moveModule(id: DatabaseModuleId, direction: -1 | 1) {
+    const order = [...draft.moduleOrder];
+    const index = order.indexOf(id);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= order.length) return;
+    [order[index], order[target]] = [order[target]!, order[index]!];
+    update({ moduleOrder: order });
+  }
+
+  function reorderModule(source: DatabaseModuleId, target: DatabaseModuleId) {
+    if (source === target) return;
+    const order = draft.moduleOrder.filter((id) => id !== source);
+    const targetIndex = order.indexOf(target);
+    if (targetIndex < 0) return;
+    order.splice(targetIndex, 0, source);
+    update({ moduleOrder: order });
   }
 
   async function apply() {
@@ -131,67 +204,139 @@ export function DatabaseLayoutModal(props: {
               Preview: <strong>New page</strong>
             </span>
           </div>
-          <div className="db-layout-module">
-            <div className="db-layout-module-title">
-              <Icon name="layout-template" size={13} /> Header
-            </div>
-            <div className="db-layout-preview-title">New page</div>
-            {pinnedProperties.length > 0 ? (
-              <div className="db-layout-pinned-preview">
-                {pinnedProperties.map((property) => (
-                  <div key={property.name} className="db-layout-preview-property">
-                    {draft.propertyIcons ? <Icon name={propertyIcon(property.type)} size={12} /> : null}
-                    {draft.propertyLabels ? <span className="db-layout-property-label">{property.name}</span> : null}
-                    <span className="db-layout-property-value">Empty</span>
+          {draft.moduleOrder.map((moduleId, index) => {
+            const meta = MODULE_META[moduleId];
+            return (
+              <div
+                key={moduleId}
+                className={`db-layout-module db-layout-module-${moduleId}${draggedModule === moduleId ? " is-dragging" : ""}`}
+                data-module={moduleId}
+                draggable
+                onDragStart={(event) => {
+                  setDraggedModule(moduleId);
+                  event.dataTransfer.effectAllowed = "move";
+                  event.dataTransfer.setData("text/plain", moduleId);
+                }}
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = "move";
+                }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  const source = (draggedModule ?? event.dataTransfer.getData("text/plain")) as DatabaseModuleId;
+                  if (source && source !== moduleId) reorderModule(source, moduleId);
+                  setDraggedModule(null);
+                }}
+                onDragEnd={() => setDraggedModule(null)}
+              >
+                <div className="db-layout-module-head">
+                  <div className="db-layout-module-title">
+                    <Icon name={meta.icon} size={13} /> {meta.label}
                   </div>
-                ))}
-              </div>
-            ) : (
-              <div className="db-layout-empty">No pinned properties</div>
-            )}
-          </div>
-          {draft.structure === "tabs" ? (
-            <div className="db-layout-preview-tabs" role="presentation">
-              <span className="db-layout-preview-tab active">Properties</span>
-              <span className="db-layout-preview-tab">Details</span>
-            </div>
-          ) : null}
-          <div className="db-layout-module">
-            <div className="db-layout-module-title">
-              <Icon name="list" size={13} /> Property group
-            </div>
-            {groupProperties.length > 0 ? (
-              <div className="db-layout-group-preview">
-                {groupProperties.map((property) => (
-                  <div key={property.name} className="db-layout-preview-property">
-                    {draft.propertyIcons ? <Icon name={propertyIcon(property.type)} size={12} /> : null}
-                    {draft.propertyLabels ? <span className="db-layout-property-label">{property.name}</span> : null}
-                    <span className="db-layout-property-value">Empty</span>
+                  <div className="db-layout-module-actions">
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label={`Move ${meta.label} up`}
+                      title="Move up"
+                      disabled={index === 0}
+                      onClick={() => moveModule(moduleId, -1)}
+                    >
+                      <Icon name="arrow-up" size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label={`Move ${meta.label} down`}
+                      title="Move down"
+                      disabled={index === draft.moduleOrder.length - 1}
+                      onClick={() => moveModule(moduleId, 1)}
+                    >
+                      <Icon name="arrow-down" size={12} />
+                    </button>
+                    <span className="db-layout-drag-handle" title="Drag to reorder" aria-hidden="true">
+                      <Icon name="grip" size={12} />
+                    </span>
                   </div>
-                ))}
+                </div>
+                {moduleId === "header" ? (
+                  <>
+                    <div className="db-layout-preview-title">New page</div>
+                    {pinnedProperties.length > 0 ? (
+                      <div className="db-layout-pinned-preview">
+                        {pinnedProperties.map((property) => (
+                          <div key={property.name} className="db-layout-preview-property">
+                            {draft.propertyIcons ? <Icon name={propertyIcon(property.type)} size={12} /> : null}
+                            {draft.propertyLabels ? (
+                              <span className="db-layout-property-label">{property.name}</span>
+                            ) : null}
+                            <span className="db-layout-property-value">Empty</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="db-layout-empty">No pinned properties</div>
+                    )}
+                    <div className="db-layout-backlinks-preview">
+                      {draft.headerBacklinks ? "No backlinks" : "Backlinks hidden"}
+                    </div>
+                  </>
+                ) : null}
+                {moduleId === "properties" ? (
+                  <>
+                    {draft.structure === "tabs" ? (
+                      <div className="db-layout-preview-tabs" role="presentation">
+                        <span className="db-layout-preview-tab active">Properties</span>
+                        <span className="db-layout-preview-tab">Details</span>
+                      </div>
+                    ) : null}
+                    {groupProperties.length > 0 ? (
+                      <div className="db-layout-group-preview">
+                        {groupProperties.map((property) => (
+                          <div key={property.name} className="db-layout-preview-property">
+                            {draft.propertyIcons ? <Icon name={propertyIcon(property.type)} size={12} /> : null}
+                            {draft.propertyLabels ? (
+                              <span className="db-layout-property-label">{property.name}</span>
+                            ) : null}
+                            <span className="db-layout-property-value">Empty</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="db-layout-empty">Empty</div>
+                    )}
+                  </>
+                ) : null}
+                {moduleId === "discussions" ? (
+                  draft.pageDiscussions ? (
+                    <div className="db-layout-discussion-preview">
+                      <span className="db-layout-avatar" aria-hidden="true">
+                        Y
+                      </span>
+                      <span className="db-layout-property-value">Add a comment…</span>
+                    </div>
+                  ) : (
+                    <div className="db-layout-empty">Hidden</div>
+                  )
+                ) : null}
+                {moduleId === "content" ? <div className="db-layout-empty">Record content</div> : null}
               </div>
-            ) : (
-              <div className="db-layout-empty">Empty</div>
-            )}
-          </div>
-          {draft.pageDiscussions ? (
-            <div className="db-layout-module">
-              <div className="db-layout-module-title">
-                <Icon name="message-circle" size={13} /> Page discussions
-              </div>
-              <div className="db-layout-discussion-preview">
-                <span className="db-layout-avatar" aria-hidden="true">
-                  Y
-                </span>
-                <span className="db-layout-property-value">Add a comment…</span>
-              </div>
-            </div>
-          ) : null}
-          <div className="db-layout-module">
+            );
+          })}
+          <div className="db-layout-panel-preview">
             <div className="db-layout-module-title">
-              <Icon name="file-text" size={13} /> Content
+              <Icon name="columns" size={13} /> Panel
             </div>
-            <div className="db-layout-empty">Record content</div>
+            {panelPages.length > 0 ? (
+              panelPages.map((page) => (
+                <div key={page.id} className="db-layout-preview-property">
+                  <PageIcon icon={page.icon ?? "file-text"} size={13} />
+                  <span className="db-layout-property-label">{page.title || "Untitled"}</span>
+                </div>
+              ))
+            ) : (
+              <div className="db-layout-empty">No pages added</div>
+            )}
           </div>
         </section>
         <section className="db-layout-settings" aria-label="Page settings">
@@ -266,6 +411,11 @@ export function DatabaseLayoutModal(props: {
               checked={draft.propertyLabels}
               onChange={(next) => update({ propertyLabels: next })}
             />
+            <ToggleRow
+              label="Backlinks"
+              checked={draft.headerBacklinks}
+              onChange={(next) => update({ headerBacklinks: next })}
+            />
             <div className="db-layout-property-list">
               {orderedProperties.map((property) => {
                 const pinned = draft.headerProperties.includes(property.name);
@@ -337,6 +487,51 @@ export function DatabaseLayoutModal(props: {
                 );
               })}
             </div>
+          </div>
+          <div className="db-layout-section">
+            <div className="page-layout-section-label">Panel</div>
+            <p className="small muted" style={{ margin: "0 0 6px" }}>
+              Pages added to the panel appear as quick links on record pages.
+            </p>
+            <input
+              className="input input-sm"
+              placeholder="Search pages..."
+              aria-label="Search pages for panel"
+              value={pageSearch}
+              onChange={(event) => setPageSearch(event.target.value)}
+            />
+            {pagesLoading ? (
+              <p className="small muted" style={{ margin: 0 }}>
+                Loading pages…
+              </p>
+            ) : filteredPages.length === 0 ? (
+              <p className="small muted" style={{ margin: 0 }}>
+                No pages available.
+              </p>
+            ) : (
+              <div className="db-layout-property-list">
+                {filteredPages.map((page) => {
+                  const added = draft.panelPageIds.includes(page.id);
+                  return (
+                    <button
+                      key={page.id}
+                      type="button"
+                      role="switch"
+                      aria-checked={added}
+                      aria-label={`${added ? "Remove" : "Add"} ${page.title || "Untitled"} ${added ? "from" : "to"} panel`}
+                      className="db-layout-property-row"
+                      onClick={() => togglePanelPage(page.id)}
+                    >
+                      <PageIcon icon={page.icon ?? "file-text"} size={13} />
+                      <span className="db-layout-property-name">{page.title || "Untitled"}</span>
+                      <span className={`page-layout-switch${added ? " on" : ""}`} aria-hidden="true">
+                        <span />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </section>
       </div>

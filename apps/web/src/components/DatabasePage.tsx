@@ -969,7 +969,7 @@ export function DatabasePage(props: {
     bundle?.views.find((item) => item.dataSourceId === activeDs?.id) ??
     bundle?.views[0];
   const properties = activeDs?.properties ?? [];
-  const databaseLayout = databasePageLayoutFromPage(pageInfo?.layout);
+  const databaseLayout = useMemo(() => databasePageLayoutFromPage(pageInfo?.layout), [pageInfo?.layout]);
 
   const loadView = useCallback(async () => {
     if (!activeView) return;
@@ -2150,6 +2150,7 @@ export function DatabasePage(props: {
       ) : null}
       {layoutOpen && pageInfo ? (
         <DatabaseLayoutModal
+          workspaceId={props.workspaceId}
           properties={properties}
           initialLayout={databaseLayout}
           onClose={() => setLayoutOpen(false)}
@@ -4218,8 +4219,16 @@ export function RecordPeek(props: {
     ];
   }, [layout.propertyOrder, props.properties]);
   const visibleProperties = orderedProperties.filter((property) => !layout.hiddenProperties.includes(property.name));
-  const showDetails = layout.structure === "simple" || peekTab === "details";
-  const showProperties = layout.structure === "simple" || peekTab === "properties";
+  const pinnedProperties = orderedProperties.filter(
+    (property) => layout.headerProperties.includes(property.name) && !layout.hiddenProperties.includes(property.name),
+  );
+  const groupProperties = visibleProperties.filter((property) => !layout.headerProperties.includes(property.name));
+  const visibleModules = layout.moduleOrder.filter((moduleId) => {
+    if (layout.structure === "simple") return true;
+    return peekTab === "properties"
+      ? moduleId === "header" || moduleId === "properties"
+      : moduleId === "content" || moduleId === "discussions";
+  });
   const [currentId, setCurrentId] = useState(props.recordId);
   const [data, setData] = useState<{
     record: RecordRow;
@@ -4239,6 +4248,11 @@ export function RecordPeek(props: {
   }>({ blockedBy: [], blocking: [] });
   const [dependencyCandidates, setDependencyCandidates] = useState<Array<{ id: string; title: string }>>([]);
   const [dependencyBusy, setDependencyBusy] = useState(false);
+  const [backlinks, setBacklinks] = useState<
+    Array<{ pageId: string; title: string; icon: string | null; snippet: string }>
+  >([]);
+  const [panelPages, setPanelPages] = useState<Array<{ id: string; title: string; icon: string | null }>>([]);
+  const panelPageKey = layout.panelPageIds.join("|");
   useEffect(() => {
     setCurrentId(props.recordId);
   }, [props.recordId]);
@@ -4297,6 +4311,54 @@ export function RecordPeek(props: {
       cancelled = true;
     };
   }, [currentId, data, props.canEdit, props.properties]);
+  useEffect(() => {
+    if (!data?.page?.id || !layout.headerBacklinks) {
+      setBacklinks([]);
+      return;
+    }
+    let cancelled = false;
+    api
+      .get<{ backlinks: typeof backlinks }>(`/api/pages/${data.page.id}/backlinks`)
+      .then((result) => {
+        if (!cancelled) setBacklinks(result.backlinks ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setBacklinks([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [data?.page?.id, layout.headerBacklinks]);
+  useEffect(() => {
+    if (!panelPageKey) {
+      setPanelPages([]);
+      return;
+    }
+    let cancelled = false;
+    api
+      .get<{ pages: Array<{ id: string; title: string; icon: string | null; inTrash?: boolean }> }>(
+        `/api/workspaces/${props.workspaceId}/pages`,
+      )
+      .then((result) => {
+        if (cancelled) return;
+        const byId = new Map(result.pages.map((pageItem) => [pageItem.id, pageItem]));
+        const selected = panelPageKey
+          .split("|")
+          .map((id) => byId.get(id))
+          .filter(
+            (pageItem): pageItem is { id: string; title: string; icon: string | null; inTrash?: boolean } =>
+              Boolean(pageItem) && !pageItem!.inTrash,
+          )
+          .map((pageItem) => ({ id: pageItem.id, title: pageItem.title || "Untitled", icon: pageItem.icon ?? null }));
+        setPanelPages(selected);
+      })
+      .catch(() => {
+        if (!cancelled) setPanelPages([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [props.workspaceId, panelPageKey]);
   if (!data)
     return (
       <aside className={`record-peek${layout.fullWidth ? " record-peek-wide" : ""}`}>
@@ -4358,6 +4420,249 @@ export function RecordPeek(props: {
       </button>
     );
   }
+  function renderPropertyField(property: PropertyDef) {
+    if (!data) return null;
+    return (
+      <div
+        key={property.id}
+        className={`field${layout.headerProperties.includes(property.name) ? " record-pinned-property" : ""}`}
+      >
+        <div className="row-between">
+          <label className={`label${layout.propertyLabels ? "" : " sr-only"}`} htmlFor={`peek-${property.id}`}>
+            {layout.propertyIcons ? <Icon name={propertyIcon(property.type)} size={12} /> : null}
+            {property.name} <span className="small">({property.type})</span>
+          </label>
+          {props.canEdit &&
+          [
+            "rich_text",
+            "text",
+            "number",
+            "select",
+            "status",
+            "checkbox",
+            "multi_select",
+            "date",
+            "url",
+            "email",
+            "phone",
+          ].includes(property.type) ? (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              aria-label={`Fill ${property.name} with AI`}
+              title="Fill with AI"
+              disabled={filling === property.name}
+              onClick={async () => {
+                setFilling(property.name);
+                try {
+                  const result = await api.post<{ value: unknown }>(`/api/records/${currentId}/ai/autofill`, {
+                    property: property.name,
+                  });
+                  setValues((current) => ({ ...current, [property.name]: valueToText(result.value) }));
+                  setFieldErrors((current) => {
+                    const next = { ...current };
+                    delete next[property.name];
+                    return next;
+                  });
+                  notify("AI filled the property.");
+                  await load();
+                  props.onChanged();
+                } catch (caught) {
+                  notify(errorMessage(caught), "error");
+                } finally {
+                  setFilling(null);
+                }
+              }}
+            >
+              {filling === property.name ? <Spinner /> : <Icon name="sparkles" size={12} />} AI
+            </button>
+          ) : null}
+        </div>
+        {property.type === "verification" ? (
+          <div id={`peek-${property.id}`}>
+            <VerificationCell
+              property={property}
+              value={data.properties[property.name] ?? data.record.properties?.[property.name]}
+              canEdit={props.canEdit}
+              ariaLabel={property.name}
+              onChange={async (next) => {
+                try {
+                  await api.patch(`/api/records/${currentId}`, { properties: { [property.name]: next } });
+                  notify("Verification updated.");
+                  await load();
+                  props.onChanged();
+                } catch (caught) {
+                  notify(errorMessage(caught), "error");
+                }
+              }}
+            />
+          </div>
+        ) : property.type === "files" ? (
+          <div id={`peek-${property.id}`}>
+            <FilesPropertyCell
+              property={property}
+              value={data.properties[property.name] ?? data.record.properties?.[property.name]}
+              canEdit={props.canEdit}
+              workspaceId={props.workspaceId}
+              ariaLabel={property.name}
+              onChange={async (next: FilePropertyItem[] | null) => {
+                await api.patch(`/api/records/${currentId}`, { properties: { [property.name]: next } });
+                await load();
+                props.onChanged();
+              }}
+            />
+          </div>
+        ) : property.type === "place" ? (
+          <div id={`peek-${property.id}`}>
+            <PlacePropertyCell
+              property={property}
+              value={data.properties[property.name] ?? data.record.properties?.[property.name]}
+              canEdit={props.canEdit}
+              ariaLabel={property.name}
+              onChange={async (next: PlacePropertyValue | null) => {
+                await api.patch(`/api/records/${currentId}`, { properties: { [property.name]: next } });
+                await load();
+                props.onChanged();
+              }}
+            />
+          </div>
+        ) : isConnectorPropertyType(property.type) ? (
+          <div id={`peek-${property.id}`}>
+            <ConnectorCell
+              property={property}
+              value={data.properties[property.name]}
+              canEdit={props.canEdit}
+              workspaceId={props.workspaceId}
+              ariaLabel={`Select ${property.name}`}
+              onChange={async (next) => {
+                try {
+                  await api.patch(`/api/records/${currentId}`, { properties: { [property.name]: next } });
+                  notify("Linked item updated.");
+                  await load();
+                  props.onChanged();
+                } catch (caught) {
+                  notify(errorMessage(caught), "error");
+                }
+              }}
+            />
+          </div>
+        ) : isReadOnlyType(property.type) ? (
+          <div className="panel" style={{ padding: "6px 10px" }}>
+            {(property.type === "formula"
+              ? formatFormulaValue(property, data.properties[property.name], numberFormat)
+              : valueToText(data.properties[property.name])) || <span className="muted">-</span>}
+          </div>
+        ) : property.type === "checkbox" ? (
+          <input
+            id={`peek-${property.id}`}
+            type="checkbox"
+            checked={values[property.name] === "Yes" || values[property.name] === "true"}
+            disabled={!props.canEdit}
+            onChange={(event) => setValues({ ...values, [property.name]: event.target.checked ? "true" : "false" })}
+          />
+        ) : property.type === "select" || property.type === "status" ? (
+          <div id={`peek-${property.id}`}>
+            <StatusPillSelect
+              value={values[property.name] ?? ""}
+              options={property.config.options}
+              onChange={(next) => setValues({ ...values, [property.name]: next ?? "" })}
+              ariaLabel={property.name}
+              disabled={!props.canEdit}
+            />
+          </div>
+        ) : property.type === "multi_select" || property.type === "people" ? (
+          <div id={`peek-${property.id}`}>
+            <MultiSelectCell
+              property={property}
+              value={values[property.name] ?? ""}
+              canEdit={props.canEdit}
+              workspaceId={props.workspaceId}
+              ariaLabel={property.name}
+              onChange={(next) => setValues({ ...values, [property.name]: next.join(", ") })}
+            />
+          </div>
+        ) : property.type === "date" ? (
+          <div id={`peek-${property.id}`}>
+            <DateField
+              value={values[property.name] ?? ""}
+              onChange={(next) => setValues({ ...values, [property.name]: next ?? "" })}
+              ariaLabel={property.name}
+              disabled={!props.canEdit}
+            />
+          </div>
+        ) : (
+          <>
+            <input
+              id={`peek-${property.id}`}
+              className={`input${fieldErrors[property.name] ? " input-invalid" : ""}`}
+              type={property.type === "number" ? "number" : "text"}
+              step={property.type === "number" ? "any" : undefined}
+              inputMode={
+                property.type === "number"
+                  ? "decimal"
+                  : property.type === "url"
+                    ? "url"
+                    : property.type === "email"
+                      ? "email"
+                      : property.type === "phone"
+                        ? "tel"
+                        : undefined
+              }
+              placeholder={
+                property.type === "url"
+                  ? "https://example.com"
+                  : property.type === "email"
+                    ? "name@example.com"
+                    : property.type === "phone"
+                      ? "+55 11 99999-0000"
+                      : undefined
+              }
+              aria-invalid={Boolean(fieldErrors[property.name])}
+              aria-describedby={fieldErrors[property.name] ? `peek-${property.id}-error` : undefined}
+              disabled={!props.canEdit}
+              value={values[property.name] ?? ""}
+              onChange={(event) => {
+                const nextValue = event.target.value;
+                setValues({ ...values, [property.name]: nextValue });
+                if (fieldErrors[property.name]) {
+                  setFieldErrors((current) => {
+                    const next = { ...current };
+                    delete next[property.name];
+                    return next;
+                  });
+                }
+              }}
+              onBlur={(event) => {
+                const raw = event.target.value;
+                let message: string | null = null;
+                if (property.type === "url" || property.type === "email" || property.type === "phone") {
+                  message = validateBasicPropertyValue(property.type, raw);
+                } else if (property.type === "number" && raw.trim() !== "" && !Number.isFinite(Number(raw))) {
+                  message = "Enter a valid number.";
+                }
+                setFieldErrors((current) => {
+                  const next = { ...current };
+                  if (message) next[property.name] = message;
+                  else delete next[property.name];
+                  return next;
+                });
+              }}
+            />
+            {fieldErrors[property.name] ? (
+              <p
+                className="small field-error"
+                id={`peek-${property.id}-error`}
+                role="alert"
+                style={{ color: "var(--color-danger-fg)", margin: "4px 0 0" }}
+              >
+                {fieldErrors[property.name]}
+              </p>
+            ) : null}
+          </>
+        )}
+      </div>
+    );
+  }
   return (
     <aside className={`record-peek${layout.fullWidth ? " record-peek-wide" : ""}`} aria-label="Record details">
       <div className="record-peek-header">
@@ -4401,438 +4706,64 @@ export function RecordPeek(props: {
             </button>
           </div>
         ) : null}
-        {showDetails ? (
-          <>
-            {data.parent ? (
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost record-parent-link"
-                onClick={() => setCurrentId(data.parent!.id)}
-              >
-                <Icon name="arrow-left" size={13} /> Parent: {data.parent.title}
-              </button>
-            ) : null}
-            {data.subitems && data.subitems.length > 0 ? (
-              <div className="record-subitems">
-                <div className="row-between">
-                  <strong>Sub-items</strong>
-                  <span className="badge badge-muted">{data.subitems.length}</span>
-                </div>
-                {data.subitems.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className="record-subitem-link"
-                    onClick={() => setCurrentId(item.id)}
-                  >
-                    <span>{item.title}</span>
-                    <Icon name="chevron-right" size={13} />
-                  </button>
-                ))}
-              </div>
-            ) : null}
-            <div className="record-dependencies">
-              <div className="row-between">
-                <strong>Dependencies</strong>
-                <span className="badge badge-muted">
-                  {dependencies.blockedBy.length + dependencies.blocking.length}
-                </span>
-              </div>
-              {dependencies.blockedBy.length === 0 && dependencies.blocking.length === 0 ? (
-                <p className="small muted" style={{ margin: 0 }}>
-                  No dependencies yet.
-                </p>
-              ) : null}
-              {dependencies.blockedBy.length > 0 ? (
-                <div className="record-dependency-group">
-                  <span className="label">Blocked by</span>
-                  <div className="record-dependency-list">
-                    {dependencies.blockedBy.map((dependency) => (
-                      <div key={dependency.id} className="record-dependency-row">
-                        {renderDependencyRecord(dependency)}
-                        {props.canEdit ? (
-                          <button
-                            type="button"
-                            className="icon-btn record-dependency-remove"
-                            aria-label={`Remove dependency on ${dependency.title}`}
-                            title="Remove dependency"
-                            disabled={dependencyBusy}
-                            onClick={() => void removeDependency(currentId, dependency.id)}
-                          >
-                            <Icon name="x" size={13} />
-                          </button>
-                        ) : null}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-              {dependencies.blocking.length > 0 ? (
-                <div className="record-dependency-group">
-                  <span className="label">Blocking</span>
-                  <div className="record-dependency-list">
-                    {dependencies.blocking.map((dependency) => (
-                      <div key={dependency.id} className="record-dependency-row">
-                        {renderDependencyRecord(dependency)}
-                        {props.canEdit ? (
-                          <button
-                            type="button"
-                            className="icon-btn record-dependency-remove"
-                            aria-label={`Remove blocking dependency for ${dependency.title}`}
-                            title="Remove dependency"
-                            disabled={dependencyBusy}
-                            onClick={() => void removeDependency(dependency.id, currentId)}
-                          >
-                            <Icon name="x" size={13} />
-                          </button>
-                        ) : null}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-              {props.canEdit ? (
-                <div className="record-dependency-add">
-                  <SelectorDependencyField
-                    value={availableDependencies}
-                    disabled={dependencyBusy || availableDependencies.length === 0}
-                    onSelect={(value) => void addDependency(value)}
-                  />
-                </div>
-              ) : null}
-            </div>
-          </>
+        {layout.panelPageIds.length > 0 && panelPages.length > 0 ? (
+          <nav className="record-panel-links" aria-label="Record panel">
+            <div className="record-module-title">Panel</div>
+            {panelPages.map((pageItem) => (
+              <Link key={pageItem.id} to={`/app/page/${pageItem.id}`} className="record-subitem-link">
+                <PageIcon icon={pageItem.icon ?? "file-text"} size={14} />
+                <span>{pageItem.title}</span>
+                <Icon name="arrow-right" size={13} />
+              </Link>
+            ))}
+          </nav>
         ) : null}
-        {showProperties ? (
-          <>
-            {visibleProperties.map((property) => (
-              <div
-                key={property.id}
-                className={`field${layout.headerProperties.includes(property.name) ? " record-pinned-property" : ""}`}
-              >
-                <div className="row-between">
-                  <label className={`label${layout.propertyLabels ? "" : " sr-only"}`} htmlFor={`peek-${property.id}`}>
-                    {layout.propertyIcons ? <Icon name={propertyIcon(property.type)} size={12} /> : null}
-                    {property.name} <span className="small">({property.type})</span>
-                  </label>
-                  {props.canEdit &&
-                  [
-                    "rich_text",
-                    "text",
-                    "number",
-                    "select",
-                    "status",
-                    "checkbox",
-                    "multi_select",
-                    "date",
-                    "url",
-                    "email",
-                    "phone",
-                  ].includes(property.type) ? (
+        {visibleModules.map((moduleId) => {
+          if (moduleId === "header") {
+            if (pinnedProperties.length === 0 && !layout.headerBacklinks) return null;
+            return (
+              <section key={moduleId} className="record-module record-module-header" data-module="header">
+                {pinnedProperties.length > 0 ? (
+                  <div className="record-pinned-properties">
+                    {pinnedProperties.map((property) => renderPropertyField(property))}
+                  </div>
+                ) : null}
+                {layout.headerBacklinks ? (
+                  <div className="record-backlinks">
+                    <div className="row-between">
+                      <strong>Backlinks</strong>
+                      <span className="badge badge-muted">{backlinks.length}</span>
+                    </div>
+                    {backlinks.length === 0 ? (
+                      <p className="small muted" style={{ margin: 0 }}>
+                        No backlinks
+                      </p>
+                    ) : (
+                      backlinks.map((link) => (
+                        <Link key={link.pageId} to={`/app/page/${link.pageId}`} className="record-backlink-link">
+                          <PageIcon icon={link.icon ?? "file-text"} size={14} />
+                          <span>{link.title || "Untitled"}</span>
+                          {link.snippet ? <span className="small muted">{link.snippet}</span> : null}
+                        </Link>
+                      ))
+                    )}
+                  </div>
+                ) : null}
+              </section>
+            );
+          }
+          if (moduleId === "properties") {
+            return (
+              <section key={moduleId} className="record-module record-module-properties" data-module="properties">
+                {groupProperties.map((property) => renderPropertyField(property))}
+                {props.canEdit ? (
+                  <div className="row">
                     <button
                       type="button"
-                      className="btn btn-sm btn-ghost"
-                      aria-label={`Fill ${property.name} with AI`}
-                      title="Fill with AI"
-                      disabled={filling === property.name}
+                      className="btn btn-primary"
+                      disabled={saving}
                       onClick={async () => {
-                        setFilling(property.name);
-                        try {
-                          const result = await api.post<{ value: unknown }>(`/api/records/${currentId}/ai/autofill`, {
-                            property: property.name,
-                          });
-                          setValues((current) => ({ ...current, [property.name]: valueToText(result.value) }));
-                          setFieldErrors((current) => {
-                            const next = { ...current };
-                            delete next[property.name];
-                            return next;
-                          });
-                          notify("AI filled the property.");
-                          await load();
-                          props.onChanged();
-                        } catch (caught) {
-                          notify(errorMessage(caught), "error");
-                        } finally {
-                          setFilling(null);
-                        }
-                      }}
-                    >
-                      {filling === property.name ? <Spinner /> : <Icon name="sparkles" size={12} />} AI
-                    </button>
-                  ) : null}
-                </div>
-                {property.type === "verification" ? (
-                  <div id={`peek-${property.id}`}>
-                    <VerificationCell
-                      property={property}
-                      value={data.properties[property.name] ?? data.record.properties?.[property.name]}
-                      canEdit={props.canEdit}
-                      ariaLabel={property.name}
-                      onChange={async (next) => {
-                        try {
-                          await api.patch(`/api/records/${currentId}`, { properties: { [property.name]: next } });
-                          notify("Verification updated.");
-                          await load();
-                          props.onChanged();
-                        } catch (caught) {
-                          notify(errorMessage(caught), "error");
-                        }
-                      }}
-                    />
-                  </div>
-                ) : property.type === "files" ? (
-                  <div id={`peek-${property.id}`}>
-                    <FilesPropertyCell
-                      property={property}
-                      value={data.properties[property.name] ?? data.record.properties?.[property.name]}
-                      canEdit={props.canEdit}
-                      workspaceId={props.workspaceId}
-                      ariaLabel={property.name}
-                      onChange={async (next: FilePropertyItem[] | null) => {
-                        await api.patch(`/api/records/${currentId}`, { properties: { [property.name]: next } });
-                        await load();
-                        props.onChanged();
-                      }}
-                    />
-                  </div>
-                ) : property.type === "place" ? (
-                  <div id={`peek-${property.id}`}>
-                    <PlacePropertyCell
-                      property={property}
-                      value={data.properties[property.name] ?? data.record.properties?.[property.name]}
-                      canEdit={props.canEdit}
-                      ariaLabel={property.name}
-                      onChange={async (next: PlacePropertyValue | null) => {
-                        await api.patch(`/api/records/${currentId}`, { properties: { [property.name]: next } });
-                        await load();
-                        props.onChanged();
-                      }}
-                    />
-                  </div>
-                ) : isConnectorPropertyType(property.type) ? (
-                  <div id={`peek-${property.id}`}>
-                    <ConnectorCell
-                      property={property}
-                      value={data.properties[property.name]}
-                      canEdit={props.canEdit}
-                      workspaceId={props.workspaceId}
-                      ariaLabel={`Select ${property.name}`}
-                      onChange={async (next) => {
-                        try {
-                          await api.patch(`/api/records/${currentId}`, { properties: { [property.name]: next } });
-                          notify("Linked item updated.");
-                          await load();
-                          props.onChanged();
-                        } catch (caught) {
-                          notify(errorMessage(caught), "error");
-                        }
-                      }}
-                    />
-                  </div>
-                ) : isReadOnlyType(property.type) ? (
-                  <div className="panel" style={{ padding: "6px 10px" }}>
-                    {(property.type === "formula"
-                      ? formatFormulaValue(property, data.properties[property.name], numberFormat)
-                      : valueToText(data.properties[property.name])) || <span className="muted">-</span>}
-                  </div>
-                ) : property.type === "checkbox" ? (
-                  <input
-                    id={`peek-${property.id}`}
-                    type="checkbox"
-                    checked={values[property.name] === "Yes" || values[property.name] === "true"}
-                    disabled={!props.canEdit}
-                    onChange={(event) =>
-                      setValues({ ...values, [property.name]: event.target.checked ? "true" : "false" })
-                    }
-                  />
-                ) : property.type === "select" || property.type === "status" ? (
-                  <div id={`peek-${property.id}`}>
-                    <StatusPillSelect
-                      value={values[property.name] ?? ""}
-                      options={property.config.options}
-                      onChange={(next) => setValues({ ...values, [property.name]: next ?? "" })}
-                      ariaLabel={property.name}
-                      disabled={!props.canEdit}
-                    />
-                  </div>
-                ) : property.type === "multi_select" || property.type === "people" ? (
-                  <div id={`peek-${property.id}`}>
-                    <MultiSelectCell
-                      property={property}
-                      value={values[property.name] ?? ""}
-                      canEdit={props.canEdit}
-                      workspaceId={props.workspaceId}
-                      ariaLabel={property.name}
-                      onChange={(next) => setValues({ ...values, [property.name]: next.join(", ") })}
-                    />
-                  </div>
-                ) : property.type === "date" ? (
-                  <div id={`peek-${property.id}`}>
-                    <DateField
-                      value={values[property.name] ?? ""}
-                      onChange={(next) => setValues({ ...values, [property.name]: next ?? "" })}
-                      ariaLabel={property.name}
-                      disabled={!props.canEdit}
-                    />
-                  </div>
-                ) : (
-                  <>
-                    <input
-                      id={`peek-${property.id}`}
-                      className={`input${fieldErrors[property.name] ? " input-invalid" : ""}`}
-                      type={property.type === "number" ? "number" : "text"}
-                      step={property.type === "number" ? "any" : undefined}
-                      inputMode={
-                        property.type === "number"
-                          ? "decimal"
-                          : property.type === "url"
-                            ? "url"
-                            : property.type === "email"
-                              ? "email"
-                              : property.type === "phone"
-                                ? "tel"
-                                : undefined
-                      }
-                      placeholder={
-                        property.type === "url"
-                          ? "https://example.com"
-                          : property.type === "email"
-                            ? "name@example.com"
-                            : property.type === "phone"
-                              ? "+55 11 99999-0000"
-                              : undefined
-                      }
-                      aria-invalid={Boolean(fieldErrors[property.name])}
-                      aria-describedby={fieldErrors[property.name] ? `peek-${property.id}-error` : undefined}
-                      disabled={!props.canEdit}
-                      value={values[property.name] ?? ""}
-                      onChange={(event) => {
-                        const nextValue = event.target.value;
-                        setValues({ ...values, [property.name]: nextValue });
-                        if (fieldErrors[property.name]) {
-                          setFieldErrors((current) => {
-                            const next = { ...current };
-                            delete next[property.name];
-                            return next;
-                          });
-                        }
-                      }}
-                      onBlur={(event) => {
-                        const raw = event.target.value;
-                        let message: string | null = null;
-                        if (property.type === "url" || property.type === "email" || property.type === "phone") {
-                          message = validateBasicPropertyValue(property.type, raw);
-                        } else if (property.type === "number" && raw.trim() !== "" && !Number.isFinite(Number(raw))) {
-                          message = "Enter a valid number.";
-                        }
-                        setFieldErrors((current) => {
-                          const next = { ...current };
-                          if (message) next[property.name] = message;
-                          else delete next[property.name];
-                          return next;
-                        });
-                      }}
-                    />
-                    {fieldErrors[property.name] ? (
-                      <p
-                        className="small field-error"
-                        id={`peek-${property.id}-error`}
-                        role="alert"
-                        style={{ color: "var(--color-danger-fg)", margin: "4px 0 0" }}
-                      >
-                        {fieldErrors[property.name]}
-                      </p>
-                    ) : null}
-                  </>
-                )}
-              </div>
-            ))}
-            {props.canEdit ? (
-              <div className="row">
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={saving}
-                  onClick={async () => {
-                    const nextErrors: Record<string, string> = {};
-                    for (const property of props.properties) {
-                      if (
-                        isReadOnlyType(property.type) ||
-                        isConnectorPropertyType(property.type) ||
-                        property.type === "verification" ||
-                        property.type === "files" ||
-                        property.type === "place"
-                      )
-                        continue;
-                      const raw = values[property.name] ?? "";
-                      const message =
-                        property.type === "url" || property.type === "email" || property.type === "phone"
-                          ? validateBasicPropertyValue(property.type, raw)
-                          : property.type === "number" && raw.trim() !== "" && !Number.isFinite(Number(raw))
-                            ? "Enter a valid number."
-                            : null;
-                      if (message) nextErrors[property.name] = message;
-                    }
-                    if (Object.keys(nextErrors).length > 0) {
-                      setFieldErrors(nextErrors);
-                      notify("Fix the highlighted fields before saving.", "error");
-                      return;
-                    }
-                    setFieldErrors({});
-                    setSaving(true);
-                    try {
-                      const changed: Record<string, unknown> = {};
-                      for (const property of props.properties) {
-                        if (
-                          isReadOnlyType(property.type) ||
-                          isConnectorPropertyType(property.type) ||
-                          property.type === "verification" ||
-                          property.type === "files" ||
-                          property.type === "place"
-                        )
-                          continue;
-                        const raw = values[property.name] ?? "";
-                        let next: unknown;
-                        if (property.type === "checkbox") next = raw === "true" || raw === "Yes";
-                        else if (property.type === "url" || property.type === "email" || property.type === "phone")
-                          next = raw.trim() || null;
-                        else next = defaultPropertyValue(property, raw);
-                        const previous = valueToText(
-                          data.record.properties?.[property.name] ?? data.properties?.[property.name],
-                        );
-                        if (valueToText(next) !== previous) changed[property.name] = next;
-                      }
-                      if (Object.keys(changed).length > 0)
-                        await api.patch(`/api/records/${currentId}`, { properties: changed });
-                      notify("Record saved.");
-                      await load();
-                      props.onChanged();
-                    } catch (caught) {
-                      notify(errorMessage(caught), "error");
-                    } finally {
-                      setSaving(false);
-                    }
-                  }}
-                >
-                  {saving ? <Spinner /> : "Save changes"}
-                </button>
-                {layout.databaseTemplates ? (
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={async () => {
-                      const suggested = `${values[titleProp?.name ?? ""] || "Record"} template`;
-                      const name = await prompt({
-                        title: "Template name",
-                        label: "Template name",
-                        defaultValue: suggested,
-                        confirmLabel: "Save",
-                        message:
-                          "Saves this record's properties and page content. Use {{today}}, {{now}}, or {{title}} in the template page to fill values automatically for new records.",
-                      });
-                      if (!name?.trim()) return;
-                      try {
-                        const templateProperties: Record<string, unknown> = {};
+                        const nextErrors: Record<string, string> = {};
                         for (const property of props.properties) {
                           if (
                             isReadOnlyType(property.type) ||
@@ -4843,91 +4774,278 @@ export function RecordPeek(props: {
                           )
                             continue;
                           const raw = values[property.name] ?? "";
-                          if (raw === "") continue;
-                          templateProperties[property.name] =
-                            property.type === "checkbox"
-                              ? raw === "true" || raw === "Yes"
-                              : defaultPropertyValue(property, raw);
+                          const message =
+                            property.type === "url" || property.type === "email" || property.type === "phone"
+                              ? validateBasicPropertyValue(property.type, raw)
+                              : property.type === "number" && raw.trim() !== "" && !Number.isFinite(Number(raw))
+                                ? "Enter a valid number."
+                                : null;
+                          if (message) nextErrors[property.name] = message;
                         }
-                        await api.post(`/api/data-sources/${data.record.dataSourceId}/templates`, {
-                          name: name.trim(),
-                          properties: templateProperties,
-                          sourceRecordId: currentId,
-                        });
-                        notify("Template saved.");
-                        props.onTemplatesChanged?.();
-                      } catch (caught) {
-                        notify(errorMessage(caught), "error");
-                      }
-                    }}
-                  >
-                    <Icon name="file-text" size={14} /> Save as template
-                  </button>
+                        if (Object.keys(nextErrors).length > 0) {
+                          setFieldErrors(nextErrors);
+                          notify("Fix the highlighted fields before saving.", "error");
+                          return;
+                        }
+                        setFieldErrors({});
+                        setSaving(true);
+                        try {
+                          const changed: Record<string, unknown> = {};
+                          for (const property of props.properties) {
+                            if (
+                              isReadOnlyType(property.type) ||
+                              isConnectorPropertyType(property.type) ||
+                              property.type === "verification" ||
+                              property.type === "files" ||
+                              property.type === "place"
+                            )
+                              continue;
+                            const raw = values[property.name] ?? "";
+                            let next: unknown;
+                            if (property.type === "checkbox") next = raw === "true" || raw === "Yes";
+                            else if (property.type === "url" || property.type === "email" || property.type === "phone")
+                              next = raw.trim() || null;
+                            else next = defaultPropertyValue(property, raw);
+                            const previous = valueToText(
+                              data.record.properties?.[property.name] ?? data.properties?.[property.name],
+                            );
+                            if (valueToText(next) !== previous) changed[property.name] = next;
+                          }
+                          if (Object.keys(changed).length > 0)
+                            await api.patch(`/api/records/${currentId}`, { properties: changed });
+                          notify("Record saved.");
+                          await load();
+                          props.onChanged();
+                        } catch (caught) {
+                          notify(errorMessage(caught), "error");
+                        } finally {
+                          setSaving(false);
+                        }
+                      }}
+                    >
+                      {saving ? <Spinner /> : "Save changes"}
+                    </button>
+                    {layout.databaseTemplates ? (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={async () => {
+                          const suggested = `${values[titleProp?.name ?? ""] || "Record"} template`;
+                          const name = await prompt({
+                            title: "Template name",
+                            label: "Template name",
+                            defaultValue: suggested,
+                            confirmLabel: "Save",
+                            message:
+                              "Saves this record's properties and page content. Use {{today}}, {{now}}, or {{title}} in the template page to fill values automatically for new records.",
+                          });
+                          if (!name?.trim()) return;
+                          try {
+                            const templateProperties: Record<string, unknown> = {};
+                            for (const property of props.properties) {
+                              if (
+                                isReadOnlyType(property.type) ||
+                                isConnectorPropertyType(property.type) ||
+                                property.type === "verification" ||
+                                property.type === "files" ||
+                                property.type === "place"
+                              )
+                                continue;
+                              const raw = values[property.name] ?? "";
+                              if (raw === "") continue;
+                              templateProperties[property.name] =
+                                property.type === "checkbox"
+                                  ? raw === "true" || raw === "Yes"
+                                  : defaultPropertyValue(property, raw);
+                            }
+                            await api.post(`/api/data-sources/${data.record.dataSourceId}/templates`, {
+                              name: name.trim(),
+                              properties: templateProperties,
+                              sourceRecordId: currentId,
+                            });
+                            notify("Template saved.");
+                            props.onTemplatesChanged?.();
+                          } catch (caught) {
+                            notify(errorMessage(caught), "error");
+                          }
+                        }}
+                      >
+                        <Icon name="file-text" size={14} /> Save as template
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={async () => {
+                        try {
+                          const result = await api.post<{ record: { id: string } }>(
+                            `/api/records/${currentId}/duplicate`,
+                            {},
+                          );
+                          notify("Record duplicated.");
+                          props.onChanged();
+                          await load();
+                          void result;
+                        } catch (caught) {
+                          notify(errorMessage(caught), "error");
+                        }
+                      }}
+                    >
+                      <Icon name="copy" size={14} /> Duplicate
+                    </button>
+                    <button type="button" className="btn btn-sm btn-danger" onClick={() => props.onDelete(currentId)}>
+                      <Icon name="trash" size={14} /> Delete
+                    </button>
+                  </div>
                 ) : null}
+              </section>
+            );
+          }
+          if (moduleId === "discussions") {
+            if (!layout.pageDiscussions || !data.page) return null;
+            return (
+              <section key={moduleId} className="record-module record-module-discussions" data-module="discussions">
+                <RecordDiscussions
+                  pageId={data.page.id}
+                  workspaceId={props.workspaceId}
+                  canComment={props.canComment ?? props.canEdit}
+                  mode={layout.inlineComments}
+                />
+              </section>
+            );
+          }
+          return (
+            <section key={moduleId} className="record-module record-module-content" data-module="content">
+              {data.parent ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost record-parent-link"
+                  onClick={() => setCurrentId(data.parent!.id)}
+                >
+                  <Icon name="arrow-left" size={13} /> Parent: {data.parent.title}
+                </button>
+              ) : null}
+              {data.subitems && data.subitems.length > 0 ? (
+                <div className="record-subitems">
+                  <div className="row-between">
+                    <strong>Sub-items</strong>
+                    <span className="badge badge-muted">{data.subitems.length}</span>
+                  </div>
+                  {data.subitems.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="record-subitem-link"
+                      onClick={() => setCurrentId(item.id)}
+                    >
+                      <span>{item.title}</span>
+                      <Icon name="chevron-right" size={13} />
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              <div className="record-dependencies">
+                <div className="row-between">
+                  <strong>Dependencies</strong>
+                  <span className="badge badge-muted">
+                    {dependencies.blockedBy.length + dependencies.blocking.length}
+                  </span>
+                </div>
+                {dependencies.blockedBy.length === 0 && dependencies.blocking.length === 0 ? (
+                  <p className="small muted" style={{ margin: 0 }}>
+                    No dependencies yet.
+                  </p>
+                ) : null}
+                {dependencies.blockedBy.length > 0 ? (
+                  <div className="record-dependency-group">
+                    <span className="label">Blocked by</span>
+                    <div className="record-dependency-list">
+                      {dependencies.blockedBy.map((dependency) => (
+                        <div key={dependency.id} className="record-dependency-row">
+                          {renderDependencyRecord(dependency)}
+                          {props.canEdit ? (
+                            <button
+                              type="button"
+                              className="icon-btn record-dependency-remove"
+                              aria-label={`Remove dependency on ${dependency.title}`}
+                              title="Remove dependency"
+                              disabled={dependencyBusy}
+                              onClick={() => void removeDependency(currentId, dependency.id)}
+                            >
+                              <Icon name="x" size={13} />
+                            </button>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+                {dependencies.blocking.length > 0 ? (
+                  <div className="record-dependency-group">
+                    <span className="label">Blocking</span>
+                    <div className="record-dependency-list">
+                      {dependencies.blocking.map((dependency) => (
+                        <div key={dependency.id} className="record-dependency-row">
+                          {renderDependencyRecord(dependency)}
+                          {props.canEdit ? (
+                            <button
+                              type="button"
+                              className="icon-btn record-dependency-remove"
+                              aria-label={`Remove blocking dependency for ${dependency.title}`}
+                              title="Remove dependency"
+                              disabled={dependencyBusy}
+                              onClick={() => void removeDependency(dependency.id, currentId)}
+                            >
+                              <Icon name="x" size={13} />
+                            </button>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+                {props.canEdit ? (
+                  <div className="record-dependency-add">
+                    <SelectorDependencyField
+                      value={availableDependencies}
+                      disabled={dependencyBusy || availableDependencies.length === 0}
+                      onSelect={(value) => void addDependency(value)}
+                    />
+                  </div>
+                ) : null}
+              </div>
+              <div className="row">
                 <button
                   type="button"
                   className="btn btn-sm"
                   onClick={async () => {
                     try {
                       const result = await api.post<{ record: { id: string } }>(
-                        `/api/records/${currentId}/duplicate`,
-                        {},
+                        `/api/data-sources/${data.record.dataSourceId}/records`,
+                        { properties: {}, parentRecordId: currentId },
                       );
-                      notify("Record duplicated.");
+                      notify("Sub-item created.");
                       props.onChanged();
-                      await load();
-                      void result;
+                      setCurrentId(result.record.id);
                     } catch (caught) {
                       notify(errorMessage(caught), "error");
                     }
                   }}
                 >
-                  <Icon name="copy" size={14} /> Duplicate
+                  <Icon name="plus" size={14} /> Sub-item
                 </button>
-                <button type="button" className="btn btn-sm btn-danger" onClick={() => props.onDelete(currentId)}>
-                  <Icon name="trash" size={14} /> Delete
-                </button>
+                <a
+                  className="btn btn-sm btn-ghost"
+                  href={`/api/workspaces/${data.record.workspaceId ?? window.localStorage.getItem("lume_workspace_id") ?? ""}/export?pageId=${data.page?.id ?? ""}&format=markdown`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Export .md
+                </a>
               </div>
-            ) : null}
-          </>
-        ) : null}
-        <div className="row">
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={async () => {
-              try {
-                const result = await api.post<{ record: { id: string } }>(
-                  `/api/data-sources/${data.record.dataSourceId}/records`,
-                  { properties: {}, parentRecordId: currentId },
-                );
-                notify("Sub-item created.");
-                props.onChanged();
-                setCurrentId(result.record.id);
-              } catch (caught) {
-                notify(errorMessage(caught), "error");
-              }
-            }}
-          >
-            <Icon name="plus" size={14} /> Sub-item
-          </button>
-          <a
-            className="btn btn-sm btn-ghost"
-            href={`/api/workspaces/${data.record.workspaceId ?? window.localStorage.getItem("lume_workspace_id") ?? ""}/export?pageId=${data.page?.id ?? ""}&format=markdown`}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Export .md
-          </a>
-        </div>
-        {showDetails && layout.pageDiscussions && data.page ? (
-          <RecordDiscussions
-            pageId={data.page.id}
-            workspaceId={props.workspaceId}
-            canComment={props.canComment ?? props.canEdit}
-            mode={layout.inlineComments}
-          />
-        ) : null}
+            </section>
+          );
+        })}
       </div>
     </aside>
   );

@@ -176,4 +176,91 @@ describe("AI Skills management", () => {
     });
     expect((afterDelete.json() as { skills: unknown[] }).skills).toHaveLength(0);
   });
+
+  it("enforces workspace AI skill controls and exposes download settings", async () => {
+    const stamp = Date.now();
+    const owner = await register(`skills-controls-${stamp}@example.com`, "Skills Controls");
+    const wsResponse = await built.app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      headers: headers(owner),
+      payload: { name: "Skills Controls WS" },
+    });
+    expect(wsResponse.statusCode, wsResponse.body).toBe(201);
+    const workspaceId = (wsResponse.json() as { workspace: { id: string } }).workspace.id;
+    const created = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/ai/skills`,
+      headers: headers(owner),
+      payload: { name: "Workspace recap", instructions: "Summarize workspace updates." },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const skillId = (created.json() as { skill: { id: string } }).skill.id;
+
+    const disabled = await built.app.inject({
+      method: "PATCH",
+      url: `/api/workspaces/${workspaceId}`,
+      headers: headers(owner),
+      payload: { settings: { disableSkills: true, allowSkillDownloads: false } },
+    });
+    expect(disabled.statusCode, disabled.body).toBe(200);
+    const listDisabled = await built.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/ai/skills`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(listDisabled.statusCode, listDisabled.body).toBe(200);
+    expect(listDisabled.json()).toMatchObject({ disabled: true, allowDownloads: false });
+    expect((listDisabled.json() as { skills: unknown[] }).skills).toHaveLength(1);
+
+    const blockedCreate = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/ai/skills`,
+      headers: headers(owner),
+      payload: { name: "Blocked skill", instructions: "Should not be created." },
+    });
+    expect(blockedCreate.statusCode, blockedCreate.body).toBe(403);
+    expect(blockedCreate.body).toContain("Skills are disabled for this workspace.");
+    const blockedPatch = await built.app.inject({
+      method: "PATCH",
+      url: `/api/ai/skills/${skillId}`,
+      headers: headers(owner),
+      payload: { description: "Should not apply" },
+    });
+    expect(blockedPatch.statusCode, blockedPatch.body).toBe(403);
+    const blockedRun = await built.app.inject({
+      method: "POST",
+      url: `/api/ai/skills/${skillId}/run`,
+      headers: headers(owner),
+      payload: { input: "Run while disabled" },
+    });
+    expect(blockedRun.statusCode, blockedRun.body).toBe(403);
+    const blockedDelete = await built.app.inject({
+      method: "DELETE",
+      url: `/api/ai/skills/${skillId}`,
+      headers: headers(owner),
+    });
+    expect(blockedDelete.statusCode, blockedDelete.body).toBe(403);
+
+    const enabled = await built.app.inject({
+      method: "PATCH",
+      url: `/api/workspaces/${workspaceId}`,
+      headers: headers(owner),
+      payload: { settings: { disableSkills: false, allowSkillDownloads: true } },
+    });
+    expect(enabled.statusCode, enabled.body).toBe(200);
+    const listEnabled = await built.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/ai/skills`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(listEnabled.json()).toMatchObject({ disabled: false, allowDownloads: true });
+    const patched = await built.app.inject({
+      method: "PATCH",
+      url: `/api/ai/skills/${skillId}`,
+      headers: headers(owner),
+      payload: { description: "Enabled again" },
+    });
+    expect(patched.statusCode, patched.body).toBe(200);
+  });
 });

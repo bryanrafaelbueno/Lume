@@ -87,7 +87,8 @@ test.describe("Notion parity - customize database page layout", () => {
       await chooseSelectMenu(dialog, dialog, "Inline comments", "Minimal");
       await dialog.getByRole("switch", { name: "Page discussions" }).click();
       await expect(dialog.getByRole("switch", { name: "Page discussions" })).toHaveAttribute("aria-checked", "false");
-      await expect(preview).not.toContainText("Page discussions");
+      await expect(preview.locator('[data-module="discussions"]')).toContainText("Hidden");
+      await expect(preview).not.toContainText("Add a comment");
       await dialog.getByRole("switch", { name: "Property icons" }).click();
       await dialog.getByRole("switch", { name: "Full width" }).click();
       await dialog.getByRole("switch", { name: "Database templates" }).click();

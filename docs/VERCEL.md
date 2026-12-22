@@ -108,6 +108,10 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 54. Remaining account preferences: migration `0027_user_parity_preferences.sql` adds `users.number_format`, `users.profile_discoverable`, `users.ai_follow_up` and `users.show_text_direction`. Settings -> Profile configures number formatting (applied to formula values), profile discoverability (enforced by `GET /api/users/discover` and the invite preview), AI follow-up delivery (`Automatic`/`Steer`/`Queue` in AI chat and the Page AI drawer) and always-visible text direction controls (`ltr`/`rtl` block direction rendered in editor, public pages and public collab). See `DEF-IMPL-112`, `user-preferences.test.ts` and E2E `account-preferences-parity.spec.ts`.
 
+55. Database layout modules, backlinks and panel: `Customize layout` now supports reordering modules (drag or `Move <module> up/down`), a `Backlinks` switch and a searchable `Panel` page picker persisted in `layout.databasePage` (`moduleOrder`, `headerBacklinks`, `panelPageIds`). `RecordPeek` applies the module order (pinned header fields, backlinks from the page backlinks API, properties, discussions and content/relations) and renders selected panel pages as quick links. See `DEF-IMPL-113`, `page-layout.test.ts` and E2E `database-layout-modules.spec.ts`.
+
+56. Workspace AI skill controls: workspace settings `disableSkills` and `allowSkillDownloads` are exposed in Settings -> AI (`Workspace AI controls`). Disabling skills blocks skill create/edit/delete/run with 403 and shows a read-only skills page; allowing downloads adds a `Download` action that exports a skill as Markdown. See `DEF-IMPL-114`, `skills.test.ts` and E2E `workspace-ai-controls.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:

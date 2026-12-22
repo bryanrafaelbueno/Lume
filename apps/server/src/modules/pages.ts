@@ -116,9 +116,25 @@ function validatePageLayout(layout: Record<string, unknown> | undefined) {
     ) {
       throw errors.validation("Inline comments must be default or minimal");
     }
-    for (const key of ["pageDiscussions", "propertyIcons", "fullWidth", "databaseTemplates", "propertyLabels"]) {
+    for (const key of [
+      "pageDiscussions",
+      "propertyIcons",
+      "fullWidth",
+      "databaseTemplates",
+      "propertyLabels",
+      "headerBacklinks",
+    ]) {
       if (record[key] !== undefined && typeof record[key] !== "boolean") {
         throw errors.validation(`Database page ${key} must be a boolean`);
+      }
+    }
+    if (record.moduleOrder !== undefined) {
+      const allowed = ["header", "properties", "discussions", "content"];
+      if (
+        !Array.isArray(record.moduleOrder) ||
+        record.moduleOrder.some((item) => typeof item !== "string" || !allowed.includes(item))
+      ) {
+        throw errors.validation("Database page moduleOrder must contain header, properties, discussions or content");
       }
     }
     for (const key of ["headerProperties", "hiddenProperties", "propertyOrder"]) {
@@ -130,6 +146,13 @@ function validatePageLayout(layout: Record<string, unknown> | undefined) {
       ) {
         throw errors.validation(`Database page ${key} must be an array of property names`);
       }
+    }
+    if (
+      record.panelPageIds !== undefined &&
+      (!Array.isArray(record.panelPageIds) ||
+        record.panelPageIds.some((item) => typeof item !== "string" || item.length === 0 || item.length > 200))
+    ) {
+      throw errors.validation("Database page panelPageIds must be an array of page ids");
     }
   }
 }

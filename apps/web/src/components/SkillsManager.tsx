@@ -22,6 +22,8 @@ export function SkillsManager(props: { workspaceId: string; onCountChange?: (cou
   const { notify } = useToast();
   const confirm = useConfirm();
   const [skills, setSkills] = useState<Skill[]>([]);
+  const [disabled, setDisabled] = useState(false);
+  const [allowDownloads, setAllowDownloads] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -40,8 +42,12 @@ export function SkillsManager(props: { workspaceId: string; onCountChange?: (cou
   const load = useCallback(async () => {
     setError(null);
     try {
-      const response = await api.get<{ skills: Skill[] }>(`/api/workspaces/${workspaceId}/ai/skills`);
+      const response = await api.get<{ skills: Skill[]; disabled?: boolean; allowDownloads?: boolean }>(
+        `/api/workspaces/${workspaceId}/ai/skills`,
+      );
       setSkills(response.skills);
+      setDisabled(Boolean(response.disabled));
+      setAllowDownloads(response.allowDownloads !== false);
       onCountChange?.(response.skills.length);
     } catch (caught) {
       setError(errorMessage(caught));
@@ -63,6 +69,7 @@ export function SkillsManager(props: { workspaceId: string; onCountChange?: (cou
   }, [search, skills]);
 
   function openCreate() {
+    if (disabled) return;
     setEditing(null);
     setName("");
     setDescription("");
@@ -71,11 +78,42 @@ export function SkillsManager(props: { workspaceId: string; onCountChange?: (cou
   }
 
   function openEdit(skill: Skill) {
+    if (disabled) return;
     setEditing(skill);
     setName(skill.name);
     setDescription(skill.description);
     setInstructions(skill.instructions);
     setEditorOpen(true);
+  }
+
+  function downloadSkill(skill: Skill) {
+    if (!allowDownloads) return;
+    const slug =
+      skill.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "") || "skill";
+    const lines = [
+      "---",
+      `name: ${skill.name}`,
+      `description: ${skill.description.replace(/\n/g, " ")}`,
+      "---",
+      "",
+      `# ${skill.name}`,
+      "",
+      skill.description ? `${skill.description}\n` : "",
+      skill.instructions,
+      "",
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `${slug}.md`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
   }
 
   async function saveSkill() {
@@ -121,6 +159,7 @@ export function SkillsManager(props: { workspaceId: string; onCountChange?: (cou
   }
 
   function openRun(skill: Skill) {
+    if (disabled) return;
     setRunSkill(skill);
     setRunInput("");
     setRunOutput(null);
@@ -146,6 +185,11 @@ export function SkillsManager(props: { workspaceId: string; onCountChange?: (cou
   return (
     <div className="stack skills-manager">
       {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}
+      {disabled ? (
+        <div className="banner" role="status">
+          Skills are disabled for this workspace. An owner or admin can enable them in Settings -&gt; AI.
+        </div>
+      ) : null}
       <div className="row-between skills-toolbar">
         <input
           className="input skills-search"
@@ -156,9 +200,11 @@ export function SkillsManager(props: { workspaceId: string; onCountChange?: (cou
         />
         <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
           <span className="badge badge-muted">{skills.length} skill(s)</span>
-          <button type="button" className="btn btn-primary btn-sm" onClick={openCreate}>
-            <Icon name="plus" size={14} /> New skill
-          </button>
+          {!disabled ? (
+            <button type="button" className="btn btn-primary btn-sm" onClick={openCreate}>
+              <Icon name="plus" size={14} /> New skill
+            </button>
+          ) : null}
         </div>
       </div>
       <p className="small muted skills-hint">
@@ -169,11 +215,17 @@ export function SkillsManager(props: { workspaceId: string; onCountChange?: (cou
       {!loading && !error && skills.length === 0 ? (
         <EmptyState
           title="No skills yet"
-          hint="Create a skill to save your best prompt or workflow so anyone in the workspace can reuse it."
+          hint={
+            disabled
+              ? "Skills are disabled for this workspace."
+              : "Create a skill to save your best prompt or workflow so anyone in the workspace can reuse it."
+          }
           action={
-            <button type="button" className="btn btn-primary" onClick={openCreate}>
-              <Icon name="plus" size={14} /> Create a skill
-            </button>
+            !disabled ? (
+              <button type="button" className="btn btn-primary" onClick={openCreate}>
+                <Icon name="plus" size={14} /> Create a skill
+              </button>
+            ) : undefined
           }
         />
       ) : null}
@@ -205,20 +257,34 @@ export function SkillsManager(props: { workspaceId: string; onCountChange?: (cou
                 {skill.description || skill.instructions.slice(0, 200) || "No description yet."}
               </p>
               <div className="row skill-card-actions">
-                <button type="button" className="btn btn-sm btn-primary" onClick={() => openRun(skill)}>
-                  <Icon name="play" size={13} /> Run
-                </button>
-                <button type="button" className="btn btn-sm" onClick={() => openEdit(skill)}>
-                  <Icon name="pencil" size={13} /> Edit
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-danger"
-                  aria-label={`Delete ${skill.name}`}
-                  onClick={() => void deleteSkill(skill)}
-                >
-                  <Icon name="trash" size={13} /> Delete
-                </button>
+                {!disabled ? (
+                  <>
+                    <button type="button" className="btn btn-sm btn-primary" onClick={() => openRun(skill)}>
+                      <Icon name="play" size={13} /> Run
+                    </button>
+                    <button type="button" className="btn btn-sm" onClick={() => openEdit(skill)}>
+                      <Icon name="pencil" size={13} /> Edit
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger"
+                      aria-label={`Delete ${skill.name}`}
+                      onClick={() => void deleteSkill(skill)}
+                    >
+                      <Icon name="trash" size={13} /> Delete
+                    </button>
+                  </>
+                ) : null}
+                {allowDownloads ? (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    aria-label={`Download ${skill.name}`}
+                    onClick={() => downloadSkill(skill)}
+                  >
+                    <Icon name="download" size={13} /> Download
+                  </button>
+                ) : null}
               </div>
             </article>
           ))}

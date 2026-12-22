@@ -2373,6 +2373,23 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
   // -------------------------------------------------------------------------
   // Skills (FUN-108)
   // -------------------------------------------------------------------------
+  async function skillsWorkspaceSettings(workspaceId: string): Promise<{
+    disabled: boolean;
+    allowDownloads: boolean;
+  }> {
+    const result = await db.query<{ settings: Record<string, unknown> | null }>(
+      "SELECT settings FROM workspaces WHERE id = $1",
+      [workspaceId],
+    );
+    const settings = result.rows[0]?.settings ?? {};
+    return { disabled: Boolean(settings.disableSkills), allowDownloads: settings.allowSkillDownloads !== false };
+  }
+
+  async function assertSkillsEnabled(workspaceId: string): Promise<void> {
+    const settings = await skillsWorkspaceSettings(workspaceId);
+    if (settings.disabled) throw errors.forbidden("Skills are disabled for this workspace.");
+  }
+
   app.get("/api/workspaces/:wid/ai/skills", async (request) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
@@ -2395,6 +2412,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
        WHERE s.workspace_id = $1 ORDER BY s.name ASC, s.created_at ASC`,
       [wid],
     );
+    const settings = await skillsWorkspaceSettings(wid);
     return {
       skills: rows.rows.map((row) => ({
         id: row.id,
@@ -2408,6 +2426,8 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         createdAt: row.created_at,
         updatedAt: row.updated_at,
       })),
+      disabled: settings.disabled,
+      allowDownloads: settings.allowDownloads,
     };
   });
 
@@ -2416,6 +2436,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     const auth = requireAuth(request);
     const { membership } = await requireWorkspaceMember(db, wid, auth.userId);
     if (membership.role === "guest" || membership.role === "restricted") throw errors.forbidden();
+    await assertSkillsEnabled(wid);
     const input = z
       .object({
         name: z.string().trim().min(1).max(100),
@@ -2446,6 +2467,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     if (!row.rows[0]) throw errors.notFound("Skill not found");
     const { membership } = await requireWorkspaceMember(db, row.rows[0].workspace_id, auth.userId);
     if (membership.role === "guest" || membership.role === "restricted") throw errors.forbidden();
+    await assertSkillsEnabled(row.rows[0].workspace_id);
     const canManage = ["owner", "admin"].includes(membership.role);
     if (row.rows[0].created_by && row.rows[0].created_by !== auth.userId && !canManage) {
       throw errors.forbidden("Only the skill creator or a workspace admin can edit this skill");
@@ -2484,6 +2506,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     if (!row.rows[0]) throw errors.notFound("Skill not found");
     const { membership } = await requireWorkspaceMember(db, row.rows[0].workspace_id, auth.userId);
     if (membership.role === "guest" || membership.role === "restricted") throw errors.forbidden();
+    await assertSkillsEnabled(row.rows[0].workspace_id);
     const canManage = ["owner", "admin"].includes(membership.role);
     if (!canManage && row.rows[0].created_by !== auth.userId) {
       throw errors.forbidden("Only the skill creator or a workspace admin can delete this skill");
@@ -2503,6 +2526,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     }>("SELECT * FROM ai_skills WHERE id = $1", [skillId]);
     if (!row.rows[0]) throw errors.notFound("Skill not found");
     await requireAiMember(row.rows[0].workspace_id, auth.userId);
+    await assertSkillsEnabled(row.rows[0].workspace_id);
     const input = z.object({ input: z.string().trim().min(1).max(5000) }).parse(request.body);
     const context = await retrieveAccessibleContext(db, {
       workspaceId: row.rows[0].workspace_id,

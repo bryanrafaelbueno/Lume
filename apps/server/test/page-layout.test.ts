@@ -229,6 +229,9 @@ describe("Page appearance, layout options and page discussions", () => {
       fullWidth: true,
       databaseTemplates: false,
       propertyLabels: false,
+      headerBacklinks: false,
+      moduleOrder: ["discussions", "header", "properties", "content"],
+      panelPageIds: ["pg_panel_shortcut"],
       headerProperties: ["Status"],
       hiddenProperties: ["Name"],
       propertyOrder: ["Status", "Name"],
@@ -254,6 +257,15 @@ describe("Page appearance, layout options and page discussions", () => {
       [{ layout: { databasePage: { structure: "columns" } } }, "Database page structure must be simple or tabs"],
       [{ layout: { databasePage: { inlineComments: "compact" } } }, "Inline comments must be default or minimal"],
       [{ layout: { databasePage: { fullWidth: "yes" } } }, "Database page fullWidth must be a boolean"],
+      [{ layout: { databasePage: { headerBacklinks: "no" } } }, "Database page headerBacklinks must be a boolean"],
+      [
+        { layout: { databasePage: { moduleOrder: ["header", "sidebar"] } } },
+        "Database page moduleOrder must contain header, properties, discussions or content",
+      ],
+      [
+        { layout: { databasePage: { panelPageIds: ["ok", 1] } } },
+        "Database page panelPageIds must be an array of page ids",
+      ],
       [
         { layout: { databasePage: { headerProperties: ["Status", 1] } } },
         "Database page headerProperties must be an array of property names",

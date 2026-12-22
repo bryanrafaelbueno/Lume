@@ -28,6 +28,7 @@ import {
   IconHeading,
   LoadingBlock,
   Modal,
+  Spinner,
   useConfirm,
   usePrompt,
   useToast,
@@ -311,7 +312,13 @@ export function SettingsPage(props: {
           {tab === "importexport" ? (
             <ImportExportTab workspaceId={props.workspaceId} onChanged={props.onChanged} />
           ) : null}
-          {tab === "ai" ? <AiSettingsTab workspaceId={props.workspaceId} /> : null}
+          {tab === "ai" ? (
+            <AiSettingsTab
+              workspaceId={props.workspaceId}
+              workspace={props.workspace}
+              onWorkspaceUpdate={props.onWorkspaceUpdate}
+            />
+          ) : null}
           {tab === "connections" ? (
             <ConnectionsPanel
               workspaceId={props.workspaceId}
@@ -2128,7 +2135,11 @@ type AiConfigView = {
   source: string;
 };
 
-function AiSettingsTab(props: { workspaceId: string }) {
+function AiSettingsTab(props: {
+  workspaceId: string;
+  workspace: Workspace;
+  onWorkspaceUpdate: (workspace: Workspace) => void;
+}) {
   const { notify } = useToast();
   const [config, setConfig] = useState<AiConfigView | null>(null);
   const [provider, setProvider] = useState("none");
@@ -2136,6 +2147,11 @@ function AiSettingsTab(props: { workspaceId: string }) {
   const [baseUrl, setBaseUrl] = useState("");
   const [model, setModel] = useState("");
   const [busy, setBusy] = useState(false);
+  const [disableSkills, setDisableSkills] = useState(props.workspace.settings?.disableSkills === true);
+  const [allowSkillDownloads, setAllowSkillDownloads] = useState(
+    props.workspace.settings?.allowSkillDownloads !== false,
+  );
+  const [aiControlsBusy, setAiControlsBusy] = useState(false);
   const [transcriptionConfig, setTranscriptionConfig] = useState<AiConfigView | null>(null);
   const [transcriptionProvider, setTranscriptionProvider] = useState("none");
   const [transcriptionApiKey, setTranscriptionApiKey] = useState("");
@@ -2162,6 +2178,10 @@ function AiSettingsTab(props: { workspaceId: string }) {
   useEffect(() => {
     void Promise.all([loadAi(), loadTranscription()]).catch((caught) => notify(errorMessage(caught), "error"));
   }, [loadAi, loadTranscription, notify]);
+  useEffect(() => {
+    setDisableSkills(props.workspace.settings?.disableSkills === true);
+    setAllowSkillDownloads(props.workspace.settings?.allowSkillDownloads !== false);
+  }, [props.workspace.settings?.disableSkills, props.workspace.settings?.allowSkillDownloads]);
   if (!config || !transcriptionConfig) return <LoadingBlock />;
   const savedKeyExists = config.hasApiKey;
   const savedTranscriptionKeyExists = transcriptionConfig.hasApiKey;
@@ -2188,6 +2208,20 @@ function AiSettingsTab(props: { workspaceId: string }) {
       notify(errorMessage(caught), "error");
     } finally {
       setBusy(false);
+    }
+  }
+  async function saveAiControls() {
+    setAiControlsBusy(true);
+    try {
+      const result = await api.patch<{ workspace: Workspace }>(`/api/workspaces/${props.workspaceId}`, {
+        settings: { disableSkills, allowSkillDownloads },
+      });
+      props.onWorkspaceUpdate(result.workspace);
+      notify("Workspace AI controls saved.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setAiControlsBusy(false);
     }
   }
   async function saveTranscriptionConfiguration() {
@@ -2320,6 +2354,46 @@ function AiSettingsTab(props: { workspaceId: string }) {
             </div>
           </>
         ) : null}
+      </section>
+      <section className="card">
+        <IconHeading icon="sliders" style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>
+          Workspace AI controls
+        </IconHeading>
+        <p className="small" style={{ marginBottom: 12 }}>
+          Control how members and agents can use skills and whether skills can be downloaded for local use.
+        </p>
+        <div className="stack" style={{ gap: 8 }}>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={disableSkills}
+              onChange={(event) => setDisableSkills(event.target.checked)}
+            />
+            Disable skills for this workspace
+          </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={allowSkillDownloads}
+              onChange={(event) => setAllowSkillDownloads(event.target.checked)}
+            />
+            Allow members to download skills
+          </label>
+          <p className="small muted" style={{ margin: 0 }}>
+            When skills are disabled, members cannot create, edit, run or delete skills. Downloads export a skill as a
+            Markdown file.
+          </p>
+        </div>
+        <div className="row" style={{ marginTop: 12 }}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={aiControlsBusy}
+            onClick={() => void saveAiControls()}
+          >
+            {aiControlsBusy ? <Spinner /> : <Icon name="check" size={14} />} Save AI controls
+          </button>
+        </div>
       </section>
       <section className="card">
         <IconHeading icon="audio" style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>

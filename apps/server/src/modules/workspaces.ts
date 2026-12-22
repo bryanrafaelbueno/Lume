@@ -55,6 +55,8 @@ const ALLOWED_SETTINGS = new Set([
   "showPeopleRecentActivity",
   "restrictCustomEmojiCreation",
   "meetingInstructions",
+  "disableSkills",
+  "allowSkillDownloads",
 ]);
 
 const sidebarPreferencesSchema = z.object({
