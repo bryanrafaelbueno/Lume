@@ -448,12 +448,31 @@ p {
   border-radius: var(--radius-md);
   background: var(--color-surface-base);
   color: var(--color-text-primary);
+  font: inherit;
   font-size: var(--text-sm);
+  appearance: none;
+  -webkit-appearance: none;
 }
 
 .textarea {
   min-height: 90px;
-  resize: vertical;
+  resize: none;
+  line-height: 1.55;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) transparent;
+}
+
+.textarea::-webkit-scrollbar {
+  width: 8px;
+}
+
+.textarea::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.textarea::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--color-border-strong);
 }
 
 .input::placeholder,
@@ -12153,4 +12172,284 @@ a.people-profile-row:focus-visible {
 .block-media-image-editable.tools-open .block-image-resize-handle {
   opacity: 1;
   pointer-events: auto;
+}
+
+/* Page appearance: inline comments and page discussions */
+.page-layout-inline-comments {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 -4px;
+  padding: 2px 8px 4px;
+}
+
+.page-layout-inline-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.page-layout-segmented {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 10px;
+  background: var(--color-surface-raised);
+}
+
+.page-layout-segment {
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.page-layout-segment:hover {
+  color: var(--color-text-primary);
+  background: var(--color-surface-hover);
+}
+
+.page-layout-segment.selected {
+  background: var(--color-accent-subtle);
+  color: var(--color-accent-subtle-text);
+}
+
+.page-layout-segment:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 1px;
+}
+
+.page-discussions {
+  margin: 4px 0 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-sunken);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.page-discussions-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.page-discussions-header h2 {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.page-discussions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.page-discussion-thread {
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+}
+
+.page-discussion-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+}
+
+.page-discussion-meta strong {
+  color: var(--color-text-primary);
+  font-size: var(--text-sm);
+}
+
+.page-discussion-content {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+
+.page-discussion-replies {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  padding-left: 10px;
+  border-left: 2px solid var(--color-border-subtle);
+}
+
+.page-discussion-reply {
+  display: flex;
+  gap: 6px;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.page-discussion-reply strong {
+  color: var(--color-text-primary);
+  white-space: nowrap;
+}
+
+.page-discussion-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.page-discussion-composer .textarea {
+  flex: 1;
+  min-height: 44px;
+  resize: none;
+  padding: 10px 12px;
+}
+
+.block-comment-margin {
+  position: absolute;
+  left: calc(100% + 12px);
+  top: 0;
+  width: 170px;
+  z-index: 6;
+}
+
+.block-comment-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-default);
+  border-radius: 10px;
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-sm);
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.block-comment-card:hover,
+.block-comment-card:focus-visible {
+  border-color: var(--color-border-strong);
+  box-shadow: var(--shadow-md);
+  outline: none;
+}
+
+.block-comment-card-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--color-text-secondary);
+  font-size: 11px;
+}
+
+.block-comment-card-head strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.block-comment-count {
+  margin-left: auto;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--color-accent-subtle);
+  color: var(--color-accent-subtle-text);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.block-comment-excerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--color-text-primary);
+  font-size: 12px;
+  line-height: 1.35;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+.block-comment-replies {
+  color: var(--color-text-tertiary);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.block-comment-minimal {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 999px;
+  background: var(--color-surface-raised);
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.block-comment-minimal:hover,
+.block-comment-minimal:focus-visible {
+  border-color: var(--color-border-strong);
+  color: var(--color-text-primary);
+  outline: none;
+}
+
+.editor-page-full .block-comment-margin {
+  position: static;
+  left: auto;
+  top: auto;
+  width: auto;
+  margin-top: 6px;
+}
+
+.editor-page-full .block-comment-card {
+  max-width: 260px;
+}
+
+.comment-page-discussions-off {
+  margin-bottom: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-secondary);
+}
+
+@media (max-width: 1320px) {
+  .block-comment-margin {
+    position: static;
+    left: auto;
+    top: auto;
+    width: auto;
+    margin-top: 6px;
+  }
+
+  .block-comment-card {
+    max-width: 260px;
+  }
 }

@@ -2225,18 +2225,29 @@ export function registerPublicApiRoutes(app: FastifyInstance, ctx: AppContext): 
         .parse(raw);
       let pageId: string;
       let parentId: string | null = null;
+      let parentBlockId: string | null = null;
       if ("page_id" in input.parent) {
         pageId = input.parent.page_id;
       } else {
-        const parent = await db.query<{ page_id: string }>(
-          "SELECT page_id FROM comments WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL",
+        const parent = await db.query<{ page_id: string; block_id: string | null }>(
+          "SELECT page_id, block_id FROM comments WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL",
           [input.parent.discussion_id, workspaceId],
         );
         if (!parent.rows[0]) throw errors.notFound("Discussion not found");
         pageId = parent.rows[0].page_id;
         parentId = input.parent.discussion_id;
+        parentBlockId = parent.rows[0].block_id;
       }
       await requirePageAccess(db, { workspaceId, auth, pageId, action: "comment" });
+      if (parentBlockId === null) {
+        const pageLayout = await db.query<{ layout: Record<string, unknown> | null }>(
+          "SELECT layout FROM pages WHERE id = $1 AND workspace_id = $2",
+          [pageId, workspaceId],
+        );
+        if (pageLayout.rows[0]?.layout?.pageDiscussions === false) {
+          throw errors.forbidden("Page discussions are turned off for this page.");
+        }
+      }
       const textValue = input.text ?? extractTextFromRichText(input.rich_text);
       if (!textValue.trim()) throw errors.validation("Empty comment");
       const id = newId("cmt");

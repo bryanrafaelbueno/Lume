@@ -94,6 +94,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 47. Page AI actions: `More page actions` includes a `Use with AI` group with `Use as AI skill` (editable modal creating a workspace skill), `Use as agent instructions` (choose an existing agent or create a new one, prefilled from page Markdown), and `Use as meeting AI instructions` (stores validated `meetingInstructions` in workspace settings and includes them in meeting-note generation prompts). See `DEF-IMPL-105`, `ai-config.test.ts` and E2E `page-ai-actions.spec.ts`.
 
+48. Page appearance and layout options: `More page actions > Appearance and layout` adds `Table of contents` (page outline rail), `Page discussions` and `Inline comments` (`Default` shows preview cards beside commented blocks; `Minimal` shows icon/count indicators). Page-level discussions render at the top of the editor with a styled composer; disabling page discussions hides them and makes the server reject new page-level comments with 403 while inline comments remain available. `layout.outline`, `layout.pageDiscussions` and `layout.inlineComments` are validated on create/update and enforced by the comments API. Textareas use `appearance: none`, no native resize grip and custom scrollbars; `docs/DESIGN_RULES.md` rule 6 requires all form controls to be styled and forbids browser defaults. See `DEF-IMPL-106`, `page-layout.test.ts` and E2E `page-layout-options.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:

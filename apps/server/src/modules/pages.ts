@@ -74,6 +74,34 @@ function pageJson(page: PageRow) {
   };
 }
 
+function validatePageLayout(layout: Record<string, unknown> | undefined) {
+  if (!layout) return;
+  if (layout.coverPosition !== undefined) {
+    const coverPosition = layout.coverPosition;
+    if (
+      typeof coverPosition !== "number" ||
+      !Number.isFinite(coverPosition) ||
+      coverPosition < 0 ||
+      coverPosition > 1
+    ) {
+      throw errors.validation("Cover position must be between 0 and 1");
+    }
+  }
+  if (layout.outline !== undefined && typeof layout.outline !== "boolean") {
+    throw errors.validation("Outline must be a boolean");
+  }
+  if (layout.pageDiscussions !== undefined && typeof layout.pageDiscussions !== "boolean") {
+    throw errors.validation("Page discussions must be a boolean");
+  }
+  if (
+    layout.inlineComments !== undefined &&
+    layout.inlineComments !== "default" &&
+    layout.inlineComments !== "minimal"
+  ) {
+    throw errors.validation("Inline comments must be default or minimal");
+  }
+}
+
 function insightUpdateSummary(action: string, metadata: Record<string, unknown>): string {
   if (action === "page.updated") {
     const fields = Array.isArray(metadata.fields)
@@ -433,6 +461,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       richText: validateRichText(block.richText),
     }));
     if (!blocks && input.text) blocks = [{ type: "paragraph", content: {}, richText: [{ text: input.text }] }];
+    validatePageLayout(input.layout);
 
     const page = await db.transaction(async (tx) => {
       const created = await (await import("../services/pageService")).createPage(tx, {
@@ -751,17 +780,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (input.cover !== undefined && input.cover !== null && !isAllowedCoverUrl(input.cover)) {
       throw errors.validation("Cover must be an http(s) image link or an uploaded cover file");
     }
-    if (input.layout?.coverPosition !== undefined) {
-      const coverPosition = input.layout.coverPosition;
-      if (
-        typeof coverPosition !== "number" ||
-        !Number.isFinite(coverPosition) ||
-        coverPosition < 0 ||
-        coverPosition > 1
-      ) {
-        throw errors.validation("Cover position must be between 0 and 1");
-      }
-    }
+    validatePageLayout(input.layout);
     const before = await snapshotPage(db, access.page, access.userId, "pre-update");
     const updated = await db.query<PageRow>(
       `UPDATE pages SET title = COALESCE($2, title), icon = CASE WHEN $3::boolean THEN $4 ELSE icon END,

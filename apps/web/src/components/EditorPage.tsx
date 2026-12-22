@@ -145,6 +145,28 @@ interface PageDetail {
   capabilities: { canEdit: boolean; canComment: boolean; canShare: boolean; canRestore: boolean };
 }
 
+interface PageCommentItem {
+  id: string;
+  parentId: string | null;
+  authorName: string;
+  authorId: string | null;
+  authorColor?: string;
+  authorIcon?: string | null;
+  content: string;
+  resolved: boolean;
+  createdAt: string;
+  updatedAt: string;
+  reactions: Record<string, string[]>;
+  blockId: string | null;
+  attachments?: Array<{
+    fileId: string;
+    name: string;
+    mimeType: string;
+    sizeBytes: number;
+    downloadUrl?: string;
+  }>;
+}
+
 interface FlatBlock {
   block: Block;
   depth: number;
@@ -1017,6 +1039,10 @@ export function EditorPage(props: {
     text: string;
   } | null>(null);
   const [commentAnchor, setCommentAnchor] = useState<{ blockId: string; quote: string } | null>(null);
+  const [commentFocusBlockId, setCommentFocusBlockId] = useState<string | null>(null);
+  const [pageComments, setPageComments] = useState<PageCommentItem[]>([]);
+  const [pageDiscussionText, setPageDiscussionText] = useState("");
+  const [pageDiscussionBusy, setPageDiscussionBusy] = useState(false);
   const [aiContext, setAiContext] = useState<{
     blockId: string | null;
     text: string;
@@ -1628,6 +1654,54 @@ export function EditorPage(props: {
     }
   }, [pageMention]);
   const documentHeadings = useMemo(() => collectTableOfContents(detail?.blocks ?? []), [detail?.blocks]);
+  const loadedPageId = detail?.page.id ?? null;
+  const refreshPageComments = useCallback(async () => {
+    try {
+      const result = await api.get<{ comments: PageCommentItem[] }>(`/api/pages/${props.pageId}/comments`);
+      setPageComments(result.comments);
+    } catch {
+      // Keep the last known comments when the refresh fails.
+    }
+  }, [props.pageId]);
+  useEffect(() => {
+    if (!loadedPageId) return;
+    void refreshPageComments();
+    const refresh = () => {
+      if (document.visibilityState === "visible") void refreshPageComments();
+    };
+    const timer = window.setInterval(refresh, 5000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [loadedPageId, commentsRevision, refreshPageComments]);
+  const pageDiscussionThreads = useMemo(() => {
+    const repliesByParent = new Map<string, PageCommentItem[]>();
+    for (const comment of pageComments) {
+      if (!comment.parentId) continue;
+      const list = repliesByParent.get(comment.parentId) ?? [];
+      list.push(comment);
+      repliesByParent.set(comment.parentId, list);
+    }
+    return pageComments
+      .filter((comment) => comment.blockId === null && !comment.parentId)
+      .map((comment) => ({ comment, replies: repliesByParent.get(comment.id) ?? [] }));
+  }, [pageComments]);
+  const blockCommentThreads = useMemo(() => {
+    const replyCounts = new Map<string, number>();
+    for (const comment of pageComments) {
+      if (comment.parentId) replyCounts.set(comment.parentId, (replyCounts.get(comment.parentId) ?? 0) + 1);
+    }
+    const map = new Map<string, Array<{ comment: PageCommentItem; replyCount: number }>>();
+    for (const comment of pageComments) {
+      if (!comment.blockId || comment.parentId) continue;
+      const list = map.get(comment.blockId) ?? [];
+      list.push({ comment, replyCount: replyCounts.get(comment.id) ?? 0 });
+      map.set(comment.blockId, list);
+    }
+    return map;
+  }, [pageComments]);
   const breadcrumbTrail = useMemo(() => {
     const trail = detail?.page.breadcrumbs ?? [];
     const current = trail[trail.length - 1];
@@ -2194,6 +2268,21 @@ export function EditorPage(props: {
         ...patch,
       },
     });
+  }
+
+  async function submitPageDiscussion() {
+    if (!pageDiscussionText.trim() || pageDiscussionBusy) return;
+    setPageDiscussionBusy(true);
+    try {
+      await api.post(`/api/pages/${props.pageId}/comments`, { content: pageDiscussionText.trim() });
+      setPageDiscussionText("");
+      await refreshPageComments();
+      notify("Page discussion posted.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setPageDiscussionBusy(false);
+    }
   }
 
   async function enableWiki() {
@@ -4124,6 +4213,10 @@ export function EditorPage(props: {
   const font = String(detail.page.layout?.font ?? "sans");
   const smallText = Boolean(detail.page.layout?.smallText);
   const fullWidth = Boolean(detail.page.layout?.fullWidth);
+  const outlineEnabled = detail.page.layout?.outline !== false;
+  const pageDiscussionsEnabled = detail.page.layout?.pageDiscussions !== false;
+  const inlineCommentsMode: "default" | "minimal" =
+    detail.page.layout?.inlineComments === "minimal" ? "minimal" : "default";
   const locked = isLocked;
   const openSuggestionCount = suggestions.filter((item) => item.status === "open").length;
   const normalizedFont = font === "serif" || font === "mono" ? font : "sans";
@@ -4227,6 +4320,13 @@ export function EditorPage(props: {
         }}
         onDragEnd={resetBlockDrag}
         onRefresh={refreshBlocks}
+        comments={blockCommentThreads.get(block.id) ?? []}
+        inlineCommentsMode={inlineCommentsMode}
+        onOpenComments={(blockId) => {
+          setCommentFocusBlockId(blockId);
+          setCommentAnchor(null);
+          setPanel("comments");
+        }}
         renderChildBlocks={(children, nextDepth) => children.map((child) => renderBlockItem(child, nextDepth))}
       />
     );
@@ -4321,7 +4421,7 @@ export function EditorPage(props: {
 
   return (
     <div
-      className={`editor-page${fullWidth ? "" : ""}`}
+      className={`editor-page${fullWidth ? " editor-page-full" : ""}`}
       style={{
         maxWidth: fullWidth ? "1120px" : "760px",
         fontFamily:
@@ -4362,7 +4462,7 @@ export function EditorPage(props: {
           <Icon name="lock" size={14} /> {t("editor.locked")} - read-only. Use More actions to unlock.
         </div>
       ) : null}
-      {tocHeadings.length > 1 ? (
+      {outlineEnabled && tocHeadings.length > 1 ? (
         <nav className="page-toc-rail" aria-label="Page table of contents">
           {tocHeadings.map((heading) => (
             <button
@@ -4512,6 +4612,7 @@ export function EditorPage(props: {
           className="btn btn-sm btn-ghost"
           onClick={() => {
             setCommentAnchor(null);
+            setCommentFocusBlockId(null);
             setPanel("comments");
           }}
         >
@@ -4841,7 +4942,7 @@ export function EditorPage(props: {
                     role="menuitem"
                     aria-haspopup="menu"
                     aria-expanded={layoutOpen}
-                    aria-label={`Appearance and layout: ${currentFontLabel}, ${smallText ? "Small text" : "Normal text"}, ${fullWidth ? "Full width" : "Default width"}`}
+                    aria-label={`Appearance and layout: ${currentFontLabel}, ${smallText ? "Small text" : "Normal text"}, ${fullWidth ? "Full width" : "Default width"}, Table of contents ${outlineEnabled ? "on" : "off"}, Page discussions ${pageDiscussionsEnabled ? "on" : "off"}, Inline comments ${inlineCommentsMode === "minimal" ? "Minimal" : "Default"}`}
                     onClick={() => setLayoutOpen((open) => !open)}
                   >
                     <span className="page-layout-trigger-icon" aria-hidden="true">
@@ -4917,6 +5018,63 @@ export function EditorPage(props: {
                             <span />
                           </span>
                         </button>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={outlineEnabled}
+                          aria-label="Table of contents"
+                          className="page-layout-toggle-row"
+                          onClick={() => updatePageLayout({ outline: !outlineEnabled })}
+                        >
+                          <span className="page-layout-row-icon" aria-hidden="true">
+                            <Icon name="toc" size={15} />
+                          </span>
+                          <span className="page-layout-row-title">Table of contents</span>
+                          <span className={`page-layout-switch${outlineEnabled ? " on" : ""}`} aria-hidden="true">
+                            <span />
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={pageDiscussionsEnabled}
+                          aria-label="Page discussions"
+                          className="page-layout-toggle-row"
+                          onClick={() => updatePageLayout({ pageDiscussions: !pageDiscussionsEnabled })}
+                        >
+                          <span className="page-layout-row-icon" aria-hidden="true">
+                            <Icon name="message-circle" size={15} />
+                          </span>
+                          <span className="page-layout-row-title">Page discussions</span>
+                          <span
+                            className={`page-layout-switch${pageDiscussionsEnabled ? " on" : ""}`}
+                            aria-hidden="true"
+                          >
+                            <span />
+                          </span>
+                        </button>
+                      </div>
+                      <div className="page-layout-inline-comments">
+                        <div className="page-layout-inline-label">
+                          <span className="page-layout-row-icon" aria-hidden="true">
+                            <Icon name="message-circle" size={15} />
+                          </span>
+                          <span className="page-layout-row-title">Inline comments</span>
+                        </div>
+                        <div className="page-layout-segmented" role="radiogroup" aria-label="Inline comments">
+                          {(["default", "minimal"] as const).map((mode) => (
+                            <button
+                              key={mode}
+                              type="button"
+                              role="radio"
+                              aria-checked={inlineCommentsMode === mode}
+                              className={`page-layout-segment${inlineCommentsMode === mode ? " selected" : ""}`}
+                              onClick={() => updatePageLayout({ inlineComments: mode })}
+                            >
+                              {mode === "default" ? "Default" : "Minimal"}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   ) : null}
@@ -4998,6 +5156,64 @@ export function EditorPage(props: {
           ) : null}
         </div>
       </div>
+
+      {!wikiInfo && pageDiscussionsEnabled && pageDiscussionThreads.length > 0 ? (
+        <section className="page-discussions" aria-label="Page discussions">
+          <div className="page-discussions-header">
+            <h2>Page discussions</h2>
+            <span className="small">
+              {pageDiscussionThreads.length} {pageDiscussionThreads.length === 1 ? "thread" : "threads"}
+            </span>
+          </div>
+          <div className="page-discussions-list">
+            {pageDiscussionThreads.map(({ comment, replies }) => (
+              <article key={comment.id} className="page-discussion-thread">
+                <div className="page-discussion-meta">
+                  <Avatar name={comment.authorName} color={comment.authorColor} icon={comment.authorIcon} size={22} />
+                  <strong>{comment.authorName}</strong>
+                  <span>{formatDate(comment.createdAt)}</span>
+                </div>
+                <p className="page-discussion-content">{comment.content}</p>
+                {replies.length > 0 ? (
+                  <div className="page-discussion-replies">
+                    {replies.map((reply) => (
+                      <div key={reply.id} className="page-discussion-reply">
+                        <strong>{reply.authorName}</strong>
+                        <span>{reply.content}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </article>
+            ))}
+          </div>
+          {detail.capabilities.canComment ? (
+            <div className="page-discussion-composer">
+              <textarea
+                className="textarea"
+                aria-label="Add a page comment"
+                placeholder={`Add a comment to this page... (${composerShortcutHint(enterForNewLine)})`}
+                value={pageDiscussionText}
+                onChange={(event) => setPageDiscussionText(event.target.value)}
+                onKeyDown={(event) => {
+                  if (isComposerSendShortcut(event, enterForNewLine) && pageDiscussionText.trim()) {
+                    event.preventDefault();
+                    void submitPageDiscussion();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => void submitPageDiscussion()}
+                disabled={!pageDiscussionText.trim() || pageDiscussionBusy}
+              >
+                {pageDiscussionBusy ? "Posting..." : "Comment"}
+              </button>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
       {suggesting ? (
         <div className="suggesting-banner" role="status">
@@ -5651,6 +5867,10 @@ export function EditorPage(props: {
           blocks={flat.map((item) => item.block)}
           anchor={commentAnchor}
           revision={commentsRevision}
+          pageDiscussionsEnabled={pageDiscussionsEnabled}
+          focusBlockId={commentFocusBlockId}
+          onClearFocus={() => setCommentFocusBlockId(null)}
+          onCommentsChanged={() => void refreshPageComments()}
           onClearAnchor={() => setCommentAnchor(null)}
           onJumpToBlock={(blockId) => {
             setPanel(null);
@@ -5669,6 +5889,7 @@ export function EditorPage(props: {
           }}
           onClose={() => {
             setCommentAnchor(null);
+            setCommentFocusBlockId(null);
             setPanel(null);
           }}
         />
@@ -5989,6 +6210,7 @@ export function EditorPage(props: {
                     ? { blockId: selectionMenu.blockId, quote: selectionMenu.text.trim() }
                     : null;
                   closeSelectionMenu();
+                  setCommentFocusBlockId(null);
                   setCommentAnchor(anchor);
                   setPanel("comments");
                 }}
@@ -6144,6 +6366,56 @@ function CodeBlockHeader(props: {
   );
 }
 
+function BlockComments(props: {
+  blockId: string;
+  threads: Array<{ comment: PageCommentItem; replyCount: number }>;
+  mode: "default" | "minimal";
+  onOpen: (blockId: string) => void;
+}) {
+  if (props.threads.length === 0) return null;
+  const total = props.threads.length;
+  const first = props.threads[0]!;
+  if (props.mode === "minimal") {
+    return (
+      <div className="block-comment-margin is-minimal">
+        <button
+          type="button"
+          className="block-comment-minimal"
+          aria-label={`Open comments for this block (${total})`}
+          title="Open comments"
+          onClick={() => props.onOpen(props.blockId)}
+        >
+          <Icon name="message-circle" size={13} />
+          <span>{total}</span>
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="block-comment-margin">
+      <button
+        type="button"
+        className="block-comment-card"
+        aria-label={`Open comments for this block: ${first.comment.authorName}: ${first.comment.content.slice(0, 80)}`}
+        title="Open comments"
+        onClick={() => props.onOpen(props.blockId)}
+      >
+        <span className="block-comment-card-head">
+          <Icon name="message-circle" size={12} />
+          <strong>{first.comment.authorName}</strong>
+          {total > 1 ? <span className="block-comment-count">{total}</span> : null}
+        </span>
+        <span className="block-comment-excerpt">{first.comment.content}</span>
+        {first.replyCount > 0 ? (
+          <span className="block-comment-replies">
+            {first.replyCount} {first.replyCount === 1 ? "reply" : "replies"}
+          </span>
+        ) : null}
+      </button>
+    </div>
+  );
+}
+
 function EditorBlock(props: {
   block: Block;
   depth: number;
@@ -6190,6 +6462,9 @@ function EditorBlock(props: {
   onDrop?: (position: BlockDropPosition) => void;
   onDragEnd?: () => void;
   onRefresh?: () => Promise<void>;
+  comments?: Array<{ comment: PageCommentItem; replyCount: number }>;
+  inlineCommentsMode?: "default" | "minimal";
+  onOpenComments?: (blockId: string) => void;
 }) {
   const { block, depth } = props;
   const { dateFormat } = useUserAppPreferences();
@@ -6706,6 +6981,14 @@ function EditorBlock(props: {
                 </button>
               </div>
             </div>
+          ) : null}
+          {props.comments && props.comments.length > 0 && props.onOpenComments ? (
+            <BlockComments
+              blockId={block.id}
+              threads={props.comments}
+              mode={props.inlineCommentsMode ?? "default"}
+              onOpen={props.onOpenComments}
+            />
           ) : null}
         </div>
       </div>
@@ -10376,6 +10659,10 @@ function CommentsPanel(props: {
   blocks: Block[];
   anchor: { blockId: string; quote: string } | null;
   revision: number;
+  pageDiscussionsEnabled: boolean;
+  focusBlockId: string | null;
+  onClearFocus: () => void;
+  onCommentsChanged?: () => void;
   onClearAnchor: () => void;
   onJumpToBlock: (blockId: string) => void;
   onClose: () => void;
@@ -10387,29 +10674,7 @@ function CommentsPanel(props: {
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionIds, setMentionIds] = useState<string[]>([]);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
-  const [comments, setComments] = useState<
-    Array<{
-      id: string;
-      parentId: string | null;
-      authorName: string;
-      authorId: string | null;
-      authorColor?: string;
-      authorIcon?: string | null;
-      content: string;
-      resolved: boolean;
-      createdAt: string;
-      updatedAt: string;
-      reactions: Record<string, string[]>;
-      blockId: string | null;
-      attachments?: Array<{
-        fileId: string;
-        name: string;
-        mimeType: string;
-        sizeBytes: number;
-        downloadUrl?: string;
-      }>;
-    }>
-  >([]);
+  const [comments, setComments] = useState<PageCommentItem[]>([]);
   const [text, setText] = useState("");
   const [includeResolved, setIncludeResolved] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -10591,6 +10856,7 @@ function CommentsPanel(props: {
       setMentionQuery(null);
       setPendingAttachments([]);
       await load();
+      props.onCommentsChanged?.();
     } catch (caught) {
       notify(errorMessage(caught), "error");
     }
@@ -10611,6 +10877,7 @@ function CommentsPanel(props: {
       setReplyAttachments([]);
       setReplyTo(null);
       await load();
+      props.onCommentsChanged?.();
     } catch (caught) {
       notify(errorMessage(caught), "error");
     } finally {
@@ -10625,6 +10892,7 @@ function CommentsPanel(props: {
       setEditingId(null);
       setEditText("");
       await load();
+      props.onCommentsChanged?.();
       notify("Comment updated.");
     } catch (caught) {
       notify(errorMessage(caught), "error");
@@ -10658,6 +10926,7 @@ function CommentsPanel(props: {
     try {
       await api.patch(`/api/comments/${commentId}`, resolved ? { resolve: true } : { reopen: true });
       await load();
+      props.onCommentsChanged?.();
     } catch (caught) {
       notify(errorMessage(caught), "error");
     }
@@ -10681,16 +10950,23 @@ function CommentsPanel(props: {
         setEditText("");
       }
       await load();
+      props.onCommentsChanged?.();
       notify("Comment deleted.");
     } catch (caught) {
       notify(errorMessage(caught), "error");
     }
   }
-  const topLevelComments = comments.filter(
-    (comment) => !comment.parentId || !comments.some((parent) => parent.id === comment.parentId),
+  const pageScopedComments = props.pageDiscussionsEnabled
+    ? comments
+    : comments.filter((comment) => comment.blockId !== null);
+  const visibleComments = props.focusBlockId
+    ? pageScopedComments.filter((comment) => comment.blockId === props.focusBlockId)
+    : pageScopedComments;
+  const topLevelComments = visibleComments.filter(
+    (comment) => !comment.parentId || !visibleComments.some((parent) => parent.id === comment.parentId),
   );
-  function renderComment(comment: (typeof comments)[number], isReply = false) {
-    const replies = isReply ? [] : comments.filter((item) => item.parentId === comment.id);
+  function renderComment(comment: PageCommentItem, isReply = false) {
+    const replies = isReply ? [] : visibleComments.filter((item) => item.parentId === comment.id);
     const isOwn = comment.authorId === props.currentUserId;
     const edited =
       Boolean(comment.createdAt && comment.updatedAt) &&
@@ -10911,8 +11187,24 @@ function CommentsPanel(props: {
             <strong>Commenting on selected text</strong>
             <span className="comment-anchor-banner-quote">{props.anchor.quote}</span>
           </div>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={props.onClearAnchor}>
-            Comment on page
+          {props.pageDiscussionsEnabled ? (
+            <button type="button" className="btn btn-sm btn-ghost" onClick={props.onClearAnchor}>
+              Comment on page
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {props.focusBlockId ? (
+        <div className="comment-anchor-banner comment-focus-banner" role="status">
+          <span className="comment-anchor-banner-icon" aria-hidden="true">
+            <Icon name="message-circle" size={14} />
+          </span>
+          <div className="comment-anchor-banner-copy">
+            <strong>Showing comments for the selected block</strong>
+            <span className="comment-anchor-banner-quote">Only threads attached to this block are visible.</span>
+          </div>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={props.onClearFocus}>
+            Show all comments
           </button>
         </div>
       ) : null}
@@ -10926,65 +11218,78 @@ function CommentsPanel(props: {
           Show resolved
         </label>
         <span className="small" aria-live="polite">
-          {comments.length} comment(s)
+          {visibleComments.length} comment(s)
         </span>
       </div>
       <div className="stack">
-        {comments.length === 0 ? (
-          <EmptyState title="No comments" hint="Start a discussion on this block or page." />
+        {visibleComments.length === 0 ? (
+          <EmptyState
+            title="No comments"
+            hint={
+              props.pageDiscussionsEnabled
+                ? "Start a discussion on this block or page."
+                : "Select text or use a block menu to start an inline comment."
+            }
+          />
         ) : null}
         {topLevelComments.map((comment) => renderComment(comment))}
       </div>
       {props.canComment ? (
-        <div className="comment-composer">
-          {mentionQuery !== null && mentionCandidates.length > 0 ? (
-            <div className="mention-menu" role="listbox" aria-label="Mention suggestions">
-              {mentionCandidates.map((member) => (
-                <button
-                  key={member.userId}
-                  type="button"
-                  role="option"
-                  aria-selected={false}
-                  className="menu-item"
-                  onClick={() => insertMention(member)}
-                >
-                  <Icon name="user" size={14} />
-                  <strong>{member.name}</strong>
-                  <span className="small">{member.email}</span>
-                </button>
-              ))}
-            </div>
-          ) : null}
-          <textarea
-            ref={composerRef}
-            className="textarea"
-            aria-label="New comment"
-            placeholder={
-              props.anchor
-                ? "Write a comment on the selected text... use @ to mention"
-                : "Write a comment... use @ to mention"
-            }
-            value={text}
-            onChange={(event) => {
-              const value = event.target.value;
-              setText(value);
-              const match = /@([\w.-]*)$/.exec(value);
-              setMentionQuery(match ? match[1]!.toLowerCase() : null);
-            }}
-            onKeyDown={(event) => {
-              if (isComposerSendShortcut(event, enterForNewLine)) {
-                event.preventDefault();
-                if (text.trim()) void submit();
+        !props.anchor && !props.pageDiscussionsEnabled ? (
+          <p className="small comment-page-discussions-off" role="status" style={{ marginTop: 12 }}>
+            Page discussions are turned off for this page. Inline comments on blocks and text are still available.
+          </p>
+        ) : props.focusBlockId && !props.anchor ? null : (
+          <div className="comment-composer">
+            {mentionQuery !== null && mentionCandidates.length > 0 ? (
+              <div className="mention-menu" role="listbox" aria-label="Mention suggestions">
+                {mentionCandidates.map((member) => (
+                  <button
+                    key={member.userId}
+                    type="button"
+                    role="option"
+                    aria-selected={false}
+                    className="menu-item"
+                    onClick={() => insertMention(member)}
+                  >
+                    <Icon name="user" size={14} />
+                    <strong>{member.name}</strong>
+                    <span className="small">{member.email}</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <textarea
+              ref={composerRef}
+              className="textarea"
+              aria-label="New comment"
+              placeholder={
+                props.anchor
+                  ? "Write a comment on the selected text... use @ to mention"
+                  : "Write a comment... use @ to mention"
               }
-            }}
-          />
-          <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-end" }}>
-            {attachmentComposer(pendingAttachments, setPendingAttachments, "new", "Attach files")}
-            <button type="button" className="btn btn-primary" onClick={() => void submit()} disabled={!text.trim()}>
-              Comment
-            </button>
+              value={text}
+              onChange={(event) => {
+                const value = event.target.value;
+                setText(value);
+                const match = /@([\w.-]*)$/.exec(value);
+                setMentionQuery(match ? match[1]!.toLowerCase() : null);
+              }}
+              onKeyDown={(event) => {
+                if (isComposerSendShortcut(event, enterForNewLine)) {
+                  event.preventDefault();
+                  if (text.trim()) void submit();
+                }
+              }}
+            />
+            <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-end" }}>
+              {attachmentComposer(pendingAttachments, setPendingAttachments, "new", "Attach files")}
+              <button type="button" className="btn btn-primary" onClick={() => void submit()} disabled={!text.trim()}>
+                Comment
+              </button>
+            </div>
           </div>
-        </div>
+        )
       ) : (
         <p className="small" style={{ marginTop: 12 }}>
           You have read-only access to comments. Updates appear automatically.

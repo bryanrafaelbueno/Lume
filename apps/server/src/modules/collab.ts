@@ -204,13 +204,18 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
       })
       .parse(request.body);
     let parentAuthorId: string | null = null;
+    let parentBlockId: string | null = null;
     if (input.parentId) {
-      const parent = await db.query<{ page_id: string; author_id: string | null }>(
-        "SELECT page_id, author_id FROM comments WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL",
+      const parent = await db.query<{ page_id: string; author_id: string | null; block_id: string | null }>(
+        "SELECT page_id, author_id, block_id FROM comments WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL",
         [input.parentId, page.workspace_id],
       );
       if (!parent.rows[0] || parent.rows[0].page_id !== pageId) throw errors.validation("Invalid parent comment");
       parentAuthorId = parent.rows[0].author_id;
+      parentBlockId = parent.rows[0].block_id;
+    }
+    if ((input.blockId ?? parentBlockId ?? null) === null && page.layout?.pageDiscussions === false) {
+      throw errors.forbidden("Page discussions are turned off for this page.");
     }
     const commentId = newId("cmt");
     await db.transaction(async (tx) => {
