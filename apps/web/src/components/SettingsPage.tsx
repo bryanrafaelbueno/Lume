@@ -34,6 +34,7 @@ import { SelectMenu } from "./SelectMenu";
 import {
   Avatar,
   EmptyState,
+  ErrorBanner,
   errorMessage,
   IconHeading,
   LoadingBlock,
@@ -338,7 +339,13 @@ export function SettingsPage(props: {
             />
           ) : null}
           {tab === "emojis" ? <EmojiSettingsPanel workspaceId={props.workspaceId} /> : null}
-          {tab === "members" ? <MembersTab workspaceId={props.workspaceId} /> : null}
+          {tab === "members" ? (
+            <MembersTab
+              workspaceId={props.workspaceId}
+              workspaceName={props.workspace.name}
+              canManage={["owner", "admin"].includes(props.workspace.role ?? "")}
+            />
+          ) : null}
           {tab === "requests" ? <AccessRequestsPanel workspaceId={props.workspaceId} /> : null}
           {tab === "teamspaces" ? <TeamspacesTab workspaceId={props.workspaceId} /> : null}
           {tab === "groups" ? <GroupsTab workspaceId={props.workspaceId} /> : null}
@@ -1353,7 +1360,7 @@ function WorkspaceTab(props: {
   );
 }
 
-function MembersTab(props: { workspaceId: string }) {
+function MembersTab(props: { workspaceId: string; workspaceName: string; canManage: boolean }) {
   const { notify } = useToast();
   const confirm = useConfirm();
   const { t } = useLocale();
@@ -1379,6 +1386,9 @@ function MembersTab(props: { workspaceId: string }) {
     provider: string;
     error?: string;
   } | null>(null);
+  const [inviteLink, setInviteLink] = useState<{ token: string; path: string; createdAt: string } | null>(null);
+  const [inviteLinkError, setInviteLinkError] = useState<string | null>(null);
+  const [inviteLinkBusy, setInviteLinkBusy] = useState(false);
   const [discoverPreview, setDiscoverPreview] = useState<{
     email: string;
     discoverable: boolean;
@@ -1419,6 +1429,38 @@ function MembersTab(props: { workspaceId: string }) {
   useEffect(() => {
     void load().catch((caught) => notify(errorMessage(caught), "error"));
   }, [load, notify]);
+  useEffect(() => {
+    if (!props.canManage) return;
+    api
+      .get<{ link: { token: string; path: string; createdAt: string } }>(
+        `/api/workspaces/${props.workspaceId}/invite-link`,
+      )
+      .then((result) => setInviteLink(result.link))
+      .catch((caught) => setInviteLinkError(errorMessage(caught)));
+  }, [props.canManage, props.workspaceId]);
+  async function rotateInviteLink() {
+    if (inviteLinkBusy) return;
+    const approved = await confirm({
+      title: "Generate a new invite link?",
+      message: "The current link will stop working immediately. Share the new link with people you want to invite.",
+      confirmLabel: "Generate new link",
+      danger: true,
+    });
+    if (!approved) return;
+    setInviteLinkBusy(true);
+    setInviteLinkError(null);
+    try {
+      const result = await api.post<{ link: { token: string; path: string; createdAt: string } }>(
+        `/api/workspaces/${props.workspaceId}/invite-link`,
+      );
+      setInviteLink(result.link);
+      notify("New invite link generated.");
+    } catch (caught) {
+      setInviteLinkError(errorMessage(caught));
+    } finally {
+      setInviteLinkBusy(false);
+    }
+  }
   if (!data) return <LoadingBlock />;
   return (
     <div className="stack">
@@ -1570,6 +1612,48 @@ function MembersTab(props: { workspaceId: string }) {
           </div>
         ) : null}
       </section>
+      {props.canManage ? (
+        <section className="card stack">
+          <IconHeading icon="link" style={{ fontSize: "var(--text-xl)", margin: 0 }}>
+            Invite link
+          </IconHeading>
+          <p className="small" style={{ margin: 0 }}>
+            Anyone with this link can join {props.workspaceName} as a member. Only people who can invite members can see
+            this link. Generate a new link to replace the current one.
+          </p>
+          {inviteLinkError ? <ErrorBanner message={inviteLinkError} /> : null}
+          {inviteLink ? (
+            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+              <code className="code-block" style={{ flex: 1, minWidth: 220, overflowWrap: "anywhere" }}>
+                {window.location.origin}
+                {inviteLink.path}
+              </code>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  void navigator.clipboard
+                    ?.writeText(`${window.location.origin}${inviteLink.path}`)
+                    .catch(() => undefined);
+                  notify("Invite link copied.");
+                }}
+              >
+                <Icon name="copy" size={13} /> Copy invite link
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={inviteLinkBusy}
+                onClick={() => void rotateInviteLink()}
+              >
+                {inviteLinkBusy ? <Spinner /> : <Icon name="refresh" size={13} />} New link
+              </button>
+            </div>
+          ) : !inviteLinkError ? (
+            <LoadingBlock label="Loading invite link" />
+          ) : null}
+        </section>
+      ) : null}
       <section className="card">
         <div className="row-between" style={{ gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
           <IconHeading icon="users" style={{ fontSize: "var(--text-xl)", margin: 0 }}>

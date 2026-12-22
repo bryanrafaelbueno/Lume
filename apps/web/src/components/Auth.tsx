@@ -45,6 +45,7 @@ export interface CurrentUser {
 export function AuthPage(props: {
   onAuthenticated: (user: CurrentUser, csrfToken: string) => void;
   inviteToken?: string;
+  joinToken?: string;
 }) {
   const { t } = useLocale();
   const { notify } = useToast();
@@ -308,6 +309,10 @@ export function AuthPage(props: {
           {props.inviteToken ? (
             <p className="small" style={{ marginTop: 12 }}>
               You are accepting an invitation. Sign in or create an account with the invited email.
+            </p>
+          ) : props.joinToken ? (
+            <p className="small" style={{ marginTop: 12 }}>
+              You are joining a workspace through an invite link. Sign in or create an account to continue.
             </p>
           ) : null}
         </form>

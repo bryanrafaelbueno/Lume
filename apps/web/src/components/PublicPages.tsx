@@ -593,6 +593,69 @@ export function PublicFormPage(props: { viewId: string }) {
   );
 }
 
+export function JoinPage(props: { token: string; loggedIn: boolean; onAccepted: () => void }) {
+  const [invite, setInvite] = useState<{ workspaceName: string; workspaceIcon: string; role: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api
+      .get<NonNullable<typeof invite>>(`/api/join/${encodeURIComponent(props.token)}`)
+      .then(setInvite)
+      .catch((caught) => setError(errorMessage(caught)));
+  }, [props.token]);
+  return (
+    <main className="auth-page" style={{ gridTemplateColumns: "1fr" }}>
+      <section className="auth-panel">
+        <div className="auth-card stack">
+          <div className="brand">
+            <span className="brand-mark" style={{ background: "transparent" }}>
+              <LumeLogo size={24} title="Lume" />
+            </span>
+            <span>Lume Invite</span>
+          </div>
+          {error ? <ErrorBanner message={error} /> : null}
+          {!invite && !error ? <LoadingBlock /> : null}
+          {invite ? (
+            <>
+              <h2>Join {invite.workspaceName}</h2>
+              <p className="muted">
+                You have been invited to join this workspace as a <strong>{invite.role}</strong>.
+              </p>
+              {props.loggedIn ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      const result = await api.post<{ workspaceId: string }>(
+                        `/api/join/${encodeURIComponent(props.token)}/accept`,
+                        {},
+                      );
+                      window.localStorage.setItem("lume_workspace_id", result.workspaceId);
+                      props.onAccepted();
+                      navigate("/app");
+                    } catch (caught) {
+                      setError(errorMessage(caught));
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  {busy ? "Joining..." : "Join workspace"}
+                </button>
+              ) : (
+                <p className="banner">Sign in or create an account to join this workspace.</p>
+              )}
+            </>
+          ) : null}
+        </div>
+      </section>
+    </main>
+  );
+}
+
 export function InvitePage(props: { token: string; loggedIn: boolean; onAccepted: () => void }) {
   const [invitation, setInvitation] = useState<{
     workspaceName: string;

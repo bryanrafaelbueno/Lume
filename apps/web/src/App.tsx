@@ -25,7 +25,7 @@ import {
   TrashPage,
 } from "./components/ProductivityPages";
 import { PublicChatPage } from "./components/PublicChatPage";
-import { InvitePage, PublicFormPage, PublicPage } from "./components/PublicPages";
+import { InvitePage, JoinPage, PublicFormPage, PublicPage } from "./components/PublicPages";
 import { RoutinesPage } from "./components/RoutinesPage";
 import { SettingsPage } from "./components/SettingsPage";
 import { Shell } from "./components/Shell";
@@ -570,6 +570,21 @@ function AppInner() {
       );
     }
     return <InvitePage token={inviteMatch[1]!} loggedIn onAccepted={() => undefined} />;
+  }
+
+  const joinMatch = /^\/join\/([^/]+)/.exec(path);
+  if (joinMatch) {
+    if (!user) {
+      return (
+        <AuthPage
+          joinToken={joinMatch[1]}
+          onAuthenticated={(nextUser) => {
+            setUser(nextUser);
+          }}
+        />
+      );
+    }
+    return <JoinPage token={joinMatch[1]!} loggedIn onAccepted={() => undefined} />;
   }
 
   if (!user) {

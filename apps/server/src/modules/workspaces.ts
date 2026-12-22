@@ -16,6 +16,7 @@ import { parseAllowedEmailDomains } from "../lib/emailDomains";
 import { errors } from "../lib/errors";
 import { createNotification, recordAudit } from "../lib/events";
 import { newId, newToken, normalizeEmail, sha256, slugify } from "../lib/ids";
+import { decryptSecret, encryptSecret } from "../lib/secrets";
 import { sendEmail } from "../services/email";
 
 const workspaceCreateSchema = z.object({
@@ -30,6 +31,29 @@ const invitationSchema = z.object({
   level: z.enum(["view", "comment", "edit", "full"]).optional(),
   teamspaceId: z.string().optional(),
 });
+
+interface InviteLinkRow {
+  workspace_id: string;
+  token_hash: string;
+  token_enc: string;
+  token_prefix: string;
+  role: string;
+  created_by: string | null;
+  rotated_by: string | null;
+  created_at: string;
+  rotated_at: string | null;
+}
+
+function inviteLinkJson(row: InviteLinkRow, signingSecret: string) {
+  const token = decryptSecret(signingSecret, row.token_enc);
+  return {
+    token,
+    path: `/join/${token}`,
+    role: row.role,
+    createdAt: row.created_at,
+    rotatedAt: row.rotated_at,
+  };
+}
 
 const ALLOWED_SETTINGS = new Set([
   "denyOverrides",
@@ -761,6 +785,129 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
       resourceId: result.id,
     });
     return { ok: true, workspaceId: result.workspace_id, role: result.role };
+  });
+
+  app.get("/api/workspaces/:wid/invite-link", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const userId = requireUserId(request);
+    const { membership } = await requireWorkspaceMember(db, wid, userId);
+    assertWorkspaceAction(membership.role, "manage_members");
+    const existing = await db.query<InviteLinkRow>("SELECT * FROM workspace_invite_links WHERE workspace_id = $1", [
+      wid,
+    ]);
+    if (existing.rows[0]) return { link: inviteLinkJson(existing.rows[0], config.signingSecret) };
+    const token = newToken("lume_join", 24);
+    await db.query(
+      `INSERT INTO workspace_invite_links (workspace_id, token_hash, token_enc, token_prefix, role, created_by)
+       VALUES ($1, $2, $3, $4, 'member', $5)
+       ON CONFLICT (workspace_id) DO NOTHING`,
+      [wid, sha256(token), encryptSecret(config.signingSecret, token), token.slice(0, 14), userId],
+    );
+    const row = await db.query<InviteLinkRow>("SELECT * FROM workspace_invite_links WHERE workspace_id = $1", [wid]);
+    await recordAudit(db, {
+      workspaceId: wid,
+      actorId: userId,
+      action: "workspace.invite_link_created",
+      resourceType: "workspace",
+      resourceId: wid,
+      metadata: { role: "member" },
+    });
+    return { link: inviteLinkJson(row.rows[0]!, config.signingSecret) };
+  });
+
+  app.post("/api/workspaces/:wid/invite-link", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const userId = requireUserId(request);
+    const { membership } = await requireWorkspaceMember(db, wid, userId);
+    assertWorkspaceAction(membership.role, "manage_members");
+    const token = newToken("lume_join", 24);
+    await db.query(
+      `INSERT INTO workspace_invite_links (workspace_id, token_hash, token_enc, token_prefix, role, created_by, rotated_by, rotated_at)
+       VALUES ($1, $2, $3, $4, 'member', $5, $5, now())
+       ON CONFLICT (workspace_id) DO UPDATE
+       SET token_hash = EXCLUDED.token_hash, token_enc = EXCLUDED.token_enc, token_prefix = EXCLUDED.token_prefix,
+           role = 'member', created_by = EXCLUDED.created_by, rotated_by = EXCLUDED.rotated_by,
+           rotated_at = now(), created_at = now()`,
+      [wid, sha256(token), encryptSecret(config.signingSecret, token), token.slice(0, 14), userId],
+    );
+    const row = await db.query<InviteLinkRow>("SELECT * FROM workspace_invite_links WHERE workspace_id = $1", [wid]);
+    await recordAudit(db, {
+      workspaceId: wid,
+      actorId: userId,
+      action: "workspace.invite_link_rotated",
+      resourceType: "workspace",
+      resourceId: wid,
+      metadata: { role: "member" },
+    });
+    return { link: inviteLinkJson(row.rows[0]!, config.signingSecret) };
+  });
+
+  app.get("/api/join/:token", async (request) => {
+    const { token } = z.object({ token: z.string() }).parse(request.params);
+    const row = await db.query<{ workspace_name: string; workspace_icon: string; role: string }>(
+      `SELECT w.name AS workspace_name, w.icon AS workspace_icon, l.role
+       FROM workspace_invite_links l JOIN workspaces w ON w.id = l.workspace_id
+       WHERE l.token_hash = $1`,
+      [sha256(token)],
+    );
+    const link = row.rows[0];
+    if (!link) throw errors.notFound("Invite link not found or no longer active");
+    return { workspaceName: link.workspace_name, workspaceIcon: link.workspace_icon, role: link.role };
+  });
+
+  app.post("/api/join/:token/accept", async (request) => {
+    const { token } = z.object({ token: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    if (!auth.userId) throw errors.unauthorized();
+    const user = await db.query<{ id: string }>("SELECT id FROM users WHERE id = $1", [auth.userId]);
+    if (!user.rows[0]) throw errors.unauthorized();
+    const result = await db.transaction(async (tx) => {
+      const linkRow = await tx.query<{ workspace_id: string; role: WorkspaceRole; created_by: string | null }>(
+        "SELECT workspace_id, role, created_by FROM workspace_invite_links WHERE token_hash = $1 FOR UPDATE",
+        [sha256(token)],
+      );
+      const link = linkRow.rows[0];
+      if (!link) throw errors.notFound("Invite link not found or no longer active");
+      const existing = await tx.query<{ role: WorkspaceRole; status: string }>(
+        "SELECT role, status FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
+        [link.workspace_id, auth.userId],
+      );
+      if (existing.rows[0]) {
+        if (existing.rows[0].status !== "active") {
+          throw errors.forbidden("Your membership in this workspace is not active");
+        }
+        return { workspaceId: link.workspace_id, role: existing.rows[0].role, alreadyMember: true };
+      }
+      await tx.query(
+        `INSERT INTO workspace_members (workspace_id, user_id, role, status, invited_by, joined_at)
+         VALUES ($1, $2, $3, 'active', $4, now())`,
+        [link.workspace_id, auth.userId, link.role, link.created_by],
+      );
+      if (link.role !== "guest" && link.role !== "restricted") {
+        const defaultTeams = await tx.query<{ id: string }>(
+          "SELECT id FROM teams WHERE workspace_id = $1 AND is_default = true AND archived_at IS NULL",
+          [link.workspace_id],
+        );
+        for (const team of defaultTeams.rows) {
+          await tx.query(
+            "INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $2, 'member') ON CONFLICT DO NOTHING",
+            [team.id, auth.userId],
+          );
+        }
+      }
+      return { workspaceId: link.workspace_id, role: link.role, alreadyMember: false };
+    });
+    if (!result.alreadyMember) {
+      await recordAudit(db, {
+        workspaceId: result.workspaceId,
+        actorId: auth.userId,
+        action: "workspace.invite_link_accepted",
+        resourceType: "workspace",
+        resourceId: result.workspaceId,
+        metadata: { role: result.role },
+      });
+    }
+    return { ok: true, workspaceId: result.workspaceId, role: result.role, alreadyMember: result.alreadyMember };
   });
 
   app.patch("/api/workspaces/:wid/members/:memberId", async (request) => {
