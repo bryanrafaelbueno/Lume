@@ -2268,10 +2268,8 @@ export function EditorPage(props: {
 
   function updatePageLayout(patch: Record<string, unknown>) {
     if (!detail) return;
-    const nextLayout = {
-      ...(pendingLayoutRef.current ?? detail.page.layout ?? {}),
-      ...patch,
-    };
+    const previousLayout = pendingLayoutRef.current ?? detail.page.layout ?? {};
+    const nextLayout = { ...previousLayout, ...patch };
     pendingLayoutRef.current = nextLayout;
     setDetail((current) => (current ? { ...current, page: { ...current.page, layout: nextLayout } } : current));
     setSaveState("saving");
@@ -2292,7 +2290,11 @@ export function EditorPage(props: {
         pendingLayoutRef.current = null;
         setSaveState(navigator.onLine ? "idle" : "offline");
         notify(errorMessage(caught), "error");
-        void load();
+        if (caught instanceof ApiError && caught.status >= 400 && caught.status < 500) {
+          setDetail((current) =>
+            current ? { ...current, page: { ...current.page, layout: previousLayout } } : current,
+          );
+        }
       }
     });
   }
