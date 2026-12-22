@@ -71,6 +71,8 @@ test.describe("Notion parity - rich code, equation, link and media blocks", () =
       await page.goto(`/app/page/${pageId}`);
       const codeRow = page.locator(`.block-row[data-block-id="${codeId}"]`);
       await expect(codeRow).toBeVisible();
+      await expect(codeRow.locator(".block-code-input")).toHaveCount(0);
+      await codeRow.locator(".code-editor-view").click();
       await chooseSelectMenu(page, codeRow, "Code language", "JavaScript");
       await expect
         .poll(async () => (await blockContent(codeId))?.content)
@@ -83,21 +85,27 @@ test.describe("Notion parity - rich code, equation, link and media blocks", () =
       };
       await replaceText(codeInput, "const answer = 43;");
       await page.getByLabel("Page title").click();
+      await expect(codeRow.locator(".block-code-input")).toHaveCount(0);
       await expect
         .poll(async () => (await blockContent(codeId))?.content)
         .toMatchObject({ language: "javascript", code: "const answer = 43;" });
+      await codeRow.locator(".code-editor-view").hover();
       await codeRow.getByRole("button", { name: "Copy code", exact: true }).click();
       await expect(codeRow.getByRole("button", { name: "Copy code", exact: true })).toContainText("Copied");
 
       const equationRow = page.locator(`.block-row[data-block-id="${equationId}"]`);
       await expect(equationRow.locator(".equation-preview .katex").first()).toBeVisible();
+      await expect(equationRow.locator(".equation-input")).toHaveCount(0);
+      await equationRow.locator(".block-equation-card").click();
       const equationInput = equationRow.locator(".equation-input");
       await replaceText(equationInput, "\\frac{1}{2}");
       await expect(equationRow.locator(".equation-preview annotation").first()).toHaveText("\\frac{1}{2}");
       await page.getByLabel("Page title").click();
+      await expect(equationRow.locator(".equation-input")).toHaveCount(0);
       await expect.poll(async () => (await blockContent(equationId))?.content.expression).toBe("\\frac{1}{2}");
       await expect.poll(async () => (await blockContent(equationId))?.richText?.[0]?.text).toBe("\\frac{1}{2}");
       await expect(equationRow.locator(".equation-preview .katex").first()).toBeVisible();
+      await equationRow.locator(".block-equation-card").click();
       await replaceText(equationInput, "\\frac{");
       await expect(equationRow.locator(".equation-error")).toContainText("Invalid LaTeX");
       await replaceText(equationInput, "x^2 + y^2 = z^2");
@@ -105,6 +113,7 @@ test.describe("Notion parity - rich code, equation, link and media blocks", () =
       await expect(equationRow.locator(".equation-preview .katex").first()).toBeVisible();
       await expect(equationRow.locator(".equation-preview annotation").first()).toHaveText("x^2 + y^2 = z^2");
       await page.getByLabel("Page title").click();
+      await expect(equationRow.locator(".equation-input")).toHaveCount(0);
       await expect.poll(async () => (await blockContent(equationId))?.content.expression).toBe("x^2 + y^2 = z^2");
 
       const bookmarkRow = page.locator(`.block-row[data-block-id="${bookmarkId}"]`);
@@ -113,6 +122,7 @@ test.describe("Notion parity - rich code, equation, link and media blocks", () =
       await bookmarkRow.getByRole("button", { name: "Add link", exact: true }).click();
       await expect(bookmarkRow.locator(".link-card")).toContainText("Reference guide");
       await expect(bookmarkRow.locator(".link-card")).toContainText("example.com");
+      await bookmarkRow.locator(".link-card").hover();
       await bookmarkRow.getByRole("button", { name: "Edit bookmark", exact: true }).click();
       let dialog = page.getByRole("dialog", { name: "Edit bookmark" });
       await expect(dialog).toBeVisible();
@@ -136,6 +146,7 @@ test.describe("Notion parity - rich code, equation, link and media blocks", () =
 
       const embedRow = page.locator(`.block-row[data-block-id="${embedId}"]`);
       await expect(embedRow.locator(".link-card")).toContainText("Inline preview is not available for this site.");
+      await embedRow.locator(".link-card").hover();
       await embedRow.getByRole("button", { name: "Edit embed", exact: true }).click();
       dialog = page.getByRole("dialog", { name: "Edit embed" });
       await dialog.getByLabel("Link URL", { exact: true }).fill("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
@@ -157,21 +168,27 @@ test.describe("Notion parity - rich code, equation, link and media blocks", () =
       );
       const directVideoRow = page.locator(`.block-row[data-block-id="${directVideoId}"]`);
       await expect(directVideoRow.locator("video")).toBeVisible();
+      await directVideoRow.locator(".block-media-clean-wrap").click();
       const videoCaption = directVideoRow.getByLabel("Video caption", { exact: true });
+      await expect(videoCaption).toBeVisible();
       await videoCaption.fill("Product demo");
       await videoCaption.press("Enter");
       await expect.poll(async () => (await blockContent(directVideoId))?.content.caption).toBe("Product demo");
 
       const audioRow = page.locator(`.block-row[data-block-id="${audioId}"]`);
       await expect(audioRow.locator("audio")).toBeVisible();
+      await audioRow.locator(".block-media-clean-wrap").click();
       const audioCaption = audioRow.getByLabel("Audio caption", { exact: true });
+      await expect(audioCaption).toBeVisible();
       await audioCaption.fill("Podcast episode");
       await audioCaption.press("Enter");
       await expect.poll(async () => (await blockContent(audioId))?.content.caption).toBe("Podcast episode");
 
       const fileRow = page.locator(`.block-row[data-block-id="${fileId}"]`);
       await expect(fileRow.locator(".media-file-card")).toContainText("Guide");
+      await fileRow.locator(".block-media-clean-wrap").click();
       const fileCaption = fileRow.getByLabel("File caption", { exact: true });
+      await expect(fileCaption).toBeVisible();
       await fileCaption.fill("Guide v2");
       await fileCaption.press("Enter");
       await expect.poll(async () => (await blockContent(fileId))?.content.caption).toBe("Guide v2");

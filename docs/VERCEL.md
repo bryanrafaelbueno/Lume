@@ -100,6 +100,10 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 50. Database page actions: `More database actions` on full-page databases includes `Copy link`, `Duplicate`, `Move to`, `Merge with CSV`, `Page notifications` (`All comments`/`Replies and mentions`/`Off`), `Open as page`, exports and confirmed `Move to trash`. `POST /api/databases/:databaseId/duplicate` copies the database page, data sources, properties (remapping internal references), access rules, views, templates, optional records with page blocks, dependencies and internal relations, with a styled modal offering duplicate with or without content. `GET /api/databases/:databaseId` exposes page `parentId`, `following` and `followMode`; move reuses `POST /api/pages/:pageId/move` and trash uses `DELETE /api/databases/:databaseId`. See `DEF-IMPL-108`, `database-duplicate.test.ts` and E2E `database-actions.spec.ts`.
 
+51. Database page panels: `More database actions` on database pages now opens shared `Comments`, `Version history` and `Updates and metrics` panels for the backing page. `CommentsPanel`/`HistoryPanel`/`PageInsightsPanel` were extracted to `PageCommentsPanel.tsx` and `PageActivityPanels.tsx` (shared with `EditorPage`), `DatabasePage` receives the current user id, and `HistoryPanel` supports an optional preview renderer. See `DEF-IMPL-109` and E2E `database-page-panels.spec.ts`.
+
+52. Reading-first editor blocks: equation blocks show only the rendered result at rest and open the LaTeX editor on click (blur/Escape returns to the result); code blocks show only code until clicked (language picker and editable code then appear); simple tables render static cells until clicked; media captions/Change controls, bookmark/embed edit buttons, button Configure, column/tab controls and inline database actions stay hidden until hover/focus/activation. See `DEF-IMPL-110`, `docs/DESIGN_RULES.md` rule 8 and updated E2E suites.
+
 ## Environment variables
 
 Injected by the Neon integration:

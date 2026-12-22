@@ -1,4 +1,4 @@
-import { parseCsv, parseVerificationValue } from "@lume/core";
+import { canPerform, parseCsv, parseVerificationValue } from "@lume/core";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { Link, navigate } from "../navigation";
@@ -12,6 +12,8 @@ import { FormulaProgressCell, formatFormulaValue, formulaDisplaySettings } from 
 import { Icon, type IconName, PageIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
 import { MultiSelectCell } from "./MultiSelectCell";
+import { HistoryPanel, PageInsightsPanel } from "./PageActivityPanels";
+import { CommentsPanel } from "./PageCommentsPanel";
 import {
   type FilePropertyItem,
   FilesPropertyCell,
@@ -831,7 +833,12 @@ function MoveDatabaseModal(props: {
   );
 }
 
-export function DatabasePage(props: { databaseId: string; workspaceId: string; onPagesChanged?: () => void }) {
+export function DatabasePage(props: {
+  databaseId: string;
+  workspaceId: string;
+  userId: string;
+  onPagesChanged?: () => void;
+}) {
   const { notify } = useToast();
   const confirm = useConfirm();
   const [bundle, setBundle] = useState<DatabaseBundle | null>(null);
@@ -903,6 +910,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
   const [mergeCsvOpen, setMergeCsvOpen] = useState(false);
   const [duplicateOpen, setDuplicateOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
+  const [databasePanel, setDatabasePanel] = useState<"comments" | "history" | "insights" | null>(null);
   const [creatingView, setCreatingView] = useState<string | null>(null);
   const [newSourceOpen, setNewSourceOpen] = useState(false);
   const [newSourceName, setNewSourceName] = useState("");
@@ -1227,6 +1235,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
   if (loading || !bundle || !activeDs) return <LoadingBlock label="Loading database…" />;
 
   const titleProp = properties.find((property) => property.type === "title");
+  const canCommentOnPage = canPerform(accessLevel as "none" | "view" | "comment" | "edit" | "full", "comment");
   const propertyMenuOptions: SelectMenuOption[] = properties.map((property) => ({
     value: property.name,
     label: property.name,
@@ -1355,6 +1364,43 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
                   >
                     <Icon name="upload" size={14} /> Merge with CSV
                   </button>
+                ) : null}
+                {pageInfo?.id ? (
+                  <>
+                    <button
+                      type="button"
+                      className="db-menu-item"
+                      role="menuitem"
+                      onClick={() => {
+                        setPageMenuOpen(false);
+                        setDatabasePanel("history");
+                      }}
+                    >
+                      <Icon name="history" size={14} /> Version history
+                    </button>
+                    <button
+                      type="button"
+                      className="db-menu-item"
+                      role="menuitem"
+                      onClick={() => {
+                        setPageMenuOpen(false);
+                        setDatabasePanel("insights");
+                      }}
+                    >
+                      <Icon name="bar-chart" size={14} /> Updates and metrics
+                    </button>
+                    <button
+                      type="button"
+                      className="db-menu-item"
+                      role="menuitem"
+                      onClick={() => {
+                        setPageMenuOpen(false);
+                        setDatabasePanel("comments");
+                      }}
+                    >
+                      <Icon name="message-circle" size={14} /> Comments
+                    </button>
+                  </>
                 ) : null}
                 {pageInfo?.id ? (
                   <>
@@ -2019,6 +2065,37 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
             props.onPagesChanged?.();
           }}
         />
+      ) : null}
+      {databasePanel === "comments" && pageInfo?.id ? (
+        <CommentsPanel
+          pageId={pageInfo.id}
+          workspaceId={props.workspaceId}
+          canComment={canCommentOnPage}
+          currentUserId={props.userId}
+          blocks={[]}
+          anchor={null}
+          revision={0}
+          pageDiscussionsEnabled
+          focusBlockId={null}
+          onClearFocus={() => undefined}
+          onClearAnchor={() => undefined}
+          onJumpToBlock={() => undefined}
+          onClose={() => setDatabasePanel(null)}
+        />
+      ) : null}
+      {databasePanel === "history" && pageInfo?.id ? (
+        <HistoryPanel
+          pageId={pageInfo.id}
+          canRestore={capabilities.canShare}
+          onClose={() => setDatabasePanel(null)}
+          onRestored={() => {
+            void load();
+            props.onPagesChanged?.();
+          }}
+        />
+      ) : null}
+      {databasePanel === "insights" && pageInfo?.id ? (
+        <PageInsightsPanel pageId={pageInfo.id} onClose={() => setDatabasePanel(null)} />
       ) : null}
       {iconPickerOpen && pageInfo ? (
         <IconPicker

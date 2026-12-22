@@ -347,6 +347,7 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
       <DatabasePage
         databaseId={dbMatch[1]!}
         workspaceId={workspace.id}
+        userId={props.user.id}
         onPagesChanged={() => {
           void loadPages();
         }}

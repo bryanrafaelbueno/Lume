@@ -186,6 +186,7 @@ test.describe("Notion dashboard parity - inline views, colored statuses, progres
       );
       await inline.getByRole("tab", { name: tableView.name, exact: true }).click();
       await expect(inline.locator(".inline-database-table")).toBeVisible();
+      await inline.hover();
       await inline.getByRole("button", { name: "Filter and sort" }).click();
       const inlineFilter = page.getByRole("dialog", { name: "Filter and sort" });
       await expect(inlineFilter).toBeVisible();
@@ -195,6 +196,7 @@ test.describe("Notion dashboard parity - inline views, colored statuses, progres
       await expect(inline.locator(".inline-database-table tbody tr")).toHaveCount(2);
       await inline.getByRole("button", { name: "Filter and sort" }).click();
 
+      await inline.hover();
       await inline.getByRole("link", { name: /Open full database/ }).click();
       await expect(page).toHaveURL(/\/app\/db\//);
       await page.getByRole("button", { name: "Filter and sort" }).click();
@@ -366,6 +368,7 @@ test.describe("Notion dashboard parity - inline views, colored statuses, progres
         page.locator(".inline-database .inline-database-table tbody tr").first().locator('[role="progressbar"]'),
       ).toHaveAttribute("aria-valuenow", "60");
 
+      await page.locator(".inline-database").hover();
       await page
         .locator(".inline-database")
         .getByRole("link", { name: /Open full database/ })
@@ -494,6 +497,7 @@ test.describe("Notion dashboard parity - inline views, colored statuses, progres
       await expect(reloadedInlineTable).toHaveClass(/freeze-cols-1/);
       await expect(reloadedInline.locator("thead th").first()).toHaveCSS("width", `${keyResizedWidth}px`);
 
+      await reloadedInline.hover();
       await reloadedInline.getByRole("link", { name: /Open full database/ }).click();
       await expect(page).toHaveURL(new RegExp(`/app/db/${databaseId}`));
       const fullTable = page.locator(".db-table");

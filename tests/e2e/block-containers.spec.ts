@@ -54,6 +54,7 @@ test.describe("Notion parity - columns, synced blocks and tabs", () => {
       await columns.nth(1).locator(".block-editable").first().click();
       await page.keyboard.type("Right column");
 
+      await page.locator(".block-columns-wrap").hover();
       await page.getByRole("button", { name: "Add column", exact: true }).click();
       await expect(columns).toHaveCount(3);
       const thirdEditable = columns.nth(2).locator(".block-editable").first();
@@ -67,6 +68,7 @@ test.describe("Notion parity - columns, synced blocks and tabs", () => {
         })
         .toEqual(["Left column", "Right column", "Third column"]);
 
+      await page.locator(".block-columns-wrap").hover();
       await columns.nth(1).getByRole("button", { name: "Remove column 2", exact: true }).click();
       const removeColumnDialog = page.getByRole("dialog", { name: "Remove column 2" });
       await expect(removeColumnDialog).toBeVisible();
@@ -119,12 +121,14 @@ test.describe("Notion parity - columns, synced blocks and tabs", () => {
       await panel.locator(".block-editable").first().click();
       await page.keyboard.type("Tab two content");
 
+      await page.locator(".block-tabs").hover();
       await page.getByRole("button", { name: "Add tab", exact: true }).click();
       await expect(tablist.getByRole("tab")).toHaveCount(3);
       const thirdTab = tablist.getByRole("tab", { name: "Tab 3", exact: true });
       await expect(thirdTab).toHaveAttribute("aria-selected", "true");
       await expect(panel.locator(".block-editable").first()).toBeFocused();
       await page.keyboard.type("Tab three content");
+      await page.locator(".block-tabs").hover();
       await page.getByLabel("Active tab label").fill("Overview");
       const overviewTab = tablist.getByRole("tab", { name: "Overview", exact: true });
       await expect(overviewTab).toHaveAttribute("aria-selected", "true");
@@ -143,6 +147,7 @@ test.describe("Notion parity - columns, synced blocks and tabs", () => {
       await expect(tablist.getByRole("tab", { name: "Tab 1", exact: true })).toBeFocused();
 
       await overviewTab.click();
+      await page.locator(".block-tabs").hover();
       await page.getByRole("button", { name: "Remove current tab", exact: true }).click();
       const removeTabDialog = page.getByRole("dialog", { name: "Remove Overview" });
       await expect(removeTabDialog).toBeVisible();

@@ -12,12 +12,10 @@ import {
 } from "@lume/core";
 import {
   type CSSProperties,
-  type Dispatch,
   Fragment,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
-  type SetStateAction,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -44,6 +42,7 @@ import {
   PdfPreview,
   resolveEmbedUrl,
 } from "./BlockContent";
+import { blockTypeLabel } from "./blockLabels";
 import { ConnectorCell, isConnectorPropertyType } from "./ConnectorCell";
 import { CoverPicker } from "./CoverPicker";
 import { copyTextToClipboard } from "./clipboard";
@@ -74,7 +73,7 @@ import {
   TableOfContentsBlock,
 } from "./documentNavigation";
 import { FormulaProgressCell, formatFormulaValue, formulaDisplaySettings } from "./formulaDisplay";
-import { Icon, type IconName, PageIcon, REACTION_EMOJIS, ReactionIcon } from "./Icon";
+import { Icon, type IconName, PageIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
 import {
   clampImageWidth,
@@ -90,8 +89,9 @@ import {
 } from "./imageDisplay";
 import { MarkdownView } from "./MarkdownView";
 import { MultiSelectCell } from "./MultiSelectCell";
+import { HistoryPanel, PageInsightsPanel } from "./PageActivityPanels";
 import { PageAiDrawer } from "./PageAiDrawer";
-import { PersonHoverCard } from "./PersonHoverCard";
+import { CommentsPanel, type PageCommentItem } from "./PageCommentsPanel";
 import { FilesPropertyCell, PlacePropertyCell, ValidatedLinkCell } from "./PropertyCells";
 import { PublicBlocks } from "./PublicPages";
 import { RelationCell } from "./RelationCell";
@@ -108,6 +108,7 @@ import { SelectMenu, type SelectMenuOption } from "./SelectMenu";
 import {
   clampSimpleTableColumnWidth,
   SIMPLE_TABLE_DEFAULT_COLUMN_WIDTH,
+  SimpleTableDisplay,
   simpleTableColumnWidths,
   simpleTableRows,
 } from "./SimpleTableView";
@@ -121,7 +122,6 @@ import {
   EmptyState,
   ErrorBanner,
   errorMessage,
-  formatBytes,
   LoadingBlock,
   Modal,
   Spinner,
@@ -131,6 +131,8 @@ import {
 } from "./ui";
 import { VerificationCell } from "./VerificationCell";
 import { type WikiInfo, WikiView } from "./WikiView";
+
+export { blockTypeLabel };
 
 interface PageDetail {
   page: PageSummary & {
@@ -143,28 +145,6 @@ interface PageDetail {
   blocks: Block[];
   backlinksCount: number;
   capabilities: { canEdit: boolean; canComment: boolean; canShare: boolean; canRestore: boolean };
-}
-
-interface PageCommentItem {
-  id: string;
-  parentId: string | null;
-  authorName: string;
-  authorId: string | null;
-  authorColor?: string;
-  authorIcon?: string | null;
-  content: string;
-  resolved: boolean;
-  createdAt: string;
-  updatedAt: string;
-  reactions: Record<string, string[]>;
-  blockId: string | null;
-  attachments?: Array<{
-    fileId: string;
-    name: string;
-    mimeType: string;
-    sizeBytes: number;
-    downloadUrl?: string;
-  }>;
 }
 
 interface FlatBlock {
@@ -308,45 +288,8 @@ const BLOCK_ICONS: Record<string, IconName> = {
   button: "button",
 };
 
-const BLOCK_LABELS: Record<string, string> = {
-  paragraph: "Text",
-  heading_1: "Heading 1",
-  heading_2: "Heading 2",
-  heading_3: "Heading 3",
-  heading_4: "Heading 4",
-  bulleted_list_item: "Bulleted list",
-  numbered_list_item: "Numbered list",
-  to_do: "To-do list",
-  toggle: "Toggle",
-  callout: "Callout",
-  quote: "Quote",
-  divider: "Divider",
-  code: "Code",
-  equation: "Equation",
-  column_list: "Columns",
-  tab: "Tabs",
-  synced_block: "Synced block",
-  table: "Table",
-  image: "Image",
-  video: "Video",
-  audio: "Audio",
-  file: "File",
-  pdf: "PDF",
-  embed: "Embed",
-  bookmark: "Bookmark",
-  child_page: "Subpage",
-  child_database: "Database",
-  table_of_contents: "Table of contents",
-  breadcrumb: "Breadcrumb",
-  button: "Button",
-};
-
 export function iconNameForBlockType(type: string): IconName {
   return BLOCK_ICONS[type] ?? "type";
-}
-
-export function blockTypeLabel(type: string): string {
-  return BLOCK_LABELS[type] ?? type.replace(/_/g, " ");
 }
 
 const TURN_INTO_TYPES = [
@@ -5955,6 +5898,9 @@ export function EditorPage(props: {
             void load();
             props.onPagesChanged();
           }}
+          renderPreview={(blocks, versionTitle) => (
+            <PublicBlocks blocks={blocks} idPrefix="version-" currentTitle={versionTitle} />
+          )}
         />
       ) : null}
       {panel === "insights" ? <PageInsightsPanel pageId={props.pageId} onClose={() => setPanel(null)} /> : null}
@@ -6499,6 +6445,9 @@ function EditorBlock(props: {
   const { dateFormat } = useUserAppPreferences();
   const text = blockText(block);
   const [equationDraft, setEquationDraft] = useState<string | null>(null);
+  const [equationEditing, setEquationEditing] = useState(false);
+  const [codeEditing, setCodeEditing] = useState(false);
+  const codeCardRef = useRef<HTMLDivElement | null>(null);
   const editableHtml = richTextToEditableHtml(block.richText, text, dateFormat);
   const editableHtmlRef = useRef(editableHtml);
   editableHtmlRef.current = editableHtml;
@@ -6519,6 +6468,23 @@ function EditorBlock(props: {
     if (document.activeElement === element) return;
     if (element.innerHTML !== editableHtml) element.innerHTML = editableHtml;
   }, [editableHtml]);
+  useEffect(() => {
+    if (!equationEditing && !codeEditing) return;
+    const element = editableNodeRef.current;
+    if (!element) return;
+    element.focus();
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    range.collapse(false);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }, [equationEditing, codeEditing]);
+  useEffect(() => {
+    if (!props.editable || !props.selected) return;
+    if (block.type === "code") setCodeEditing(true);
+    else if (block.type === "equation") setEquationEditing(true);
+  }, [props.editable, props.selected, block.type]);
   const className =
     block.type === "heading_1"
       ? "block-heading-1"
@@ -6758,47 +6724,107 @@ function EditorBlock(props: {
               {editableNode}
             </div>
           ) : block.type === "code" ? (
-            <div className="block-code code-editor-card" style={{ flex: 1 }}>
-              <CodeBlockHeader
-                language={typeof block.content.language === "string" ? block.content.language : "plain text"}
-                code={text || String(block.content.code ?? "")}
-                editable={props.editable}
-                onUpdate={props.onUpdate}
-              />
-              <div
-                {...editableProps}
-                className="block-editable block-code-input"
-                style={{ fontFamily: "var(--font-mono)", whiteSpace: "pre-wrap" }}
-              />
-            </div>
-          ) : block.type === "equation" ? (
-            <div className="block-equation-card block-equation">
-              <div className="equation-card-header">
-                <span className="code-editor-label">
-                  <Icon name="sigma" size={14} /> Equation
-                </span>
-                <span className="small muted">LaTeX</span>
+            !props.editable ? (
+              <div className="block-code code-editor-card code-editor-view is-readonly">
+                <pre className="block-code-view-text">{text || String(block.content.code ?? "")}</pre>
+                <div className="code-view-actions">
+                  <CopyCodeButton text={text || String(block.content.code ?? "")} />
+                </div>
               </div>
-              {props.editable ? (
+            ) : codeEditing ? (
+              <div
+                ref={codeCardRef}
+                className="block-code code-editor-card"
+                onBlur={(event) => {
+                  const next = event.relatedTarget as Node | null;
+                  if (!next || !event.currentTarget.contains(next)) setCodeEditing(false);
+                }}
+                onKeyDownCapture={(event) => {
+                  if (event.key !== "Escape") return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  props.onBlur();
+                  setCodeEditing(false);
+                }}
+              >
+                <CodeBlockHeader
+                  language={typeof block.content.language === "string" ? block.content.language : "plain text"}
+                  code={text || String(block.content.code ?? "")}
+                  editable={props.editable}
+                  onUpdate={props.onUpdate}
+                />
                 <div
                   {...editableProps}
-                  className="block-editable equation-input"
-                  style={{ fontFamily: "var(--font-mono)" }}
-                  onInput={(event) => {
-                    setEquationDraft(event.currentTarget.textContent ?? "");
-                    props.onInput();
-                  }}
-                  onBlur={() => {
-                    props.onBlur();
-                    setEquationDraft(null);
-                  }}
+                  className="block-editable block-code-input"
+                  style={{ fontFamily: "var(--font-mono)", whiteSpace: "pre-wrap" }}
                 />
+              </div>
+            ) : (
+              <div className="block-code code-editor-card code-editor-view">
+                <button
+                  type="button"
+                  className="code-view-edit-button"
+                  title="Click to edit code"
+                  onClick={() => setCodeEditing(true)}
+                >
+                  <pre className="block-code-view-text">{text || String(block.content.code ?? "")}</pre>
+                </button>
+                <div className="code-view-actions">
+                  <CopyCodeButton text={text || String(block.content.code ?? "")} />
+                </div>
+              </div>
+            )
+          ) : block.type === "equation" ? (
+            <div className={`block-equation-card block-equation${equationEditing ? " is-editing" : " is-viewing"}`}>
+              {equationEditing && props.editable ? (
+                <>
+                  <div className="equation-card-header">
+                    <span className="code-editor-label">
+                      <Icon name="sigma" size={14} /> Equation
+                    </span>
+                    <span className="small muted">LaTeX</span>
+                  </div>
+                  <div
+                    {...editableProps}
+                    className="block-editable equation-input"
+                    style={{ fontFamily: "var(--font-mono)" }}
+                    onInput={(event) => {
+                      setEquationDraft(event.currentTarget.textContent ?? "");
+                      props.onInput();
+                    }}
+                    onBlur={() => {
+                      props.onBlur();
+                      setEquationDraft(null);
+                      setEquationEditing(false);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Escape") return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      event.currentTarget.blur();
+                    }}
+                  />
+                </>
               ) : null}
               <div className="equation-preview" aria-label="Equation preview">
-                <EquationDisplay
-                  expression={equationDraft ?? (text || String(block.content.expression ?? ""))}
-                  emptyLabel={props.editable ? "Type a LaTeX expression to see the preview." : "Empty equation."}
-                />
+                {!equationEditing && props.editable ? (
+                  <button
+                    type="button"
+                    className="equation-view-button"
+                    title="Click to edit equation"
+                    onClick={() => setEquationEditing(true)}
+                  >
+                    <EquationDisplay
+                      expression={text || String(block.content.expression ?? "")}
+                      emptyLabel="Click to add an equation."
+                    />
+                  </button>
+                ) : (
+                  <EquationDisplay
+                    expression={equationDraft ?? (text || String(block.content.expression ?? ""))}
+                    emptyLabel={props.editable ? "Type a LaTeX expression to see the preview." : "Empty equation."}
+                  />
+                )}
               </div>
             </div>
           ) : block.type === "image" ||
@@ -7051,7 +7077,7 @@ function MediaBlock(props: {
   const [uploadProgress, setUploadProgress] = useState<UploadProgressState | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [editing, setEditing] = useState(() => Boolean(props.editable && !url && !fileId));
-  const [imageToolsOpen, setImageToolsOpen] = useState(false);
+  const [mediaToolsOpen, setMediaToolsOpen] = useState(false);
   const imageWrapRef = useRef<HTMLDivElement | null>(null);
   const blockCaption = typeof props.block.content.caption === "string" ? props.block.content.caption : "";
   const savedWidthPercent = imageWidthPercent(props.block.content);
@@ -7087,18 +7113,18 @@ function MediaBlock(props: {
   useEffect(() => {
     if (url || fileId) {
       setEditing(false);
-      setImageToolsOpen(false);
+      setMediaToolsOpen(false);
     }
   }, [url, fileId]);
 
   useEffect(() => {
-    if (!imageToolsOpen) return;
+    if (!mediaToolsOpen) return;
     const onPointerDown = (event: PointerEvent) => {
       if (imageWrapRef.current?.contains(event.target as Node)) return;
-      setImageToolsOpen(false);
+      setMediaToolsOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setImageToolsOpen(false);
+      if (event.key === "Escape") setMediaToolsOpen(false);
     };
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("keydown", onKeyDown);
@@ -7106,7 +7132,7 @@ function MediaBlock(props: {
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [imageToolsOpen]);
+  }, [mediaToolsOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -7225,24 +7251,32 @@ function MediaBlock(props: {
   const cleanPreview =
     hasMedia && !showEditor ? (
       <div
-        ref={isImage ? imageWrapRef : undefined}
+        ref={imageWrapRef}
         className={
           isImage
             ? `block-media-clean-wrap block-media-image-wrap image-align-${savedAlign}${
                 props.editable ? " block-media-image-editable" : ""
-              }${props.editable && imageToolsOpen ? " tools-open" : ""}`
-            : "block-media-clean-wrap"
+              }${props.editable && mediaToolsOpen ? " tools-open" : ""}`
+            : `block-media-clean-wrap${props.editable ? " block-media-editable" : ""}${
+                props.editable && mediaToolsOpen ? " tools-open" : ""
+              }`
         }
+        tabIndex={!isImage && props.editable ? 0 : undefined}
+        role={!isImage && props.editable ? "group" : undefined}
+        aria-label={!isImage && props.editable ? "Media block" : undefined}
+        onFocus={() => {
+          if (!isImage && props.editable) setMediaToolsOpen(true);
+        }}
         onPointerDown={(event) => {
-          if (!isImage || !props.editable) return;
+          if (!props.editable) return;
           const target = event.target as HTMLElement;
           if (target.closest(".block-image-controls") || target.closest(".block-image-caption-input")) return;
-          setImageToolsOpen(true);
+          setMediaToolsOpen(true);
         }}
         onBlur={(event) => {
-          if (!isImage || !props.editable) return;
+          if (!props.editable) return;
           const next = event.relatedTarget as Node | null;
-          if (!next || !event.currentTarget.contains(next)) setImageToolsOpen(false);
+          if (!next || !event.currentTarget.contains(next)) setMediaToolsOpen(false);
         }}
       >
         {isImage ? (
@@ -7264,7 +7298,7 @@ function MediaBlock(props: {
               role={props.editable ? "group" : undefined}
               aria-label={props.editable ? "Image block" : undefined}
               onFocus={() => {
-                if (props.editable) setImageToolsOpen(true);
+                if (props.editable) setMediaToolsOpen(true);
               }}
             >
               <img
@@ -7471,8 +7505,8 @@ function MediaBlock(props: {
             }}
           />
         ) : null}
-        {!isImage && !props.editable && blockCaption && props.block.type !== "file" && props.block.type !== "pdf" ? (
-          <p className="block-image-caption-display small">{blockCaption}</p>
+        {!isImage && blockCaption && props.block.type !== "file" && props.block.type !== "pdf" ? (
+          <p className="block-image-caption-display block-media-caption-display small">{blockCaption}</p>
         ) : null}
       </div>
     ) : null;
@@ -8696,6 +8730,8 @@ function SimpleTable(props: {
   editable: boolean;
   onUpdate: (patch: { content?: Record<string, unknown> }) => void;
 }) {
+  const [editing, setEditing] = useState(false);
+  const tableWrapRef = useRef<HTMLDivElement | null>(null);
   const rawRows = simpleTableRows(props.block);
   const initialRows =
     rawRows.length > 0
@@ -8714,6 +8750,11 @@ function SimpleTable(props: {
     // Widths are driven by persisted block content; drag changes commit on pointer up.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [widthsKey]);
+  useEffect(() => {
+    if (!editing) return;
+    const firstInput = tableWrapRef.current?.querySelector<HTMLInputElement>(".simple-table-cell input");
+    firstInput?.focus();
+  }, [editing]);
   const headerRow = props.block.content.headerRow !== false;
   const headerColumn = props.block.content.headerColumn === true;
   const totalWidth = widths.reduce((sum, width) => sum + width, 0);
@@ -8801,8 +8842,42 @@ function SimpleTable(props: {
     window.addEventListener("pointercancel", onUp);
   }
 
+  if (!props.editable) return <SimpleTableDisplay block={props.block} />;
+  if (!editing) {
+    return (
+      <div
+        className="simple-table-view"
+        role="button"
+        tabIndex={0}
+        aria-label="Edit table"
+        onClick={() => setEditing(true)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          setEditing(true);
+        }}
+      >
+        <SimpleTableDisplay block={props.block} />
+      </div>
+    );
+  }
+
   return (
-    <div className="simple-table-block">
+    <div
+      ref={tableWrapRef}
+      className="simple-table-block is-editing"
+      onBlur={(event) => {
+        const next = event.relatedTarget as Node | null;
+        if (!next || !event.currentTarget.contains(next)) setEditing(false);
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        (document.activeElement as HTMLElement | null)?.blur();
+        setEditing(false);
+      }}
+    >
       <div className="table-scroll">
         <table className="block-table simple-table-grid" style={{ tableLayout: "fixed", width: `${totalWidth}px` }}>
           <colgroup>
@@ -10279,16 +10354,13 @@ function ButtonBlock(props: {
         {props.editable ? (
           <button
             type="button"
-            className="btn btn-sm btn-ghost"
+            className="btn btn-sm btn-ghost button-configure-btn"
             aria-expanded={editing}
             aria-label="Configure button"
             onClick={() => setEditing((value) => !value)}
           >
             <Icon name="settings" size={13} /> Configure
           </button>
-        ) : null}
-        {!editing && actions.length > 0 ? (
-          <span className="small">{actions.map((action) => action.type).join(", ")}</span>
         ) : null}
       </div>
       {editing && props.editable ? (
@@ -10421,15 +10493,6 @@ function CustomBlockRenderer(props: { block: Block; workspaceId: string }) {
       <iframe title={`Custom block ${definition.name}`} sandbox="allow-scripts" srcDoc={html} />
     </div>
   );
-}
-
-function commentBlockQuote(blocks: Block[], blockId: string | null): string {
-  if (!blockId) return "";
-  const block = blocks.find((item) => item.id === blockId);
-  if (!block) return "Block no longer available";
-  const text = blockText(block).replace(/\s+/g, " ").trim();
-  if (!text) return "Comment attached to this block";
-  return text.length > 110 ? `"${text.slice(0, 107)}..."` : `"${text}"`;
 }
 
 const SUGGESTION_CONTENT_LABELS: Record<string, string> = {
@@ -10676,1162 +10739,6 @@ function SuggestionsPanel(props: {
           })}
         </div>
       )}
-    </Modal>
-  );
-}
-
-function CommentsPanel(props: {
-  pageId: string;
-  workspaceId: string;
-  canComment: boolean;
-  currentUserId: string;
-  blocks: Block[];
-  anchor: { blockId: string; quote: string } | null;
-  revision: number;
-  pageDiscussionsEnabled: boolean;
-  focusBlockId: string | null;
-  onClearFocus: () => void;
-  onCommentsChanged?: () => void;
-  onClearAnchor: () => void;
-  onJumpToBlock: (blockId: string) => void;
-  onClose: () => void;
-}) {
-  const { notify } = useToast();
-  const confirm = useConfirm();
-  const { enterForNewLine } = useUserAppPreferences();
-  const [members, setMembers] = useState<Array<{ userId: string; name: string; email: string }>>([]);
-  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
-  const [mentionIds, setMentionIds] = useState<string[]>([]);
-  const composerRef = useRef<HTMLTextAreaElement | null>(null);
-  const [comments, setComments] = useState<PageCommentItem[]>([]);
-  const [text, setText] = useState("");
-  const [includeResolved, setIncludeResolved] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editText, setEditText] = useState("");
-  const [savingEdit, setSavingEdit] = useState(false);
-  const [pendingAttachments, setPendingAttachments] = useState<
-    Array<{ fileId: string; name: string; mimeType: string; sizeBytes: number }>
-  >([]);
-  const [replyAttachments, setReplyAttachments] = useState<
-    Array<{ fileId: string; name: string; mimeType: string; sizeBytes: number }>
-  >([]);
-  const [uploadingFor, setUploadingFor] = useState<"new" | "reply" | null>(null);
-  const [attachmentProgress, setAttachmentProgress] = useState<{
-    target: "new" | "reply";
-    name: string;
-    progress: UploadProgressState;
-  } | null>(null);
-  const [replyTo, setReplyTo] = useState<string | null>(null);
-  const [replyText, setReplyText] = useState("");
-  const [replyBusy, setReplyBusy] = useState(false);
-  const load = useCallback(async () => {
-    const result = await api.get<{ comments: typeof comments }>(
-      `/api/pages/${props.pageId}/comments?includeResolved=${includeResolved}`,
-    );
-    setComments(result.comments);
-  }, [props.pageId, includeResolved]);
-  useEffect(() => {
-    void load().catch((caught) => notify(errorMessage(caught), "error"));
-  }, [load, props.revision, notify]);
-  useEffect(() => {
-    const refresh = () => {
-      if (document.visibilityState === "visible") void load().catch(() => undefined);
-    };
-    const timer = window.setInterval(refresh, 4000);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, [load]);
-  useEffect(() => {
-    api
-      .get<{ members: Array<{ userId: string; name: string; email: string }> }>(
-        `/api/workspaces/${props.workspaceId}/members`,
-      )
-      .then((result) => setMembers(result.members))
-      .catch(() => undefined);
-  }, [props.workspaceId]);
-  const mentionCandidates =
-    mentionQuery === null
-      ? []
-      : members
-          .filter(
-            (member) =>
-              member.name.toLowerCase().includes(mentionQuery) || member.email.toLowerCase().includes(mentionQuery),
-          )
-          .slice(0, 5);
-  function insertMention(member: { userId: string; name: string }) {
-    setText((current) => current.replace(/@([\w.-]*)$/, `@${member.name} `));
-    setMentionIds((current) => [...new Set([...current, member.userId])]);
-    setMentionQuery(null);
-    window.setTimeout(() => composerRef.current?.focus(), 0);
-  }
-  async function uploadAttachments(
-    files: File[],
-    existing: Array<{ fileId: string; name: string; mimeType: string; sizeBytes: number }>,
-    setItems: Dispatch<SetStateAction<Array<{ fileId: string; name: string; mimeType: string; sizeBytes: number }>>>,
-    target: "new" | "reply",
-  ) {
-    if (files.length === 0) return;
-    const slots = 3 - existing.length;
-    if (slots <= 0) {
-      notify("You can attach up to 3 files per comment.", "error");
-      return;
-    }
-    if (files.length > slots) notify("You can attach up to 3 files per comment.", "error");
-    setUploadingFor(target);
-    let uploaded = 0;
-    try {
-      for (const file of files.slice(0, slots)) {
-        try {
-          setAttachmentProgress({
-            target,
-            name: file.name,
-            progress: { phase: "preparing", percent: 0, loadedBytes: 0, totalBytes: file.size },
-          });
-          const result = await uploadWorkspaceFile(props.workspaceId, file, {
-            onProgress: (progress) => setAttachmentProgress({ target, name: file.name, progress }),
-          });
-          const attachment = {
-            fileId: result.file.id,
-            name: result.file.name ?? file.name,
-            mimeType: result.file.mimeType ?? file.type,
-            sizeBytes: result.file.sizeBytes ?? file.size,
-          };
-          setItems((current) => [...current, attachment]);
-          uploaded += 1;
-        } catch (caught) {
-          notify(errorMessage(caught), "error");
-        }
-      }
-      if (uploaded > 0) notify(uploaded === 1 ? "File attached." : `${uploaded} files attached.`);
-    } finally {
-      setUploadingFor(null);
-      setAttachmentProgress(null);
-    }
-  }
-  function attachmentComposer(
-    items: Array<{ fileId: string; name: string; mimeType: string; sizeBytes: number }>,
-    setItems: Dispatch<SetStateAction<Array<{ fileId: string; name: string; mimeType: string; sizeBytes: number }>>>,
-    target: "new" | "reply",
-    inputLabel: string,
-  ) {
-    const uploading = uploadingFor === target;
-    return (
-      <div className="comment-attachment-composer">
-        {items.length > 0 ? (
-          <div className="comment-attachment-chips">
-            {items.map((item) => (
-              <span key={item.fileId} className="comment-attachment-chip">
-                <Icon name="paperclip" size={12} />
-                <span>{item.name}</span>
-                <button
-                  type="button"
-                  className="comment-attachment-remove"
-                  aria-label={`Remove attachment ${item.name}`}
-                  onClick={() => setItems((current) => current.filter((entry) => entry.fileId !== item.fileId))}
-                >
-                  <Icon name="x" size={12} />
-                </button>
-              </span>
-            ))}
-          </div>
-        ) : null}
-        {attachmentProgress?.target === target ? (
-          <UploadProgress
-            progress={attachmentProgress.progress}
-            label={`Uploading ${attachmentProgress.name}`}
-            compact
-          />
-        ) : null}
-        <label
-          className="btn btn-sm"
-          style={{
-            cursor: uploading || items.length >= 3 ? "default" : "pointer",
-            opacity: uploading || items.length >= 3 ? 0.6 : 1,
-          }}
-        >
-          <Icon name="paperclip" size={14} /> {uploading ? "Uploading..." : "Attach files"}
-          <input
-            type="file"
-            multiple
-            className="sr-only"
-            aria-label={inputLabel}
-            disabled={uploading || items.length >= 3}
-            onChange={async (event) => {
-              const input = event.currentTarget;
-              const files = Array.from(input.files ?? []);
-              input.value = "";
-              await uploadAttachments(files, items, setItems, target);
-            }}
-          />
-        </label>
-      </div>
-    );
-  }
-  async function submit() {
-    if (!text.trim()) return;
-    try {
-      const attachmentIds = pendingAttachments.map((item) => item.fileId);
-      await api.post(`/api/pages/${props.pageId}/comments`, {
-        content: text.trim(),
-        ...(props.anchor ? { blockId: props.anchor.blockId } : {}),
-        ...(mentionIds.length > 0 ? { mentions: mentionIds } : {}),
-        ...(attachmentIds.length > 0 ? { attachments: attachmentIds } : {}),
-      });
-      setText("");
-      setMentionIds([]);
-      setMentionQuery(null);
-      setPendingAttachments([]);
-      await load();
-      props.onCommentsChanged?.();
-    } catch (caught) {
-      notify(errorMessage(caught), "error");
-    }
-  }
-  async function submitReply(parentId: string) {
-    const parent = comments.find((comment) => comment.id === parentId);
-    if (!parent || !replyText.trim() || replyBusy) return;
-    setReplyBusy(true);
-    try {
-      const attachmentIds = replyAttachments.map((item) => item.fileId);
-      await api.post(`/api/pages/${props.pageId}/comments`, {
-        content: replyText.trim(),
-        parentId,
-        ...(parent.blockId ? { blockId: parent.blockId } : props.anchor ? { blockId: props.anchor.blockId } : {}),
-        ...(attachmentIds.length > 0 ? { attachments: attachmentIds } : {}),
-      });
-      setReplyText("");
-      setReplyAttachments([]);
-      setReplyTo(null);
-      await load();
-      props.onCommentsChanged?.();
-    } catch (caught) {
-      notify(errorMessage(caught), "error");
-    } finally {
-      setReplyBusy(false);
-    }
-  }
-  async function saveEdit(commentId: string) {
-    if (!editText.trim() || savingEdit) return;
-    setSavingEdit(true);
-    try {
-      await api.patch(`/api/comments/${commentId}`, { content: editText.trim() });
-      setEditingId(null);
-      setEditText("");
-      await load();
-      props.onCommentsChanged?.();
-      notify("Comment updated.");
-    } catch (caught) {
-      notify(errorMessage(caught), "error");
-    } finally {
-      setSavingEdit(false);
-    }
-  }
-  async function toggleReaction(comment: (typeof comments)[number], emoji: string) {
-    if (!props.canComment) return;
-    const users = comment.reactions[emoji] ?? [];
-    try {
-      if (users.includes(props.currentUserId)) {
-        await api.delete(`/api/comments/${comment.id}/reactions/${encodeURIComponent(emoji)}`);
-      } else {
-        await api.post(`/api/comments/${comment.id}/reactions`, { emoji });
-      }
-      await load();
-    } catch (caught) {
-      notify(errorMessage(caught), "error");
-    }
-  }
-  async function addReaction(commentId: string, emoji: string) {
-    try {
-      await api.post(`/api/comments/${commentId}/reactions`, { emoji });
-      await load();
-    } catch (caught) {
-      notify(errorMessage(caught), "error");
-    }
-  }
-  async function setResolved(commentId: string, resolved: boolean) {
-    try {
-      await api.patch(`/api/comments/${commentId}`, resolved ? { resolve: true } : { reopen: true });
-      await load();
-      props.onCommentsChanged?.();
-    } catch (caught) {
-      notify(errorMessage(caught), "error");
-    }
-  }
-  async function deleteComment(commentId: string, isReply: boolean, hasReplies: boolean) {
-    const approved = await confirm({
-      title: isReply ? "Delete reply" : "Delete comment",
-      message: isReply
-        ? "Delete this reply for everyone? This cannot be undone."
-        : hasReplies
-          ? "Delete this comment for everyone? Replies stay in the discussion. This cannot be undone."
-          : "Delete this comment for everyone? This cannot be undone.",
-      confirmLabel: "Delete comment",
-      danger: true,
-    });
-    if (!approved) return;
-    try {
-      await api.delete(`/api/comments/${commentId}`);
-      if (editingId === commentId) {
-        setEditingId(null);
-        setEditText("");
-      }
-      await load();
-      props.onCommentsChanged?.();
-      notify("Comment deleted.");
-    } catch (caught) {
-      notify(errorMessage(caught), "error");
-    }
-  }
-  const pageScopedComments = props.pageDiscussionsEnabled
-    ? comments
-    : comments.filter((comment) => comment.blockId !== null);
-  const visibleComments = props.focusBlockId
-    ? pageScopedComments.filter((comment) => comment.blockId === props.focusBlockId)
-    : pageScopedComments;
-  const topLevelComments = visibleComments.filter(
-    (comment) => !comment.parentId || !visibleComments.some((parent) => parent.id === comment.parentId),
-  );
-  function renderComment(comment: PageCommentItem, isReply = false) {
-    const replies = isReply ? [] : visibleComments.filter((item) => item.parentId === comment.id);
-    const isOwn = comment.authorId === props.currentUserId;
-    const edited =
-      Boolean(comment.createdAt && comment.updatedAt) &&
-      new Date(comment.updatedAt).getTime() > new Date(comment.createdAt).getTime();
-    const isEditing = editingId === comment.id;
-    return (
-      <div className="comment-thread" key={comment.id}>
-        <article className={`comment${isReply ? " is-reply" : ""}${comment.resolved ? " resolved" : ""}`}>
-          <div className="comment-meta">
-            <Avatar name={comment.authorName} color={comment.authorColor} icon={comment.authorIcon} size={22} />
-            <strong>
-              <PersonHoverCard workspaceId={props.workspaceId} userId={comment.authorId} name={comment.authorName} />
-            </strong>
-            <span>{formatDate(comment.createdAt)}</span>
-            {edited ? <span className="comment-edited">Edited</span> : null}
-            {comment.resolved ? <span className="badge badge-success">Resolved</span> : null}
-          </div>
-          {comment.blockId ? (
-            <button
-              type="button"
-              className="comment-anchor-chip"
-              title="Go to commented block"
-              onClick={() => props.onJumpToBlock(comment.blockId!)}
-            >
-              <Icon name="message-circle" size={12} />
-              <span>{commentBlockQuote(props.blocks, comment.blockId)}</span>
-            </button>
-          ) : null}
-          {isEditing ? (
-            <div className="comment-edit-form">
-              <textarea
-                className="textarea"
-                aria-label="Edit comment"
-                value={editText}
-                onChange={(event) => setEditText(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    setEditingId(null);
-                    setEditText("");
-                  } else if (isComposerSendShortcut(event, enterForNewLine) && editText.trim()) {
-                    event.preventDefault();
-                    void saveEdit(comment.id);
-                  }
-                }}
-              />
-              <div className="row" style={{ justifyContent: "flex-end", gap: 6, marginTop: 6 }}>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  disabled={savingEdit}
-                  onClick={() => {
-                    setEditingId(null);
-                    setEditText("");
-                  }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-primary"
-                  disabled={!editText.trim() || savingEdit}
-                  onClick={() => void saveEdit(comment.id)}
-                >
-                  {savingEdit ? "Saving..." : "Save comment"}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <p style={{ whiteSpace: "pre-wrap" }}>{comment.content}</p>
-          )}
-          {comment.attachments && comment.attachments.length > 0 ? (
-            <ul className="comment-attachment-list" aria-label="Comment attachments">
-              {comment.attachments.map((attachment) => (
-                <li key={attachment.fileId}>
-                  <a
-                    className="comment-attachment-link"
-                    href={attachment.downloadUrl ?? "#"}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={(event) => {
-                      if (!attachment.downloadUrl) event.preventDefault();
-                    }}
-                  >
-                    <Icon name="paperclip" size={13} />
-                    <span>{attachment.name}</span>
-                    <span className="small muted">{formatBytes(attachment.sizeBytes)}</span>
-                  </a>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          <div className="comment-actions">
-            {Object.entries(comment.reactions).map(([emoji, users]) => {
-              const reacted = users.includes(props.currentUserId);
-              return (
-                <button
-                  key={emoji}
-                  type="button"
-                  className={`chip comment-reaction-chip${reacted ? " is-active" : ""}`}
-                  aria-label={`${emoji} ${users.length}`}
-                  aria-pressed={reacted}
-                  disabled={!props.canComment}
-                  title={
-                    props.canComment
-                      ? reacted
-                        ? "Remove your reaction"
-                        : "Add your reaction"
-                      : `${users.length} reaction(s)`
-                  }
-                  onClick={() => void toggleReaction(comment, emoji)}
-                >
-                  <ReactionIcon emoji={emoji} size={13} /> {users.length}
-                </button>
-              );
-            })}
-            {props.canComment
-              ? REACTION_EMOJIS.map((emoji) => (
-                  <button
-                    key={emoji}
-                    type="button"
-                    className="btn btn-sm btn-ghost"
-                    aria-label={`React with ${emoji}`}
-                    onClick={() => void addReaction(comment.id, emoji)}
-                  >
-                    <ReactionIcon emoji={emoji} size={14} />
-                  </button>
-                ))
-              : null}
-            {props.canComment && !isReply ? (
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost"
-                onClick={() => {
-                  setReplyTo((current) => (current === comment.id ? null : comment.id));
-                  setReplyText("");
-                  setReplyAttachments([]);
-                }}
-              >
-                {replyTo === comment.id ? "Cancel reply" : "Reply"}
-              </button>
-            ) : null}
-            {props.canComment ? (
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost"
-                onClick={() => void setResolved(comment.id, !comment.resolved)}
-              >
-                {comment.resolved ? "Reopen" : "Resolve"}
-              </button>
-            ) : null}
-            {isOwn && props.canComment && !isEditing ? (
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost"
-                onClick={() => {
-                  setEditingId(comment.id);
-                  setEditText(comment.content);
-                }}
-              >
-                Edit
-              </button>
-            ) : null}
-            {isOwn ? (
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost"
-                onClick={() => void deleteComment(comment.id, isReply, replies.length > 0)}
-              >
-                Delete
-              </button>
-            ) : null}
-          </div>
-          {props.canComment && !isReply && replyTo === comment.id ? (
-            <div className="comment-reply-composer">
-              <textarea
-                className="textarea"
-                aria-label={`Reply to ${comment.authorName}`}
-                placeholder={`Write a reply... (${composerShortcutHint(enterForNewLine)})`}
-                value={replyText}
-                onChange={(event) => setReplyText(event.target.value)}
-                onKeyDown={(event) => {
-                  if (isComposerSendShortcut(event, enterForNewLine)) {
-                    event.preventDefault();
-                    if (replyText.trim() && !replyBusy) void submitReply(comment.id);
-                  }
-                }}
-              />
-              <div className="row" style={{ justifyContent: "space-between", marginTop: 6, alignItems: "flex-end" }}>
-                {attachmentComposer(replyAttachments, setReplyAttachments, "reply", "Attach files to reply")}
-                <button
-                  type="button"
-                  className="btn btn-sm btn-primary"
-                  disabled={!replyText.trim() || replyBusy}
-                  onClick={() => void submitReply(comment.id)}
-                >
-                  {replyBusy ? "Sending..." : "Send reply"}
-                </button>
-              </div>
-            </div>
-          ) : null}
-        </article>
-        {replies.length > 0 ? (
-          <div className="comment-replies">{replies.map((reply) => renderComment(reply, true))}</div>
-        ) : null}
-      </div>
-    );
-  }
-  return (
-    <Modal title="Comments" onClose={props.onClose} wide>
-      {props.anchor ? (
-        <div className="comment-anchor-banner" role="status">
-          <span className="comment-anchor-banner-icon" aria-hidden="true">
-            <Icon name="message-circle" size={14} />
-          </span>
-          <div className="comment-anchor-banner-copy">
-            <strong>Commenting on selected text</strong>
-            <span className="comment-anchor-banner-quote">{props.anchor.quote}</span>
-          </div>
-          {props.pageDiscussionsEnabled ? (
-            <button type="button" className="btn btn-sm btn-ghost" onClick={props.onClearAnchor}>
-              Comment on page
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-      {props.focusBlockId ? (
-        <div className="comment-anchor-banner comment-focus-banner" role="status">
-          <span className="comment-anchor-banner-icon" aria-hidden="true">
-            <Icon name="message-circle" size={14} />
-          </span>
-          <div className="comment-anchor-banner-copy">
-            <strong>Showing comments for the selected block</strong>
-            <span className="comment-anchor-banner-quote">Only threads attached to this block are visible.</span>
-          </div>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={props.onClearFocus}>
-            Show all comments
-          </button>
-        </div>
-      ) : null}
-      <div className="row-between" style={{ marginBottom: 12 }}>
-        <label className="checkbox-row">
-          <input
-            type="checkbox"
-            checked={includeResolved}
-            onChange={(event) => setIncludeResolved(event.target.checked)}
-          />{" "}
-          Show resolved
-        </label>
-        <span className="small" aria-live="polite">
-          {visibleComments.length} comment(s)
-        </span>
-      </div>
-      <div className="stack">
-        {visibleComments.length === 0 ? (
-          <EmptyState
-            title="No comments"
-            hint={
-              props.pageDiscussionsEnabled
-                ? "Start a discussion on this block or page."
-                : "Select text or use a block menu to start an inline comment."
-            }
-          />
-        ) : null}
-        {topLevelComments.map((comment) => renderComment(comment))}
-      </div>
-      {props.canComment ? (
-        !props.anchor && !props.pageDiscussionsEnabled ? (
-          <p className="small comment-page-discussions-off" role="status" style={{ marginTop: 12 }}>
-            Page discussions are turned off for this page. Inline comments on blocks and text are still available.
-          </p>
-        ) : props.focusBlockId && !props.anchor ? null : (
-          <div className="comment-composer">
-            {mentionQuery !== null && mentionCandidates.length > 0 ? (
-              <div className="mention-menu" role="listbox" aria-label="Mention suggestions">
-                {mentionCandidates.map((member) => (
-                  <button
-                    key={member.userId}
-                    type="button"
-                    role="option"
-                    aria-selected={false}
-                    className="menu-item"
-                    onClick={() => insertMention(member)}
-                  >
-                    <Icon name="user" size={14} />
-                    <strong>{member.name}</strong>
-                    <span className="small">{member.email}</span>
-                  </button>
-                ))}
-              </div>
-            ) : null}
-            <textarea
-              ref={composerRef}
-              className="textarea"
-              aria-label="New comment"
-              placeholder={
-                props.anchor
-                  ? "Write a comment on the selected text... use @ to mention"
-                  : "Write a comment... use @ to mention"
-              }
-              value={text}
-              onChange={(event) => {
-                const value = event.target.value;
-                setText(value);
-                const match = /@([\w.-]*)$/.exec(value);
-                setMentionQuery(match ? match[1]!.toLowerCase() : null);
-              }}
-              onKeyDown={(event) => {
-                if (isComposerSendShortcut(event, enterForNewLine)) {
-                  event.preventDefault();
-                  if (text.trim()) void submit();
-                }
-              }}
-            />
-            <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-end" }}>
-              {attachmentComposer(pendingAttachments, setPendingAttachments, "new", "Attach files")}
-              <button type="button" className="btn btn-primary" onClick={() => void submit()} disabled={!text.trim()}>
-                Comment
-              </button>
-            </div>
-          </div>
-        )
-      ) : (
-        <p className="small" style={{ marginTop: 12 }}>
-          You have read-only access to comments. Updates appear automatically.
-        </p>
-      )}
-    </Modal>
-  );
-}
-
-function PageInsightsPanel(props: { pageId: string; onClose: () => void }) {
-  const { notify } = useToast();
-  const [tab, setTab] = useState<"updates" | "metrics">("updates");
-  const [data, setData] = useState<{
-    updates: Array<{ id: string; action: string; actorName: string | null; summary: string; createdAt: string }>;
-    metrics: {
-      totalViews: number;
-      days: Array<{ date: string; count: number }>;
-      viewers: Array<{
-        userId: string;
-        name: string;
-        avatarIcon: string | null;
-        views: number;
-        lastViewedAt: string;
-        isSelf: boolean;
-      }>;
-      createdBy: { name: string | null; at: string };
-      lastEditedBy: { name: string | null; at: string };
-      myShareHistory: boolean;
-    };
-  } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [savingShare, setSavingShare] = useState(false);
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      setData(await api.get(`/api/pages/${props.pageId}/insights`));
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setLoading(false);
-    }
-  }, [props.pageId]);
-  useEffect(() => {
-    void load();
-  }, [load]);
-  async function setShareHistory(next: boolean) {
-    if (!data || savingShare) return;
-    setSavingShare(true);
-    try {
-      await api.patch(`/api/pages/${props.pageId}/insights/preferences`, { shareHistory: next });
-      setData((current) => (current ? { ...current, metrics: { ...current.metrics, myShareHistory: next } } : current));
-      notify(next ? "Viewing history shared with page editors." : "Viewing history hidden from page editors.");
-      if (next) await load();
-    } catch (caught) {
-      notify(errorMessage(caught), "error");
-    } finally {
-      setSavingShare(false);
-    }
-  }
-  const metrics = data?.metrics ?? null;
-  const maxDaily = metrics ? Math.max(1, ...metrics.days.map((day) => day.count)) : 1;
-  const rangeTotal = metrics ? metrics.days.reduce((sum, day) => sum + day.count, 0) : 0;
-  return (
-    <Modal title="Updates and metrics" onClose={props.onClose} wide>
-      <div className="tabs" role="tablist" aria-label="Page insights">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "updates"}
-          className={`tab${tab === "updates" ? " active" : ""}`}
-          onClick={() => setTab("updates")}
-        >
-          <Icon name="history" size={14} /> Updates
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "metrics"}
-          className={`tab${tab === "metrics" ? " active" : ""}`}
-          onClick={() => setTab("metrics")}
-        >
-          <Icon name="bar-chart" size={14} /> Metrics
-        </button>
-      </div>
-      {error ? <ErrorBanner message={error} /> : null}
-      {loading && !data ? <LoadingBlock /> : null}
-      {data && tab === "updates" ? (
-        <section aria-label="Page updates">
-          {data.updates.length === 0 ? (
-            <EmptyState
-              title="No updates yet"
-              hint="Page activity will appear here as people create and edit the page."
-            />
-          ) : (
-            <div className="panel" style={{ padding: 0 }}>
-              {data.updates.map((update) => (
-                <div key={update.id} className="item-row insights-update-row">
-                  <span className="insights-update-icon" aria-hidden="true">
-                    <Icon name="history" size={14} />
-                  </span>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div>
-                      <strong>{update.actorName ?? "Someone"}</strong> {update.summary}
-                    </div>
-                    <div className="small">{formatDate(update.createdAt)}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      ) : null}
-      {data && metrics && tab === "metrics" ? (
-        <section aria-label="Page metrics" className="stack" style={{ gap: 16 }}>
-          <div className="insights-stat-grid">
-            <div className="panel insights-stat">
-              <span className="small">Total views</span>
-              <strong className="insights-stat-value">{metrics.totalViews}</strong>
-            </div>
-            <div className="panel insights-stat">
-              <span className="small">Views in the last 28 days</span>
-              <strong className="insights-stat-value">{rangeTotal}</strong>
-            </div>
-          </div>
-          <section aria-label="Views in the last 28 days">
-            <div className="row-between" style={{ marginBottom: 6 }}>
-              <h3 style={{ margin: 0, fontSize: "var(--text-md)" }}>Views in the last 28 days</h3>
-              <span className="small">Peak: {maxDaily}</span>
-            </div>
-            <div
-              className="insights-chart"
-              role="img"
-              aria-label={`Daily views for the last 28 days: ${metrics.days.map((day) => `${day.date}: ${day.count}`).join(", ")}`}
-            >
-              {metrics.days.map((day) => (
-                <div key={day.date} className="insights-chart-day" title={`${day.date}: ${day.count} view(s)`}>
-                  <div
-                    className="insights-chart-bar"
-                    style={{ height: `${Math.max(2, Math.round((day.count / maxDaily) * 100))}%` }}
-                  />
-                </div>
-              ))}
-            </div>
-            <div className="row-between small" style={{ marginTop: 4 }}>
-              <span>{metrics.days[0]?.date}</span>
-              <span>{metrics.days[metrics.days.length - 1]?.date}</span>
-            </div>
-          </section>
-          <section aria-label="Viewers">
-            <h3 style={{ margin: "0 0 6px", fontSize: "var(--text-md)" }}>Viewers</h3>
-            {metrics.viewers.length === 0 ? (
-              <p className="small" style={{ margin: 0 }}>
-                No views recorded yet. Open this page to record the first view.
-              </p>
-            ) : (
-              <div className="panel" style={{ padding: 0 }}>
-                {metrics.viewers.map((viewer) => (
-                  <div key={viewer.userId} className="item-row">
-                    <Avatar name={viewer.name} icon={viewer.avatarIcon} size={24} />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <strong>{viewer.name}</strong>
-                      {viewer.isSelf ? (
-                        <span className="badge badge-muted" style={{ marginLeft: 6 }}>
-                          You
-                        </span>
-                      ) : null}
-                      <div className="small">
-                        {viewer.views} view{viewer.views === 1 ? "" : "s"} · last viewed{" "}
-                        {formatDate(viewer.lastViewedAt)}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-          <div className="panel insights-share-row">
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <strong>Share my viewing history</strong>
-              <div className="small">
-                Page editors can see your name and when you viewed this page. When off, you still appear in your own
-                viewers list and views are still counted.
-              </div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={metrics.myShareHistory}
-              aria-label="Share my viewing history with page editors"
-              className="insights-switch"
-              disabled={savingShare}
-              onClick={() => void setShareHistory(!metrics.myShareHistory)}
-            >
-              <span>{metrics.myShareHistory ? "Allowed" : "Hidden"}</span>
-              <span className={`page-layout-switch${metrics.myShareHistory ? " on" : ""}`} aria-hidden="true">
-                <span />
-              </span>
-            </button>
-          </div>
-          <section aria-label="Editors">
-            <h3 style={{ margin: "0 0 6px", fontSize: "var(--text-md)" }}>Editors</h3>
-            <div className="panel">
-              <div className="row-between insights-editor-row">
-                <span className="small">Created by</span>
-                <span>
-                  <strong>{metrics.createdBy.name ?? "Unknown"}</strong> · {formatDate(metrics.createdBy.at)}
-                </span>
-              </div>
-              <div className="row-between insights-editor-row">
-                <span className="small">Last edited by</span>
-                <span>
-                  <strong>{metrics.lastEditedBy.name ?? "Unknown"}</strong> · {formatDate(metrics.lastEditedBy.at)}
-                </span>
-              </div>
-            </div>
-          </section>
-        </section>
-      ) : null}
-    </Modal>
-  );
-}
-
-function HistoryPanel(props: { pageId: string; canRestore: boolean; onClose: () => void; onRestored: () => void }) {
-  const { notify } = useToast();
-  const confirm = useConfirm();
-  const [versions, setVersions] = useState<
-    Array<{
-      id: string;
-      version: number;
-      title: string;
-      label: string | null;
-      createdByName: string | null;
-      createdAt: string;
-    }>
-  >([]);
-  const [diff, setDiff] = useState<{
-    version: number;
-    versionTitle: string;
-    currentTitle: string;
-    added: Array<{ text: string; type?: string }>;
-    removed: Array<{ text: string; type?: string }>;
-    changed: Array<{ before: string; after: string; type?: string }>;
-  } | null>(null);
-  const [preview, setPreview] = useState<{
-    version: {
-      id: string;
-      version: number;
-      title: string;
-      label: string | null;
-      createdByName: string | null;
-      createdAt: string;
-    };
-    blocks: Block[];
-  } | null>(null);
-  const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
-  const [diffLoadingId, setDiffLoadingId] = useState<string | null>(null);
-  const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
-  const [label, setLabel] = useState("");
-  const load = useCallback(async () => {
-    const result = await api.get<{ versions: typeof versions }>(`/api/pages/${props.pageId}/versions`);
-    setVersions(result.versions);
-  }, [props.pageId]);
-  useEffect(() => {
-    void load().catch((caught) => notify(errorMessage(caught), "error"));
-  }, [load, notify]);
-  useEffect(() => {
-    const refresh = () => {
-      if (document.visibilityState === "visible") void load().catch(() => undefined);
-    };
-    const timer = window.setInterval(refresh, 5000);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, [load]);
-  async function openPreview(version: (typeof versions)[number]) {
-    setPreviewLoadingId(version.id);
-    try {
-      const result = await api.get<{ version: typeof version; blocks: Block[] }>(
-        `/api/pages/${props.pageId}/versions/${version.id}`,
-      );
-      setPreview(result);
-      setDiff(null);
-      setSelectedVersionId(version.id);
-    } catch (caught) {
-      notify(errorMessage(caught), "error");
-    } finally {
-      setPreviewLoadingId(null);
-    }
-  }
-  async function openDiff(version: (typeof versions)[number]) {
-    setDiffLoadingId(version.id);
-    try {
-      const result = await api.get<{
-        version: number;
-        versionTitle: string;
-        currentTitle: string;
-        diff: {
-          added: Array<{ text: string; type?: string }>;
-          removed: Array<{ text: string; type?: string }>;
-          changed: Array<{ before: string; after: string; type?: string }>;
-        };
-      }>(`/api/pages/${props.pageId}/versions/${version.id}/diff`);
-      setDiff({
-        version: result.version,
-        versionTitle: result.versionTitle,
-        currentTitle: result.currentTitle,
-        ...result.diff,
-      });
-      setPreview(null);
-      setSelectedVersionId(version.id);
-      if (
-        result.versionTitle === result.currentTitle &&
-        result.diff.added.length === 0 &&
-        result.diff.removed.length === 0 &&
-        result.diff.changed.length === 0
-      ) {
-        notify("This version matches the current page.");
-      }
-    } catch (caught) {
-      notify(errorMessage(caught), "error");
-    } finally {
-      setDiffLoadingId(null);
-    }
-  }
-  function typeLabel(type?: string): string {
-    return blockTypeLabel(type || "paragraph");
-  }
-  const diffTotal = diff ? diff.added.length + diff.removed.length + diff.changed.length : 0;
-  return (
-    <Modal title="Version history" onClose={props.onClose} wide>
-      <div className="row" style={{ marginBottom: 12 }}>
-        <input
-          className="input"
-          style={{ flex: 1 }}
-          aria-label="Version label"
-          placeholder="Version label (e.g. before review)"
-          value={label}
-          onChange={(event) => setLabel(event.target.value)}
-        />
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={async () => {
-            try {
-              await api.post(`/api/pages/${props.pageId}/versions`, { label: label || undefined });
-              setLabel("");
-              await load();
-              notify("Version saved.");
-            } catch (caught) {
-              notify(errorMessage(caught), "error");
-            }
-          }}
-        >
-          Save version
-        </button>
-      </div>
-      {preview ? (
-        <section className="version-preview-panel" aria-label={`Preview version ${preview.version.version}`}>
-          <div className="row-between">
-            <div>
-              <strong>
-                Previewing version {preview.version.version} · {preview.version.title || "Untitled"}
-              </strong>
-              <div className="small muted">
-                {preview.version.label ? `${preview.version.label} · ` : ""}
-                {preview.version.createdByName ?? "System"} · {formatDate(preview.version.createdAt)}
-              </div>
-            </div>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => {
-                setPreview(null);
-                setSelectedVersionId(null);
-              }}
-            >
-              Close preview
-            </button>
-          </div>
-          <div className="version-preview">
-            {preview.blocks.length > 0 ? (
-              <PublicBlocks blocks={preview.blocks} idPrefix="version-" currentTitle={preview.version.title} />
-            ) : (
-              <p className="small muted">This version had no content blocks.</p>
-            )}
-          </div>
-        </section>
-      ) : null}
-      {diff ? (
-        <div className="panel version-diff-panel" aria-label={`Diff of version ${diff.version}`}>
-          <div className="row-between">
-            <strong>Comparing version {diff.version} with the current page</strong>
-            <button type="button" className="btn btn-sm" onClick={() => setDiff(null)}>
-              Close diff
-            </button>
-          </div>
-          <div className="small muted" style={{ marginTop: 4 }}>
-            {diff.added.length} added · {diff.removed.length} removed · {diff.changed.length} changed
-          </div>
-          <div className="version-diff-list">
-            {diff.versionTitle !== diff.currentTitle ? (
-              <div className="version-diff-line">
-                <span className="version-diff-type">Title</span>
-                <span style={{ color: "var(--color-danger-fg)" }}>
-                  <Icon name="minus" size={12} /> {diff.versionTitle || "Untitled"}
-                </span>{" "}
-                <Icon name="arrow-right" size={12} />{" "}
-                <span style={{ color: "var(--color-success-fg)" }}>
-                  <Icon name="plus" size={12} /> {diff.currentTitle || "Untitled"}
-                </span>
-              </div>
-            ) : null}
-            {diff.added.map((item, index) => (
-              <div key={`a${index}`} className="version-diff-line" style={{ color: "var(--color-success-fg)" }}>
-                <span className="version-diff-type">{typeLabel(item.type)}</span>
-                <Icon name="plus" size={12} /> {item.text || typeLabel(item.type)}
-              </div>
-            ))}
-            {diff.removed.map((item, index) => (
-              <div key={`r${index}`} className="version-diff-line" style={{ color: "var(--color-danger-fg)" }}>
-                <span className="version-diff-type">{typeLabel(item.type)}</span>
-                <Icon name="minus" size={12} /> {item.text || typeLabel(item.type)}
-              </div>
-            ))}
-            {diff.changed.map((item, index) => (
-              <div key={`c${index}`} className="version-diff-line">
-                <span className="version-diff-type">{typeLabel(item.type)}</span>
-                <span style={{ color: "var(--color-danger-fg)" }}>
-                  <Icon name="minus" size={12} /> {item.before || typeLabel(item.type)}
-                </span>{" "}
-                <Icon name="arrow-right" size={12} />{" "}
-                <span style={{ color: "var(--color-success-fg)" }}>
-                  <Icon name="plus" size={12} /> {item.after || typeLabel(item.type)}
-                </span>
-              </div>
-            ))}
-            {diff.versionTitle === diff.currentTitle && diffTotal === 0 ? (
-              <p className="small">No differences from the current page.</p>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
-      <div className="version-list">
-        {versions.length === 0 ? (
-          <EmptyState title="No versions yet" hint="Save a version to keep a named checkpoint." />
-        ) : null}
-        {versions.map((version) => (
-          <div
-            key={version.id}
-            className={`item-row version-row${selectedVersionId === version.id ? " is-selected" : ""}`}
-          >
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <strong>
-                v{version.version} · {version.title || "Untitled"}
-              </strong>
-              <div className="small">
-                {version.label ? `${version.label} · ` : ""}
-                {version.createdByName ?? "System"} · {formatDate(version.createdAt)}
-              </div>
-            </div>
-            <div className="version-actions">
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={previewLoadingId === version.id}
-                onClick={() => void openPreview(version)}
-              >
-                {previewLoadingId === version.id ? "Loading..." : "Preview"}
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={diffLoadingId === version.id}
-                onClick={() => void openDiff(version)}
-              >
-                {diffLoadingId === version.id ? "Loading..." : "View diff"}
-              </button>
-              {props.canRestore ? (
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={async () => {
-                    if (
-                      !(await confirm({
-                        title: "Restore version",
-                        message: `Restore version ${version.version}${version.title ? ` ("${version.title}")` : ""}? The current page is saved automatically before restoring.`,
-                        confirmLabel: "Restore",
-                      }))
-                    )
-                      return;
-                    try {
-                      await api.post(`/api/pages/${props.pageId}/versions/${version.id}/restore`, {});
-                      setPreview(null);
-                      setDiff(null);
-                      setSelectedVersionId(null);
-                      notify("Version restored.");
-                      props.onRestored();
-                      await load();
-                    } catch (caught) {
-                      notify(errorMessage(caught), "error");
-                    }
-                  }}
-                >
-                  Restore
-                </button>
-              ) : null}
-            </div>
-          </div>
-        ))}
-      </div>
     </Modal>
   );
 }

@@ -391,7 +391,7 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await expect(persistedRich.locator("code")).toHaveText("code");
       await expect(persistedRich.locator("s")).toHaveText("strike");
       await expect(page.locator(".block-divider")).toBeVisible();
-      await expect(page.locator(".block-code .block-editable")).toContainText("const x = 1;");
+      await expect(page.locator(".block-code-view-text")).toContainText("const x = 1;");
 
       const sidebarRow = page.locator(".page-tree-row", { hasText: "Markdown E2E" });
       await sidebarRow.hover();
@@ -739,6 +739,7 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await filter.press("Enter");
       const inlineDb = page.locator(".inline-database");
       await expect(inlineDb).toBeVisible();
+      await inlineDb.hover();
 
       await inlineDb.getByRole("button", { name: "Properties", exact: true }).click();
       const inlineProperties = page.getByRole("dialog", { name: /Properties - / });
@@ -755,6 +756,7 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await expect(inlineDb.locator("th", { hasText: "Score" })).toBeVisible();
       await expect(inlineDb.locator("th", { hasText: "Double" })).toBeVisible();
 
+      await inlineDb.hover();
       await inlineDb.getByRole("button", { name: /New row/ }).click();
       await expect(inlineDb.locator("tbody tr")).toHaveCount(1);
       const scoreInput = inlineDb.getByLabel(/^Score row/);
@@ -762,6 +764,7 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await scoreInput.blur();
       await expect(inlineDb.locator("tbody tr").first()).toContainText("8");
 
+      await inlineDb.hover();
       await inlineDb.getByRole("link", { name: /Open full database/ }).click();
       await expect(page).toHaveURL(/\/app\/db\//);
       await page.getByRole("button", { name: "Add property", exact: true }).click();
@@ -785,6 +788,7 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
   });
 
   test("simple table controls, page duplicate, comments and version restore", async ({ page }) => {
+    test.setTimeout(120_000);
     const session = await openDemoApp(page);
     const ws = (await (await page.request.get("/api/workspaces")).json()) as { workspaces: Array<{ id: string }> };
     const workspaceId = ws.workspaces[0]!.id;
@@ -811,6 +815,8 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await filter.fill("Simple table");
       await filter.press("Enter");
       await expect(page.locator(".simple-table-block")).toBeVisible();
+      await expect(page.locator(".simple-table-view")).toBeVisible();
+      await page.locator(".simple-table-view").click();
       await expect(page.getByLabel("Cell 1,1")).toBeVisible();
       await page.getByRole("button", { name: "Row", exact: true }).click();
       await expect(page.getByLabel("Cell 3,2")).toBeVisible();
@@ -818,6 +824,8 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await expect(page.getByLabel("Cell 3,3")).toBeVisible();
       await page.getByLabel("Cell 1,1").fill("Header");
       await page.getByLabel("Cell 1,1").blur();
+      await expect(page.locator(".simple-table-view")).toBeVisible();
+      await page.locator(".simple-table-view").click();
       await page.getByRole("button", { name: "Last row", exact: true }).click();
       await expect(page.getByLabel("Cell 3,3")).toHaveCount(0);
       await page.getByRole("button", { name: "Last column", exact: true }).click();
@@ -830,6 +838,8 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await expect(page).not.toHaveURL(new RegExp(`${pageId}$`));
       duplicateId = page.url().split("/").pop() ?? null;
       await expect(page.getByLabel("Page title")).toHaveValue("Interactions E2E (copy)");
+      await expect(page.locator(".simple-table-view")).toBeVisible();
+      await page.locator(".simple-table-view").click();
       await expect(page.getByLabel("Cell 1,1")).toHaveValue("Header");
       await expect(page.locator(".block-editable").first()).toContainText("First line");
 
@@ -981,6 +991,7 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await filter.press("Enter");
       const buttonBlock = page.locator(".button-block");
       await expect(buttonBlock).toBeVisible();
+      await buttonBlock.hover();
       await buttonBlock.getByRole("button", { name: "Configure button" }).click();
       const labelInput = buttonBlock.getByLabel("Button label");
       await labelInput.fill("Say hello");
@@ -1247,6 +1258,7 @@ test.describe("VFY-TC-043/044/045/050/075/077 - Editor, navigation, workspace an
       await expect(page.locator(".block-tab-panel")).toContainText("Content two");
       await tablist.getByRole("tab", { name: "Tab 1" }).click();
       await expect(page.locator(".block-tab-panel")).toContainText("Content one");
+      await page.locator(".block-tabs").hover();
       await page.getByLabel("Active tab label").fill("Overview");
       await expect(tablist.getByRole("tab", { name: "Overview" })).toBeVisible();
     } finally {

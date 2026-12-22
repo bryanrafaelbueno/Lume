@@ -169,6 +169,7 @@ test.describe("Notion parity - database sub-items", () => {
       expect(await inlineTitles()).toEqual(["Parent A", "Top-level B"]);
       await inline.getByRole("button", { name: "Expand sub-items of Parent A" }).click();
       expect(await inlineTitles()).toEqual(["Parent A", "Child A1", "Child A2", "Top-level B"]);
+      await inline.hover();
       await inline.getByRole("button", { name: "View settings", exact: true }).click();
       const inlineSettings = page.getByRole("dialog", { name: /View settings - / });
       await expect(inlineSettings).toBeVisible();

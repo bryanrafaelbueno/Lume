@@ -1,0 +1,36 @@
+const BLOCK_LABELS: Record<string, string> = {
+  paragraph: "Text",
+  heading_1: "Heading 1",
+  heading_2: "Heading 2",
+  heading_3: "Heading 3",
+  heading_4: "Heading 4",
+  bulleted_list_item: "Bulleted list",
+  numbered_list_item: "Numbered list",
+  to_do: "To-do list",
+  toggle: "Toggle",
+  callout: "Callout",
+  quote: "Quote",
+  divider: "Divider",
+  code: "Code",
+  equation: "Equation",
+  column_list: "Columns",
+  tab: "Tabs",
+  synced_block: "Synced block",
+  table: "Table",
+  image: "Image",
+  video: "Video",
+  audio: "Audio",
+  file: "File",
+  pdf: "PDF",
+  embed: "Embed",
+  bookmark: "Bookmark",
+  child_page: "Subpage",
+  child_database: "Database",
+  table_of_contents: "Table of contents",
+  breadcrumb: "Breadcrumb",
+  button: "Button",
+};
+
+export function blockTypeLabel(type: string): string {
+  return BLOCK_LABELS[type] ?? type.replace(/_/g, " ");
+}

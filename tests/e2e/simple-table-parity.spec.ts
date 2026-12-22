@@ -55,6 +55,9 @@ test("manages simple table headers, resizable widths and column order in the edi
     await page.goto(`/app/page/${pageId}`);
     const grid = page.locator(".simple-table-grid");
     await expect(grid).toBeVisible();
+    await expect(page.locator(".simple-table-view")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Header row", exact: true })).toHaveCount(0);
+    await page.locator(".simple-table-view").click();
     await expect(grid.locator("th")).toHaveCount(2);
     await expect(grid.locator("th input").first()).toHaveValue("Name");
     await expect(page.getByRole("button", { name: "Header row", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -117,6 +120,9 @@ test("manages simple table headers, resizable widths and column order in the edi
     await expect.poll(async () => (await tableContent())?.columnWidths?.length).toBe(2);
 
     await page.reload();
+    await expect(page.locator(".simple-table-view")).toBeVisible();
+    await expect(page.getByLabel("Cell 1,1")).toHaveCount(0);
+    await page.locator(".simple-table-view").click();
     await expect(page.getByLabel("Cell 1,1")).toHaveValue("Status");
     await expect(page.getByLabel("Cell 1,2")).toHaveValue("Name");
     const reloadedResize = page.getByRole("separator", { name: "Resize column 1" });

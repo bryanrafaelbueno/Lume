@@ -373,6 +373,8 @@ export function LinkBlock(props: {
   const host = linkHost(url);
   const kind = linkKindLabel(block.type);
   const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(false);
+  const cardRef = useRef<HTMLDivElement | null>(null);
   const [urlDraft, setUrlDraft] = useState(url);
   const [titleDraft, setTitleDraft] = useState(typeof block.content.title === "string" ? block.content.title : "");
   const [descriptionDraft, setDescriptionDraft] = useState(description);
@@ -383,6 +385,22 @@ export function LinkBlock(props: {
   const urlId = useId();
   const titleId = useId();
   const descriptionId = useId();
+
+  useEffect(() => {
+    if (!active) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (cardRef.current && !cardRef.current.contains(event.target as Node)) setActive(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setActive(false);
+    };
+    document.addEventListener("mousedown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [active]);
 
   function openEditor() {
     setUrlDraft(url);
@@ -603,8 +621,16 @@ export function LinkBlock(props: {
   return (
     <>
       <div
-        className={`link-card block-bookmark${block.type === "embed" ? " link-card-embed-fallback" : ""}`}
+        ref={cardRef}
+        className={`link-card block-bookmark${block.type === "embed" ? " link-card-embed-fallback" : ""}${
+          active ? " is-active" : ""
+        }`}
         style={props.style}
+        onPointerDown={(event) => {
+          if (!editable) return;
+          if ((event.target as HTMLElement).closest("a, button")) return;
+          setActive(true);
+        }}
       >
         <span className="link-card-icon" aria-hidden="true">
           <Icon

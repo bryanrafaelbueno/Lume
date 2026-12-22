@@ -79,6 +79,7 @@ test.describe("Notion parity - button add record with friendly property editors"
       await page.goto(`/app/page/${pageId}`);
       const buttonBlock = page.locator(".button-block");
       await expect(buttonBlock).toBeVisible();
+      await buttonBlock.hover();
       await buttonBlock.getByRole("button", { name: "Configure button" }).click();
       await buttonBlock.getByRole("button", { name: "Add action", exact: true }).click();
       await chooseSelectMenu(page, buttonBlock, "Button action type 1", "Add database record");
@@ -145,6 +146,7 @@ test.describe("Notion parity - button add record with friendly property editors"
       await page.reload();
       const reloaded = page.locator(".button-block");
       await expect(reloaded).toBeVisible();
+      await reloaded.hover();
       await reloaded.getByRole("button", { name: "Configure button" }).click();
       await expect(reloaded.getByLabel("Button record title 1")).toHaveValue("LOG {{today}}");
       await expect(reloaded.locator(".button-variable-token").first()).toContainText("{{today}}");
