@@ -1955,6 +1955,7 @@ const IMPORT_FORMAT_LABELS: Record<string, string> = {
   json: "Portable JSON",
   enex: "Evernote",
   trello: "Trello",
+  google_doc: "Google Docs",
   zip: "ZIP",
 };
 
@@ -1980,6 +1981,14 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState<ImportHistoryItem[]>([]);
   const [historyLoading, setHistoryLoading] = useState(true);
+  const [driveFiles, setDriveFiles] = useState<
+    Array<{ id: string; name: string; modifiedTime: string | null; webViewLink: string | null }>
+  >([]);
+  const [driveQuery, setDriveQuery] = useState("");
+  const [driveLoading, setDriveLoading] = useState(false);
+  const [driveLoaded, setDriveLoaded] = useState(false);
+  const [driveError, setDriveError] = useState<string | null>(null);
+  const [driveBusyId, setDriveBusyId] = useState<string | null>(null);
   const binaryFormat = BINARY_IMPORT_FORMATS.has(format);
   const loadHistory = useCallback(async () => {
     try {
@@ -2017,6 +2026,41 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
       notify(errorMessage(caught), "error");
     } finally {
       setBusy(false);
+    }
+  }
+  async function loadGoogleDocs() {
+    setDriveLoading(true);
+    setDriveError(null);
+    try {
+      const result = await api.getWithRetry<{ files: typeof driveFiles }>(
+        `/api/workspaces/${props.workspaceId}/imports/google-drive`,
+      );
+      setDriveFiles(result.files);
+      setDriveLoaded(true);
+    } catch (caught) {
+      setDriveError(errorMessage(caught));
+    } finally {
+      setDriveLoading(false);
+    }
+  }
+  async function importGoogleDoc(file: { id: string; name: string }) {
+    if (driveBusyId) return;
+    setDriveBusyId(file.id);
+    try {
+      const result = await api.post<{ pageIds: string[]; blocksImported: number }>(
+        `/api/workspaces/${props.workspaceId}/imports/google-drive`,
+        { fileId: file.id },
+      );
+      setStatus(
+        `Imported Google Doc "${file.name}": ${result.pageIds.length} page(s), ${result.blocksImported} blocks.`,
+      );
+      props.onChanged();
+      await loadHistory();
+      notify("Import complete.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setDriveBusyId(null);
     }
   }
   async function importFile(file: File) {
@@ -2169,6 +2213,75 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
         {status ? (
           <div className="banner banner-success" style={{ marginTop: 10 }}>
             {status}
+          </div>
+        ) : null}
+      </section>
+      <section className="card">
+        <IconHeading icon="globe" style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>
+          Import from Google Drive
+        </IconHeading>
+        <p className="small" style={{ marginBottom: 10 }}>
+          Import a Google Doc as a new page using your connected Google account. Connect Google in Settings -&gt;
+          Connections first.
+        </p>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          <input
+            className="input"
+            style={{ flex: 1, minWidth: 200 }}
+            aria-label="Search Google Docs"
+            placeholder="Search Google Docs by name"
+            value={driveQuery}
+            onChange={(event) => setDriveQuery(event.target.value)}
+          />
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={driveLoading}
+            onClick={() => void loadGoogleDocs()}
+          >
+            {driveLoading ? <Spinner /> : <Icon name="refresh" size={14} />} Load Google Docs
+          </button>
+        </div>
+        {driveError ? (
+          <p className="small" role="alert" style={{ marginTop: 8 }}>
+            {driveError}
+          </p>
+        ) : null}
+        {driveLoaded && driveFiles.length === 0 && !driveError ? (
+          <p className="small" style={{ marginTop: 8 }}>
+            No Google Docs found in this Google account.
+          </p>
+        ) : null}
+        {driveFiles.length > 0 ? (
+          <div className="stack" style={{ gap: 8, marginTop: 10 }}>
+            {driveFiles.filter((file) => file.name.toLowerCase().includes(driveQuery.trim().toLowerCase())).length ===
+            0 ? (
+              <p className="small" style={{ margin: 0 }}>
+                No Google Docs match your search.
+              </p>
+            ) : (
+              driveFiles
+                .filter((file) => file.name.toLowerCase().includes(driveQuery.trim().toLowerCase()))
+                .map((file) => (
+                  <div key={file.id} className="item-row">
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <strong>{file.name}</strong>
+                      {file.modifiedTime ? (
+                        <div className="small muted">Modified {formatDate(file.modifiedTime)}</div>
+                      ) : null}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      aria-label={`Import ${file.name}`}
+                      disabled={driveBusyId !== null}
+                      onClick={() => void importGoogleDoc(file)}
+                    >
+                      {driveBusyId === file.id ? <Spinner /> : <Icon name="download" size={14} />} Import
+                    </button>
+                  </div>
+                ))
+            )}
           </div>
         ) : null}
       </section>

@@ -484,7 +484,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
   async function driveConnectorDocuments(token: string, query: string, options: ConnectorContentOptions) {
     const terms = connectorKeywords(query);
     const headers = { authorization: `Bearer ${token}` };
-    const base = "https://www.googleapis.com/drive/v3";
+    const base = config.googleDriveApiUrl.replace(/\/+$/, "");
     const fields = "files(id,name,mimeType,description,webViewLink,modifiedTime,size)";
     type DriveFile = {
       id?: string;

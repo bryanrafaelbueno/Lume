@@ -37,6 +37,7 @@ export interface AppConfig {
   googleOAuthRevokeUrl: string;
   googleGmailApiUrl: string;
   googleCalendarApiUrl: string;
+  googleDriveApiUrl: string;
   githubOAuthClientId: string | null;
   githubOAuthClientSecret: string | null;
   githubOAuthAuthUrl: string;
@@ -129,6 +130,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     googleOAuthRevokeUrl: process.env.LUME_GOOGLE_OAUTH_REVOKE_URL ?? "https://oauth2.googleapis.com/revoke",
     googleGmailApiUrl: process.env.LUME_GMAIL_API_URL ?? "https://gmail.googleapis.com/gmail/v1",
     googleCalendarApiUrl: process.env.LUME_GOOGLE_CALENDAR_API_URL ?? "https://www.googleapis.com/calendar/v3",
+    googleDriveApiUrl: process.env.LUME_GOOGLE_DRIVE_API_URL ?? "https://www.googleapis.com/drive/v3",
     githubOAuthClientId: process.env.LUME_GITHUB_CLIENT_ID ?? null,
     githubOAuthClientSecret: process.env.LUME_GITHUB_CLIENT_SECRET ?? null,
     githubOAuthAuthUrl: process.env.LUME_GITHUB_OAUTH_AUTH_URL ?? "https://github.com/login/oauth/authorize",

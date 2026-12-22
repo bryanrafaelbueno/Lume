@@ -43,6 +43,7 @@ import {
   loadDataSource,
   queryDataSource,
 } from "../services/databaseService";
+import { googleAccessTokenForUser } from "../services/googleOAuth";
 import {
   parseDocxBlocks,
   parseEnexNotes,
@@ -96,7 +97,7 @@ function portablePage(
 }
 
 export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext): void {
-  const { db } = ctx;
+  const { db, config } = ctx;
 
   // -------------------------------------------------------------------------
   // Templates & Marketplace (FUN-098, FUN-042)
@@ -947,6 +948,153 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
         };
       }),
     };
+  });
+
+  app.get("/api/workspaces/:wid/imports/google-drive", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    await requireWorkspaceMember(db, wid, auth.userId);
+    const token = await googleAccessTokenForUser(db, config, wid, auth.userId);
+    if (!token) throw errors.validation("Connect your Google account first.");
+    const query = z.object({ q: z.string().trim().max(100).optional() }).parse(request.query);
+    const base = config.googleDriveApiUrl.replace(/\/+$/, "");
+    const url = new URL(`${base}/files`);
+    url.searchParams.set("pageSize", "30");
+    url.searchParams.set("fields", "files(id,name,mimeType,modifiedTime,webViewLink)");
+    url.searchParams.set("orderBy", "modifiedTime desc");
+    url.searchParams.set("supportsAllDrives", "true");
+    url.searchParams.set("includeItemsFromAllDrives", "true");
+    const escaped = query.q?.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    url.searchParams.set(
+      "q",
+      `${escaped ? `name contains '${escaped}' and ` : ""}mimeType = 'application/vnd.google-apps.document'`,
+    );
+    const response = await fetch(url, {
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) throw errors.validation(`Google Drive returned HTTP ${response.status}`);
+    const data = (await response.json()) as {
+      files?: Array<{ id?: string; name?: string; modifiedTime?: string; webViewLink?: string }>;
+    };
+    return {
+      files: (data.files ?? [])
+        .filter((file) => typeof file.id === "string")
+        .map((file) => ({
+          id: file.id!,
+          name: file.name ?? "Untitled document",
+          modifiedTime: file.modifiedTime ?? null,
+          webViewLink: file.webViewLink ?? null,
+        })),
+    };
+  });
+
+  app.post("/api/workspaces/:wid/imports/google-drive", async (request, reply) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const { membership } = await requireWorkspaceMember(db, wid, auth.userId);
+    if (membership.role === "guest" || membership.role === "restricted") throw errors.forbidden();
+    const input = z
+      .object({
+        fileId: z.string().trim().min(1).max(200),
+        parentPageId: z.string().nullable().optional(),
+        title: z.string().trim().max(200).optional(),
+      })
+      .parse(request.body);
+    if (input.parentPageId) {
+      const parentAccess = await requirePageAccess(db, {
+        workspaceId: wid,
+        auth,
+        pageId: input.parentPageId,
+        action: "edit_content",
+      });
+      assertPageUnlocked(parentAccess);
+    }
+    const token = await googleAccessTokenForUser(db, config, wid, auth.userId);
+    if (!token) throw errors.validation("Connect your Google account first.");
+    const base = config.googleDriveApiUrl.replace(/\/+$/, "");
+    const headers = { authorization: `Bearer ${token}` };
+    const metaUrl = new URL(`${base}/files/${encodeURIComponent(input.fileId)}`);
+    metaUrl.searchParams.set("fields", "id,name,mimeType");
+    metaUrl.searchParams.set("supportsAllDrives", "true");
+    const metaResponse = await fetch(metaUrl, { headers, signal: AbortSignal.timeout(15_000) });
+    if (!metaResponse.ok) throw errors.validation(`Google Drive returned HTTP ${metaResponse.status}`);
+    const metadata = (await metaResponse.json()) as { id?: string; name?: string; mimeType?: string };
+    if (metadata.mimeType !== "application/vnd.google-apps.document") {
+      throw errors.validation("Only Google Docs documents can be imported");
+    }
+    const exportUrl = new URL(`${base}/files/${encodeURIComponent(input.fileId)}/export`);
+    exportUrl.searchParams.set("mimeType", "text/html");
+    const exportResponse = await fetch(exportUrl, { headers, signal: AbortSignal.timeout(20_000) });
+    if (!exportResponse.ok) throw errors.validation(`Google Drive export returned HTTP ${exportResponse.status}`);
+    const html = await exportResponse.text();
+    const parsed = htmlToBlocks(html);
+    if (parsed.length === 0) throw errors.validation("The Google Doc contains no readable content");
+    for (const block of parsed) {
+      validateBlockPayload({
+        type: block.type,
+        content: block.content,
+        richText: block.richText,
+      });
+    }
+    const title = input.title || metadata.name || "Imported Google Doc";
+    const page = await db.transaction(async (tx) =>
+      createPage(tx, {
+        workspaceId: wid,
+        parentType: input.parentPageId ? "page" : "workspace",
+        parentId: input.parentPageId ?? null,
+        title,
+        icon: "📥",
+        createdBy: auth.userId,
+        blocks: parsed.map((block) => ({
+          type: block.type,
+          content: block.content,
+          richText: block.richText ?? [],
+        })),
+      }),
+    );
+    await rebuildPageDerivedData(db, await getPageRow(db, page.id));
+    const jobId = newId("imp");
+    const result = {
+      ok: true,
+      jobId,
+      pageIds: [page.id],
+      databaseId: null,
+      databaseIds: [],
+      recordsImported: 0,
+      blocksImported: parsed.length,
+    };
+    await db.query(
+      "INSERT INTO jobs (id, workspace_id, type, payload, status, result, updated_at) VALUES ($1, $2, 'import', $3::jsonb, 'done', $4::jsonb, now())",
+      [
+        jobId,
+        wid,
+        JSON.stringify({
+          format: "google_doc",
+          filename: metadata.name ?? title,
+          title: input.title ?? null,
+          requestedBy: auth.userId,
+        }),
+        JSON.stringify(result),
+      ],
+    );
+    await publishEvent(db, {
+      workspaceId: wid,
+      type: "import.completed",
+      aggregateType: "job",
+      aggregateId: jobId,
+      payload: { jobId, format: "google_doc", pages: 1, records: 0 },
+    });
+    await recordAudit(db, {
+      workspaceId: wid,
+      actorId: auth.userId,
+      action: "import.completed",
+      resourceType: "job",
+      resourceId: jobId,
+      metadata: { format: "google_doc", pages: 1, records: 0, source: "google_drive" },
+    });
+    reply.code(201);
+    return result;
   });
 
   // -------------------------------------------------------------------------
