@@ -426,6 +426,7 @@ export async function runJobTick(
   type DigestRecipient = {
     workspace_id: string;
     workspace_name: string;
+    workspace_settings: unknown;
     user_id: string;
     user_name: string;
     email: string;
@@ -436,12 +437,19 @@ export async function runJobTick(
       ? []
       : (
           await db.query<DigestRecipient>(
-            `SELECT wm.workspace_id, w.name AS workspace_name, u.id AS user_id, u.name AS user_name, u.email, u.notification_preferences
+            `SELECT wm.workspace_id, w.name AS workspace_name, w.settings AS workspace_settings,
+                    u.id AS user_id, u.name AS user_name, u.email, u.notification_preferences
              FROM users u
              JOIN workspace_members wm ON wm.user_id = u.id AND wm.status = 'active'
              JOIN workspaces w ON w.id = wm.workspace_id
-             WHERE COALESCE((u.notification_preferences->>'pageUpdatesEmail')::boolean, false) = true
-                OR COALESCE((u.notification_preferences->>'workspaceDigestEmail')::boolean, false) = true
+             WHERE (
+                     COALESCE((u.notification_preferences->>'pageUpdatesEmail')::boolean, false) = true
+                     AND COALESCE((w.settings->>'allowPageUpdateEmails')::boolean, true) = true
+                   )
+                OR (
+                     COALESCE((u.notification_preferences->>'workspaceDigestEmail')::boolean, false) = true
+                     AND COALESCE((w.settings->>'allowWorkspaceDigestEmails')::boolean, true) = true
+                   )
              ORDER BY u.id, wm.workspace_id
              LIMIT 50`,
           )
@@ -452,9 +460,17 @@ export async function runJobTick(
   const digestInboxLink = digestBaseUrl ? `${digestBaseUrl}/app/inbox` : "/app/inbox";
   for (const recipient of digestRecipients) {
     const prefs = normalizeNotificationPreferences(recipient.notification_preferences);
+    const workspaceSettings =
+      recipient.workspace_settings &&
+      typeof recipient.workspace_settings === "object" &&
+      !Array.isArray(recipient.workspace_settings)
+        ? (recipient.workspace_settings as Record<string, unknown>)
+        : {};
+    const allowPageUpdates = workspaceSettings.allowPageUpdateEmails !== false;
+    const allowWorkspaceDigest = workspaceSettings.allowWorkspaceDigestEmails !== false;
     const digestKinds: Array<"page_updates" | "workspace"> = [];
-    if (prefs.pageUpdatesEmail) digestKinds.push("page_updates");
-    if (prefs.workspaceDigestEmail) digestKinds.push("workspace");
+    if (prefs.pageUpdatesEmail && allowPageUpdates) digestKinds.push("page_updates");
+    if (prefs.workspaceDigestEmail && allowWorkspaceDigest) digestKinds.push("workspace");
     if (digestKinds.length === 0) continue;
     const intervalMs = (prefs.digestFrequency === "daily" ? 24 : 24 * 7) * 60 * 60 * 1000;
     const access = await buildWorkspaceAccessMap(db, {

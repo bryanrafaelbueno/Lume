@@ -47,13 +47,21 @@ const CATEGORIES: Array<{ key: NotificationKey; title: string; description: stri
   },
 ];
 
-export function NotificationPreferencesPanel(props: { user: CurrentUser; onUserUpdate: (user: CurrentUser) => void }) {
+export function NotificationPreferencesPanel(props: {
+  user: CurrentUser;
+  workspaceSettings?: Record<string, unknown>;
+  onUserUpdate: (user: CurrentUser) => void;
+}) {
   const { notify } = useToast();
   const [preferences, setPreferences] = useState<NotificationPreferences>({
     ...DEFAULT_PREFERENCES,
     ...props.user.notificationPreferences,
   });
   const [saving, setSaving] = useState(false);
+  const allowPageUpdates = props.workspaceSettings?.allowPageUpdateEmails !== false;
+  const allowWorkspaceDigest = props.workspaceSettings?.allowWorkspaceDigestEmails !== false;
+  const showDigestFrequency =
+    (preferences.pageUpdatesEmail && allowPageUpdates) || (preferences.workspaceDigestEmail && allowWorkspaceDigest);
   useEffect(() => {
     setPreferences({ ...DEFAULT_PREFERENCES, ...props.user.notificationPreferences });
   }, [props.user.notificationPreferences]);
@@ -125,10 +133,12 @@ export function NotificationPreferencesPanel(props: { user: CurrentUser; onUserU
           <span className="notification-pref-copy">
             <strong>Page updates</strong>
             <span className="small muted">Receive email summaries about pages you follow or created.</span>
+            {!allowPageUpdates ? <span className="small muted">Disabled by your workspace settings.</span> : null}
           </span>
           <input
             type="checkbox"
             aria-label="Page updates emails"
+            disabled={!allowPageUpdates}
             checked={preferences.pageUpdatesEmail}
             onChange={(event) => setPreferences((current) => ({ ...current, pageUpdatesEmail: event.target.checked }))}
           />
@@ -137,17 +147,19 @@ export function NotificationPreferencesPanel(props: { user: CurrentUser; onUserU
           <span className="notification-pref-copy">
             <strong>Workspace digest</strong>
             <span className="small muted">Receive email summaries about what is happening in your workspace.</span>
+            {!allowWorkspaceDigest ? <span className="small muted">Disabled by your workspace settings.</span> : null}
           </span>
           <input
             type="checkbox"
             aria-label="Workspace digest emails"
+            disabled={!allowWorkspaceDigest}
             checked={preferences.workspaceDigestEmail}
             onChange={(event) =>
               setPreferences((current) => ({ ...current, workspaceDigestEmail: event.target.checked }))
             }
           />
         </label>
-        {preferences.pageUpdatesEmail || preferences.workspaceDigestEmail ? (
+        {showDigestFrequency ? (
           <div className="field" style={{ paddingTop: 4 }}>
             <label className="label" htmlFor="notification-digest-frequency">
               Digest frequency

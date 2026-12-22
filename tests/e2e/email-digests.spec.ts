@@ -70,4 +70,46 @@ test.describe("Notion parity - scheduled email digests", () => {
         .catch(() => undefined);
     }
   });
+
+  test("workspace owners can disable digest emails for all members", async ({ page }) => {
+    test.setTimeout(120_000);
+    const user = await registerViaApi(page.request, uniqueEmail("email-digests-owner"), "Email Digests Owner");
+    const workspace = await apiPost<{ workspace: { id: string } }>(
+      page.request,
+      "/api/workspaces",
+      { name: `Email Digests Governance ${Date.now()}` },
+      user.csrfToken,
+    );
+    const workspaceId = workspace.workspace.id;
+    try {
+      await page.goto("/app/settings?tab=workspace");
+      await expect(page.getByRole("heading", { name: "General", exact: true })).toBeVisible();
+      await expect(page.getByText("Email digests", { exact: true })).toBeVisible();
+      const workspaceDigestToggle = page.getByLabel("Allow members to receive workspace digest emails");
+      const pageUpdatesToggle = page.getByLabel("Allow members to receive page update emails");
+      await expect(workspaceDigestToggle).toBeChecked();
+      await expect(pageUpdatesToggle).toBeChecked();
+      await workspaceDigestToggle.uncheck();
+      await page.locator(".settings-save-bar").getByRole("button", { name: "Save settings" }).click();
+      await expect(page.getByText("Workspace updated.").first()).toBeVisible();
+      await expect
+        .poll(async () => {
+          const response = await page.request.get(`/api/workspaces/${workspaceId}`);
+          const body = (await response.json()) as { workspace: { settings: Record<string, unknown> } };
+          return body.workspace.settings;
+        })
+        .toMatchObject({ allowWorkspaceDigestEmails: false, allowPageUpdateEmails: true });
+
+      await page.goto("/app/settings?tab=notifications");
+      await expect(page.getByLabel("Workspace digest emails")).toBeDisabled();
+      await expect(page.getByText("Disabled by your workspace settings.")).toBeVisible();
+      await expect(page.getByLabel("Page updates emails")).toBeEnabled();
+      await page.getByLabel("Page updates emails").check();
+      await expect(page.getByRole("combobox", { name: "Digest frequency" })).toBeVisible();
+    } finally {
+      await page.request
+        .delete(`/api/workspaces/${workspaceId}`, { headers: { "x-csrf-token": user.csrfToken } })
+        .catch(() => undefined);
+    }
+  });
 });

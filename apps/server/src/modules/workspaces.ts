@@ -64,6 +64,8 @@ const ALLOWED_SETTINGS = new Set([
   "allowSkillDownloads",
   "defaultSkillDatabaseId",
   "showDeveloperTools",
+  "allowWorkspaceDigestEmails",
+  "allowPageUpdateEmails",
 ]);
 
 const sidebarPreferencesSchema = z.object({
@@ -289,7 +291,15 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
       for (const [key, value] of Object.entries(input.settings)) {
         if (!ALLOWED_SETTINGS.has(key)) throw errors.validation(`Setting not allowed: ${key}`);
         if (
-          ["aiWebSearch", "aiBrowserEnabled", "aiSkipApprovals", "aiMemories", "aiAgentMemories"].includes(key) &&
+          [
+            "aiWebSearch",
+            "aiBrowserEnabled",
+            "aiSkipApprovals",
+            "aiMemories",
+            "aiAgentMemories",
+            "allowWorkspaceDigestEmails",
+            "allowPageUpdateEmails",
+          ].includes(key) &&
           typeof value !== "boolean"
         ) {
           throw errors.validation(`${key} must be a boolean`);

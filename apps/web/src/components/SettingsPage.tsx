@@ -320,7 +320,11 @@ export function SettingsPage(props: {
           ) : null}
           {tab === "notifications" ? (
             <div className="stack">
-              <NotificationPreferencesPanel user={props.user} onUserUpdate={props.onUserUpdate} />
+              <NotificationPreferencesPanel
+                user={props.user}
+                workspaceSettings={props.workspace.settings}
+                onUserUpdate={props.onUserUpdate}
+              />
               {["owner", "admin"].includes(props.workspace.role ?? "") ? (
                 <NotificationChannelsPanel workspaceId={props.workspaceId} />
               ) : null}
@@ -1078,6 +1082,10 @@ function WorkspaceTab(props: {
     ["aiAgentIntersectionPolicy", "Agents only respond within the intersection of user permissions"],
     ["showDeveloperTools", "Show developer tools and resource IDs"],
   ];
+  const digestFlags: Array<[string, string]> = [
+    ["allowWorkspaceDigestEmails", "Allow members to receive workspace digest emails"],
+    ["allowPageUpdateEmails", "Allow members to receive page update emails"],
+  ];
   async function save() {
     try {
       const editableSettings: Record<string, unknown> = {};
@@ -1087,8 +1095,10 @@ function WorkspaceTab(props: {
         "showPeopleDirectory",
         "showPeopleRecentActivity",
         "showPeopleHoverCards",
+        "allowWorkspaceDigestEmails",
+        "allowPageUpdateEmails",
       ]);
-      for (const [key] of flags) {
+      for (const [key] of [...flags, ...digestFlags]) {
         if (defaultOnFlags.has(key)) editableSettings[key] = settings[key] !== false;
         else if (key in settings) editableSettings[key] = Boolean(settings[key]);
       }
@@ -1204,10 +1214,33 @@ function WorkspaceTab(props: {
                     "showPeopleDirectory",
                     "showPeopleRecentActivity",
                     "showPeopleHoverCards",
+                    "allowWorkspaceDigestEmails",
+                    "allowPageUpdateEmails",
                   ].includes(key)
                     ? settings[key] !== false
                     : Boolean(settings[key])
                 }
+                onChange={(event) => setSettings({ ...settings, [key]: event.target.checked })}
+              />{" "}
+              {label}
+            </label>
+          ))}
+        </div>
+      </section>
+      <section className="card">
+        <IconHeading icon="mail" style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>
+          Email digests
+        </IconHeading>
+        <p className="small" style={{ marginTop: 0, marginBottom: 8 }}>
+          Allow members to opt in to periodic email summaries. Members can still turn each summary off in their own
+          notification settings.
+        </p>
+        <div className="stack">
+          {digestFlags.map(([key, label]) => (
+            <label key={key} className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={settings[key] !== false}
                 onChange={(event) => setSettings({ ...settings, [key]: event.target.checked })}
               />{" "}
               {label}

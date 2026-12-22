@@ -308,4 +308,84 @@ describe("Scheduled email digests", () => {
     );
     expect(retriedRow.rows[0]).toMatchObject({ status: "sent", error: null });
   });
+
+  it("respects workspace settings that disable digest emails for members", async () => {
+    sentEmails.length = 0;
+    failNextEmail = false;
+    const owner = await register("digest-governance-owner");
+    const member = await register("digest-governance-member");
+    const workspaceName = `Digest Governance WS ${Date.now()}`;
+    const workspaceId = await createWorkspace(owner, workspaceName);
+    await inviteMember(owner, member, workspaceId);
+    const page = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/pages`,
+      headers: headers(owner),
+      payload: { title: "Governance doc", text: "Content" },
+    });
+    expect(page.statusCode, page.body).toBe(201);
+    for (const session of [owner, member]) {
+      const prefs = await built.app.inject({
+        method: "PATCH",
+        url: "/api/users/me",
+        headers: headers(session),
+        payload: {
+          notificationPreferences: {
+            pageUpdatesEmail: true,
+            workspaceDigestEmail: true,
+            digestFrequency: "daily",
+          },
+        },
+      });
+      expect(prefs.statusCode, prefs.body).toBe(200);
+    }
+    const invalid = await built.app.inject({
+      method: "PATCH",
+      url: `/api/workspaces/${workspaceId}`,
+      headers: headers(owner),
+      payload: { settings: { allowWorkspaceDigestEmails: "yes" } },
+    });
+    expect(invalid.statusCode).toBe(400);
+
+    const disabled = await built.app.inject({
+      method: "PATCH",
+      url: `/api/workspaces/${workspaceId}`,
+      headers: headers(owner),
+      payload: { settings: { allowPageUpdateEmails: false, allowWorkspaceDigestEmails: false } },
+    });
+    expect(disabled.statusCode, disabled.body).toBe(200);
+    expect((disabled.json() as { workspace: { settings: Record<string, unknown> } }).workspace.settings).toMatchObject({
+      allowPageUpdateEmails: false,
+      allowWorkspaceDigestEmails: false,
+    });
+
+    sentEmails.length = 0;
+    const disabledTick = await runJobTick(built.ctx, { now: new Date() });
+    expect(disabledTick).toMatchObject({ digestsSent: 0, digestsFailed: 0 });
+    expect(sentEmails).toHaveLength(0);
+
+    const pageOnly = await built.app.inject({
+      method: "PATCH",
+      url: `/api/workspaces/${workspaceId}`,
+      headers: headers(owner),
+      payload: { settings: { allowPageUpdateEmails: true, allowWorkspaceDigestEmails: false } },
+    });
+    expect(pageOnly.statusCode, pageOnly.body).toBe(200);
+    const pageOnlyTick = await runJobTick(built.ctx, { now: new Date() });
+    expect(pageOnlyTick).toMatchObject({ digestsSent: 1, digestsFailed: 0 });
+    expect(sentEmails).toHaveLength(1);
+    expect(sentEmails.every((email) => email.subject.startsWith("[Lume] Page updates in"))).toBe(true);
+
+    const allowAll = await built.app.inject({
+      method: "PATCH",
+      url: `/api/workspaces/${workspaceId}`,
+      headers: headers(owner),
+      payload: { settings: { allowWorkspaceDigestEmails: true } },
+    });
+    expect(allowAll.statusCode, allowAll.body).toBe(200);
+    const workspaceOnlyTick = await runJobTick(built.ctx, { now: new Date() });
+    expect(workspaceOnlyTick).toMatchObject({ digestsSent: 1, digestsFailed: 0 });
+    expect(sentEmails).toHaveLength(2);
+    expect(sentEmails.slice(1).every((email) => email.subject.startsWith("[Lume] Workspace digest for"))).toBe(true);
+  });
 });
