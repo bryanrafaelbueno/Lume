@@ -15,6 +15,10 @@
       "destination": "/api/proxy?path=v1/$1"
     },
     {
+      "source": "/.well-known/(.*)",
+      "destination": "/api/proxy?path=.well-known/$1"
+    },
+    {
       "source": "/mcp",
       "destination": "/api/proxy?path=mcp"
     },
