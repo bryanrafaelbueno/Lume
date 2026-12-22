@@ -1955,7 +1955,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.post("/api/workspaces/:wid/ai/meeting-notes", async (request, reply) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
-    const { policy } = await requireAiMember(wid, auth.userId);
+    const { workspace, policy } = await requireAiMember(wid, auth.userId);
     const input = z
       .object({
         title: z.string().trim().min(1).max(200),
@@ -1994,11 +1994,21 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
             title: input.title,
           })
         ).transcript;
+    const meetingConfig = workspace.settings?.meetingInstructions as
+      | { pageId?: string; pageTitle?: string; text?: string }
+      | null
+      | undefined;
+    const customMeetingInstructions = typeof meetingConfig?.text === "string" ? meetingConfig.text.trim() : "";
+    const meetingSystemPrompt = customMeetingInstructions
+      ? `${MEETING_NOTES_SYSTEM_PROMPT}\n\nWorkspace meeting instructions${
+          meetingConfig?.pageTitle ? ` (from "${meetingConfig.pageTitle}")` : ""
+        }:\n${customMeetingInstructions}`
+      : MEETING_NOTES_SYSTEM_PROMPT;
     const completion = await generateAiCompletion(db, config, {
       workspaceId: wid,
       userId: auth.userId,
       action: "meeting_notes",
-      system: MEETING_NOTES_SYSTEM_PROMPT,
+      system: meetingSystemPrompt,
       prompt: `Title: ${input.title}\n\nTranscript:\n${transcript}`,
       context: [],
     });

@@ -92,6 +92,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 46. Image blocks in clean reading mode: `EditorPage.tsx` `MediaBlock` hides size/crop/alignment controls, caption input, Change and resize handles until the image is clicked/focused, showing only the aligned static caption at rest; outside click or Escape closes the tools while keyboard focus still reveals them. See `DEF-IMPL-104`, E2E `editor-extended.spec.ts`/`image-alignment.spec.ts` and audit `03g`/`03g2`.
 
+47. Page AI actions: `More page actions` includes a `Use with AI` group with `Use as AI skill` (editable modal creating a workspace skill), `Use as agent instructions` (choose an existing agent or create a new one, prefilled from page Markdown), and `Use as meeting AI instructions` (stores validated `meetingInstructions` in workspace settings and includes them in meeting-note generation prompts). See `DEF-IMPL-105`, `ai-config.test.ts` and E2E `page-ai-actions.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:

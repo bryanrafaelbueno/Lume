@@ -339,6 +339,42 @@ describe("User-configurable optional AI - returns 503 when no API is configured 
       "Transcribed meeting from uploaded audio.",
     );
 
+    // A page can be configured as workspace-wide meeting AI instructions and is included in the prompt.
+    const invalidMeetingInstructions = await built.app.inject({
+      method: "PATCH",
+      url: `/api/workspaces/${workspace.id}`,
+      headers,
+      payload: { settings: { meetingInstructions: { pageId: audioNote.pageId, pageTitle: "Audio sync" } } },
+    });
+    expect(invalidMeetingInstructions.statusCode).toBe(400);
+    const savedMeetingInstructions = await built.app.inject({
+      method: "PATCH",
+      url: `/api/workspaces/${workspace.id}`,
+      headers,
+      payload: {
+        settings: {
+          meetingInstructions: {
+            pageId: audioNote.pageId,
+            pageTitle: "Audio sync",
+            text: "Always list owners as action items and keep summaries under 120 words.",
+          },
+        },
+      },
+    });
+    expect(savedMeetingInstructions.statusCode, savedMeetingInstructions.body).toBe(200);
+    received.length = 0;
+    const guidedMeeting = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/ai/meeting-notes`,
+      headers,
+      payload: { title: "Guided sync", transcript: "Maya will send the plan by Friday.", consent: true },
+    });
+    expect(guidedMeeting.statusCode, guidedMeeting.body).toBe(201);
+    const guidedPayload = JSON.parse(received.at(-1)!.body) as { messages?: Array<{ content?: string }> };
+    expect(guidedPayload.messages?.[0]?.content).toContain("Workspace meeting instructions");
+    expect(guidedPayload.messages?.[0]?.content).toContain("Always list owners as action items");
+    expect(guidedPayload.messages?.[0]?.content).toContain("Audio sync");
+
     // Even with text AI disabled, a workspace transcription configuration still resolves.
     const textDisabled = await built.app.inject({
       method: "PUT",

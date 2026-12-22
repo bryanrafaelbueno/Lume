@@ -54,6 +54,7 @@ const ALLOWED_SETTINGS = new Set([
   "showPeopleHoverCards",
   "showPeopleRecentActivity",
   "restrictCustomEmojiCreation",
+  "meetingInstructions",
 ]);
 
 const sidebarPreferencesSchema = z.object({
@@ -286,6 +287,33 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
             throw errors.validation("Allowed email domains must be a list of valid domain names");
           }
           nextSettings[key] = parsed.domains;
+          continue;
+        }
+        if (key === "meetingInstructions") {
+          if (value === null) {
+            nextSettings[key] = null;
+            continue;
+          }
+          const parsed = z
+            .object({
+              pageId: z.string().trim().min(1).max(100),
+              pageTitle: z.string().max(300).default("Untitled"),
+              text: z.string().trim().min(1).max(20_000),
+            })
+            .safeParse(value);
+          if (!parsed.success) {
+            throw errors.validation("Meeting instructions must include a page and text up to 20,000 characters");
+          }
+          const page = await db.query<{ id: string; title: string }>(
+            "SELECT id, title FROM pages WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL AND in_trash = false",
+            [parsed.data.pageId, wid],
+          );
+          if (!page.rows[0]) throw errors.validation("Meeting instructions page not found");
+          nextSettings[key] = {
+            pageId: parsed.data.pageId,
+            pageTitle: parsed.data.pageTitle.trim() || page.rows[0].title || "Untitled",
+            text: parsed.data.text,
+          };
           continue;
         }
         if (key === "defaultPageId") {

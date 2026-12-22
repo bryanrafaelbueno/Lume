@@ -973,6 +973,18 @@ export function EditorPage(props: {
   const [translateOpen, setTranslateOpen] = useState(false);
   const [translateLanguage, setTranslateLanguage] = useState("English");
   const [copyingPageContents, setCopyingPageContents] = useState(false);
+  const [aiSkillDraft, setAiSkillDraft] = useState<{
+    name: string;
+    description: string;
+    instructions: string;
+  } | null>(null);
+  const [aiAgentDraft, setAiAgentDraft] = useState<{
+    target: string;
+    newName: string;
+    instructions: string;
+    agents: Array<{ id: string; name: string }>;
+  } | null>(null);
+  const [aiActionBusy, setAiActionBusy] = useState<"skill" | "agent" | "meeting" | "save" | null>(null);
   const [wikiTab, setWikiTab] = useState<"home" | "all" | "mine">("home");
   const [movePageOpen, setMovePageOpen] = useState(false);
   const [movePages, setMovePages] = useState<PageSummary[]>([]);
@@ -2231,6 +2243,146 @@ export function EditorPage(props: {
       notify("Wiki removed. Pages were kept.");
     } catch (caught) {
       notify(errorMessage(caught), "error");
+    }
+  }
+
+  async function loadPageMarkdownForAi(): Promise<string> {
+    return api.get<string>(
+      `/api/workspaces/${props.workspaceId}/export?pageId=${encodeURIComponent(props.pageId)}&format=markdown`,
+    );
+  }
+
+  async function openAiSkillFromPage() {
+    if (aiActionBusy) return;
+    setMoreOpen(false);
+    setAiActionBusy("skill");
+    try {
+      const markdown = (await loadPageMarkdownForAi()).trim();
+      if (!markdown) {
+        notify("This page has no content to use as AI instructions.", "error");
+        return;
+      }
+      const pageTitle = detail?.page.title?.trim() || "Untitled";
+      setAiSkillDraft({
+        name: pageTitle.slice(0, 100),
+        description: `Instructions from page "${pageTitle}"`.slice(0, 500),
+        instructions: markdown.slice(0, 20_000),
+      });
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setAiActionBusy(null);
+    }
+  }
+
+  async function openAiAgentFromPage() {
+    if (aiActionBusy) return;
+    setMoreOpen(false);
+    setAiActionBusy("agent");
+    try {
+      const [markdownResult, agentsResult] = await Promise.all([
+        loadPageMarkdownForAi(),
+        api.get<{ agents: Array<{ id: string; name: string }> }>(`/api/workspaces/${props.workspaceId}/ai/agents`),
+      ]);
+      const markdown = markdownResult.trim();
+      if (!markdown) {
+        notify("This page has no content to use as AI instructions.", "error");
+        return;
+      }
+      const agents = (agentsResult.agents ?? []).map((agent) => ({ id: agent.id, name: agent.name }));
+      setAiAgentDraft({
+        target: agents[0]?.id ?? "__new__",
+        newName: (detail?.page.title?.trim() || "Untitled").slice(0, 100),
+        instructions: markdown.slice(0, 10_000),
+        agents,
+      });
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setAiActionBusy(null);
+    }
+  }
+
+  async function applyPageAsMeetingInstructions() {
+    if (aiActionBusy) return;
+    setMoreOpen(false);
+    setAiActionBusy("meeting");
+    try {
+      const markdown = (await loadPageMarkdownForAi()).trim();
+      if (!markdown) {
+        notify("This page has no content to use as meeting AI instructions.", "error");
+        return;
+      }
+      const pageTitle = detail?.page.title?.trim() || "Untitled";
+      await api.patch(`/api/workspaces/${props.workspaceId}`, {
+        settings: {
+          meetingInstructions: {
+            pageId: props.pageId,
+            pageTitle,
+            text: markdown.slice(0, 20_000),
+          },
+        },
+      });
+      notify("This page is now used as meeting AI instructions.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setAiActionBusy(null);
+    }
+  }
+
+  async function saveAiSkillFromPage() {
+    if (!aiSkillDraft || aiActionBusy) return;
+    if (!aiSkillDraft.name.trim() || !aiSkillDraft.instructions.trim()) {
+      notify("Enter a skill name and instructions.", "error");
+      return;
+    }
+    setAiActionBusy("save");
+    try {
+      await api.post(`/api/workspaces/${props.workspaceId}/ai/skills`, {
+        name: aiSkillDraft.name.trim(),
+        description: aiSkillDraft.description.trim(),
+        instructions: aiSkillDraft.instructions.trim(),
+      });
+      notify("AI skill created.");
+      setAiSkillDraft(null);
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setAiActionBusy(null);
+    }
+  }
+
+  async function saveAiAgentFromPage() {
+    if (!aiAgentDraft || aiActionBusy) return;
+    if (!aiAgentDraft.instructions.trim()) {
+      notify("Enter instructions for the agent.", "error");
+      return;
+    }
+    if (aiAgentDraft.target === "__new__" && !aiAgentDraft.newName.trim()) {
+      notify("Enter a name for the new agent.", "error");
+      return;
+    }
+    setAiActionBusy("save");
+    try {
+      if (aiAgentDraft.target === "__new__") {
+        await api.post(`/api/workspaces/${props.workspaceId}/ai/agents`, {
+          name: aiAgentDraft.newName.trim(),
+          description: `Instructions from page "${detail?.page.title?.trim() || "Untitled"}"`.slice(0, 1000),
+          instructions: aiAgentDraft.instructions.trim(),
+        });
+        notify("AI agent created.");
+      } else {
+        await api.patch(`/api/ai/agents/${aiAgentDraft.target}`, {
+          instructions: aiAgentDraft.instructions.trim(),
+        });
+        notify("Agent instructions updated.");
+      }
+      setAiAgentDraft(null);
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setAiActionBusy(null);
     }
   }
 
@@ -4558,6 +4710,34 @@ export function EditorPage(props: {
               >
                 <Icon name="sparkles" size={14} /> Edit with AI
               </button>
+              <div className="menu-label">Use with AI</div>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                role="menuitem"
+                disabled={aiActionBusy !== null}
+                onClick={() => void openAiSkillFromPage()}
+              >
+                <Icon name="lightbulb" size={14} /> Use as AI skill
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                role="menuitem"
+                disabled={aiActionBusy !== null}
+                onClick={() => void openAiAgentFromPage()}
+              >
+                <Icon name="bot" size={14} /> Use as agent instructions
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                role="menuitem"
+                disabled={aiActionBusy !== null}
+                onClick={() => void applyPageAsMeetingInstructions()}
+              >
+                <Icon name="video" size={14} /> Use as meeting AI instructions
+              </button>
               {canEdit && !locked ? (
                 <button
                   type="button"
@@ -5221,6 +5401,168 @@ export function EditorPage(props: {
             AI must be configured for this workspace. Complex formatting may be simplified to Markdown; review the
             preview before replacing the page.
           </p>
+        </Modal>
+      ) : null}
+
+      {aiSkillDraft ? (
+        <Modal
+          title="Use as AI skill"
+          onClose={() => {
+            if (aiActionBusy !== "save") setAiSkillDraft(null);
+          }}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn"
+                disabled={aiActionBusy === "save"}
+                onClick={() => setAiSkillDraft(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={aiActionBusy === "save" || !aiSkillDraft.name.trim() || !aiSkillDraft.instructions.trim()}
+                onClick={() => void saveAiSkillFromPage()}
+              >
+                {aiActionBusy === "save" ? <Spinner /> : "Create skill"}
+              </button>
+            </>
+          }
+        >
+          <p className="small" style={{ marginTop: 0 }}>
+            Save this page as a reusable AI skill. The page content is prefilled as the skill instructions and can be
+            edited before creating it.
+          </p>
+          <div className="field">
+            <label className="label" htmlFor="page-ai-skill-name">
+              Name
+            </label>
+            <input
+              id="page-ai-skill-name"
+              className="input"
+              data-autofocus
+              maxLength={100}
+              value={aiSkillDraft.name}
+              onChange={(event) => setAiSkillDraft({ ...aiSkillDraft, name: event.target.value })}
+            />
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="page-ai-skill-description">
+              Description
+            </label>
+            <input
+              id="page-ai-skill-description"
+              className="input"
+              maxLength={500}
+              value={aiSkillDraft.description}
+              onChange={(event) => setAiSkillDraft({ ...aiSkillDraft, description: event.target.value })}
+            />
+          </div>
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label className="label" htmlFor="page-ai-skill-instructions">
+              Instructions
+            </label>
+            <textarea
+              id="page-ai-skill-instructions"
+              className="textarea"
+              rows={10}
+              maxLength={20_000}
+              value={aiSkillDraft.instructions}
+              onChange={(event) => setAiSkillDraft({ ...aiSkillDraft, instructions: event.target.value })}
+            />
+            <p className="small muted" style={{ marginTop: 4 }}>
+              Up to 20,000 characters. Skills are available to everyone in this workspace.
+            </p>
+          </div>
+        </Modal>
+      ) : null}
+
+      {aiAgentDraft ? (
+        <Modal
+          title="Use as agent instructions"
+          onClose={() => {
+            if (aiActionBusy !== "save") setAiAgentDraft(null);
+          }}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn"
+                disabled={aiActionBusy === "save"}
+                onClick={() => setAiAgentDraft(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={aiActionBusy === "save" || !aiAgentDraft.instructions.trim()}
+                onClick={() => void saveAiAgentFromPage()}
+              >
+                {aiActionBusy === "save" ? (
+                  <Spinner />
+                ) : aiAgentDraft.target === "__new__" ? (
+                  "Create agent"
+                ) : (
+                  "Save instructions"
+                )}
+              </button>
+            </>
+          }
+        >
+          <p className="small" style={{ marginTop: 0 }}>
+            Choose an existing agent or create a new one using this page as its instructions. The page content is
+            prefilled and can be edited before saving.
+          </p>
+          <div className="field">
+            <span className="label">Agent</span>
+            <SelectMenu
+              value={aiAgentDraft.target}
+              ariaLabel="Agent"
+              options={[
+                ...aiAgentDraft.agents.map((agent) => ({
+                  value: agent.id,
+                  label: agent.name,
+                  icon: "bot" as const,
+                })),
+                { value: "__new__", label: "New agent", icon: "plus" as const },
+              ]}
+              onChange={(value) => setAiAgentDraft({ ...aiAgentDraft, target: value })}
+            />
+          </div>
+          {aiAgentDraft.target === "__new__" ? (
+            <div className="field">
+              <label className="label" htmlFor="page-ai-agent-name">
+                Agent name
+              </label>
+              <input
+                id="page-ai-agent-name"
+                className="input"
+                data-autofocus
+                maxLength={100}
+                value={aiAgentDraft.newName}
+                onChange={(event) => setAiAgentDraft({ ...aiAgentDraft, newName: event.target.value })}
+              />
+            </div>
+          ) : null}
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label className="label" htmlFor="page-ai-agent-instructions">
+              Instructions
+            </label>
+            <textarea
+              id="page-ai-agent-instructions"
+              className="textarea"
+              rows={10}
+              maxLength={10_000}
+              value={aiAgentDraft.instructions}
+              onChange={(event) => setAiAgentDraft({ ...aiAgentDraft, instructions: event.target.value })}
+            />
+            <p className="small muted" style={{ marginTop: 4 }}>
+              Up to 10,000 characters. This replaces the selected agent&apos;s current instructions.
+            </p>
+          </div>
         </Modal>
       ) : null}
 
