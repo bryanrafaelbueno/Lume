@@ -118,6 +118,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 59. Developer tools resource IDs: workspace setting `showDeveloperTools` (`Settings -> Workspace -> Show developer tools and resource IDs`) displays copyable page and database IDs in the editor and database headers. See `DEF-IMPL-117` and E2E `database-layout-sections-tabs.spec.ts`.
 
+60. MCP server configuration: `GET /api/workspaces/:wid/mcp/server` describes the Streamable HTTP endpoint, protocol version, Bearer authentication, capabilities and tools for the existing `POST /mcp` JSON-RPC server (`GET /mcp` returns 405 with `Allow: POST`). Developers -> `MCP server` (`/app/developers?tab=mcp`, linked from Settings -> Connections) provides the copyable endpoint, MCP token creation/revocation, client JSON configuration and available tools list. See `DEF-IMPL-118`, `mcp-server.test.ts` and E2E `mcp-server.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:

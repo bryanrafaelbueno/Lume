@@ -35,6 +35,16 @@ function hasCapability(auth: TokenAuth, capability: Capability): boolean {
   return false;
 }
 
+const MCP_PROTOCOL_VERSION = "2025-06-18";
+const MCP_INSTRUCTIONS = "Lume Workspace MCP server. Write tools require confirm=true and appropriate capabilities.";
+const MCP_RECOMMENDED_CAPABILITIES = [
+  "read_content",
+  "insert_content",
+  "update_content",
+  "read_comments",
+  "insert_comments",
+];
+
 export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, config } = ctx;
 
@@ -711,6 +721,33 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
   // -------------------------------------------------------------------------
   // MCP server - Streamable HTTP JSON-RPC (FUN-107)
   // -------------------------------------------------------------------------
+  app.get("/api/workspaces/:wid/mcp/server", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    if (!auth.userId) throw errors.unauthorized();
+    await requireWorkspaceMemberRead(wid, auth.userId);
+    return {
+      endpoint: "/mcp",
+      transport: "streamable-http",
+      protocolVersion: MCP_PROTOCOL_VERSION,
+      authentication: "bearer",
+      instructions: MCP_INSTRUCTIONS,
+      recommendedCapabilities: MCP_RECOMMENDED_CAPABILITIES,
+      requiresConfirmation: ["create_page", "append_blocks", "create_comment"],
+      tools: mcpTools().map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+      })),
+    };
+  });
+
+  app.get("/mcp", async (_request, reply) => {
+    reply.header("allow", "POST");
+    reply.code(405);
+    return { error: "Use POST /mcp with JSON-RPC 2.0 (Streamable HTTP).", transport: "streamable-http" };
+  });
+
   app.post("/mcp", async (request, reply) => {
     const auth = requireAuth(request);
     if (auth.kind !== "token") throw errors.unauthorized("MCP requires an API token (Bearer)");
@@ -737,10 +774,10 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
     }
     if (rpc.method === "initialize") {
       return respond({
-        protocolVersion: "2025-06-18",
+        protocolVersion: MCP_PROTOCOL_VERSION,
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "lume-mcp", version: "1.0.0" },
-        instructions: "Lume Workspace MCP server. Write tools require confirm=true and appropriate capabilities.",
+        instructions: MCP_INSTRUCTIONS,
       });
     }
     const tools = mcpTools();

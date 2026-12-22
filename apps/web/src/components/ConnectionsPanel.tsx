@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
+import { Link } from "../navigation";
 import { Icon } from "./Icon";
 import { SelectMenu } from "./SelectMenu";
 import { EmptyState, errorMessage, IconHeading, LoadingBlock, Modal, useConfirm, useToast } from "./ui";
@@ -820,11 +821,16 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
               Connect external Streamable HTTP MCP servers to discover tools and run them from Lume.
             </p>
           </div>
-          {props.canManage ? (
-            <button type="button" className="btn btn-sm" onClick={openMcpModal}>
-              <Icon name="plus" size={13} /> Add MCP connection
-            </button>
-          ) : null}
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <Link className="btn btn-sm" to="/app/developers?tab=mcp">
+              <Icon name="plug" size={13} /> Lume MCP server
+            </Link>
+            {props.canManage ? (
+              <button type="button" className="btn btn-sm" onClick={openMcpModal}>
+                <Icon name="plus" size={13} /> Add MCP connection
+              </button>
+            ) : null}
+          </div>
         </div>
         {mcpConnections.length === 0 ? (
           <EmptyState title="No MCP connections" hint="Add an external MCP server URL to discover and run its tools." />

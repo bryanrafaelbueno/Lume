@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { formatDate } from "../i18n";
+import { copyTextToClipboard } from "./clipboard";
 import { Icon } from "./Icon";
 import { SelectMenu } from "./SelectMenu";
 import { EmptyState, errorMessage, useConfirm, useToast } from "./ui";
 
 const TABS = [
   ["tokens", "Tokens & API", "key"],
+  ["mcp", "MCP server", "plug"],
   ["webhooks", "Webhooks", "zap"],
   ["oauth", "OAuth 2.1", "shield"],
   ["workers", "Workers", "code"],
@@ -27,7 +29,16 @@ const CAPS = [
 ];
 
 export function DevelopersPage(props: { workspaceId: string }) {
-  const [tab, setTab] = useState("tokens");
+  const [tab, setTabState] = useState(() => {
+    const requested = new URLSearchParams(window.location.search).get("tab");
+    return TABS.some(([id]) => id === requested) ? (requested as string) : "tokens";
+  });
+  function setTab(next: string) {
+    setTabState(next);
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", next);
+    window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+  }
   return (
     <div className="page-container">
       <div className="page-header">
@@ -53,6 +64,7 @@ export function DevelopersPage(props: { workspaceId: string }) {
         ))}
       </div>
       {tab === "tokens" ? <TokensTab workspaceId={props.workspaceId} /> : null}
+      {tab === "mcp" ? <McpServerTab workspaceId={props.workspaceId} /> : null}
       {tab === "webhooks" ? <WebhooksTab workspaceId={props.workspaceId} /> : null}
       {tab === "oauth" ? <OAuthTab /> : null}
       {tab === "workers" ? <WorkersTab workspaceId={props.workspaceId} /> : null}
@@ -876,6 +888,280 @@ function JobsTab(props: { workspaceId: string }) {
         ))
       )}
     </section>
+  );
+}
+
+function McpServerTab(props: { workspaceId: string }) {
+  const { notify } = useToast();
+  const confirm = useConfirm();
+  const [server, setServer] = useState<{
+    endpoint: string;
+    transport: string;
+    protocolVersion: string;
+    authentication: string;
+    instructions: string;
+    recommendedCapabilities: string[];
+    requiresConfirmation: string[];
+    tools: Array<{ name: string; description: string; inputSchema: Record<string, unknown> }>;
+  } | null>(null);
+  const [tokens, setTokens] = useState<
+    Array<{
+      id: string;
+      name: string;
+      kind: string;
+      workspaceId: string | null;
+      prefix: string;
+      capabilities: string[];
+      createdAt: string;
+      lastUsedAt: string | null;
+      revokedAt: string | null;
+    }>
+  >([]);
+  const [tokenName, setTokenName] = useState("");
+  const [capabilities, setCapabilities] = useState<string[]>(["read_content", "insert_content", "update_content"]);
+  const [createdToken, setCreatedToken] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    const [serverResult, tokenResult] = await Promise.all([
+      api.get<NonNullable<typeof server>>(`/api/workspaces/${props.workspaceId}/mcp/server`),
+      api.get<{ tokens: typeof tokens }>("/api/tokens"),
+    ]);
+    setServer(serverResult);
+    setTokens(tokenResult.tokens);
+  }, [props.workspaceId]);
+  useEffect(() => {
+    void load().catch((caught) => notify(errorMessage(caught), "error"));
+  }, [load, notify]);
+  const endpointUrl = server ? `${window.location.origin}${server.endpoint}` : `${window.location.origin}/mcp`;
+  const clientConfig = JSON.stringify(
+    {
+      mcpServers: {
+        lume: {
+          type: "http",
+          url: endpointUrl,
+          headers: { Authorization: "Bearer YOUR_MCP_TOKEN" },
+        },
+      },
+    },
+    null,
+    2,
+  );
+  const mcpClients = tokens.filter(
+    (token) => token.kind === "mcp" && token.workspaceId === props.workspaceId && !token.revokedAt,
+  );
+  const capabilityOptions = [
+    "read_content",
+    "insert_content",
+    "update_content",
+    "read_comments",
+    "insert_comments",
+    "read_user_info_with_email",
+    "view_agents",
+    "edit_agents",
+  ];
+  async function copyValue(value: string, message: string) {
+    const copied = await copyTextToClipboard(value);
+    notify(copied ? message : "Could not copy to the clipboard.", copied ? undefined : "error");
+  }
+  async function createMcpToken() {
+    if (!tokenName.trim() || capabilities.length === 0 || busy) return;
+    setBusy(true);
+    try {
+      const result = await api.post<{ token: string }>("/api/tokens", {
+        name: tokenName.trim(),
+        kind: "mcp",
+        workspaceId: props.workspaceId,
+        capabilities,
+      });
+      setCreatedToken(result.token);
+      setTokenName("");
+      await load();
+      notify("MCP token created; copy it now.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function revokeToken(token: { id: string; name: string }) {
+    const approved = await confirm({
+      title: "Revoke MCP token",
+      message: `Revoke "${token.name}"? External MCP clients using this token will lose access.`,
+      confirmLabel: "Revoke token",
+      danger: true,
+    });
+    if (!approved) return;
+    try {
+      await api.delete(`/api/tokens/${token.id}`);
+      notify("MCP token revoked.");
+      await load();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+  return (
+    <div className="stack mcp-server-tab">
+      <section className="card">
+        <div className="row-between" style={{ alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+          <div>
+            <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>MCP server</h2>
+            <p className="small" style={{ margin: 0 }}>
+              Use Lume inside external MCP clients. The Streamable HTTP endpoint accepts JSON-RPC 2.0 requests with a
+              workspace-scoped Bearer token. Write tools require <code>confirm: true</code> and matching capabilities.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => void copyValue(endpointUrl, "MCP endpoint copied.")}
+          >
+            <Icon name="copy" size={13} /> Copy endpoint
+          </button>
+        </div>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+          <span className="badge badge-muted">Streamable HTTP</span>
+          <span className="badge badge-muted">Protocol {server?.protocolVersion ?? "2025-06-18"}</span>
+          <span className="badge badge-muted">Bearer token</span>
+        </div>
+        <div className="panel" style={{ marginTop: 10, overflowWrap: "anywhere" }}>
+          <code>{endpointUrl}</code>
+        </div>
+      </section>
+      <section className="card">
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Create MCP token</h2>
+        <p className="small" style={{ marginTop: 0 }}>
+          Create a dedicated MCP client token. It is shown only once and can be revoked below.
+        </p>
+        <div className="field">
+          <label className="label" htmlFor="mcp-client-name">
+            MCP client name
+          </label>
+          <input
+            id="mcp-client-name"
+            className="input"
+            placeholder="e.g. Claude Desktop"
+            value={tokenName}
+            onChange={(event) => setTokenName(event.target.value)}
+          />
+        </div>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+          {capabilityOptions.map((cap) => (
+            <label key={cap} className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={capabilities.includes(cap)}
+                onChange={(event) =>
+                  setCapabilities((current) =>
+                    event.target.checked ? [...current, cap] : current.filter((item) => item !== cap),
+                  )
+                }
+              />{" "}
+              {cap}
+            </label>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={!tokenName.trim() || capabilities.length === 0 || busy}
+          onClick={() => void createMcpToken()}
+        >
+          <Icon name="key" size={14} /> Create MCP token
+        </button>
+        {createdToken ? (
+          <div className="banner" style={{ marginTop: 10 }}>
+            <div className="row-between" style={{ gap: 8, flexWrap: "wrap" }}>
+              <span>MCP token (shown only once)</span>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => void copyValue(createdToken, "MCP token copied.")}
+              >
+                <Icon name="copy" size={13} /> Copy token
+              </button>
+            </div>
+            <code className="code-block mcp-created-token">{createdToken}</code>
+          </div>
+        ) : null}
+      </section>
+      <section className="card">
+        <div className="row-between" style={{ gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+          <h2 style={{ fontSize: "var(--text-lg)", margin: 0 }}>Client configuration</h2>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => void copyValue(clientConfig, "MCP client configuration copied.")}
+          >
+            <Icon name="copy" size={13} /> Copy config
+          </button>
+        </div>
+        <p className="small" style={{ marginTop: 0 }}>
+          Add this entry to an MCP client configuration and replace <code>YOUR_MCP_TOKEN</code> with a token created
+          above.
+        </p>
+        <pre className="code-block mcp-client-config">{clientConfig}</pre>
+      </section>
+      <section className="card">
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Enabled MCP clients</h2>
+        {mcpClients.length === 0 ? (
+          <EmptyState
+            title="No MCP clients yet"
+            hint="Create an MCP token to connect Claude, Cursor, VS Code or another MCP-compatible client."
+          />
+        ) : (
+          <div className="stack">
+            {mcpClients.map((token) => (
+              <div key={token.id} className="item-row mcp-client-row">
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <strong>{token.name}</strong>
+                  <div className="small muted">
+                    {token.prefix}… · Created {formatDate(token.createdAt)}
+                    {token.lastUsedAt ? ` · Last used ${formatDate(token.lastUsedAt)}` : " · Never used"}
+                  </div>
+                  <div className="row" style={{ gap: 4, flexWrap: "wrap", marginTop: 4 }}>
+                    {token.capabilities.map((cap) => (
+                      <span key={cap} className="badge badge-muted">
+                        {cap}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  aria-label={`Revoke ${token.name}`}
+                  onClick={() => void revokeToken(token)}
+                >
+                  <Icon name="x" size={13} /> Revoke
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+      <section className="card">
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Available tools</h2>
+        {!server ? (
+          <p className="small muted">Loading tools…</p>
+        ) : (
+          <div className="stack">
+            {server.tools.map((tool) => (
+              <div key={tool.name} className="mcp-tool-item">
+                <div className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                  <code>{tool.name}</code>
+                  {server.requiresConfirmation.includes(tool.name) ? (
+                    <span className="badge badge-warning">confirm required</span>
+                  ) : null}
+                </div>
+                <p className="small muted" style={{ margin: "4px 0 0" }}>
+                  {tool.description}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
   );
 }
 
