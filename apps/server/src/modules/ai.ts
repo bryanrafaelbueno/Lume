@@ -2415,6 +2415,9 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
     const { workspace, policy } = await requireAiMember(wid, auth.userId);
+    if (workspace.settings?.meetingsEnabled === false) {
+      throw errors.forbidden("Meeting notes are disabled in this workspace");
+    }
     const input = z
       .object({
         title: z.string().trim().min(1).max(200),
@@ -2478,33 +2481,77 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
           .split("\n")
           .filter((line) => line.startsWith("- "))
           .map((line) => line.slice(2));
-    const page = await db.transaction(async (tx) =>
-      createPage(tx, {
-        workspaceId: wid,
-        parentType: input.pageId ? "page" : "workspace",
-        parentId: input.pageId ?? null,
-        title: `Notes: ${input.title}`,
-        icon: "🎙️",
-        createdBy: auth.userId,
-        blocks: [
-          { type: "heading_2", content: {}, richText: [{ text: "Summary" }] },
-          ...summary
-            .split("\n")
-            .filter(Boolean)
-            .map((line) => ({
-              type: "paragraph",
-              content: {},
-              richText: [{ text: line.replace(/^#+\s*/, "") }],
-            })),
-          { type: "heading_2", content: {}, richText: [{ text: "Transcript" }] },
-          ...Array.from({ length: Math.ceil(transcript.length / 1800) }, (_, index) => ({
-            type: "quote",
-            content: {},
-            richText: [{ text: transcript.slice(index * 1800, (index + 1) * 1800) }],
-          })),
-        ],
-      }),
-    );
+    const meetingBlocks = [
+      { type: "heading_2", content: {}, richText: [{ text: "Summary" }] },
+      ...summary
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => ({
+          type: "paragraph",
+          content: {},
+          richText: [{ text: line.replace(/^#+\s*/, "") }],
+        })),
+      { type: "heading_2", content: {}, richText: [{ text: "Transcript" }] },
+      ...Array.from({ length: Math.ceil(transcript.length / 1800) }, (_, index) => ({
+        type: "quote",
+        content: {},
+        richText: [{ text: transcript.slice(index * 1800, (index + 1) * 1800) }],
+      })),
+    ];
+    const defaultMeetingDatabaseId =
+      typeof workspace.settings?.defaultMeetingDatabaseId === "string"
+        ? workspace.settings.defaultMeetingDatabaseId
+        : null;
+    let page: Awaited<ReturnType<typeof createPage>>;
+    let usedDatabaseId: string | null = null;
+    if (!input.pageId && defaultMeetingDatabaseId) {
+      const dataSource = await db.query<{ id: string }>(
+        `SELECT ds.id FROM data_sources ds JOIN databases d ON d.id = ds.database_id
+         WHERE d.id = $1 AND d.workspace_id = $2 AND d.archived_at IS NULL
+         ORDER BY ds.position ASC, ds.created_at ASC LIMIT 1`,
+        [defaultMeetingDatabaseId, wid],
+      );
+      if (dataSource.rows[0]) {
+        const { properties } = await loadDataSource(db, dataSource.rows[0].id, wid);
+        const titleProperty = properties.find((property) => property.type === "title");
+        const created = await createRecordInternal(ctx, {
+          workspaceId: wid,
+          dataSourceId: dataSource.rows[0].id,
+          properties: titleProperty ? { [titleProperty.name]: `Notes: ${input.title}` } : {},
+          createdBy: auth.userId,
+          actorId: auth.userId,
+          skipAutomation: true,
+          blocks: meetingBlocks,
+        });
+        await db.query("UPDATE pages SET icon = $2 WHERE id = $1", [created.page.id, "🎙️"]);
+        page = created.page;
+        usedDatabaseId = defaultMeetingDatabaseId;
+      } else {
+        page = await db.transaction(async (tx) =>
+          createPage(tx, {
+            workspaceId: wid,
+            parentType: "workspace",
+            parentId: null,
+            title: `Notes: ${input.title}`,
+            icon: "🎙️",
+            createdBy: auth.userId,
+            blocks: meetingBlocks,
+          }),
+        );
+      }
+    } else {
+      page = await db.transaction(async (tx) =>
+        createPage(tx, {
+          workspaceId: wid,
+          parentType: input.pageId ? "page" : "workspace",
+          parentId: input.pageId ?? null,
+          title: `Notes: ${input.title}`,
+          icon: "🎙️",
+          createdBy: auth.userId,
+          blocks: meetingBlocks,
+        }),
+      );
+    }
     await db.query(
       "INSERT INTO meeting_notes (id, workspace_id, title, page_id, status, transcript, summary, decisions, consent, created_by) VALUES ($1, $2, $3, $4, 'done', $5, $6, $7::jsonb, $8, $9)",
       [id, wid, input.title, page.id, transcript, summary, JSON.stringify(decisions), input.consent, auth.userId],
@@ -2516,7 +2563,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       action: "ai.meeting_notes_created",
       resourceType: "meeting_note",
       resourceId: id,
-      metadata: { consent: input.consent, pageId: page.id },
+      metadata: { consent: input.consent, pageId: page.id, databaseId: usedDatabaseId },
     });
     reply.code(201);
     return {

@@ -169,6 +169,12 @@ const TAB_GROUPS: Array<{ id: string; label: string; tabs: SettingsTabDef[] }> =
         keywords: ["lume ai", "provider", "openai", "anthropic", "ollama", "transcription", "audio", "meeting"],
       },
       {
+        id: "meetings",
+        label: "Meeting notes",
+        icon: "video",
+        keywords: ["notetaker", "meeting", "transcript", "audio", "consent", "database"],
+      },
+      {
         id: "connections",
         label: "Connections",
         icon: "plug",
@@ -361,6 +367,13 @@ export function SettingsPage(props: {
               onWorkspaceUpdate={props.onWorkspaceUpdate}
             />
           ) : null}
+          {tab === "meetings" ? (
+            <MeetingNotesSettingsTab
+              workspaceId={props.workspaceId}
+              workspace={props.workspace}
+              onWorkspaceUpdate={props.onWorkspaceUpdate}
+            />
+          ) : null}
           {tab === "connections" ? (
             <ConnectionsPanel
               workspaceId={props.workspaceId}
@@ -376,6 +389,113 @@ export function SettingsPage(props: {
           {tab === "about" ? <AboutTab /> : null}
         </div>
       </div>
+    </div>
+  );
+}
+
+function MeetingNotesSettingsTab(props: {
+  workspaceId: string;
+  workspace: Workspace;
+  onWorkspaceUpdate: (workspace: Workspace) => void;
+}) {
+  const { notify } = useToast();
+  const [enabled, setEnabled] = useState(props.workspace.settings?.meetingsEnabled !== false);
+  const [defaultDatabaseId, setDefaultDatabaseId] = useState(
+    typeof props.workspace.settings?.defaultMeetingDatabaseId === "string"
+      ? props.workspace.settings.defaultMeetingDatabaseId
+      : "",
+  );
+  const [databases, setDatabases] = useState<Array<{ id: string; name: string }>>([]);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    setEnabled(props.workspace.settings?.meetingsEnabled !== false);
+    setDefaultDatabaseId(
+      typeof props.workspace.settings?.defaultMeetingDatabaseId === "string"
+        ? props.workspace.settings.defaultMeetingDatabaseId
+        : "",
+    );
+  }, [props.workspace]);
+  useEffect(() => {
+    api
+      .get<{ databases: Array<{ id: string; name: string }> }>(`/api/workspaces/${props.workspaceId}/databases`)
+      .then((result) => setDatabases(result.databases.map((database) => ({ id: database.id, name: database.name }))))
+      .catch(() => undefined);
+  }, [props.workspaceId]);
+  async function save() {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const result = await api.patch<{ workspace: Workspace }>(`/api/workspaces/${props.workspaceId}`, {
+        settings: {
+          meetingsEnabled: enabled,
+          defaultMeetingDatabaseId: defaultDatabaseId || null,
+        },
+      });
+      props.onWorkspaceUpdate(result.workspace);
+      notify("Meeting notes settings saved.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <div className="stack">
+      <div>
+        <IconHeading icon="video" style={{ fontSize: "var(--text-xl)", margin: "0 0 4px" }}>
+          Meeting notes
+        </IconHeading>
+        <p className="small" style={{ margin: 0 }}>
+          Manage meeting notes for everyone in this workspace and choose where new notes are stored.
+        </p>
+      </div>
+      <section className="card stack">
+        <IconHeading as="h3" icon="settings" size={16} style={{ margin: 0 }}>
+          Workspace settings
+        </IconHeading>
+        <label className="notification-pref-row">
+          <span className="notification-pref-copy">
+            <strong>Enable meeting notes in this workspace</strong>
+            <span className="small muted">
+              Allow everyone in this workspace to create meeting notes from transcripts or audio.
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            aria-label="Enable meeting notes in this workspace"
+            checked={enabled}
+            onChange={(event) => setEnabled(event.target.checked)}
+          />
+        </label>
+        <div className="field">
+          <label className="label" htmlFor="meeting-default-database">
+            Default meetings database
+          </label>
+          <SelectMenu
+            id="meeting-default-database"
+            value={defaultDatabaseId}
+            ariaLabel="Default meetings database"
+            options={[
+              { value: "", label: "No default database", icon: "file-text" },
+              ...databases.map((database) => ({
+                value: database.id,
+                label: database.name,
+                icon: "database" as const,
+              })),
+            ]}
+            onChange={setDefaultDatabaseId}
+          />
+          <p className="small muted" style={{ marginTop: 4 }}>
+            New meeting notes are created as records in this database for all members. Leave empty to create standalone
+            pages.
+          </p>
+        </div>
+        <div className="settings-save-bar">
+          <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void save()}>
+            {saving ? <Spinner /> : <Icon name="check" size={14} />} Save meeting notes settings
+          </button>
+        </div>
+      </section>
     </div>
   );
 }

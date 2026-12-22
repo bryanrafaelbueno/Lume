@@ -45,6 +45,7 @@ import {
 } from "../services/databaseService";
 import {
   buildBlockTree,
+  type CreatePageInput,
   createPage,
   getPageRow,
   listBlocksFlat,
@@ -399,6 +400,7 @@ export async function createRecordInternal(
     actorId?: string | null;
     useDefaultTemplate?: boolean;
     copyBlocksFromPageId?: string | null;
+    blocks?: CreatePageInput["blocks"];
   },
 ): Promise<{ record: RecordRow; page: PageRow }> {
   const { db } = ctx;
@@ -468,7 +470,8 @@ export async function createRecordInternal(
       title,
       icon: "▤",
       createdBy: input.createdBy,
-      blocks: [{ type: "paragraph", content: {}, richText: [] }],
+      blocks:
+        input.blocks && input.blocks.length > 0 ? input.blocks : [{ type: "paragraph", content: {}, richText: [] }],
     });
     if (template?.page_id) {
       await copyBlocksBetweenPages(tx, {
