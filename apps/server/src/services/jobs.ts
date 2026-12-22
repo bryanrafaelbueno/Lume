@@ -1,8 +1,10 @@
 import { expandRecurringReminder } from "@lume/core";
 import { nextAttemptAt, shouldRetry, signWebhookPayload, validateWebhookUrl } from "@lume/core/webhooks";
 import type { AppContext } from "../context";
+import { buildWorkspaceAccessMap } from "../lib/access";
 import { createNotification } from "../lib/events";
 import { newId } from "../lib/ids";
+import { normalizeNotificationPreferences } from "../lib/notificationPreferences";
 import { decryptSecret } from "../lib/secrets";
 import { applyRetentionPolicies } from "../modules/admin";
 import { rebuildSearchIndex } from "../modules/search";
@@ -30,6 +32,8 @@ export interface JobTickResult {
   emailsFailed: number;
   notificationChannelsDelivered: number;
   notificationChannelsFailed: number;
+  digestsSent: number;
+  digestsFailed: number;
   skipped?: boolean;
 }
 
@@ -60,6 +64,8 @@ export async function runJobTick(
     emailsFailed: 0,
     notificationChannelsDelivered: 0,
     notificationChannelsFailed: 0,
+    digestsSent: 0,
+    digestsFailed: 0,
   };
 
   // 1. Outbox events: mark delivered to internal consumers (search index already updated synchronously).
@@ -416,6 +422,186 @@ export async function runJobTick(
     }
   }
 
+  // 11. Scheduled email digests (page updates and workspace summary).
+  type DigestRecipient = {
+    workspace_id: string;
+    workspace_name: string;
+    user_id: string;
+    user_name: string;
+    email: string;
+    notification_preferences: unknown;
+  };
+  const digestRecipients: DigestRecipient[] =
+    config.mailProvider === "none"
+      ? []
+      : (
+          await db.query<DigestRecipient>(
+            `SELECT wm.workspace_id, w.name AS workspace_name, u.id AS user_id, u.name AS user_name, u.email, u.notification_preferences
+             FROM users u
+             JOIN workspace_members wm ON wm.user_id = u.id AND wm.status = 'active'
+             JOIN workspaces w ON w.id = wm.workspace_id
+             WHERE COALESCE((u.notification_preferences->>'pageUpdatesEmail')::boolean, false) = true
+                OR COALESCE((u.notification_preferences->>'workspaceDigestEmail')::boolean, false) = true
+             ORDER BY u.id, wm.workspace_id
+             LIMIT 50`,
+          )
+        ).rows;
+  const digestBaseUrl = (config.webOrigin || config.publicUrl || "").replace(/\/+$/, "");
+  const digestPageLink = (pageId: string) =>
+    digestBaseUrl ? `${digestBaseUrl}/app/page/${pageId}` : `/app/page/${pageId}`;
+  const digestInboxLink = digestBaseUrl ? `${digestBaseUrl}/app/inbox` : "/app/inbox";
+  for (const recipient of digestRecipients) {
+    const prefs = normalizeNotificationPreferences(recipient.notification_preferences);
+    const digestKinds: Array<"page_updates" | "workspace"> = [];
+    if (prefs.pageUpdatesEmail) digestKinds.push("page_updates");
+    if (prefs.workspaceDigestEmail) digestKinds.push("workspace");
+    if (digestKinds.length === 0) continue;
+    const intervalMs = (prefs.digestFrequency === "daily" ? 24 : 24 * 7) * 60 * 60 * 1000;
+    const access = await buildWorkspaceAccessMap(db, {
+      workspaceId: recipient.workspace_id,
+      auth: { kind: "session", userId: recipient.user_id, sessionId: "", csrfToken: "" },
+    });
+    const canSeePage = (pageId: string) => (access.levels.get(pageId) ?? "none") !== "none";
+    for (const kind of digestKinds) {
+      const latest = await db.query<{
+        status: string;
+        window_start: string;
+        window_end: string;
+        created_at: string;
+      }>(
+        "SELECT status, window_start, window_end, created_at FROM email_digests WHERE user_id = $1 AND workspace_id = $2 AND kind = $3 ORDER BY created_at DESC LIMIT 1",
+        [recipient.user_id, recipient.workspace_id, kind],
+      );
+      const last = latest.rows[0];
+      if (last) {
+        const elapsed = now.getTime() - new Date(last.created_at).getTime();
+        const waitMs = last.status === "failed" ? 60 * 60 * 1000 : intervalMs;
+        if (elapsed < waitMs) continue;
+      }
+      const windowStart =
+        last && last.status !== "failed"
+          ? new Date(last.window_end)
+          : last
+            ? new Date(last.window_start)
+            : new Date(now.getTime() - intervalMs);
+      const windowEnd = now;
+      const digestId = newId("dgt");
+      await db.query(
+        `INSERT INTO email_digests (id, workspace_id, user_id, kind, window_start, window_end, created_at)
+         VALUES ($1, $2, $3, $4, $5::timestamptz, $6::timestamptz, $7::timestamptz)`,
+        [
+          digestId,
+          recipient.workspace_id,
+          recipient.user_id,
+          kind,
+          windowStart.toISOString(),
+          windowEnd.toISOString(),
+          now.toISOString(),
+        ],
+      );
+      try {
+        let itemCount = 0;
+        let subject = "";
+        let text = "";
+        if (kind === "page_updates") {
+          const pages = await db.query<{ id: string; title: string; updated_at: string }>(
+            `SELECT p.id, p.title, p.updated_at FROM pages p
+             WHERE p.workspace_id = $1 AND p.deleted_at IS NULL AND p.in_trash = false
+               AND p.updated_at > $2::timestamptz AND p.updated_at <= $3::timestamptz
+               AND (p.created_by = $4 OR EXISTS (SELECT 1 FROM follows f WHERE f.page_id = p.id AND f.user_id = $4))
+             ORDER BY p.updated_at DESC LIMIT 50`,
+            [recipient.workspace_id, windowStart.toISOString(), windowEnd.toISOString(), recipient.user_id],
+          );
+          const items = pages.rows.filter((page) => canSeePage(page.id)).slice(0, 20);
+          if (items.length === 0) {
+            await db.query("UPDATE email_digests SET status = 'empty', item_count = 0 WHERE id = $1", [digestId]);
+            continue;
+          }
+          itemCount = items.length;
+          subject = `[Lume] Page updates in ${recipient.workspace_name}`;
+          const lines = items.map((page) => `- ${page.title || "Untitled"}: ${digestPageLink(page.id)}`);
+          text = `Hi ${recipient.user_name || "there"},\n\nHere are updates on pages you follow or created in ${recipient.workspace_name}:\n\n${lines.join("\n")}\n\nOpen Lume: ${digestInboxLink}`;
+        } else {
+          const pages = await db.query<{ id: string; title: string; updated_at: string }>(
+            `SELECT p.id, p.title, p.updated_at FROM pages p
+             WHERE p.workspace_id = $1 AND p.deleted_at IS NULL AND p.in_trash = false
+               AND p.updated_at > $2::timestamptz AND p.updated_at <= $3::timestamptz
+             ORDER BY p.updated_at DESC LIMIT 50`,
+            [recipient.workspace_id, windowStart.toISOString(), windowEnd.toISOString()],
+          );
+          const updatedPages = pages.rows.filter((page) => canSeePage(page.id)).slice(0, 10);
+          const commentRows = await db.query<{
+            author_name: string | null;
+            page_title: string;
+            page_id: string;
+            content: string;
+          }>(
+            `SELECT COALESCE(u.name, 'Workspace member') AS author_name, p.title AS page_title, c.page_id, c.content
+             FROM comments c
+             JOIN pages p ON p.id = c.page_id
+             LEFT JOIN users u ON u.id = c.author_id
+             WHERE c.workspace_id = $1 AND c.deleted_at IS NULL
+               AND c.created_at > $2::timestamptz AND c.created_at <= $3::timestamptz
+               AND c.author_id IS DISTINCT FROM $4
+             ORDER BY c.created_at DESC LIMIT 50`,
+            [recipient.workspace_id, windowStart.toISOString(), windowEnd.toISOString(), recipient.user_id],
+          );
+          const comments = commentRows.rows
+            .filter((comment) => canSeePage(comment.page_id))
+            .slice(0, 10)
+            .map((comment) => ({
+              author: comment.author_name ?? "Workspace member",
+              pageTitle: comment.page_title || "Untitled",
+              content: comment.content.replace(/\s+/g, " ").slice(0, 140),
+            }));
+          itemCount = updatedPages.length + comments.length;
+          if (itemCount === 0) {
+            await db.query("UPDATE email_digests SET status = 'empty', item_count = 0 WHERE id = $1", [digestId]);
+            continue;
+          }
+          subject = `[Lume] Workspace digest for ${recipient.workspace_name}`;
+          const parts: string[] = [];
+          if (updatedPages.length > 0) {
+            parts.push(
+              "Pages updated:\n" +
+                updatedPages.map((page) => `- ${page.title || "Untitled"}: ${digestPageLink(page.id)}`).join("\n"),
+            );
+          }
+          if (comments.length > 0) {
+            parts.push(
+              "Recent comments:\n" +
+                comments
+                  .map((comment) => `- ${comment.author} on "${comment.pageTitle}": ${comment.content}`)
+                  .join("\n"),
+            );
+          }
+          text = `Hi ${recipient.user_name || "there"},\n\nHere is what happened in ${recipient.workspace_name}:\n\n${parts.join("\n\n")}\n\nOpen Lume: ${digestInboxLink}`;
+        }
+        const delivery = await sendEmail(config, { to: recipient.email, subject, text });
+        await db.query(
+          "UPDATE email_digests SET status = $2, item_count = $3, error = $4, sent_at = CASE WHEN $2 = 'sent' THEN $5::timestamptz ELSE NULL END WHERE id = $1",
+          [
+            digestId,
+            delivery.sent ? "sent" : "failed",
+            itemCount,
+            delivery.sent ? null : (delivery.error ?? "Email delivery failed"),
+            now.toISOString(),
+          ],
+        );
+        if (delivery.sent) result.digestsSent += 1;
+        else result.digestsFailed += 1;
+      } catch (caught) {
+        await db
+          .query("UPDATE email_digests SET status = 'failed', error = $2 WHERE id = $1", [
+            digestId,
+            (caught as Error).message.slice(0, 300),
+          ])
+          .catch(() => undefined);
+        result.digestsFailed += 1;
+      }
+    }
+  }
+
   return result;
 }
 
@@ -454,6 +640,8 @@ export async function runJobTickExclusive(
       emailsFailed: 0,
       notificationChannelsDelivered: 0,
       notificationChannelsFailed: 0,
+      digestsSent: 0,
+      digestsFailed: 0,
       skipped: true,
     };
   }
@@ -485,6 +673,8 @@ export async function runJobTickThrottled(ctx: AppContext, minIntervalMs = 10_00
       emailsFailed: 0,
       notificationChannelsDelivered: 0,
       notificationChannelsFailed: 0,
+      digestsSent: 0,
+      digestsFailed: 0,
       skipped: true,
     };
   }

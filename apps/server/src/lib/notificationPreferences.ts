@@ -1,6 +1,12 @@
 export const NOTIFICATION_CATEGORIES = ["comments", "sharing", "reminders", "invitations"] as const;
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
-export type NotificationPreferences = Record<NotificationCategory, boolean> & { email: boolean };
+export type DigestFrequency = "daily" | "weekly";
+export type NotificationPreferences = Record<NotificationCategory, boolean> & {
+  email: boolean;
+  pageUpdatesEmail: boolean;
+  workspaceDigestEmail: boolean;
+  digestFrequency: DigestFrequency;
+};
 
 export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   comments: true,
@@ -8,6 +14,9 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   reminders: true,
   invitations: true,
   email: false,
+  pageUpdatesEmail: false,
+  workspaceDigestEmail: false,
+  digestFrequency: "weekly",
 };
 
 export function normalizeNotificationPreferences(raw: unknown): NotificationPreferences {
@@ -18,6 +27,9 @@ export function normalizeNotificationPreferences(raw: unknown): NotificationPref
     reminders: typeof value.reminders === "boolean" ? value.reminders : true,
     invitations: typeof value.invitations === "boolean" ? value.invitations : true,
     email: typeof value.email === "boolean" ? value.email : false,
+    pageUpdatesEmail: typeof value.pageUpdatesEmail === "boolean" ? value.pageUpdatesEmail : false,
+    workspaceDigestEmail: typeof value.workspaceDigestEmail === "boolean" ? value.workspaceDigestEmail : false,
+    digestFrequency: value.digestFrequency === "daily" ? "daily" : "weekly",
   };
 }
 

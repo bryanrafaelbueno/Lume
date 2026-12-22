@@ -36,6 +36,9 @@ export interface CurrentUser {
     reminders: boolean;
     invitations: boolean;
     email?: boolean;
+    pageUpdatesEmail?: boolean;
+    workspaceDigestEmail?: boolean;
+    digestFrequency?: "daily" | "weekly";
   };
 }
 

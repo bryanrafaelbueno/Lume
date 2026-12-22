@@ -2,10 +2,16 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { CurrentUser } from "./Auth";
 import { Icon } from "./Icon";
+import { SelectMenu } from "./SelectMenu";
 import { errorMessage, IconHeading, Spinner, useToast } from "./ui";
 
 type NotificationKey = "comments" | "sharing" | "reminders" | "invitations";
-type NotificationPreferences = Record<NotificationKey, boolean> & { email: boolean };
+type NotificationPreferences = Record<NotificationKey, boolean> & {
+  email: boolean;
+  pageUpdatesEmail: boolean;
+  workspaceDigestEmail: boolean;
+  digestFrequency: "daily" | "weekly";
+};
 
 const DEFAULT_PREFERENCES: NotificationPreferences = {
   comments: true,
@@ -13,6 +19,9 @@ const DEFAULT_PREFERENCES: NotificationPreferences = {
   reminders: true,
   invitations: true,
   email: false,
+  pageUpdatesEmail: false,
+  workspaceDigestEmail: false,
+  digestFrequency: "weekly",
 };
 
 const CATEGORIES: Array<{ key: NotificationKey; title: string; description: string }> = [
@@ -102,7 +111,7 @@ export function NotificationPreferencesPanel(props: { user: CurrentUser; onUserU
             <strong>Email notifications</strong>
             <span className="small muted">
               Receive an email for new mentions, comments, shares and invitations. Uses the email transport configured
-              on this server.
+              on this server and sends even while you are using Lume.
             </span>
           </span>
           <input
@@ -112,6 +121,57 @@ export function NotificationPreferencesPanel(props: { user: CurrentUser; onUserU
             onChange={(event) => setPreferences((current) => ({ ...current, email: event.target.checked }))}
           />
         </label>
+        <label className="notification-pref-row">
+          <span className="notification-pref-copy">
+            <strong>Page updates</strong>
+            <span className="small muted">Receive email summaries about pages you follow or created.</span>
+          </span>
+          <input
+            type="checkbox"
+            aria-label="Page updates emails"
+            checked={preferences.pageUpdatesEmail}
+            onChange={(event) => setPreferences((current) => ({ ...current, pageUpdatesEmail: event.target.checked }))}
+          />
+        </label>
+        <label className="notification-pref-row">
+          <span className="notification-pref-copy">
+            <strong>Workspace digest</strong>
+            <span className="small muted">Receive email summaries about what is happening in your workspace.</span>
+          </span>
+          <input
+            type="checkbox"
+            aria-label="Workspace digest emails"
+            checked={preferences.workspaceDigestEmail}
+            onChange={(event) =>
+              setPreferences((current) => ({ ...current, workspaceDigestEmail: event.target.checked }))
+            }
+          />
+        </label>
+        {preferences.pageUpdatesEmail || preferences.workspaceDigestEmail ? (
+          <div className="field" style={{ paddingTop: 4 }}>
+            <label className="label" htmlFor="notification-digest-frequency">
+              Digest frequency
+            </label>
+            <SelectMenu
+              id="notification-digest-frequency"
+              value={preferences.digestFrequency}
+              ariaLabel="Digest frequency"
+              options={[
+                { value: "daily", label: "Daily", icon: "clock" },
+                { value: "weekly", label: "Weekly", icon: "calendar" },
+              ]}
+              onChange={(value) =>
+                setPreferences((current) => ({
+                  ...current,
+                  digestFrequency: value === "daily" ? "daily" : "weekly",
+                }))
+              }
+            />
+            <p className="small muted" style={{ marginTop: 4 }}>
+              Digests are emailed at most once per selected period when there is new activity.
+            </p>
+          </div>
+        ) : null}
       </section>
       <div className="settings-save-bar">
         <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void save()}>

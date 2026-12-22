@@ -324,6 +324,9 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
             reminders: z.boolean().optional(),
             invitations: z.boolean().optional(),
             email: z.boolean().optional(),
+            pageUpdatesEmail: z.boolean().optional(),
+            workspaceDigestEmail: z.boolean().optional(),
+            digestFrequency: z.enum(["daily", "weekly"]).optional(),
           })
           .optional(),
       })

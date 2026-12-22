@@ -79,7 +79,16 @@ describe("In-app notification preferences and people directory", () => {
     expect(
       (disabledComments.json() as { user: { notificationPreferences: Record<string, boolean> } }).user
         .notificationPreferences,
-    ).toEqual({ comments: false, sharing: true, reminders: true, invitations: true, email: false });
+    ).toEqual({
+      comments: false,
+      sharing: true,
+      reminders: true,
+      invitations: true,
+      email: false,
+      pageUpdatesEmail: false,
+      workspaceDigestEmail: false,
+      digestFrequency: "weekly",
+    });
     const invalidPrefs = await built.app.inject({
       method: "PATCH",
       url: "/api/users/me",
@@ -115,7 +124,16 @@ describe("In-app notification preferences and people directory", () => {
     expect(
       (enabledComments.json() as { user: { notificationPreferences: Record<string, boolean> } }).user
         .notificationPreferences,
-    ).toEqual({ comments: true, sharing: true, reminders: true, invitations: true, email: false });
+    ).toEqual({
+      comments: true,
+      sharing: true,
+      reminders: true,
+      invitations: true,
+      email: false,
+      pageUpdatesEmail: false,
+      workspaceDigestEmail: false,
+      digestFrequency: "weekly",
+    });
     const secondComment = await built.app.inject({
       method: "POST",
       url: `/api/pages/${ownerPageId}/comments`,
