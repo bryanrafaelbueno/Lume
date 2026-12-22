@@ -254,7 +254,7 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
         `/api/workspaces/${props.workspaceId}/ai/connectors`,
       ),
       api
-        .getWithRetry<{ webSearch?: { enabled: boolean; configured: boolean } }>(
+        .getWithRetry<{ webSearch?: { enabled: boolean; configured: boolean; browserEnabled?: boolean } }>(
           `/api/workspaces/${props.workspaceId}/ai/status`,
         )
         .catch(() => ({ webSearch: undefined })),
@@ -264,7 +264,12 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
     setConnectedApps(
       connectorResult.providers.filter((provider) => provider.configured).map((provider) => provider.label),
     );
-    setWebSearchAvailable(Boolean(statusResult.webSearch?.enabled && statusResult.webSearch?.configured));
+    setWebSearchAvailable(
+      Boolean(
+        (statusResult.webSearch?.enabled && statusResult.webSearch?.configured) ||
+          statusResult.webSearch?.browserEnabled,
+      ),
+    );
   }, [props.workspaceId]);
   useEffect(() => {
     void loadSessions().catch(() => undefined);

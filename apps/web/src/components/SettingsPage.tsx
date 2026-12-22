@@ -2307,6 +2307,7 @@ function AiSettingsTab(props: {
   const [transcriptionBusy, setTranscriptionBusy] = useState(false);
   const [webSearchConfig, setWebSearchConfig] = useState<WebSearchConfigView | null>(null);
   const [webSearchEnabled, setWebSearchEnabled] = useState(props.workspace.settings?.aiWebSearch === true);
+  const [webBrowserEnabled, setWebBrowserEnabled] = useState(props.workspace.settings?.aiBrowserEnabled === true);
   const [webSearchProvider, setWebSearchProvider] = useState("none");
   const [webSearchApiKey, setWebSearchApiKey] = useState("");
   const [webSearchBaseUrl, setWebSearchBaseUrl] = useState("");
@@ -2400,6 +2401,7 @@ function AiSettingsTab(props: {
     setAllowMemories(props.workspace.settings?.aiMemories !== false);
     setAllowAgentMemories(props.workspace.settings?.aiAgentMemories === true);
     setWebSearchEnabled(props.workspace.settings?.aiWebSearch === true);
+    setWebBrowserEnabled(props.workspace.settings?.aiBrowserEnabled === true);
     setDefaultSkillDatabaseId(
       typeof props.workspace.settings?.defaultSkillDatabaseId === "string"
         ? props.workspace.settings.defaultSkillDatabaseId
@@ -2411,6 +2413,7 @@ function AiSettingsTab(props: {
     props.workspace.settings?.aiMemories,
     props.workspace.settings?.aiAgentMemories,
     props.workspace.settings?.aiWebSearch,
+    props.workspace.settings?.aiBrowserEnabled,
     props.workspace.settings?.defaultSkillDatabaseId,
   ]);
   if (!config || !transcriptionConfig || !webSearchConfig) return <LoadingBlock />;
@@ -2544,7 +2547,7 @@ function AiSettingsTab(props: {
         payload,
       );
       const workspaceResult = await api.patch<{ workspace: Workspace }>(`/api/workspaces/${props.workspaceId}`, {
-        settings: { aiWebSearch: webSearchEnabled },
+        settings: { aiWebSearch: webSearchEnabled, aiBrowserEnabled: webBrowserEnabled },
       });
       props.onWorkspaceUpdate(workspaceResult.workspace);
       setWebSearchConfig(savedConfig.config);
@@ -3032,6 +3035,18 @@ function AiSettingsTab(props: {
             />
             Allow web search in chat
           </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={webBrowserEnabled}
+              onChange={(event) => setWebBrowserEnabled(event.target.checked)}
+            />
+            Allow AI to browse web pages
+          </label>
+          <p className="small muted" style={{ margin: 0 }}>
+            Fetches readable text from public pages linked in chat or from the top web search results. Private network
+            addresses are blocked.
+          </p>
         </div>
         <div className="field">
           <label className="label" htmlFor="web-search-provider">

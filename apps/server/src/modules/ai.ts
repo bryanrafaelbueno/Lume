@@ -47,6 +47,7 @@ import {
   listBlocksFlat,
   rebuildPageDerivedData,
 } from "../services/pageService";
+import { type BrowsedPage, browseUrls, extractUrlsFromText } from "../services/webBrowser";
 import { resolveWebSearchConfig, webSearch } from "../services/webSearch";
 import { createRecordInternal } from "./databases";
 
@@ -1520,6 +1521,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         enabled: Boolean(workspaceSettings.aiWebSearch),
         configured: webSearchRuntime.configured,
         provider: webSearchRuntime.provider,
+        browserEnabled: Boolean(workspaceSettings.aiBrowserEnabled),
       },
       memories: {
         enabled: workspaceSettings.aiMemories !== false,
@@ -1819,6 +1821,8 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       [wid],
     );
     const workspaceSettings = workspaceSettingsRow.rows[0]?.settings ?? {};
+    const browserEnabled = workspaceSettings.aiBrowserEnabled === true;
+    const browserOptions = { allowPrivate: config.allowPrivateWebhooks };
     const personalMemoriesEnabled = workspaceSettings.aiMemories !== false;
     const agentMemoriesEnabled = workspaceSettings.aiAgentMemories === true;
     if (agentId && agentMemoriesEnabled) {
@@ -1842,23 +1846,63 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         );
       }
     }
-    if (workspaceSettings.aiWebSearch && input.useWebSearch) {
+    const directUrls = browserEnabled && input.useWebSearch ? extractUrlsFromText(input.message) : [];
+    if (browserEnabled && input.useWebSearch && directUrls.length > 0) {
+      const pages = await browseUrls(directUrls, browserOptions);
+      if (pages.length > 0) {
+        for (const page of pages) {
+          context.push({
+            id: `web:${page.url}`,
+            title: page.title,
+            content: `URL: ${page.url}\n${page.text}`,
+            snippet: page.text.slice(0, 160),
+          });
+        }
+        systemParts.push(
+          "Web pages were fetched and included in the supplied context. Use their content for current facts and cite their titles and URLs when useful.",
+        );
+      }
+    }
+    if (workspaceSettings.aiWebSearch && input.useWebSearch && directUrls.length === 0) {
       const searchRuntime = await resolveWebSearchConfig(db, config, wid);
       if (searchRuntime.configured) {
         try {
           const results = await webSearch(input.message, searchRuntime, 4);
           if (results.length > 0) {
+            let browsedPages = new Map<string, BrowsedPage>();
+            if (browserEnabled) {
+              const pages = await browseUrls(
+                results.map((result) => result.url),
+                browserOptions,
+              );
+              browsedPages = new Map(pages.map((page) => [page.url, page]));
+            }
+            let usedBrowser = false;
             for (const result of results) {
-              context.push({
-                id: `web:${result.url}`,
-                title: result.title,
-                content: `${result.snippet}\nURL: ${result.url}`,
-                snippet: result.snippet,
-              });
+              const page = browsedPages.get(result.url);
+              if (page) {
+                usedBrowser = true;
+                context.push({
+                  id: `web:${result.url}`,
+                  title: page.title || result.title,
+                  content: `${result.snippet}\nURL: ${result.url}\nPage content:\n${page.text}`,
+                  snippet: result.snippet || page.text.slice(0, 160),
+                });
+              } else {
+                context.push({
+                  id: `web:${result.url}`,
+                  title: result.title,
+                  content: `${result.snippet}\nURL: ${result.url}`,
+                  snippet: result.snippet,
+                });
+              }
             }
             systemParts.push(
               "Web search results are included in the supplied context. Use them for current facts and cite their titles and URLs when useful.",
             );
+            if (usedBrowser) {
+              systemParts.push("Fetched page content is included in the web results context.");
+            }
           }
         } catch {
           // Web search failures should not block the answer.
