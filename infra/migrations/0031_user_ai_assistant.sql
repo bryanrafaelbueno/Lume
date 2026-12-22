@@ -1,0 +1,3 @@
+ALTER TABLE users ADD COLUMN IF NOT EXISTS ai_assistant_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS ai_assistant_icon TEXT NOT NULL DEFAULT 'sparkles';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS ai_assistant_instructions TEXT NOT NULL DEFAULT '';

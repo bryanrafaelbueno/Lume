@@ -417,7 +417,7 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
     );
   else if (path.startsWith("/app/automations")) content = <AutomationsPage workspaceId={workspace.id} />;
   else if (path.startsWith("/app/calendar")) content = <CalendarPage workspaceId={workspace.id} />;
-  else if (path.startsWith("/app/ai")) content = <AiPage workspaceId={workspace.id} />;
+  else if (path.startsWith("/app/ai")) content = <AiPage workspaceId={workspace.id} user={props.user} />;
   else if (path.startsWith("/app/mail")) content = <MailPage workspaceId={workspace.id} userEmail={props.user.email} />;
   else if (path.startsWith("/app/developers")) content = <DevelopersPage workspaceId={workspace.id} />;
   else if (path.startsWith("/app/styleguide")) content = <StyleguidePage />;

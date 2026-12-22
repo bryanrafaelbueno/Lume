@@ -25,6 +25,9 @@ export interface CurrentUser {
   profileDiscoverable?: boolean;
   aiFollowUp?: "automatic" | "steer" | "queue";
   showTextDirection?: boolean;
+  aiAssistantName?: string;
+  aiAssistantIcon?: string;
+  aiAssistantInstructions?: string;
   notificationPreferences?: {
     comments: boolean;
     sharing: boolean;

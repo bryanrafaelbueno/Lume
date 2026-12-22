@@ -1,4 +1,4 @@
-import { normalizeDateMentionFormat } from "@lume/core";
+import { isAiAssistantIcon, normalizeAiAssistantIcon, normalizeDateMentionFormat } from "@lume/core";
 import type { FastifyInstance } from "fastify";
 import QRCode from "qrcode";
 import { z } from "zod";
@@ -92,6 +92,9 @@ export function publicUser(row: {
   profile_discoverable?: boolean | null;
   ai_follow_up?: string | null;
   show_text_direction?: boolean | null;
+  ai_assistant_name?: string | null;
+  ai_assistant_icon?: string | null;
+  ai_assistant_instructions?: string | null;
 }) {
   return {
     id: row.id,
@@ -114,6 +117,9 @@ export function publicUser(row: {
     profileDiscoverable: row.profile_discoverable !== false,
     aiFollowUp: row.ai_follow_up === "steer" || row.ai_follow_up === "queue" ? row.ai_follow_up : "automatic",
     showTextDirection: Boolean(row.show_text_direction),
+    aiAssistantName: row.ai_assistant_name ?? "",
+    aiAssistantIcon: normalizeAiAssistantIcon(row.ai_assistant_icon),
+    aiAssistantInstructions: row.ai_assistant_instructions ?? "",
   };
 }
 
@@ -302,6 +308,9 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
         profileDiscoverable: z.boolean().optional(),
         aiFollowUp: z.enum(["automatic", "steer", "queue"]).optional(),
         showTextDirection: z.boolean().optional(),
+        aiAssistantName: z.string().max(60).optional(),
+        aiAssistantIcon: z.string().max(40).optional(),
+        aiAssistantInstructions: z.string().max(10_000).optional(),
         notificationPreferences: z
           .object({
             comments: z.boolean().optional(),
@@ -343,6 +352,9 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
         throw errors.validation("Invalid timezone");
       }
     }
+    if (input.aiAssistantIcon !== undefined && !isAiAssistantIcon(input.aiAssistantIcon)) {
+      throw errors.validation("Unsupported assistant icon");
+    }
     const hasAvatarIcon = input.avatarIcon !== undefined;
     const avatarIcon =
       input.avatarIcon === undefined || input.avatarIcon === null ? null : normalizeAvatarIcon(input.avatarIcon);
@@ -361,7 +373,10 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
         enter_for_new_line = COALESCE($12, enter_for_new_line), date_format = COALESCE($13, date_format),
         auto_timezone = COALESCE($14, auto_timezone), number_format = COALESCE($15, number_format),
         profile_discoverable = COALESCE($16, profile_discoverable), ai_follow_up = COALESCE($17, ai_follow_up),
-        show_text_direction = COALESCE($18, show_text_direction), updated_at = now()
+        show_text_direction = COALESCE($18, show_text_direction),
+        ai_assistant_name = COALESCE($19, ai_assistant_name),
+        ai_assistant_icon = COALESCE($20, ai_assistant_icon),
+        ai_assistant_instructions = COALESCE($21, ai_assistant_instructions), updated_at = now()
        WHERE id = $1 RETURNING *`,
       [
         userId,
@@ -382,6 +397,9 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
         input.profileDiscoverable ?? null,
         input.aiFollowUp ?? null,
         input.showTextDirection ?? null,
+        input.aiAssistantName !== undefined ? input.aiAssistantName.trim() : null,
+        input.aiAssistantIcon !== undefined ? input.aiAssistantIcon : null,
+        input.aiAssistantInstructions !== undefined ? input.aiAssistantInstructions.trim() : null,
       ],
     );
     return { user: publicUser(updated.rows[0]!) };

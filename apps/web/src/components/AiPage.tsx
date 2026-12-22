@@ -3,8 +3,9 @@ import { api, apiRequest } from "../api";
 import { formatDate } from "../i18n";
 import { Link } from "../navigation";
 import { composerShortcutHint, isComposerSendShortcut, useUserAppPreferences } from "../userPreferences";
+import type { CurrentUser } from "./Auth";
 import { copyTextToClipboard } from "./clipboard";
-import { Icon, PageIcon } from "./Icon";
+import { Icon, type IconName, PageIcon } from "./Icon";
 import { MarkdownView } from "./MarkdownView";
 import { SelectMenu } from "./SelectMenu";
 import { SkillsManager } from "./SkillsManager";
@@ -50,7 +51,7 @@ interface Citation {
   snippet: string;
 }
 
-export function AiPage(props: { workspaceId: string }) {
+export function AiPage(props: { workspaceId: string; user?: CurrentUser }) {
   const [tab, setTabState] = useState<string>(() => {
     const requested = new URLSearchParams(window.location.search).get("tab");
     return TABS.some(([id]) => id === requested) ? (requested as string) : "chat";
@@ -101,7 +102,7 @@ export function AiPage(props: { workspaceId: string }) {
           </button>
         ))}
       </div>
-      {tab === "chat" ? <ChatTab workspaceId={props.workspaceId} /> : null}
+      {tab === "chat" ? <ChatTab workspaceId={props.workspaceId} user={props.user} /> : null}
       {tab === "writing" ? <WritingTab workspaceId={props.workspaceId} /> : null}
       {tab === "search" ? <SearchTab workspaceId={props.workspaceId} /> : null}
       {tab === "meetings" ? <MeetingsTab workspaceId={props.workspaceId} /> : null}
@@ -200,7 +201,9 @@ function WritingTab(props: { workspaceId: string }) {
   );
 }
 
-function ChatTab(props: { workspaceId: string }) {
+function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
+  const assistantName = props.user?.aiAssistantName?.trim() || "Lume AI";
+  const assistantIcon = (props.user?.aiAssistantIcon || "sparkles") as IconName;
   const { notify } = useToast();
   const confirm = useConfirm();
   const prompt = usePrompt();
@@ -624,7 +627,15 @@ function ChatTab(props: { workspaceId: string }) {
                 }}
               >
                 <div className="comment-meta">
-                  <strong>{message.role === "user" ? "You" : "Lume AI"}</strong>
+                  <strong className="row" style={{ gap: 4, alignItems: "center" }}>
+                    {message.role === "user" ? (
+                      "You"
+                    ) : (
+                      <>
+                        <Icon name={assistantIcon} size={13} /> {assistantName}
+                      </>
+                    )}
+                  </strong>
                   <span>{formatDate(message.createdAt)}</span>
                   {message.role === "assistant" ? (
                     <button

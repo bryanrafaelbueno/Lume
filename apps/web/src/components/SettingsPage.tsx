@@ -1,4 +1,12 @@
-import { type DateMentionFormat, effectiveAiModel, isModelAllowed, normalizeDateMentionFormat } from "@lume/core";
+import {
+  AI_ASSISTANT_ICON_LABELS,
+  AI_ASSISTANT_ICONS,
+  AI_ASSISTANT_INSTRUCTION_PRESETS,
+  type DateMentionFormat,
+  effectiveAiModel,
+  isModelAllowed,
+  normalizeDateMentionFormat,
+} from "@lume/core";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { formatDate, useLocale } from "../i18n";
@@ -330,6 +338,8 @@ export function SettingsPage(props: {
             <AiSettingsTab
               workspaceId={props.workspaceId}
               workspace={props.workspace}
+              user={props.user}
+              onUserUpdate={props.onUserUpdate}
               onWorkspaceUpdate={props.onWorkspaceUpdate}
             />
           ) : null}
@@ -2268,6 +2278,8 @@ const WEB_SEARCH_PROVIDER_LABELS: Record<string, string> = {
 function AiSettingsTab(props: {
   workspaceId: string;
   workspace: Workspace;
+  user: CurrentUser;
+  onUserUpdate: (user: CurrentUser) => void;
   onWorkspaceUpdate: (workspace: Workspace) => void;
 }) {
   const { notify } = useToast();
@@ -2308,6 +2320,16 @@ function AiSettingsTab(props: {
   const [modelRestrictionsEnabled, setModelRestrictionsEnabled] = useState(false);
   const [modelDraft, setModelDraft] = useState("");
   const [modelRestrictionsBusy, setModelRestrictionsBusy] = useState(false);
+  const [assistantName, setAssistantName] = useState(props.user.aiAssistantName ?? "");
+  const [assistantIcon, setAssistantIcon] = useState(props.user.aiAssistantIcon ?? "sparkles");
+  const [assistantInstructions, setAssistantInstructions] = useState(props.user.aiAssistantInstructions ?? "");
+  const [assistantBusy, setAssistantBusy] = useState(false);
+  const [databases, setDatabases] = useState<Array<{ id: string; name: string }>>([]);
+  const [defaultSkillDatabaseId, setDefaultSkillDatabaseId] = useState(
+    typeof props.workspace.settings?.defaultSkillDatabaseId === "string"
+      ? props.workspace.settings.defaultSkillDatabaseId
+      : "",
+  );
   const loadAi = useCallback(async () => {
     const result = await api.getWithRetry<{ config: AiConfigView }>(`/api/workspaces/${props.workspaceId}/ai/config`);
     setConfig(result.config);
@@ -2351,23 +2373,45 @@ function AiSettingsTab(props: {
     setAllowedModels(models);
     setModelRestrictionsEnabled(models.length > 0);
   }, [props.workspaceId]);
-  useEffect(() => {
-    void Promise.all([loadAi(), loadTranscription(), loadWebSearch(), loadMemories(), loadModelPolicy()]).catch(
-      (caught) => notify(errorMessage(caught), "error"),
+  const loadDatabases = useCallback(async () => {
+    const result = await api.getWithRetry<{ databases: Array<{ id: string; name: string }> }>(
+      `/api/workspaces/${props.workspaceId}/databases`,
     );
-  }, [loadAi, loadTranscription, loadWebSearch, loadMemories, loadModelPolicy, notify]);
+    setDatabases(result.databases);
+  }, [props.workspaceId]);
+  useEffect(() => {
+    void Promise.all([
+      loadAi(),
+      loadTranscription(),
+      loadWebSearch(),
+      loadMemories(),
+      loadModelPolicy(),
+      loadDatabases(),
+    ]).catch((caught) => notify(errorMessage(caught), "error"));
+  }, [loadAi, loadTranscription, loadWebSearch, loadMemories, loadModelPolicy, loadDatabases, notify]);
+  useEffect(() => {
+    setAssistantName(props.user.aiAssistantName ?? "");
+    setAssistantIcon(props.user.aiAssistantIcon ?? "sparkles");
+    setAssistantInstructions(props.user.aiAssistantInstructions ?? "");
+  }, [props.user.aiAssistantName, props.user.aiAssistantIcon, props.user.aiAssistantInstructions]);
   useEffect(() => {
     setDisableSkills(props.workspace.settings?.disableSkills === true);
     setAllowSkillDownloads(props.workspace.settings?.allowSkillDownloads !== false);
     setAllowMemories(props.workspace.settings?.aiMemories !== false);
     setAllowAgentMemories(props.workspace.settings?.aiAgentMemories === true);
     setWebSearchEnabled(props.workspace.settings?.aiWebSearch === true);
+    setDefaultSkillDatabaseId(
+      typeof props.workspace.settings?.defaultSkillDatabaseId === "string"
+        ? props.workspace.settings.defaultSkillDatabaseId
+        : "",
+    );
   }, [
     props.workspace.settings?.disableSkills,
     props.workspace.settings?.allowSkillDownloads,
     props.workspace.settings?.aiMemories,
     props.workspace.settings?.aiAgentMemories,
     props.workspace.settings?.aiWebSearch,
+    props.workspace.settings?.defaultSkillDatabaseId,
   ]);
   if (!config || !transcriptionConfig || !webSearchConfig) return <LoadingBlock />;
   const savedKeyExists = config.hasApiKey;
@@ -2412,6 +2456,7 @@ function AiSettingsTab(props: {
           allowSkillDownloads,
           aiMemories: allowMemories,
           aiAgentMemories: allowAgentMemories,
+          defaultSkillDatabaseId: defaultSkillDatabaseId || null,
         },
       });
       props.onWorkspaceUpdate(result.workspace);
@@ -2421,6 +2466,22 @@ function AiSettingsTab(props: {
       notify(errorMessage(caught), "error");
     } finally {
       setAiControlsBusy(false);
+    }
+  }
+  async function saveAssistantProfile() {
+    setAssistantBusy(true);
+    try {
+      const result = await api.patch<{ user: CurrentUser }>("/api/users/me", {
+        aiAssistantName: assistantName.trim(),
+        aiAssistantIcon: assistantIcon,
+        aiAssistantInstructions: assistantInstructions.trim(),
+      });
+      props.onUserUpdate(result.user);
+      notify("Assistant profile saved.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setAssistantBusy(false);
     }
   }
   function addAllowedModel() {
@@ -2691,6 +2752,94 @@ function AiSettingsTab(props: {
         ) : null}
       </section>
       <section className="card">
+        <IconHeading icon="bot" style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>
+          Your AI assistant
+        </IconHeading>
+        <p className="small" style={{ marginBottom: 12 }}>
+          Personalize how Lume AI refers to itself and behaves in your conversations. These settings are private to you.
+        </p>
+        <div className="field">
+          <label className="label" htmlFor="ai-assistant-name">
+            Assistant name
+          </label>
+          <input
+            id="ai-assistant-name"
+            className="input"
+            maxLength={60}
+            placeholder="Lume AI"
+            value={assistantName}
+            onChange={(event) => setAssistantName(event.target.value)}
+          />
+        </div>
+        <div className="field">
+          <span className="label" id="ai-assistant-appearance-label">
+            Assistant appearance
+          </span>
+          <div
+            className="row"
+            role="group"
+            aria-labelledby="ai-assistant-appearance-label"
+            style={{ gap: 6, flexWrap: "wrap" }}
+          >
+            {AI_ASSISTANT_ICONS.map((icon) => (
+              <button
+                key={icon}
+                type="button"
+                className={`btn btn-sm${assistantIcon === icon ? " btn-primary" : ""}`}
+                aria-label={AI_ASSISTANT_ICON_LABELS[icon]}
+                aria-pressed={assistantIcon === icon}
+                title={AI_ASSISTANT_ICON_LABELS[icon]}
+                onClick={() => setAssistantIcon(icon)}
+              >
+                <Icon name={icon} size={14} />
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="field">
+          <label className="label" htmlFor="ai-assistant-instructions">
+            Assistant instructions
+          </label>
+          <textarea
+            id="ai-assistant-instructions"
+            className="textarea"
+            rows={4}
+            maxLength={10_000}
+            placeholder="Tell Lume AI how to respond, e.g. be concise and cite sources."
+            value={assistantInstructions}
+            onChange={(event) => setAssistantInstructions(event.target.value)}
+          />
+          <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+            {AI_ASSISTANT_INSTRUCTION_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className="btn btn-sm"
+                title={preset.description}
+                aria-label={`Use ${preset.label} preset`}
+                onClick={() => setAssistantInstructions(preset.instructions)}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+          <p className="small muted" style={{ marginTop: 6 }}>
+            Choose a preset or write your own style. Instructions apply to your personal AI conversations and do not
+            override custom agents.
+          </p>
+        </div>
+        <div className="row" style={{ marginTop: 12 }}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={assistantBusy}
+            onClick={() => void saveAssistantProfile()}
+          >
+            {assistantBusy ? <Spinner /> : <Icon name="check" size={14} />} Save assistant profile
+          </button>
+        </div>
+      </section>
+      <section className="card">
         <IconHeading icon="sliders" style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>
           Workspace AI controls
         </IconHeading>
@@ -2735,6 +2884,28 @@ function AiSettingsTab(props: {
             When skills are disabled, members cannot create, edit, run or delete skills. Downloads export a skill as a
             Markdown file. Memories are private to each member and are only used in their own chats; custom agent
             memories are shared with everyone who can chat with that agent.
+          </p>
+        </div>
+        <div className="field" style={{ marginTop: 12 }}>
+          <label className="label" htmlFor="default-skill-database">
+            Default skills database
+          </label>
+          <SelectMenu
+            id="default-skill-database"
+            value={defaultSkillDatabaseId}
+            ariaLabel="Default skills database"
+            options={[
+              { value: "", label: "None", icon: "x" },
+              ...databases.map((database) => ({
+                value: database.id,
+                label: database.name,
+                icon: "database" as const,
+              })),
+            ]}
+            onChange={setDefaultSkillDatabaseId}
+          />
+          <p className="small muted" style={{ marginTop: 4 }}>
+            New skills created by members are added to this database by default.
           </p>
         </div>
         <div className="row" style={{ marginTop: 12 }}>

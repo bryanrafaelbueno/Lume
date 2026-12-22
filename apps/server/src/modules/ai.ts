@@ -38,7 +38,7 @@ import {
 } from "../services/aiService";
 import { extractEmailBody, extractPlainText, extractTextFromBytes } from "../services/connectorContent";
 import type { RecordRow } from "../services/databaseService";
-import { computeSourceRows, validateRecordInput } from "../services/databaseService";
+import { computeSourceRows, loadDatabaseBundle, validateRecordInput } from "../services/databaseService";
 import { getOAuthAccessToken, oauthProviderConfigured, workspaceHasOAuthConnection } from "../services/oauthProviders";
 import {
   blocksToSearchContent,
@@ -48,6 +48,7 @@ import {
   rebuildPageDerivedData,
 } from "../services/pageService";
 import { resolveWebSearchConfig, webSearch } from "../services/webSearch";
+import { createRecordInternal } from "./databases";
 
 function connectorKeywords(query: string): string[] {
   const stop = new Set([
@@ -2801,6 +2802,56 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     if (settings.disabled) throw errors.forbidden("Skills are disabled for this workspace.");
   }
 
+  async function addSkillToDefaultDatabase(
+    workspaceId: string,
+    userId: string,
+    skill: { name: string; description: string; instructions: string },
+  ): Promise<void> {
+    try {
+      const workspaceRow = await db.query<{ settings: Record<string, unknown> }>(
+        "SELECT settings FROM workspaces WHERE id = $1",
+        [workspaceId],
+      );
+      const databaseId =
+        typeof workspaceRow.rows[0]?.settings?.defaultSkillDatabaseId === "string"
+          ? (workspaceRow.rows[0].settings.defaultSkillDatabaseId as string)
+          : "";
+      if (!databaseId) return;
+      const bundle = await loadDatabaseBundle(db, databaseId, workspaceId);
+      const dataSource = bundle.dataSources[0];
+      if (!dataSource) return;
+      const properties: Record<string, unknown> = {};
+      for (const property of dataSource.properties) {
+        const lower = property.name.toLowerCase();
+        if (property.type === "title") properties[property.name] = skill.name;
+        else if (property.type === "rich_text") {
+          if (lower.includes("instruction") || lower.includes("prompt")) properties[property.name] = skill.instructions;
+          else if (lower.includes("desc")) properties[property.name] = skill.description;
+          else if (lower.includes("skill") || lower.includes("name")) properties[property.name] = skill.name;
+        } else if (property.type === "people" && (lower.includes("owner") || lower.includes("created"))) {
+          properties[property.name] = [userId];
+        } else if (property.type === "date" && (lower.includes("created") || lower.includes("date"))) {
+          properties[property.name] = new Date().toISOString().slice(0, 10);
+        } else if (property.type === "select" || property.type === "status") {
+          const options = Array.isArray(property.config?.options)
+            ? (property.config.options as unknown[]).map(String)
+            : [];
+          const active = options.find((option) => /^(active|enabled|ready|new|open)$/i.test(option));
+          if (active && (lower.includes("status") || lower.includes("state"))) properties[property.name] = active;
+        }
+      }
+      await createRecordInternal(ctx, {
+        workspaceId,
+        dataSourceId: dataSource.id,
+        properties,
+        createdBy: userId,
+        actorId: userId,
+      });
+    } catch {
+      // The default skills database is optional; skill creation must not fail if it is unavailable.
+    }
+  }
+
   app.get("/api/workspaces/:wid/ai/skills", async (request) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
@@ -2864,6 +2915,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       "INSERT INTO ai_skills (id, workspace_id, name, description, instructions, files, created_by) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)",
       [id, wid, input.name, input.description, input.instructions, JSON.stringify(input.files), auth.userId],
     );
+    await addSkillToDefaultDatabase(wid, auth.userId, input);
     reply.code(201);
     return { skill: { id, ...input } };
   });

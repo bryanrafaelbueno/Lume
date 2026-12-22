@@ -60,6 +60,7 @@ const ALLOWED_SETTINGS = new Set([
   "meetingInstructions",
   "disableSkills",
   "allowSkillDownloads",
+  "defaultSkillDatabaseId",
   "showDeveloperTools",
 ]);
 
@@ -323,6 +324,20 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
             pageTitle: parsed.data.pageTitle.trim() || page.rows[0].title || "Untitled",
             text: parsed.data.text,
           };
+          continue;
+        }
+        if (key === "defaultSkillDatabaseId") {
+          if (value === null || value === "") {
+            nextSettings[key] = null;
+            continue;
+          }
+          if (typeof value !== "string") throw errors.validation("Default skills database must be a database id");
+          const database = await db.query<{ id: string }>(
+            "SELECT id FROM databases WHERE id = $1 AND workspace_id = $2 AND archived_at IS NULL",
+            [value, wid],
+          );
+          if (!database.rows[0]) throw errors.validation("Default skills database not found");
+          nextSettings[key] = value;
           continue;
         }
         if (key === "defaultPageId") {

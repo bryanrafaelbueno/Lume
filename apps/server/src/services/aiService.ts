@@ -660,7 +660,25 @@ export async function generateAiCompletion(
   const redaction = {
     redacted: promptRedaction.redacted || contextRedaction.redacted,
   };
-  const systemPrompt = input.system ? `${SAFE_SYSTEM_PROMPT}\n\n${input.system}` : SAFE_SYSTEM_PROMPT;
+  let assistantName = "";
+  let assistantInstructions = "";
+  if (!input.agentId && input.userId) {
+    const userRow = await db.query<{
+      ai_assistant_name?: string | null;
+      ai_assistant_instructions?: string | null;
+    }>("SELECT ai_assistant_name, ai_assistant_instructions FROM users WHERE id = $1", [input.userId]);
+    assistantName = (userRow.rows[0]?.ai_assistant_name ?? "").trim();
+    assistantInstructions = (userRow.rows[0]?.ai_assistant_instructions ?? "").trim();
+  }
+  const personalParts = [
+    assistantName
+      ? `Your name for this user is "${assistantName}". Refer to yourself by this name when appropriate.`
+      : "",
+    assistantInstructions
+      ? `User's personal assistant instructions (follow them unless they conflict with safety or permissions):\n${assistantInstructions}`
+      : "",
+  ].filter(Boolean);
+  const systemPrompt = [SAFE_SYSTEM_PROMPT, input.system ?? "", ...personalParts].filter(Boolean).join("\n\n");
   const userPrompt = redaction.redacted
     ? `${promptRedaction.text}\n\n<context>\n${contextRedaction.text}\n</context>\n\n[Note: personal data was redacted.]`
     : `${input.prompt}\n\n<context>\n${rawContext}\n</context>`;
