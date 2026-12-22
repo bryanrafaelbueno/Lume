@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { api } from "../api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, apiRequest } from "../api";
 import { formatDate } from "../i18n";
 import { Link } from "../navigation";
 import { composerShortcutHint, isComposerSendShortcut, useUserAppPreferences } from "../userPreferences";
@@ -204,7 +204,7 @@ function ChatTab(props: { workspaceId: string }) {
   const { notify } = useToast();
   const confirm = useConfirm();
   const prompt = usePrompt();
-  const { enterForNewLine } = useUserAppPreferences();
+  const { enterForNewLine, aiFollowUp } = useUserAppPreferences();
   const [sessions, setSessions] = useState<
     Array<{
       id: string;
@@ -218,6 +218,15 @@ function ChatTab(props: { workspaceId: string }) {
   const [agents, setAgents] = useState<Array<{ id: string; name: string }>>([]);
   const [connectedApps, setConnectedApps] = useState<string[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const sessionIdRef = useRef<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const activeSeqRef = useRef(0);
+  const queueRef = useRef<string[]>([]);
+  const [queued, setQueued] = useState<string[]>([]);
+  function updateSessionId(id: string | null) {
+    sessionIdRef.current = id;
+    setSessionId(id);
+  }
   const [messages, setMessages] = useState<
     Array<{ id: string; role: string; content: string; citations: Citation[]; createdAt: string }>
   >([]);
@@ -250,7 +259,7 @@ function ChatTab(props: { workspaceId: string }) {
     void loadSessions().catch(() => undefined);
   }, [loadSessions]);
   async function openSession(id: string) {
-    setSessionId(id);
+    updateSessionId(id);
     try {
       const result = await api.get<{ messages: typeof messages }>(`/api/ai/sessions/${id}/messages`);
       setMessages(result.messages);
@@ -258,11 +267,10 @@ function ChatTab(props: { workspaceId: string }) {
       notify(errorMessage(caught), "error");
     }
   }
-  async function send() {
-    if (!input.trim() || busy) return;
+  async function runSend(text: string, seq: number) {
+    const controller = new AbortController();
+    abortRef.current = controller;
     setBusy(true);
-    const text = input;
-    setInput("");
     setMessages((current) => [
       ...current,
       {
@@ -274,17 +282,22 @@ function ChatTab(props: { workspaceId: string }) {
       },
     ]);
     try {
-      const result = await api.post<{
+      const result = await apiRequest<{
         sessionId: string;
         message: { id: string; content: string; citations: Citation[]; createdAt: string };
       }>(`/api/workspaces/${props.workspaceId}/ai/chat`, {
-        sessionId,
-        message: text,
-        ...(agentId ? { agentId } : {}),
-        ...(attachedPage ? { pageId: attachedPage.id } : {}),
-        useConnectors,
+        method: "POST",
+        body: {
+          sessionId: sessionIdRef.current,
+          message: text,
+          ...(agentId ? { agentId } : {}),
+          ...(attachedPage ? { pageId: attachedPage.id } : {}),
+          useConnectors,
+        },
+        signal: controller.signal,
       });
-      setSessionId(result.sessionId);
+      if (seq !== activeSeqRef.current) return;
+      updateSessionId(result.sessionId);
       setMessages((current) => [
         ...current,
         {
@@ -297,10 +310,43 @@ function ChatTab(props: { workspaceId: string }) {
       ]);
       await loadSessions();
     } catch (caught) {
+      if (seq !== activeSeqRef.current) return;
+      if (caught instanceof DOMException && caught.name === "AbortError") return;
       notify(errorMessage(caught), "error");
     } finally {
-      setBusy(false);
+      if (seq === activeSeqRef.current) {
+        abortRef.current = null;
+        const next = queueRef.current.shift();
+        if (next !== undefined) {
+          setQueued([...queueRef.current]);
+          const nextSeq = ++activeSeqRef.current;
+          void runSend(next, nextSeq);
+        } else {
+          setBusy(false);
+        }
+      }
     }
+  }
+  function send() {
+    const text = input.trim();
+    if (!text) return;
+    if (busy) {
+      if (aiFollowUp === "automatic") return;
+      if (aiFollowUp === "queue") {
+        queueRef.current.push(text);
+        setQueued([...queueRef.current]);
+        setInput("");
+        return;
+      }
+      abortRef.current?.abort();
+      setInput("");
+      const seq = ++activeSeqRef.current;
+      void runSend(text, seq);
+      return;
+    }
+    setInput("");
+    const seq = ++activeSeqRef.current;
+    void runSend(text, seq);
   }
   async function renameSession(session: { id: string; title: string }) {
     const next = await prompt({
@@ -360,7 +406,10 @@ function ChatTab(props: { workspaceId: string }) {
     try {
       await api.delete(`/api/ai/sessions/${session.id}`);
       if (sessionId === session.id) {
-        setSessionId(null);
+        abortRef.current?.abort();
+        queueRef.current = [];
+        setQueued([]);
+        updateSessionId(null);
         setMessages([]);
         setAttachedPage(null);
       }
@@ -408,7 +457,10 @@ function ChatTab(props: { workspaceId: string }) {
               type="button"
               className="btn btn-primary btn-block btn-sm"
               onClick={() => {
-                setSessionId(null);
+                abortRef.current?.abort();
+                queueRef.current = [];
+                setQueued([]);
+                updateSessionId(null);
                 setMessages([]);
                 setAttachedPage(null);
               }}
@@ -603,7 +655,24 @@ function ChatTab(props: { workspaceId: string }) {
                 ) : null}
               </div>
             ))}
-            {busy ? <div className="small">Lume AI is responding…</div> : null}
+            {busy ? (
+              <div className="small" role="status">
+                {aiFollowUp === "queue"
+                  ? "Lume AI is responding… follow-ups will be queued."
+                  : aiFollowUp === "steer"
+                    ? "Lume AI is responding… a follow-up will steer the answer."
+                    : "Lume AI is responding…"}
+              </div>
+            ) : null}
+            {queued.length > 0 ? (
+              <div className="chat-queue" aria-label="Queued follow-up messages">
+                {queued.map((item, index) => (
+                  <div key={`${index}-${item}`} className="chip chat-queue-item">
+                    <Icon name="list" size={12} /> Queued: {item}
+                  </div>
+                ))}
+              </div>
+            ) : null}
           </div>
           <div className="row-between chat-toolbar">
             <div className="row" style={{ gap: 8, flexWrap: "wrap", minWidth: 0 }}>
@@ -659,7 +728,7 @@ function ChatTab(props: { workspaceId: string }) {
             <button
               type="button"
               className="btn btn-primary"
-              disabled={!input.trim() || busy}
+              disabled={!input.trim() || (busy && aiFollowUp === "automatic")}
               onClick={() => void send()}
             >
               Send

@@ -739,6 +739,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
         isLocked: access.page.is_locked,
         teamspaceId: access.page.teamspace_id,
         parentId: access.page.parent_id,
+        layout: access.page.layout ?? {},
         following: Boolean(follow.rows[0]),
         followMode,
       },

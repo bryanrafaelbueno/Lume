@@ -101,7 +101,7 @@ function PublicToggle(props: {
   const hasChildren = children.length > 0;
   const arrow = <Icon name={open ? "chevron-down" : "chevron-right"} size={13} />;
   return (
-    <div className="public-toggle" style={props.style}>
+    <div className="public-toggle" style={props.style} dir={blockDirection(props.block)}>
       {hasChildren ? (
         <button
           type="button"
@@ -143,6 +143,10 @@ function PublicToggle(props: {
   );
 }
 
+function blockDirection(block: Block): "ltr" | "rtl" | undefined {
+  return block.content.direction === "rtl" ? "rtl" : block.content.direction === "ltr" ? "ltr" : undefined;
+}
+
 export function PublicBlocks(props: {
   blocks: Block[];
   depth?: number;
@@ -175,7 +179,7 @@ export function PublicBlocks(props: {
               style={{ marginLeft: (props.depth ?? 0) * 20 }}
             >
               {segment.blocks.map((item) => (
-                <li key={item.id}>
+                <li key={item.id} dir={blockDirection(item)}>
                   <PublicRichText spans={item.richText} />
                   {item.children && item.children.length > 0 ? (
                     <PublicBlocks
@@ -276,6 +280,7 @@ export function PublicBlocks(props: {
               id={headingAnchorId(block.id, props.idPrefix)}
               tabIndex={-1}
               className="block-heading-1"
+              dir={blockDirection(block)}
               {...common}
             >
               <PublicRichText spans={block.richText} />
@@ -288,6 +293,7 @@ export function PublicBlocks(props: {
               id={headingAnchorId(block.id, props.idPrefix)}
               tabIndex={-1}
               className="block-heading-2"
+              dir={blockDirection(block)}
               {...common}
             >
               <PublicRichText spans={block.richText} />
@@ -300,6 +306,7 @@ export function PublicBlocks(props: {
               id={headingAnchorId(block.id, props.idPrefix)}
               tabIndex={-1}
               className="block-heading-3"
+              dir={blockDirection(block)}
               {...common}
             >
               <PublicRichText spans={block.richText} />
@@ -312,6 +319,7 @@ export function PublicBlocks(props: {
               id={headingAnchorId(block.id, props.idPrefix)}
               tabIndex={-1}
               className="block-heading-4"
+              dir={blockDirection(block)}
               {...common}
             >
               <PublicRichText spans={block.richText} />
@@ -344,7 +352,7 @@ export function PublicBlocks(props: {
           );
         if (block.type === "quote")
           return (
-            <blockquote key={block.id} className="block-quote" {...common}>
+            <blockquote key={block.id} className="block-quote" dir={blockDirection(block)} {...common}>
               <PublicRichText spans={block.richText} />
             </blockquote>
           );
@@ -358,6 +366,7 @@ export function PublicBlocks(props: {
               className="block-callout"
               data-color={tone !== "default" ? tone : undefined}
               data-icon={icon}
+              dir={blockDirection(block)}
               style={
                 background ? { ...common.style, background, borderColor: "var(--color-border-subtle)" } : common.style
               }
@@ -371,7 +380,7 @@ export function PublicBlocks(props: {
         }
         if (block.type === "to_do")
           return (
-            <p key={block.id} {...common}>
+            <p key={block.id} dir={blockDirection(block)} {...common}>
               <input type="checkbox" disabled checked={Boolean(block.content.checked)} /> {text}
             </p>
           );
@@ -427,7 +436,7 @@ export function PublicBlocks(props: {
           );
         if (text)
           return (
-            <p key={block.id} {...common}>
+            <p key={block.id} dir={blockDirection(block)} {...common}>
               <PublicRichText spans={block.richText} />
             </p>
           );

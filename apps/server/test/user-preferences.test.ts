@@ -19,6 +19,10 @@ async function register(email: string, name: string) {
       enterForNewLine: boolean;
       dateFormat: string;
       autoTimezone: boolean;
+      numberFormat: string;
+      profileDiscoverable: boolean;
+      aiFollowUp: string;
+      showTextDirection: boolean;
     };
   };
   const setCookie = response.headers["set-cookie"];
@@ -88,6 +92,111 @@ describe("User preferences and public badge setting", () => {
       });
       expect(invalid.statusCode, `${JSON.stringify(payload)} ${invalid.body}`).toBe(400);
     }
+  });
+
+  it("stores number format, profile discovery, AI follow-up and text direction preferences with validation", async () => {
+    const stamp = Date.now();
+    const user = await register(`parity-prefs-${stamp}@example.com`, "Parity Prefs User");
+    expect(user.user).toMatchObject({
+      numberFormat: "default",
+      profileDiscoverable: true,
+      aiFollowUp: "automatic",
+      showTextDirection: false,
+    });
+    const saved = await built.app.inject({
+      method: "PATCH",
+      url: "/api/users/me",
+      headers: headers(user),
+      payload: {
+        numberFormat: "dot",
+        profileDiscoverable: false,
+        aiFollowUp: "queue",
+        showTextDirection: true,
+      },
+    });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(
+      (
+        saved.json() as {
+          user: {
+            numberFormat: string;
+            profileDiscoverable: boolean;
+            aiFollowUp: string;
+            showTextDirection: boolean;
+          };
+        }
+      ).user,
+    ).toMatchObject({
+      numberFormat: "dot",
+      profileDiscoverable: false,
+      aiFollowUp: "queue",
+      showTextDirection: true,
+    });
+    const me = await built.app.inject({ method: "GET", url: "/api/auth/me", headers: { cookie: user.cookie } });
+    expect(me.statusCode, me.body).toBe(200);
+    expect(
+      (
+        me.json() as {
+          user: {
+            numberFormat: string;
+            profileDiscoverable: boolean;
+            aiFollowUp: string;
+            showTextDirection: boolean;
+          };
+        }
+      ).user,
+    ).toMatchObject({
+      numberFormat: "dot",
+      profileDiscoverable: false,
+      aiFollowUp: "queue",
+      showTextDirection: true,
+    });
+    for (const payload of [
+      { numberFormat: "space" },
+      { aiFollowUp: "immediate" },
+      { profileDiscoverable: "no" },
+      { showTextDirection: "yes" },
+    ]) {
+      const invalid = await built.app.inject({
+        method: "PATCH",
+        url: "/api/users/me",
+        headers: headers(user),
+        payload,
+      });
+      expect(invalid.statusCode, `${JSON.stringify(payload)} ${invalid.body}`).toBe(400);
+    }
+
+    const target = await register(`discover-target-${stamp}@example.com`, "Discover Target");
+    const viewer = await register(`discover-viewer-${stamp}@example.com`, "Discover Viewer");
+    const visible = await built.app.inject({
+      method: "GET",
+      url: `/api/users/discover?email=${encodeURIComponent(`discover-target-${stamp}@example.com`)}`,
+      headers: { cookie: viewer.cookie },
+    });
+    expect(visible.statusCode, visible.body).toBe(200);
+    expect(visible.json()).toMatchObject({
+      discoverable: true,
+      profile: { name: "Discover Target" },
+    });
+    const hidden = await built.app.inject({
+      method: "PATCH",
+      url: "/api/users/me",
+      headers: headers(target),
+      payload: { profileDiscoverable: false },
+    });
+    expect(hidden.statusCode, hidden.body).toBe(200);
+    const notVisible = await built.app.inject({
+      method: "GET",
+      url: `/api/users/discover?email=${encodeURIComponent(`discover-target-${stamp}@example.com`)}`,
+      headers: { cookie: viewer.cookie },
+    });
+    expect(notVisible.statusCode, notVisible.body).toBe(200);
+    expect(notVisible.json()).toEqual({ discoverable: false });
+    const anonymous = await built.app.inject({
+      method: "GET",
+      url: `/api/users/discover?email=${encodeURIComponent(`discover-target-${stamp}@example.com`)}`,
+    });
+    expect(anonymous.statusCode).toBe(401);
   });
 
   it("stores week start and startup page with validation and hides public badge when disabled", async () => {

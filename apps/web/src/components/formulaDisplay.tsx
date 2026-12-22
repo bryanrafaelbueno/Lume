@@ -1,4 +1,5 @@
 import type { PropertyDef } from "../types";
+import { formatNumberWithPreference, type NumberFormatPreference } from "../userPreferences";
 
 export const FORMULA_BAR_COLORS = ["green", "blue", "yellow", "red", "purple", "pink", "gray"] as const;
 export type FormulaBarColor = (typeof FORMULA_BAR_COLORS)[number];
@@ -45,13 +46,12 @@ export function formulaDisplaySettings(property: PropertyDef): FormulaDisplaySet
   };
 }
 
-function formatNumberValue(value: number, precision?: number): string {
-  if (precision !== undefined) {
-    const fixed = value.toFixed(precision);
-    return fixed === "-0" || /^-0\.0+$/.test(fixed) ? fixed.slice(1) : fixed;
-  }
-  if (Number.isInteger(value)) return String(value);
-  return String(Number(value.toFixed(4)));
+function formatNumberValue(
+  value: number,
+  precision?: number,
+  numberFormat: NumberFormatPreference = "default",
+): string {
+  return formatNumberWithPreference(value, numberFormat, precision);
 }
 
 export function readableValue(value: unknown): string {
@@ -77,7 +77,11 @@ export function readableValue(value: unknown): string {
   return String(value);
 }
 
-export function formatFormulaValue(property: PropertyDef, value: unknown): string {
+export function formatFormulaValue(
+  property: PropertyDef,
+  value: unknown,
+  numberFormat: NumberFormatPreference = "default",
+): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "object" && !Array.isArray(value) && (value as { error?: unknown }).error) {
     return readableValue(value);
@@ -89,12 +93,12 @@ export function formatFormulaValue(property: PropertyDef, value: unknown): strin
     const numeric = typeof value === "number" ? value : Number(value);
     const settings = formulaDisplaySettings(property);
     if (settings.numberFormat === "percent") {
-      return `${formatNumberValue(numeric * 100, settings.precision ?? 0)}%`;
+      return `${formatNumberValue(numeric * 100, settings.precision ?? 0, numberFormat)}%`;
     }
     if (settings.isProgress && settings.maxValue === 100) {
-      return `${formatNumberValue(numeric, settings.precision ?? 0)}%`;
+      return `${formatNumberValue(numeric, settings.precision ?? 0, numberFormat)}%`;
     }
-    return formatNumberValue(numeric, settings.precision);
+    return formatNumberValue(numeric, settings.precision, numberFormat);
   }
   return readableValue(value);
 }

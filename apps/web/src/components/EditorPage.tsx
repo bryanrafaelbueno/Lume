@@ -6442,7 +6442,7 @@ function EditorBlock(props: {
   onOpenComments?: (blockId: string) => void;
 }) {
   const { block, depth } = props;
-  const { dateFormat } = useUserAppPreferences();
+  const { dateFormat, showTextDirection } = useUserAppPreferences();
   const text = blockText(block);
   const [equationDraft, setEquationDraft] = useState<string | null>(null);
   const [equationEditing, setEquationEditing] = useState(false);
@@ -6523,6 +6523,7 @@ function EditorBlock(props: {
     suppressContentEditableWarning: true,
     role: "textbox",
     "aria-label": `Block ${block.type}`,
+    dir: block.content.direction === "rtl" ? "rtl" : block.content.direction === "ltr" ? "ltr" : undefined,
     "data-placeholder": props.editable ? placeholder : "",
     "data-block-id": block.id,
     onFocus: props.onFocus,
@@ -6955,6 +6956,31 @@ function EditorBlock(props: {
                     </button>
                   ))}
               </div>
+              {showTextDirection ? (
+                <div className="block-direction-options">
+                  <div className="menu-label">Text direction</div>
+                  <div className="row" role="group" aria-label="Text direction">
+                    <button
+                      type="button"
+                      className={`btn btn-sm${block.content.direction !== "rtl" ? " btn-primary" : ""}`}
+                      aria-pressed={block.content.direction !== "rtl"}
+                      disabled={!props.editable}
+                      onClick={() => props.onUpdate({ content: { direction: "ltr" } })}
+                    >
+                      Left to right
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm${block.content.direction === "rtl" ? " btn-primary" : ""}`}
+                      aria-pressed={block.content.direction === "rtl"}
+                      disabled={!props.editable}
+                      onClick={() => props.onUpdate({ content: { direction: "rtl" } })}
+                    >
+                      Right to left
+                    </button>
+                  </div>
+                </div>
+              ) : null}
               {block.type === "callout" ? (
                 <div className="callout-options">
                   <div className="menu-label">Callout color</div>
@@ -7713,6 +7739,7 @@ const INLINE_VIEW_ICONS: Record<string, IconName> = {
 
 function InlineDatabase(props: InlineDatabaseProps) {
   const { notify } = useToast();
+  const { numberFormat } = useUserAppPreferences();
   const databaseId = typeof props.block.content.databaseId === "string" ? props.block.content.databaseId : "";
   const initialViewId = typeof props.block.content.viewId === "string" ? props.block.content.viewId : "";
   const [bundle, setBundle] = useState<DatabaseBundle | null>(null);
@@ -8151,7 +8178,9 @@ function InlineDatabase(props: InlineDatabaseProps) {
             }
             if (INLINE_DB_READ_ONLY.has(property.type)) {
               const text =
-                property.type === "formula" ? formatFormulaValue(property, value) : inlineDatabaseValueText(value);
+                property.type === "formula"
+                  ? formatFormulaValue(property, value, numberFormat)
+                  : inlineDatabaseValueText(value);
               return (
                 <td key={property.id} title={text}>
                   {text || <span className="muted">-</span>}

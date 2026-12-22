@@ -36,7 +36,13 @@ import { DialogProvider, ErrorBanner, errorMessage, LoadingBlock, ToastProvider 
 import { navigate, useLocation } from "./navigation";
 import { applyThemePreference, getThemePreference, themeFallbackFromUser, useThemePreference } from "./theme";
 import type { PageSummary, Workspace } from "./types";
-import { detectDeviceTimezone, getUserAppPreferences, setUserAppPreferences } from "./userPreferences";
+import {
+  detectDeviceTimezone,
+  getUserAppPreferences,
+  normalizeAiFollowUp,
+  normalizeNumberFormat,
+  setUserAppPreferences,
+} from "./userPreferences";
 
 const LAST_ROUTE_PREFIX = "lume_last_route:";
 
@@ -104,8 +110,21 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
       startupPage: props.user.startupPage === "home" ? "home" : "last",
       enterForNewLine: props.user.enterForNewLine === true,
       dateFormat: normalizeDateMentionFormat(props.user.dateFormat),
+      numberFormat: normalizeNumberFormat(props.user.numberFormat),
+      showTextDirection: props.user.showTextDirection === true,
+      aiFollowUp: normalizeAiFollowUp(props.user.aiFollowUp),
+      profileDiscoverable: props.user.profileDiscoverable !== false,
     });
-  }, [props.user.weekStartsOn, props.user.startupPage, props.user.enterForNewLine, props.user.dateFormat]);
+  }, [
+    props.user.weekStartsOn,
+    props.user.startupPage,
+    props.user.enterForNewLine,
+    props.user.dateFormat,
+    props.user.numberFormat,
+    props.user.showTextDirection,
+    props.user.aiFollowUp,
+    props.user.profileDiscoverable,
+  ]);
 
   useEffect(() => {
     if (!props.user.autoTimezone) return;

@@ -623,6 +623,13 @@ export function validateBlock(block: {
   if (block.type === "code" && typeof content.code === "string" && content.code.length > 200_000) {
     errors.push("Code block exceeds the 200,000 character limit");
   }
+  if (
+    content.direction !== undefined &&
+    content.direction !== null &&
+    !["ltr", "rtl"].includes(String(content.direction))
+  ) {
+    errors.push("Invalid text direction: use ltr or rtl");
+  }
   if (block.type === "column_list") {
     // children must be column blocks; validated by the caller against children.
     if (content.children !== undefined && !Array.isArray(content.children)) {

@@ -100,6 +100,38 @@ function validatePageLayout(layout: Record<string, unknown> | undefined) {
   ) {
     throw errors.validation("Inline comments must be default or minimal");
   }
+  if (layout.databasePage !== undefined) {
+    const raw = layout.databasePage;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      throw errors.validation("Database page layout must be an object");
+    }
+    const record = raw as Record<string, unknown>;
+    if (record.structure !== undefined && record.structure !== "simple" && record.structure !== "tabs") {
+      throw errors.validation("Database page structure must be simple or tabs");
+    }
+    if (
+      record.inlineComments !== undefined &&
+      record.inlineComments !== "default" &&
+      record.inlineComments !== "minimal"
+    ) {
+      throw errors.validation("Inline comments must be default or minimal");
+    }
+    for (const key of ["pageDiscussions", "propertyIcons", "fullWidth", "databaseTemplates", "propertyLabels"]) {
+      if (record[key] !== undefined && typeof record[key] !== "boolean") {
+        throw errors.validation(`Database page ${key} must be a boolean`);
+      }
+    }
+    for (const key of ["headerProperties", "hiddenProperties", "propertyOrder"]) {
+      const value = record[key];
+      if (
+        value !== undefined &&
+        (!Array.isArray(value) ||
+          value.some((item) => typeof item !== "string" || item.length === 0 || item.length > 200))
+      ) {
+        throw errors.validation(`Database page ${key} must be an array of property names`);
+      }
+    }
+  }
 }
 
 function insightUpdateSummary(action: string, metadata: Record<string, unknown>): string {

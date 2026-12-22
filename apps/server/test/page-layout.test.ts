@@ -191,4 +191,82 @@ describe("Page appearance, layout options and page discussions", () => {
     expect(comments.find((comment) => comment.content === "Inline block comment")?.blockId).toBe(blockId);
     expect(comments.find((comment) => comment.content === "Initial page discussion")?.blockId).toBeNull();
   });
+
+  it("validates and persists database page layout settings exposed by the database bundle", async () => {
+    const stamp = Date.now();
+    const owner = await register(`database-layout-${stamp}@example.com`, "Database Layout");
+    const wsResponse = await built.app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      headers: headers(owner),
+      payload: { name: "Database Layout Workspace" },
+    });
+    expect(wsResponse.statusCode, wsResponse.body).toBe(201);
+    const workspaceId = (wsResponse.json() as { workspace: { id: string } }).workspace.id;
+    const created = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/databases`,
+      headers: headers(owner),
+      payload: {
+        name: "Layout Database",
+        properties: [
+          { name: "Name", type: "title" },
+          { name: "Status", type: "status", config: { options: ["Open", "Done"] } },
+        ],
+      },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const createdBody = created.json() as {
+      database: { database: { id: string }; pageId: string };
+    };
+    const databaseId = createdBody.database.database.id;
+    const pageId = createdBody.database.pageId;
+    const layout = {
+      structure: "tabs",
+      inlineComments: "minimal",
+      pageDiscussions: false,
+      propertyIcons: true,
+      fullWidth: true,
+      databaseTemplates: false,
+      propertyLabels: false,
+      headerProperties: ["Status"],
+      hiddenProperties: ["Name"],
+      propertyOrder: ["Status", "Name"],
+    };
+    const saved = await built.app.inject({
+      method: "PATCH",
+      url: `/api/pages/${pageId}`,
+      headers: headers(owner),
+      payload: { layout: { pageDiscussions: false, inlineComments: "minimal", databasePage: layout } },
+    });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect((saved.json() as { page: { layout: Record<string, unknown> } }).page.layout.databasePage).toEqual(layout);
+    const bundle = await built.app.inject({
+      method: "GET",
+      url: `/api/databases/${databaseId}`,
+      headers: headers(owner),
+    });
+    expect(bundle.statusCode, bundle.body).toBe(200);
+    expect((bundle.json() as { page: { layout: { databasePage: unknown } } }).page.layout.databasePage).toEqual(layout);
+
+    for (const [payload, message] of [
+      [{ layout: { databasePage: "tabs" } }, "Database page layout must be an object"],
+      [{ layout: { databasePage: { structure: "columns" } } }, "Database page structure must be simple or tabs"],
+      [{ layout: { databasePage: { inlineComments: "compact" } } }, "Inline comments must be default or minimal"],
+      [{ layout: { databasePage: { fullWidth: "yes" } } }, "Database page fullWidth must be a boolean"],
+      [
+        { layout: { databasePage: { headerProperties: ["Status", 1] } } },
+        "Database page headerProperties must be an array of property names",
+      ],
+    ] as const) {
+      const invalid = await built.app.inject({
+        method: "PATCH",
+        url: `/api/pages/${pageId}`,
+        headers: headers(owner),
+        payload,
+      });
+      expect(invalid.statusCode, `${JSON.stringify(payload)} ${invalid.body}`).toBe(400);
+      expect(invalid.body).toContain(message);
+    }
+  });
 });

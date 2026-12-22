@@ -5,7 +5,12 @@ import { formatDate, useLocale } from "../i18n";
 import { Link, navigate, useLocation } from "../navigation";
 import { type ThemePreference, themeFallbackFromUser, useThemePreference } from "../theme";
 import type { PageSummary, UserSummary, Workspace } from "../types";
-import { detectDeviceTimezone, setUserAppPreferences } from "../userPreferences";
+import {
+  detectDeviceTimezone,
+  normalizeAiFollowUp,
+  normalizeNumberFormat,
+  setUserAppPreferences,
+} from "../userPreferences";
 import { AccessRequestsPanel } from "./AccessRequestsPanel";
 import type { CurrentUser } from "./Auth";
 import { ConnectionsPanel } from "./ConnectionsPanel";
@@ -335,6 +340,14 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
   const [startupPage, setStartupPage] = useState<"last" | "home">(props.user.startupPage === "home" ? "home" : "last");
   const [enterForNewLine, setEnterForNewLine] = useState(props.user.enterForNewLine === true);
   const [dateFormat, setDateFormat] = useState<DateMentionFormat>(normalizeDateMentionFormat(props.user.dateFormat));
+  const [numberFormat, setNumberFormat] = useState<"default" | "comma" | "dot">(
+    normalizeNumberFormat(props.user.numberFormat),
+  );
+  const [showTextDirection, setShowTextDirection] = useState(props.user.showTextDirection === true);
+  const [aiFollowUp, setAiFollowUp] = useState<"automatic" | "steer" | "queue">(
+    normalizeAiFollowUp(props.user.aiFollowUp),
+  );
+  const [profileDiscoverable, setProfileDiscoverable] = useState(props.user.profileDiscoverable !== false);
   const { preference: themePreference, setPreference: setThemePreference } = useThemePreference(
     themeFallbackFromUser(props.user.theme),
   );
@@ -375,12 +388,20 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
     setEnterForNewLine(props.user.enterForNewLine === true);
     setDateFormat(normalizeDateMentionFormat(props.user.dateFormat));
     setAutoTimezone(props.user.autoTimezone === true);
+    setNumberFormat(normalizeNumberFormat(props.user.numberFormat));
+    setShowTextDirection(props.user.showTextDirection === true);
+    setAiFollowUp(normalizeAiFollowUp(props.user.aiFollowUp));
+    setProfileDiscoverable(props.user.profileDiscoverable !== false);
   }, [
     props.user.weekStartsOn,
     props.user.startupPage,
     props.user.enterForNewLine,
     props.user.dateFormat,
     props.user.autoTimezone,
+    props.user.numberFormat,
+    props.user.showTextDirection,
+    props.user.aiFollowUp,
+    props.user.profileDiscoverable,
   ]);
   async function applyProfileIcon(value: string | null) {
     try {
@@ -403,6 +424,10 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
         enterForNewLine,
         dateFormat,
         autoTimezone,
+        numberFormat,
+        showTextDirection,
+        aiFollowUp,
+        profileDiscoverable,
       });
       setTimezone(result.user.timezone);
       setUserAppPreferences({
@@ -410,6 +435,10 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
         startupPage: result.user.startupPage === "home" ? "home" : "last",
         enterForNewLine: result.user.enterForNewLine === true,
         dateFormat: normalizeDateMentionFormat(result.user.dateFormat),
+        numberFormat: normalizeNumberFormat(result.user.numberFormat),
+        showTextDirection: result.user.showTextDirection === true,
+        aiFollowUp: normalizeAiFollowUp(result.user.aiFollowUp),
+        profileDiscoverable: result.user.profileDiscoverable !== false,
       });
       props.onUserUpdate(result.user);
       notify("Profile updated.");
@@ -576,6 +605,75 @@ function ProfileTab(props: { workspaceId: string; user: CurrentUser; onUserUpdat
             />
             <p className="small muted" style={{ marginTop: 4 }}>
               Sets how relative and custom dates appear when you insert an @date mention.
+            </p>
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="profile-number-format">
+              Number format
+            </label>
+            <SelectMenu
+              id="profile-number-format"
+              value={numberFormat}
+              ariaLabel="Number format"
+              options={[
+                { value: "default", label: "Default", icon: "hash" },
+                { value: "comma", label: "1,000,000.00", icon: "hash" },
+                { value: "dot", label: "1.000.000,00", icon: "hash" },
+              ]}
+              onChange={(value) => setNumberFormat(normalizeNumberFormat(value))}
+            />
+            <p className="small muted" style={{ marginTop: 4 }}>
+              Choose how numbers and currencies are formatted. Default uses the standard Lume display.
+            </p>
+          </div>
+          <div className="field">
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={showTextDirection}
+                onChange={(event) => setShowTextDirection(event.target.checked)}
+              />
+              Always show text direction controls
+            </label>
+            <p className="small muted" style={{ marginTop: 4 }}>
+              Show left-to-right and right-to-left controls in the block menu regardless of the page language.
+            </p>
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="profile-ai-follow-up">
+              AI follow-up messages
+            </label>
+            <SelectMenu
+              id="profile-ai-follow-up"
+              value={aiFollowUp}
+              ariaLabel="AI follow-up messages"
+              options={[
+                { value: "automatic", label: "Automatic", icon: "sparkles" },
+                { value: "steer", label: "Steer", icon: "send" },
+                { value: "queue", label: "Queue", icon: "list" },
+              ]}
+              onChange={(value) => setAiFollowUp(normalizeAiFollowUp(value))}
+            />
+            <p className="small muted" style={{ marginTop: 4 }}>
+              {aiFollowUp === "steer"
+                ? "Sending a follow-up while Lume AI is working stops the current answer and steers it immediately."
+                : aiFollowUp === "queue"
+                  ? "Follow-ups sent while Lume AI is working are queued and sent after the current answer finishes."
+                  : "Uses the default delivery: follow-ups wait until the current answer finishes."}
+            </p>
+          </div>
+          <div className="field">
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={profileDiscoverable}
+                onChange={(event) => setProfileDiscoverable(event.target.checked)}
+              />
+              Profile discoverability
+            </label>
+            <p className="small muted" style={{ marginTop: 4 }}>
+              When enabled, people who know your email can see your name and profile icon when inviting you to a
+              workspace. Turn off to hide your profile from email lookups.
             </p>
           </div>
         </section>
@@ -1209,6 +1307,35 @@ function MembersTab(props: { workspaceId: string }) {
     provider: string;
     error?: string;
   } | null>(null);
+  const [discoverPreview, setDiscoverPreview] = useState<{
+    email: string;
+    discoverable: boolean;
+    profile?: { name: string; avatarColor: string; avatarIcon: string | null };
+  } | null>(null);
+  useEffect(() => {
+    const trimmed = email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setDiscoverPreview(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      api
+        .get<{ discoverable: boolean; profile?: { name: string; avatarColor: string; avatarIcon: string | null } }>(
+          `/api/users/discover?email=${encodeURIComponent(trimmed)}`,
+        )
+        .then((result) => {
+          if (!cancelled) setDiscoverPreview({ email: trimmed, ...result });
+        })
+        .catch(() => {
+          if (!cancelled) setDiscoverPreview({ email: trimmed, discoverable: false });
+        });
+    }, 300);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [email]);
   const load = useCallback(async () => {
     const [members, pagesResult] = await Promise.all([
       api.get<NonNullable<typeof data>>(`/api/workspaces/${props.workspaceId}/members`),
@@ -1319,6 +1446,25 @@ function MembersTab(props: { workspaceId: string }) {
             <Icon name="mail" size={14} /> {t("common.invite")}
           </button>
         </div>
+        {discoverPreview && discoverPreview.email === email.trim() ? (
+          <div className="invite-profile-preview" aria-live="polite" style={{ marginTop: 8 }}>
+            {discoverPreview.discoverable && discoverPreview.profile ? (
+              <>
+                <Avatar
+                  name={discoverPreview.profile.name}
+                  color={discoverPreview.profile.avatarColor}
+                  icon={discoverPreview.profile.avatarIcon}
+                  size={20}
+                />
+                <span>
+                  Inviting <strong>{discoverPreview.profile.name}</strong>
+                </span>
+              </>
+            ) : (
+              <span className="small muted">We will send an email invitation.</span>
+            )}
+          </div>
+        ) : null}
         {inviteToken ? (
           <div className="stack" style={{ marginTop: 8 }}>
             <div

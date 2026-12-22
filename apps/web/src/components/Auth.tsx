@@ -21,6 +21,10 @@ export interface CurrentUser {
   enterForNewLine?: boolean;
   dateFormat?: "relative" | "mdy" | "dmy" | "ymd";
   autoTimezone?: boolean;
+  numberFormat?: "default" | "comma" | "dot";
+  profileDiscoverable?: boolean;
+  aiFollowUp?: "automatic" | "steer" | "queue";
+  showTextDirection?: boolean;
   notificationPreferences?: {
     comments: boolean;
     sharing: boolean;

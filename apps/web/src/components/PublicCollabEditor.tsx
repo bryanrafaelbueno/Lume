@@ -727,7 +727,11 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
     if (block.type === "to_do")
       return (
         <Fragment key={block.id}>
-          <p style={style} className="row public-collab-block">
+          <p
+            style={style}
+            className="row public-collab-block"
+            dir={block.content.direction === "rtl" ? "rtl" : block.content.direction === "ltr" ? "ltr" : undefined}
+          >
             <input type="checkbox" disabled checked={Boolean(block.content.checked)} />
             <span
               ref={attachEditableRef(block)}
@@ -751,7 +755,10 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
       return (
         <Fragment key={block.id}>
           {hasText ? (
-            <p style={style}>
+            <p
+              style={style}
+              dir={block.content.direction === "rtl" ? "rtl" : block.content.direction === "ltr" ? "ltr" : undefined}
+            >
               <PublicRichText spans={block.richText} />
             </p>
           ) : null}
@@ -790,6 +797,7 @@ export function PublicCollabEditor(props: { slug: string; initial: PublicPageDat
         ref={attachEditableRef(block)}
         className={`block-editable public-collab-editable ${headingClass} ${extraClass}`}
         id={isHeadingBlock(block.type) ? headingAnchorId(block.id) : undefined}
+        dir={block.content.direction === "rtl" ? "rtl" : block.content.direction === "ltr" ? "ltr" : undefined}
         data-color={block.type === "callout" && calloutTone !== "default" ? calloutTone : undefined}
         style={calloutBackground ? { background: calloutBackground } : undefined}
         contentEditable={editable}

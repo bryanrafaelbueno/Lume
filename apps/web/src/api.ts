@@ -29,6 +29,7 @@ interface RequestOptions {
   binary?: Blob | ArrayBuffer;
   contentType?: string;
   skipCsrf?: boolean;
+  signal?: AbortSignal;
 }
 
 async function parseError(response: Response): Promise<ApiError> {
@@ -60,7 +61,7 @@ export async function apiRequest<T = unknown>(path: string, options: RequestOpti
     headers["content-type"] = "application/json";
     body = JSON.stringify(options.body);
   }
-  const response = await fetch(path, { method, headers, body, credentials: "include" });
+  const response = await fetch(path, { method, headers, body, credentials: "include", signal: options.signal });
   if (!response.ok) throw await parseError(response);
   if (response.status === 204) return undefined as T;
   const contentType = response.headers.get("content-type") ?? "";

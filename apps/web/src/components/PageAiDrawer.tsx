@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "../api";
+import { api, apiRequest } from "../api";
 import { formatDate } from "../i18n";
 import { Link } from "../navigation";
 import { composerShortcutHint, isComposerSendShortcut, useUserAppPreferences } from "../userPreferences";
@@ -38,9 +38,13 @@ export function PageAiDrawer(props: {
   onApplied: () => Promise<void> | void;
 }) {
   const { notify } = useToast();
-  const { enterForNewLine } = useUserAppPreferences();
+  const { enterForNewLine, aiFollowUp } = useUserAppPreferences();
   const [messages, setMessages] = useState<DrawerMessage[]>([]);
-  const [sessionId, setSessionId] = useState<string | null>(null);
+  const sessionIdRef = useRef<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const activeSeqRef = useRef(0);
+  const queueRef = useRef<string[]>([]);
+  const [queued, setQueued] = useState<string[]>([]);
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,11 +62,10 @@ export function PageAiDrawer(props: {
     if (element) element.scrollTop = element.scrollHeight;
   }, [messages, asking]);
 
-  async function send(textOverride?: string) {
-    const trimmed = (textOverride ?? question).trim();
-    if (!trimmed || asking) return;
+  async function runSend(trimmed: string, seq: number) {
+    const controller = new AbortController();
+    abortRef.current = controller;
     setError(null);
-    setQuestion("");
     setMessages((current) => [
       ...current,
       {
@@ -75,7 +78,7 @@ export function PageAiDrawer(props: {
     ]);
     setAsking(true);
     try {
-      const response = await api.post<{
+      const response = await apiRequest<{
         sessionId: string;
         message: {
           id: string;
@@ -84,13 +87,18 @@ export function PageAiDrawer(props: {
           createdAt: string;
         };
       }>(`/api/workspaces/${props.workspaceId}/ai/chat`, {
-        sessionId,
-        message: trimmed,
-        pageId: props.pageId,
-        mode: "page_edit",
-        useConnectors: true,
+        method: "POST",
+        body: {
+          sessionId: sessionIdRef.current,
+          message: trimmed,
+          pageId: props.pageId,
+          mode: "page_edit",
+          useConnectors: true,
+        },
+        signal: controller.signal,
       });
-      setSessionId(response.sessionId);
+      if (seq !== activeSeqRef.current) return;
+      sessionIdRef.current = response.sessionId;
       setMessages((current) => [
         ...current,
         {
@@ -102,11 +110,44 @@ export function PageAiDrawer(props: {
         },
       ]);
     } catch (caught) {
+      if (seq !== activeSeqRef.current) return;
+      if (caught instanceof DOMException && caught.name === "AbortError") return;
       const message = errorMessage(caught);
       setError(message);
     } finally {
-      setAsking(false);
+      if (seq === activeSeqRef.current) {
+        abortRef.current = null;
+        const next = queueRef.current.shift();
+        if (next !== undefined) {
+          setQueued([...queueRef.current]);
+          const nextSeq = ++activeSeqRef.current;
+          void runSend(next, nextSeq);
+        } else {
+          setAsking(false);
+        }
+      }
     }
+  }
+  function send(textOverride?: string) {
+    const trimmed = (textOverride ?? question).trim();
+    if (!trimmed) return;
+    if (asking) {
+      if (aiFollowUp === "automatic") return;
+      if (aiFollowUp === "queue") {
+        queueRef.current.push(trimmed);
+        setQueued([...queueRef.current]);
+        setQuestion("");
+        return;
+      }
+      abortRef.current?.abort();
+      setQuestion("");
+      const seq = ++activeSeqRef.current;
+      void runSend(trimmed, seq);
+      return;
+    }
+    setQuestion("");
+    const seq = ++activeSeqRef.current;
+    void runSend(trimmed, seq);
   }
 
   useEffect(() => {
@@ -217,7 +258,21 @@ export function PageAiDrawer(props: {
         )}
         {asking ? (
           <div className="ai-drawer-thinking">
-            <Spinner /> Lume AI is writing…
+            <Spinner />{" "}
+            {aiFollowUp === "queue"
+              ? "Lume AI is writing… follow-ups will be queued."
+              : aiFollowUp === "steer"
+                ? "Lume AI is writing… a follow-up will steer the answer."
+                : "Lume AI is writing…"}
+          </div>
+        ) : null}
+        {queued.length > 0 ? (
+          <div className="chat-queue" aria-label="Queued follow-up messages">
+            {queued.map((item, index) => (
+              <div key={`${index}-${item}`} className="chip chat-queue-item">
+                <Icon name="list" size={12} /> Queued: {item}
+              </div>
+            ))}
           </div>
         ) : null}
       </div>
@@ -249,7 +304,7 @@ export function PageAiDrawer(props: {
           aria-label="Ask AI to edit this page"
           placeholder={`Ask AI to rewrite this page, add sections or use connected apps… (${composerShortcutHint(enterForNewLine)})`}
           value={question}
-          disabled={asking}
+          disabled={asking && aiFollowUp === "automatic"}
           onChange={(event) => setQuestion(event.target.value)}
           onKeyDown={(event) => {
             if (isComposerSendShortcut(event, enterForNewLine)) {
@@ -262,7 +317,7 @@ export function PageAiDrawer(props: {
           type="button"
           className="btn btn-primary"
           aria-label="Send"
-          disabled={!question.trim() || asking}
+          disabled={!question.trim() || (asking && aiFollowUp === "automatic")}
           onClick={() => void send()}
         >
           {asking ? <Spinner /> : <Icon name="send" size={14} />} Send

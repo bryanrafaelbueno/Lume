@@ -104,6 +104,10 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 52. Reading-first editor blocks: equation blocks show only the rendered result at rest and open the LaTeX editor on click (blur/Escape returns to the result); code blocks show only code until clicked (language picker and editable code then appear); simple tables render static cells until clicked; media captions/Change controls, bookmark/embed edit buttons, button Configure, column/tab controls and inline database actions stay hidden until hover/focus/activation. See `DEF-IMPL-110`, `docs/DESIGN_RULES.md` rule 8 and updated E2E suites.
 
+53. Database page layout: `Customize layout` in the database actions menu opens a styled layout builder with a live preview and page settings (Structure Simple/With tabs, Inline comments, Page discussions, Property icons, Full width, Database templates, Header pinned properties and Property labels, Property group visibility and order, Restore original layout and Apply to all pages). The layout is persisted in the database page `layout.databasePage` (validated by the server and returned by `GET /api/databases/:databaseId`); record panels honor full width, tabs, icons/labels, pinned/hidden/ordered properties, template visibility and page discussions. See `DEF-IMPL-111`, `page-layout.test.ts` and E2E `database-custom-layout.spec.ts`.
+
+54. Remaining account preferences: migration `0027_user_parity_preferences.sql` adds `users.number_format`, `users.profile_discoverable`, `users.ai_follow_up` and `users.show_text_direction`. Settings -> Profile configures number formatting (applied to formula values), profile discoverability (enforced by `GET /api/users/discover` and the invite preview), AI follow-up delivery (`Automatic`/`Steer`/`Queue` in AI chat and the Page AI drawer) and always-visible text direction controls (`ltr`/`rtl` block direction rendered in editor, public pages and public collab). See `DEF-IMPL-112`, `user-preferences.test.ts` and E2E `account-preferences-parity.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:

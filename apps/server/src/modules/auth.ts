@@ -88,6 +88,10 @@ export function publicUser(row: {
   enter_for_new_line?: boolean | null;
   date_format?: string | null;
   auto_timezone?: boolean | null;
+  number_format?: string | null;
+  profile_discoverable?: boolean | null;
+  ai_follow_up?: string | null;
+  show_text_direction?: boolean | null;
 }) {
   return {
     id: row.id,
@@ -106,6 +110,10 @@ export function publicUser(row: {
     enterForNewLine: Boolean(row.enter_for_new_line),
     dateFormat: normalizeDateMentionFormat(row.date_format),
     autoTimezone: Boolean(row.auto_timezone),
+    numberFormat: row.number_format === "comma" || row.number_format === "dot" ? row.number_format : "default",
+    profileDiscoverable: row.profile_discoverable !== false,
+    aiFollowUp: row.ai_follow_up === "steer" || row.ai_follow_up === "queue" ? row.ai_follow_up : "automatic",
+    showTextDirection: Boolean(row.show_text_direction),
   };
 }
 
@@ -252,6 +260,26 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     };
   });
 
+  app.get("/api/users/discover", async (request) => {
+    requireUserId(request);
+    const { email } = z.object({ email: z.string().trim().email().max(320) }).parse(request.query);
+    const result = await db.query<{
+      name: string;
+      avatar_color: string;
+      avatar_icon: string | null;
+      profile_discoverable: boolean;
+    }>(
+      "SELECT name, avatar_color, avatar_icon, profile_discoverable FROM users WHERE lower(email) = lower($1) AND deleted_at IS NULL",
+      [email],
+    );
+    const row = result.rows[0];
+    if (!row || row.profile_discoverable === false) return { discoverable: false };
+    return {
+      discoverable: true,
+      profile: { name: row.name, avatarColor: row.avatar_color, avatarIcon: row.avatar_icon ?? null },
+    };
+  });
+
   app.patch("/api/users/me", async (request) => {
     const userId = requireUserId(request);
     const input = z
@@ -270,6 +298,10 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
         enterForNewLine: z.boolean().optional(),
         dateFormat: z.enum(["relative", "mdy", "dmy", "ymd"]).optional(),
         autoTimezone: z.boolean().optional(),
+        numberFormat: z.enum(["default", "comma", "dot"]).optional(),
+        profileDiscoverable: z.boolean().optional(),
+        aiFollowUp: z.enum(["automatic", "steer", "queue"]).optional(),
+        showTextDirection: z.boolean().optional(),
         notificationPreferences: z
           .object({
             comments: z.boolean().optional(),
@@ -297,6 +329,10 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
       enter_for_new_line: boolean;
       date_format: string;
       auto_timezone: boolean;
+      number_format: string;
+      profile_discoverable: boolean;
+      ai_follow_up: string;
+      show_text_direction: boolean;
     }>("SELECT * FROM users WHERE id = $1", [userId]);
     const user = current.rows[0];
     if (!user) throw errors.unauthorized();
@@ -323,7 +359,9 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
         week_starts_on = COALESCE($9, week_starts_on), startup_page = COALESCE($10, startup_page),
         notification_preferences = COALESCE($11::jsonb, notification_preferences),
         enter_for_new_line = COALESCE($12, enter_for_new_line), date_format = COALESCE($13, date_format),
-        auto_timezone = COALESCE($14, auto_timezone), updated_at = now()
+        auto_timezone = COALESCE($14, auto_timezone), number_format = COALESCE($15, number_format),
+        profile_discoverable = COALESCE($16, profile_discoverable), ai_follow_up = COALESCE($17, ai_follow_up),
+        show_text_direction = COALESCE($18, show_text_direction), updated_at = now()
        WHERE id = $1 RETURNING *`,
       [
         userId,
@@ -340,6 +378,10 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
         input.enterForNewLine ?? null,
         input.dateFormat ?? null,
         input.autoTimezone ?? null,
+        input.numberFormat ?? null,
+        input.profileDiscoverable ?? null,
+        input.aiFollowUp ?? null,
+        input.showTextDirection ?? null,
       ],
     );
     return { user: publicUser(updated.rows[0]!) };
