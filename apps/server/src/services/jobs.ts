@@ -8,6 +8,11 @@ import { applyRetentionPolicies } from "../modules/admin";
 import { rebuildSearchIndex } from "../modules/search";
 import { runAutomationsForEvent } from "./automationRunner";
 import { sendEmail } from "./email";
+import {
+  NOTIFICATION_CHANNEL_MAX_ATTEMPTS,
+  type NotificationChannelProvider,
+  sendNotificationChannelMessage,
+} from "./notificationChannels";
 import { type AgentRoutineRow, executeAgentRoutine } from "./routineRunner";
 
 export interface JobTickResult {
@@ -23,6 +28,8 @@ export interface JobTickResult {
   routineRuns: number;
   emailsSent: number;
   emailsFailed: number;
+  notificationChannelsDelivered: number;
+  notificationChannelsFailed: number;
   skipped?: boolean;
 }
 
@@ -51,6 +58,8 @@ export async function runJobTick(
     routineRuns: 0,
     emailsSent: 0,
     emailsFailed: 0,
+    notificationChannelsDelivered: 0,
+    notificationChannelsFailed: 0,
   };
 
   // 1. Outbox events: mark delivered to internal consumers (search index already updated synchronously).
@@ -331,6 +340,82 @@ export async function runJobTick(
     else result.emailsFailed += 1;
   }
 
+  // 10. Connected notification channels (Discord, Microsoft Teams, custom webhooks).
+  const pendingChannelDeliveries = await db.query<{
+    id: string;
+    workspace_id: string;
+    channel_id: string;
+    attempts: number;
+    provider: NotificationChannelProvider;
+    url_enc: string;
+    active: boolean;
+    title: string;
+    body: string;
+    type: string;
+    page_id: string | null;
+    created_at: string;
+  }>(
+    `SELECT d.id, d.workspace_id, d.channel_id, d.attempts, c.provider, c.url_enc, c.active,
+            n.title, n.body, n.type, n.page_id, n.created_at
+     FROM notification_deliveries d
+     JOIN notifications n ON n.id = d.notification_id
+     JOIN notification_channels c ON c.id = d.channel_id
+     WHERE d.status = 'pending'
+     ORDER BY d.created_at ASC LIMIT 20`,
+  );
+  for (const delivery of pendingChannelDeliveries.rows) {
+    if (!delivery.active) {
+      await db.query("UPDATE notification_deliveries SET status = 'failed', last_error = $2 WHERE id = $1", [
+        delivery.id,
+        "Channel is disabled",
+      ]);
+      result.notificationChannelsFailed += 1;
+      continue;
+    }
+    let sent = false;
+    let error: string | null = null;
+    try {
+      const url = decryptSecret(config.signingSecret, delivery.url_enc);
+      const deliveryResult = await sendNotificationChannelMessage(url, delivery.provider, {
+        title: delivery.title,
+        body: delivery.body,
+        type: delivery.type,
+        pageId: delivery.page_id,
+        workspaceId: delivery.workspace_id,
+        createdAt: new Date(delivery.created_at).toISOString(),
+      });
+      sent = deliveryResult.sent;
+      error = deliveryResult.sent ? null : (deliveryResult.error ?? "Delivery failed");
+    } catch (caught) {
+      error = (caught as Error).message.slice(0, 200);
+    }
+    const attempts = delivery.attempts + 1;
+    if (sent) {
+      await db.query(
+        "UPDATE notification_deliveries SET status = 'delivered', attempts = $2, delivered_at = now(), last_error = NULL WHERE id = $1",
+        [delivery.id, attempts],
+      );
+      await db.query(
+        "UPDATE notification_channels SET last_delivery_at = now(), last_error = NULL, updated_at = now() WHERE id = $1",
+        [delivery.channel_id],
+      );
+      result.notificationChannelsDelivered += 1;
+    } else {
+      const finalAttempt = attempts >= NOTIFICATION_CHANNEL_MAX_ATTEMPTS;
+      await db.query("UPDATE notification_deliveries SET status = $2, attempts = $3, last_error = $4 WHERE id = $1", [
+        delivery.id,
+        finalAttempt ? "failed" : "pending",
+        attempts,
+        error,
+      ]);
+      await db.query("UPDATE notification_channels SET last_error = $2, updated_at = now() WHERE id = $1", [
+        delivery.channel_id,
+        error,
+      ]);
+      result.notificationChannelsFailed += 1;
+    }
+  }
+
   return result;
 }
 
@@ -367,6 +452,8 @@ export async function runJobTickExclusive(
       routineRuns: 0,
       emailsSent: 0,
       emailsFailed: 0,
+      notificationChannelsDelivered: 0,
+      notificationChannelsFailed: 0,
       skipped: true,
     };
   }
@@ -396,6 +483,8 @@ export async function runJobTickThrottled(ctx: AppContext, minIntervalMs = 10_00
       routineRuns: 0,
       emailsSent: 0,
       emailsFailed: 0,
+      notificationChannelsDelivered: 0,
+      notificationChannelsFailed: 0,
       skipped: true,
     };
   }

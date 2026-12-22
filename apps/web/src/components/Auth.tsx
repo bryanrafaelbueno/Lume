@@ -35,6 +35,7 @@ export interface CurrentUser {
     sharing: boolean;
     reminders: boolean;
     invitations: boolean;
+    email?: boolean;
   };
 }
 

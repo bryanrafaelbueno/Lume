@@ -26,6 +26,7 @@ import { ConnectionsPanel } from "./ConnectionsPanel";
 import { EmojiSettingsPanel } from "./EmojiSettingsPanel";
 import { Icon, type IconName, PageIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
+import { NotificationChannelsPanel } from "./NotificationChannelsPanel";
 import { NotificationPreferencesPanel } from "./NotificationPreferencesPanel";
 import { PersonHoverCard } from "./PersonHoverCard";
 import { PublicPagesPanel } from "./PublicPagesPanel";
@@ -318,7 +319,12 @@ export function SettingsPage(props: {
             <ProfileTab workspaceId={props.workspaceId} user={props.user} onUserUpdate={props.onUserUpdate} />
           ) : null}
           {tab === "notifications" ? (
-            <NotificationPreferencesPanel user={props.user} onUserUpdate={props.onUserUpdate} />
+            <div className="stack">
+              <NotificationPreferencesPanel user={props.user} onUserUpdate={props.onUserUpdate} />
+              {["owner", "admin"].includes(props.workspace.role ?? "") ? (
+                <NotificationChannelsPanel workspaceId={props.workspaceId} />
+              ) : null}
+            </div>
           ) : null}
           {tab === "workspace" ? (
             <WorkspaceTab

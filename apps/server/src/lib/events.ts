@@ -2,7 +2,7 @@ import type { WebhookEventType } from "@lume/core/webhooks";
 import { buildWebhookEnvelope } from "@lume/core/webhooks";
 import type { DbClient } from "../db/client";
 import { newId, sha256 } from "./ids";
-import { isNotificationEnabled } from "./notificationPreferences";
+import { isNotificationEnabled, notificationCategory } from "./notificationPreferences";
 
 function stableStringify(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
@@ -110,10 +110,30 @@ export async function createNotification(
     [input.userId],
   );
   if (!isNotificationEnabled(prefs.rows[0]?.notification_preferences, input.type)) return;
+  const notificationId = newId("ntf");
   await db.query(
     `INSERT INTO notifications (id, workspace_id, user_id, type, title, body, page_id) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-    [newId("ntf"), input.workspaceId, input.userId, input.type, input.title, input.body ?? "", input.pageId ?? null],
+    [notificationId, input.workspaceId, input.userId, input.type, input.title, input.body ?? "", input.pageId ?? null],
   );
+  const category = notificationCategory(input.type);
+  if (category) {
+    try {
+      const channels = await db.query<{ id: string; categories: unknown }>(
+        "SELECT id, categories FROM notification_channels WHERE workspace_id = $1 AND active = true",
+        [input.workspaceId],
+      );
+      for (const channel of channels.rows) {
+        const categories = Array.isArray(channel.categories) ? channel.categories.map(String) : [];
+        if (categories.length > 0 && !categories.includes(category)) continue;
+        await db.query(
+          "INSERT INTO notification_deliveries (id, workspace_id, notification_id, channel_id) VALUES ($1, $2, $3, $4) ON CONFLICT (notification_id, channel_id) DO NOTHING",
+          [newId("ntd"), input.workspaceId, notificationId, channel.id],
+        );
+      }
+    } catch {
+      // Notification channel delivery is best-effort and must not block notification creation.
+    }
+  }
 }
 
 export async function upsertSearchDocument(
