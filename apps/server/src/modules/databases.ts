@@ -4,6 +4,7 @@ import {
   type FilterNode,
   generateFractionalIndex,
   type PropertyDefinition,
+  parseCsv,
   type SortSpec,
   type ViewConfig,
   validateViewConfig,
@@ -32,6 +33,7 @@ import {
   loadDatabase,
   loadDatabaseBundle,
   loadDataSource,
+  type PropertyDefinitionRow,
   type PropertyRow,
   queryDataSource,
   queryView,
@@ -1328,6 +1330,263 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     return {
       record: recordJson(created.record, created.page),
       page: { id: created.page.id, title: created.page.title },
+    };
+  });
+
+  app.post("/api/data-sources/:dataSourceId/merge-csv", async (request) => {
+    const { dataSourceId } = z.object({ dataSourceId: z.string() }).parse(request.params);
+    const mergeColumnSchema = z.object({
+      column: z.string().min(1).max(200),
+      action: z.enum(["existing", "create", "skip"]),
+      propertyName: z.string().trim().min(1).max(80).optional(),
+      type: z.enum(["rich_text", "number", "checkbox", "date", "url", "email", "phone"]).optional(),
+    });
+    const input = z
+      .object({
+        csv: z.string().min(1).max(1_500_000),
+        columns: z.array(mergeColumnSchema).min(1).max(200),
+      })
+      .parse(request.body);
+    const needsStructure = input.columns.some((column) => column.action === "create");
+    const { database, properties, access } = await requireDataSourcePageAccess(
+      ctx,
+      request,
+      dataSourceId,
+      needsStructure ? "edit_structure" : "edit_content",
+    );
+    if (access.page.is_locked) throw errors.forbidden("Database is locked");
+    let parsed: ReturnType<typeof parseCsv>;
+    try {
+      parsed = parseCsv(input.csv);
+    } catch (caught) {
+      throw errors.validation(caught instanceof Error ? caught.message : "Invalid CSV");
+    }
+    if (parsed.headers.length === 0) throw errors.validation("CSV is empty");
+    if (parsed.rows.length === 0) throw errors.validation("CSV has no data rows");
+    if (parsed.rows.length > 5000) throw errors.validation("CSV can include up to 5,000 rows");
+
+    const headerSet = new Set(parsed.headers);
+    const mappingByColumn = new Map<string, z.infer<typeof mergeColumnSchema>>();
+    for (const column of input.columns) {
+      if (!headerSet.has(column.column)) throw errors.validation(`Unknown CSV column: ${column.column}`);
+      if (mappingByColumn.has(column.column))
+        throw errors.validation(`Duplicate mapping for CSV column: ${column.column}`);
+      mappingByColumn.set(column.column, column);
+    }
+    for (const header of parsed.headers) {
+      if (!mappingByColumn.has(header)) mappingByColumn.set(header, { column: header, action: "skip" });
+    }
+
+    const writableTypes = new Set([
+      "title",
+      "rich_text",
+      "number",
+      "checkbox",
+      "date",
+      "url",
+      "email",
+      "phone",
+      "select",
+      "status",
+      "multi_select",
+      "relation",
+    ]);
+    const newPropertyTypes = ["rich_text", "number", "checkbox", "date", "url", "email", "phone"] as const;
+    const titleProperty = properties.find((property) => property.type === "title");
+    if (!titleProperty) throw errors.validation("Data source has no title property");
+    const targets = new Map<string, { property: PropertyDefinitionRow; isNew: boolean }>();
+    const newProperties: PropertyDefinitionRow[] = [];
+    const usedExisting = new Set<string>();
+    const usedNewNames = new Set<string>();
+    let maxOrder = properties.reduce((max, property) => Math.max(max, property.position), -1);
+    let titleMapped = false;
+    for (const header of parsed.headers) {
+      const mapping = mappingByColumn.get(header)!;
+      if (mapping.action === "skip") continue;
+      const propertyName = (mapping.propertyName ?? (mapping.action === "create" ? header : "")).trim();
+      if (!propertyName) throw errors.validation(`Choose a property for CSV column "${header}"`);
+      if (mapping.action === "existing") {
+        const property = properties.find((item) => item.name === propertyName);
+        if (!property) throw errors.validation(`Property not found: ${propertyName}`);
+        if (!writableTypes.has(property.type)) {
+          throw errors.validation(`Property "${property.name}" (${property.type}) cannot receive CSV values`);
+        }
+        if (usedExisting.has(property.name)) {
+          throw errors.validation(`Property "${property.name}" is mapped more than once`);
+        }
+        usedExisting.add(property.name);
+        if (property.type === "title") titleMapped = true;
+        targets.set(header, { property, isNew: false });
+      } else {
+        const type = mapping.type ?? "rich_text";
+        if (!newPropertyTypes.includes(type)) throw errors.validation(`Invalid property type: ${type}`);
+        if (
+          properties.some((property) => property.name.toLowerCase() === propertyName.toLowerCase()) ||
+          usedNewNames.has(propertyName.toLowerCase())
+        ) {
+          throw errors.conflict(`A property named "${propertyName}" already exists`);
+        }
+        usedNewNames.add(propertyName.toLowerCase());
+        const property: PropertyDefinitionRow = {
+          id: newId("prp"),
+          name: propertyName,
+          type,
+          config: {},
+          position: ++maxOrder,
+        };
+        newProperties.push(property);
+        targets.set(header, { property, isNew: true });
+      }
+    }
+    if (!titleMapped) throw errors.validation(`Map a CSV column to the title property "${titleProperty.name}"`);
+
+    const convertValue = (property: PropertyDefinitionRow, raw: string): unknown => {
+      switch (property.type) {
+        case "number": {
+          const trimmed = raw.trim();
+          if (trimmed === "") return null;
+          const parsedNumber = Number(trimmed);
+          if (!Number.isFinite(parsedNumber)) throw new Error("number must be a finite number");
+          return parsedNumber;
+        }
+        case "checkbox": {
+          const trimmed = raw.trim().toLowerCase();
+          if (trimmed === "") return false;
+          if (["true", "1", "yes", "y"].includes(trimmed)) return true;
+          if (["false", "0", "no", "n"].includes(trimmed)) return false;
+          throw new Error("checkbox must be true or false");
+        }
+        case "date": {
+          const trimmed = raw.trim();
+          if (trimmed === "") return null;
+          const usDate = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(trimmed);
+          if (usDate) return `${usDate[3]}-${usDate[1]!.padStart(2, "0")}-${usDate[2]!.padStart(2, "0")}`;
+          return trimmed;
+        }
+        case "multi_select":
+        case "relation":
+          return raw.trim() === ""
+            ? []
+            : raw
+                .split(/[;|]/)
+                .map((item) => item.trim())
+                .filter(Boolean);
+        case "url":
+        case "email":
+        case "phone":
+          return raw.trim();
+        default:
+          return raw;
+      }
+    };
+
+    const allProperties = [...properties, ...newProperties];
+    const prepared: Array<Record<string, unknown>> = [];
+    for (const [index, row] of parsed.rows.entries()) {
+      const props: Record<string, unknown> = {};
+      for (const header of parsed.headers) {
+        const target = targets.get(header);
+        if (!target) continue;
+        try {
+          props[target.property.name] = convertValue(target.property, row[header] ?? "");
+        } catch (caught) {
+          throw errors.validation(
+            `Row ${index + 2}, column "${header}": ${caught instanceof Error ? caught.message : "Invalid value"}`,
+          );
+        }
+      }
+      try {
+        prepared.push(await validateRecordInput(db, database.workspace_id, allProperties, props));
+      } catch (caught) {
+        const message = caught instanceof Error ? caught.message : "Invalid row";
+        const details =
+          caught && typeof caught === "object" && "details" in caught
+            ? (caught as { details?: unknown }).details
+            : undefined;
+        throw errors.validation(`Row ${index + 2}: ${message}`, details);
+      }
+    }
+
+    if (newProperties.length > 0) {
+      await db.transaction(async (tx) => {
+        for (const property of newProperties) {
+          await tx.query(
+            "INSERT INTO database_properties (id, workspace_id, data_source_id, name, type, config, position) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)",
+            [
+              property.id,
+              database.workspace_id,
+              dataSourceId,
+              property.name,
+              property.type,
+              JSON.stringify(property.config ?? {}),
+              property.position,
+            ],
+          );
+        }
+        const views = await tx.query<{ id: string; config: Record<string, unknown> }>(
+          "SELECT id, config FROM views WHERE data_source_id = $1",
+          [dataSourceId],
+        );
+        for (const view of views.rows) {
+          const viewConfig = { ...(view.config ?? {}) };
+          const visible = Array.isArray(viewConfig.visibleProperties)
+            ? (viewConfig.visibleProperties as unknown[]).map(String)
+            : [];
+          for (const property of newProperties) if (!visible.includes(property.name)) visible.push(property.name);
+          viewConfig.visibleProperties = visible;
+          if (viewConfig.form && typeof viewConfig.form === "object") {
+            const form = { ...(viewConfig.form as Record<string, unknown>) };
+            const fields = Array.isArray(form.fields) ? (form.fields as unknown[]).map(String) : [];
+            for (const property of newProperties) if (!fields.includes(property.name)) fields.push(property.name);
+            form.fields = fields;
+            viewConfig.form = form;
+          }
+          await tx.query("UPDATE views SET config = $2::jsonb WHERE id = $1", [view.id, JSON.stringify(viewConfig)]);
+        }
+      });
+      for (const property of newProperties) {
+        await recordAudit(db, {
+          workspaceId: database.workspace_id,
+          actorId: access.userId,
+          action: "property.created",
+          resourceType: "property",
+          resourceId: property.id,
+          metadata: { name: property.name, type: property.type, source: "csv_merge" },
+        });
+      }
+      if (access.page) {
+        await publishEvent(db, {
+          workspaceId: database.workspace_id,
+          type: "data_source.updated",
+          aggregateType: "data_source",
+          aggregateId: dataSourceId,
+          payload: { id: dataSourceId, propertiesAdded: newProperties.map((property) => property.name) },
+        });
+      }
+    }
+
+    for (const propertiesInput of prepared) {
+      await createRecordInternal(ctx, {
+        workspaceId: database.workspace_id,
+        dataSourceId,
+        properties: propertiesInput,
+        createdBy: access.userId,
+        actorId: access.userId,
+      });
+    }
+    const createdProperties = newProperties.map((property) => property.name);
+    await recordAudit(db, {
+      workspaceId: database.workspace_id,
+      actorId: access.userId,
+      action: "database.csv_merged",
+      resourceType: "database",
+      resourceId: database.id,
+      metadata: { dataSourceId, merged: prepared.length, createdProperties },
+    });
+    return {
+      merged: prepared.length,
+      createdProperties,
+      skippedColumns: parsed.headers.filter((header) => !targets.has(header)),
     };
   });
 

@@ -1,4 +1,4 @@
-import { parseVerificationValue } from "@lume/core";
+import { parseCsv, parseVerificationValue } from "@lume/core";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { Link, navigate } from "../navigation";
@@ -278,6 +278,355 @@ function defaultPropertyValue(property: PropertyDef, raw: string): unknown {
   }
 }
 
+const CSV_MERGE_MAX_BYTES = 1_500_000;
+const CSV_MERGE_TARGET_TYPES = new Set([
+  "title",
+  "rich_text",
+  "number",
+  "checkbox",
+  "date",
+  "url",
+  "email",
+  "phone",
+  "select",
+  "status",
+  "multi_select",
+  "relation",
+]);
+const CSV_MERGE_NEW_PROPERTY_TYPES: SelectMenuOption[] = [
+  { value: "rich_text", label: "Text", icon: "type" },
+  { value: "number", label: "Number", icon: "hash" },
+  { value: "checkbox", label: "Checkbox", icon: "check-circle" },
+  { value: "date", label: "Date", icon: "calendar" },
+  { value: "url", label: "URL", icon: "link" },
+  { value: "email", label: "Email", icon: "mail" },
+  { value: "phone", label: "Phone", icon: "phone" },
+];
+
+type CsvMergeMapping = {
+  column: string;
+  target: string;
+  createType: string;
+};
+
+function MergeCsvModal(props: {
+  dataSourceId: string;
+  properties: PropertyDef[];
+  canCreateProperties: boolean;
+  onClose: () => void;
+  onMerged: () => void | Promise<void>;
+}) {
+  const { notify } = useToast();
+  const [fileName, setFileName] = useState("");
+  const [csvText, setCsvText] = useState("");
+  const [headers, setHeaders] = useState<string[]>([]);
+  const [rows, setRows] = useState<Array<Record<string, string>>>([]);
+  const [mappings, setMappings] = useState<CsvMergeMapping[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const titleProperty = props.properties.find((property) => property.type === "title");
+  const writableProperties = props.properties.filter((property) => CSV_MERGE_TARGET_TYPES.has(property.type));
+
+  function resetFile() {
+    setFileName("");
+    setCsvText("");
+    setHeaders([]);
+    setRows([]);
+    setMappings([]);
+    setError(null);
+  }
+
+  async function handleFile(file: File | undefined) {
+    setError(null);
+    if (!file) return;
+    if (file.size > CSV_MERGE_MAX_BYTES) {
+      setError("CSV files must be 1.5 MB or smaller.");
+      return;
+    }
+    let text = "";
+    try {
+      text = await file.text();
+    } catch {
+      setError("Could not read the selected file.");
+      return;
+    }
+    let parsed: ReturnType<typeof parseCsv>;
+    try {
+      parsed = parseCsv(text);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Invalid CSV file.");
+      return;
+    }
+    if (parsed.headers.length === 0) {
+      setError("The CSV file is empty.");
+      return;
+    }
+    if (parsed.rows.length === 0) {
+      setError("The CSV file has no data rows.");
+      return;
+    }
+    if (parsed.rows.length > 5000) {
+      setError("CSV files can include up to 5,000 rows.");
+      return;
+    }
+    const initialMappings: CsvMergeMapping[] = parsed.headers.map((header) => {
+      const exact = props.properties.find(
+        (property) => property.name === header && CSV_MERGE_TARGET_TYPES.has(property.type),
+      );
+      if (exact) return { column: header, target: `existing:${exact.name}`, createType: "rich_text" };
+      const loose = props.properties.find(
+        (property) => property.name.toLowerCase() === header.toLowerCase() && CSV_MERGE_TARGET_TYPES.has(property.type),
+      );
+      if (loose) return { column: header, target: `existing:${loose.name}`, createType: "rich_text" };
+      if (props.canCreateProperties) {
+        const values = parsed.rows
+          .slice(0, 50)
+          .map((row) => (row[header] ?? "").trim())
+          .filter(Boolean);
+        const allNumbers = values.length > 0 && values.every((value) => Number.isFinite(Number(value)));
+        const allBooleans = values.length > 0 && values.every((value) => /^(true|false|0|1|yes|no|y|n)$/i.test(value));
+        return {
+          column: header,
+          target: "create",
+          createType: allNumbers ? "number" : allBooleans ? "checkbox" : "rich_text",
+        };
+      }
+      return { column: header, target: "skip", createType: "rich_text" };
+    });
+    setFileName(file.name);
+    setCsvText(text);
+    setHeaders(parsed.headers);
+    setRows(parsed.rows);
+    setMappings(initialMappings);
+  }
+
+  function updateMapping(column: string, patch: Partial<CsvMergeMapping>) {
+    setMappings((current) =>
+      current.map((mapping) => (mapping.column === column ? { ...mapping, ...patch } : mapping)),
+    );
+  }
+
+  function mappingOptions(mapping: CsvMergeMapping): SelectMenuOption[] {
+    const options: SelectMenuOption[] = writableProperties.map((property) => ({
+      value: `existing:${property.name}`,
+      label: `${property.name} (${PROPERTY_TYPE_LABELS[property.type] ?? property.type})`,
+      icon: propertyIcon(property.type),
+    }));
+    if (
+      props.canCreateProperties &&
+      !props.properties.some((property) => property.name.toLowerCase() === mapping.column.toLowerCase())
+    ) {
+      options.push({ value: "create", label: `Create new property "${mapping.column}"`, icon: "plus" });
+    }
+    options.push({ value: "skip", label: "Skip column", icon: "x" });
+    return options;
+  }
+
+  const titleMapped = Boolean(
+    titleProperty && mappings.some((mapping) => mapping.target === `existing:${titleProperty.name}`),
+  );
+  const existingTargets = mappings
+    .filter((mapping) => mapping.target.startsWith("existing:"))
+    .map((mapping) => mapping.target.slice("existing:".length));
+  const duplicateTarget = existingTargets.find((name, index) => existingTargets.indexOf(name) !== index);
+  const newNameConflict = mappings.find(
+    (mapping) =>
+      mapping.target === "create" &&
+      props.properties.some((property) => property.name.toLowerCase() === mapping.column.toLowerCase()),
+  );
+  const hasMappedColumn = mappings.some((mapping) => mapping.target !== "skip");
+  const canMerge = Boolean(titleMapped) && hasMappedColumn && !duplicateTarget && !newNameConflict && !busy;
+
+  async function submit() {
+    if (!canMerge) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api.post<{ merged: number; createdProperties: string[] }>(
+        `/api/data-sources/${props.dataSourceId}/merge-csv`,
+        {
+          csv: csvText,
+          columns: mappings.map((mapping) => {
+            if (mapping.target === "skip") return { column: mapping.column, action: "skip" as const };
+            if (mapping.target === "create") {
+              return {
+                column: mapping.column,
+                action: "create" as const,
+                propertyName: mapping.column,
+                type: mapping.createType,
+              };
+            }
+            return {
+              column: mapping.column,
+              action: "existing" as const,
+              propertyName: mapping.target.slice("existing:".length),
+            };
+          }),
+        },
+      );
+      notify(`Merged ${result.merged} ${result.merged === 1 ? "row" : "rows"} into this database.`);
+      await props.onMerged();
+      props.onClose();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const sampleRow = rows[0] ?? {};
+  return (
+    <Modal
+      title="Merge with CSV"
+      onClose={() => {
+        if (!busy) props.onClose();
+      }}
+      wide
+      footer={
+        <>
+          <button type="button" className="btn" onClick={props.onClose} disabled={busy}>
+            Cancel
+          </button>
+          {headers.length > 0 ? (
+            <button type="button" className="btn btn-primary" onClick={() => void submit()} disabled={!canMerge}>
+              {busy ? "Merging..." : "Merge rows"}
+            </button>
+          ) : null}
+        </>
+      }
+    >
+      <div className="merge-csv-modal">
+        <p className="small" style={{ marginTop: 0 }}>
+          Append rows from a CSV file to this database. Existing rows are not updated. Map each CSV column to an
+          existing property or create a new property.
+        </p>
+        <ErrorBanner message={error} />
+        {headers.length === 0 ? (
+          <div className="merge-csv-upload">
+            <label className="merge-csv-drop">
+              <span className="merge-csv-drop-icon" aria-hidden="true">
+                <Icon name="upload" size={20} />
+              </span>
+              <span className="merge-csv-drop-title">Choose a CSV file</span>
+              <span className="small muted">Up to 1.5 MB. The first row is used as column headers.</span>
+              <input
+                type="file"
+                className="sr-only"
+                accept=".csv,text/csv"
+                aria-label="CSV file"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  void handleFile(file);
+                }}
+              />
+            </label>
+          </div>
+        ) : (
+          <>
+            <div className="merge-csv-summary">
+              <div className="row" style={{ gap: 8, alignItems: "center" }}>
+                <Icon name="file-text" size={15} />
+                <strong>{fileName}</strong>
+                <span className="small muted">
+                  {rows.length} {rows.length === 1 ? "row" : "rows"} · {headers.length}{" "}
+                  {headers.length === 1 ? "column" : "columns"}
+                </span>
+              </div>
+              <label className="btn btn-sm">
+                <Icon name="upload" size={13} /> Replace file
+                <input
+                  type="file"
+                  className="sr-only"
+                  accept=".csv,text/csv"
+                  aria-label="Replace CSV file"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    void handleFile(file);
+                  }}
+                />
+              </label>
+            </div>
+            {!titleProperty ? (
+              <p className="merge-csv-warning" role="status">
+                <Icon name="info" size={14} /> This database has no title property.
+              </p>
+            ) : !titleMapped ? (
+              <p className="merge-csv-warning" role="status">
+                <Icon name="info" size={14} /> Map a CSV column to the title property &quot;{titleProperty.name}&quot;.
+              </p>
+            ) : null}
+            {duplicateTarget ? (
+              <p className="merge-csv-warning" role="status">
+                <Icon name="info" size={14} /> Property &quot;{duplicateTarget}&quot; is mapped from more than one
+                column.
+              </p>
+            ) : null}
+            {newNameConflict ? (
+              <p className="merge-csv-warning" role="status">
+                <Icon name="info" size={14} /> A property named &quot;{newNameConflict.column}&quot; already exists. Map
+                that column to the existing property.
+              </p>
+            ) : null}
+            <div className="merge-csv-mappings" role="group" aria-label="CSV column mapping">
+              <div className="merge-csv-mapping-header small muted">
+                <span>CSV column</span>
+                <span>Database property</span>
+              </div>
+              {headers.map((header) => {
+                const mapping = mappings.find((item) => item.column === header);
+                if (!mapping) return null;
+                const sample = sampleRow[header] ?? "";
+                return (
+                  <div className="merge-csv-mapping-row" key={header}>
+                    <div className="merge-csv-column">
+                      <strong>{header}</strong>
+                      <span className="small muted merge-csv-sample">
+                        {sample ? `Sample: ${sample}` : "Empty in first row"}
+                      </span>
+                    </div>
+                    <div className="merge-csv-target">
+                      <SelectMenu
+                        value={mapping.target}
+                        options={mappingOptions(mapping)}
+                        onChange={(value) => updateMapping(header, { target: value })}
+                        ariaLabel={`Map column ${header}`}
+                      />
+                      {mapping.target === "create" ? (
+                        <SelectMenu
+                          value={mapping.createType}
+                          options={CSV_MERGE_NEW_PROPERTY_TYPES}
+                          onChange={(value) => updateMapping(header, { createType: value })}
+                          ariaLabel={`New property type for ${header}`}
+                        />
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            {!props.canCreateProperties ? (
+              <p className="small muted" style={{ margin: 0 }}>
+                You can map CSV columns to existing properties. Creating new properties requires structure edit access.
+              </p>
+            ) : null}
+            {titleMapped && !duplicateTarget && !newNameConflict ? (
+              <p className="small muted" style={{ margin: 0 }}>
+                Rows are appended; records with the same title are kept and duplicated.
+              </p>
+            ) : null}
+            <button type="button" className="btn btn-sm btn-ghost" onClick={resetFile} disabled={busy}>
+              <Icon name="x" size={13} /> Remove file
+            </button>
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
 export function DatabasePage(props: { databaseId: string; workspaceId: string; onPagesChanged?: () => void }) {
   const { notify } = useToast();
   const [bundle, setBundle] = useState<DatabaseBundle | null>(null);
@@ -342,11 +691,14 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
   const [viewPanelOpen, setViewPanelOpen] = useState(false);
   const [newMenuOpen, setNewMenuOpen] = useState(false);
   const [viewPickerOpen, setViewPickerOpen] = useState(false);
+  const [pageMenuOpen, setPageMenuOpen] = useState(false);
+  const [mergeCsvOpen, setMergeCsvOpen] = useState(false);
   const [creatingView, setCreatingView] = useState<string | null>(null);
   const [newSourceOpen, setNewSourceOpen] = useState(false);
   const [newSourceName, setNewSourceName] = useState("");
   const [newSourceBusy, setNewSourceBusy] = useState(false);
   const viewPanelRef = useRef<HTMLDivElement | null>(null);
+  const pageMenuRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const newMenuRef = useRef<HTMLDivElement | null>(null);
   const viewPickerRef = useRef<HTMLDivElement | null>(null);
@@ -441,10 +793,13 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
   }, [reloadTemplates]);
 
   useEffect(() => {
-    if (!viewPanelOpen && !newMenuOpen && !viewPickerOpen) return;
+    if (!viewPanelOpen && !newMenuOpen && !viewPickerOpen && !pageMenuOpen) return;
     const onPointerDown = (event: MouseEvent) => {
       if (viewPanelOpen && viewPanelRef.current && !viewPanelRef.current.contains(event.target as Node)) {
         setViewPanelOpen(false);
+      }
+      if (pageMenuOpen && pageMenuRef.current && !pageMenuRef.current.contains(event.target as Node)) {
+        setPageMenuOpen(false);
       }
       if (newMenuOpen && newMenuRef.current && !newMenuRef.current.contains(event.target as Node)) {
         setNewMenuOpen(false);
@@ -456,6 +811,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       setViewPanelOpen(false);
+      setPageMenuOpen(false);
       setNewMenuOpen(false);
       setViewPickerOpen(false);
     };
@@ -465,7 +821,7 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
       document.removeEventListener("mousedown", onPointerDown, true);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [viewPanelOpen, newMenuOpen, viewPickerOpen]);
+  }, [viewPanelOpen, newMenuOpen, viewPickerOpen, pageMenuOpen]);
 
   const visibleProperties = useMemo(() => {
     const configured = activeView?.config.visibleProperties;
@@ -677,6 +1033,71 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
               <Icon name={pageInfo.isLocked ? "unlock" : "lock"} size={16} />
             </button>
           ) : null}
+          <div className="db-menu-wrapper" ref={pageMenuRef}>
+            <button
+              type="button"
+              className={`icon-btn db-icon-action${pageMenuOpen ? " active" : ""}`}
+              aria-label="More database actions"
+              title="More database actions"
+              aria-haspopup="menu"
+              aria-expanded={pageMenuOpen}
+              onClick={() => {
+                setPageMenuOpen((open) => !open);
+                setViewPanelOpen(false);
+                setNewMenuOpen(false);
+                setViewPickerOpen(false);
+              }}
+            >
+              <Icon name="more-horizontal" size={16} />
+            </button>
+            {pageMenuOpen ? (
+              <div className="db-view-popover db-page-actions-menu" role="menu" aria-label="Database actions">
+                {capabilities.canEditContent ? (
+                  <button
+                    type="button"
+                    className="db-menu-item"
+                    role="menuitem"
+                    onClick={() => {
+                      setPageMenuOpen(false);
+                      setMergeCsvOpen(true);
+                    }}
+                  >
+                    <Icon name="upload" size={14} /> Merge with CSV
+                  </button>
+                ) : null}
+                {pageInfo?.id ? (
+                  <Link
+                    to={`/app/page/${pageInfo.id}`}
+                    className="db-menu-item"
+                    role="menuitem"
+                    onClick={() => setPageMenuOpen(false)}
+                  >
+                    <Icon name="file-text" size={14} /> Open as page
+                  </Link>
+                ) : null}
+                <a
+                  className="db-menu-item"
+                  role="menuitem"
+                  href={`/api/workspaces/${props.workspaceId}/export?databaseId=${bundle.database.id}&format=csv`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setPageMenuOpen(false)}
+                >
+                  <Icon name="download" size={14} /> Export CSV
+                </a>
+                <a
+                  className="db-menu-item"
+                  role="menuitem"
+                  href={`/api/workspaces/${props.workspaceId}/export?databaseId=${bundle.database.id}&format=json`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setPageMenuOpen(false)}
+                >
+                  <Icon name="download" size={14} /> Export JSON
+                </a>
+              </div>
+            ) : null}
+          </div>
         </div>
         <div className="db-view-bar">
           <div className="db-views-bar">
@@ -1226,6 +1647,19 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           onSaved={() => void loadView()}
           preview={formPreview}
           setPreview={setFormPreview}
+        />
+      ) : null}
+      {mergeCsvOpen && activeDs ? (
+        <MergeCsvModal
+          dataSourceId={activeDs.id}
+          properties={properties}
+          canCreateProperties={capabilities.canEditStructure}
+          onClose={() => setMergeCsvOpen(false)}
+          onMerged={async () => {
+            await load();
+            await loadView();
+            props.onPagesChanged?.();
+          }}
         />
       ) : null}
       {iconPickerOpen && pageInfo ? (

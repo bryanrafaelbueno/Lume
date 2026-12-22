@@ -96,6 +96,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 48. Page appearance and layout options: `More page actions > Appearance and layout` adds `Table of contents` (page outline rail), `Page discussions` and `Inline comments` (`Default` shows preview cards beside commented blocks; `Minimal` shows icon/count indicators). Page-level discussions render at the top of the editor with a styled composer; disabling page discussions hides them and makes the server reject new page-level comments with 403 while inline comments remain available. `layout.outline`, `layout.pageDiscussions` and `layout.inlineComments` are validated on create/update and enforced by the comments API. Textareas use `appearance: none`, no native resize grip and custom scrollbars; `docs/DESIGN_RULES.md` rule 6 requires all form controls to be styled and forbids browser defaults. See `DEF-IMPL-106`, `page-layout.test.ts` and E2E `page-layout-options.spec.ts`.
 
+49. Database merge with CSV: full-page databases expose `More database actions > Merge with CSV`. `POST /api/data-sources/:dataSourceId/merge-csv` parses CSV, maps columns to existing properties or creates new Text/Number/Checkbox/Date/URL/Email/Phone properties (added to views/forms), validates all rows before inserting, appends records without updating existing rows, enforces edit content access (full access to create properties) and respects database locks. The styled modal provides file upload, per-column `SelectMenu` mapping, skip column and validation warnings. See `DEF-IMPL-107`, `database-merge-csv.test.ts` and E2E `database-merge-csv.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:
