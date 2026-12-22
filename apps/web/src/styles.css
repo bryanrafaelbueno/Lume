@@ -12599,3 +12599,68 @@ a.people-profile-row:focus-visible {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Database page actions: notifications and duplicate options */
+.db-menu-label {
+  padding: 6px 8px 2px;
+  color: var(--color-text-tertiary);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.db-menu-divider {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--color-border-subtle);
+}
+
+.db-menu-item-danger {
+  color: var(--color-danger-fg);
+}
+
+.db-menu-item-danger:hover,
+.db-menu-item-danger:focus-visible {
+  background: var(--color-danger-bg);
+}
+
+.db-segmented {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 10px;
+  background: var(--color-surface-sunken);
+}
+
+.db-segment {
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.db-segment:hover {
+  color: var(--color-text-primary);
+  background: var(--color-surface-hover);
+}
+
+.db-segment.selected {
+  background: var(--color-accent-subtle);
+  color: var(--color-accent-subtle-text);
+}
+
+.db-segment:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 1px;
+}

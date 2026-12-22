@@ -627,8 +627,213 @@ function MergeCsvModal(props: {
   );
 }
 
+function DuplicateDatabaseModal(props: {
+  databaseId: string;
+  defaultName: string;
+  onClose: () => void;
+  onDuplicated: (databaseId: string) => void;
+}) {
+  const { notify } = useToast();
+  const [name, setName] = useState(`${props.defaultName} (copy)`);
+  const [withContent, setWithContent] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit() {
+    if (!name.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api.post<{ database: { database: { id: string } } }>(
+        `/api/databases/${props.databaseId}/duplicate`,
+        { name: name.trim(), withContent },
+      );
+      notify("Database duplicated.");
+      props.onDuplicated(result.database.database.id);
+      props.onClose();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Duplicate database"
+      onClose={() => {
+        if (!busy) props.onClose();
+      }}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={props.onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => void submit()}
+            disabled={!name.trim() || busy}
+          >
+            {busy ? "Duplicating..." : "Duplicate database"}
+          </button>
+        </>
+      }
+    >
+      <div className="stack">
+        <ErrorBanner message={error} />
+        <div className="field">
+          <label className="label" htmlFor="duplicate-database-name">
+            Name
+          </label>
+          <input
+            id="duplicate-database-name"
+            className="input"
+            maxLength={140}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </div>
+        <div className="field">
+          <span className="label">Content</span>
+          <div className="db-segmented" role="radiogroup" aria-label="Content">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={withContent}
+              className={`db-segment${withContent ? " selected" : ""}`}
+              onClick={() => setWithContent(true)}
+            >
+              Duplicate with content
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!withContent}
+              className={`db-segment${!withContent ? " selected" : ""}`}
+              onClick={() => setWithContent(false)}
+            >
+              Duplicate without content
+            </button>
+          </div>
+          <p className="small muted" style={{ margin: "6px 0 0" }}>
+            {withContent
+              ? "Copies properties, views, templates and records with their page content."
+              : "Copies properties, views and templates without regular records."}
+          </p>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function MoveDatabaseModal(props: {
+  pageId: string;
+  workspaceId: string;
+  currentParentId: string | null;
+  onClose: () => void;
+  onMoved: () => void | Promise<void>;
+}) {
+  const { notify } = useToast();
+  const [pages, setPages] = useState<Array<{ id: string; title: string }>>([]);
+  const [destination, setDestination] = useState(props.currentParentId ?? "");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<{ pages: Array<{ id: string; title: string; inTrash?: boolean }> }>(
+        `/api/workspaces/${props.workspaceId}/pages`,
+      )
+      .then((result) => {
+        if (cancelled) return;
+        setPages(result.pages.filter((page) => page.id !== props.pageId && !page.inTrash));
+      })
+      .catch((caught) => {
+        if (!cancelled) setError(errorMessage(caught));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [props.workspaceId, props.pageId]);
+
+  async function submit() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post(`/api/pages/${props.pageId}/move`, {
+        parentType: destination ? "page" : "workspace",
+        parentId: destination || null,
+      });
+      notify("Database moved.");
+      await props.onMoved();
+      props.onClose();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Move database"
+      onClose={() => {
+        if (!busy) props.onClose();
+      }}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={props.onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => void submit()} disabled={busy || loading}>
+            {busy ? "Moving..." : "Move"}
+          </button>
+        </>
+      }
+    >
+      <div className="stack">
+        <ErrorBanner message={error} />
+        {loading ? (
+          <LoadingBlock label="Loading pages..." />
+        ) : (
+          <div className="field">
+            <label className="label" htmlFor="move-database-destination">
+              Destination
+            </label>
+            <SelectMenu
+              id="move-database-destination"
+              value={destination}
+              options={[
+                { value: "", label: "Workspace root", icon: "home" },
+                ...pages.map((page) => ({
+                  value: page.id,
+                  label: page.title || "Untitled",
+                  icon: "file-text" as const,
+                })),
+              ]}
+              onChange={setDestination}
+              ariaLabel="Move destination"
+            />
+            <p className="small muted" style={{ margin: "6px 0 0" }}>
+              Choose where this database page appears in the sidebar.
+            </p>
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
 export function DatabasePage(props: { databaseId: string; workspaceId: string; onPagesChanged?: () => void }) {
   const { notify } = useToast();
+  const confirm = useConfirm();
   const [bundle, setBundle] = useState<DatabaseBundle | null>(null);
   const [capabilities, setCapabilities] = useState({
     canEditContent: false,
@@ -641,6 +846,9 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
     icon: string | null;
     isLocked: boolean;
     teamspaceId: string | null;
+    parentId?: string | null;
+    following?: boolean;
+    followMode?: "all" | "mentions" | null;
   } | null>(null);
   const [accessLevel, setAccessLevel] = useState("view");
   const [activeDsId, setActiveDsId] = useState<string>("");
@@ -693,6 +901,8 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
   const [viewPickerOpen, setViewPickerOpen] = useState(false);
   const [pageMenuOpen, setPageMenuOpen] = useState(false);
   const [mergeCsvOpen, setMergeCsvOpen] = useState(false);
+  const [duplicateOpen, setDuplicateOpen] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
   const [creatingView, setCreatingView] = useState<string | null>(null);
   const [newSourceOpen, setNewSourceOpen] = useState(false);
   const [newSourceName, setNewSourceName] = useState("");
@@ -786,6 +996,45 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
     const defaultTemplate = templates.find((template) => template.isDefault);
     setSelectedTemplate(defaultTemplate?.id ?? "");
     setNewRecordOpen(true);
+  }
+
+  async function updateFollowMode(mode: "all" | "mentions" | null) {
+    if (!pageInfo?.id) return;
+    setPageMenuOpen(false);
+    try {
+      if (mode) await api.post(`/api/pages/${pageInfo.id}/follow`, { mode });
+      else await api.delete(`/api/pages/${pageInfo.id}/follow`);
+      setPageInfo((current) => (current ? { ...current, following: Boolean(mode), followMode: mode } : current));
+      notify(
+        mode === "all"
+          ? "You will be notified about all comments on this page."
+          : mode === "mentions"
+            ? "You will be notified about replies and mentions on this page."
+            : "Page notifications turned off.",
+      );
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
+  async function moveDatabaseToTrash() {
+    if (!bundle) return;
+    setPageMenuOpen(false);
+    const approved = await confirm({
+      title: "Move to trash",
+      message: "Move this database and its records to trash?",
+      confirmLabel: "Move to trash",
+      danger: true,
+    });
+    if (!approved) return;
+    try {
+      await api.delete(`/api/databases/${bundle.database.id}`);
+      notify("Database moved to trash.");
+      props.onPagesChanged?.();
+      navigate("/app/trash");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
   }
 
   useEffect(() => {
@@ -1052,6 +1301,48 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
             </button>
             {pageMenuOpen ? (
               <div className="db-view-popover db-page-actions-menu" role="menu" aria-label="Database actions">
+                <button
+                  type="button"
+                  className="db-menu-item"
+                  role="menuitem"
+                  onClick={() => {
+                    setPageMenuOpen(false);
+                    void copyTextToClipboard(`${window.location.origin}/app/db/${bundle.database.id}`).then(
+                      (copied) => {
+                        if (copied) notify("Link copied.");
+                        else notify("Could not copy link.", "error");
+                      },
+                    );
+                  }}
+                >
+                  <Icon name="link" size={14} /> Copy link
+                </button>
+                {capabilities.canEditContent || capabilities.canShare ? (
+                  <button
+                    type="button"
+                    className="db-menu-item"
+                    role="menuitem"
+                    onClick={() => {
+                      setPageMenuOpen(false);
+                      setDuplicateOpen(true);
+                    }}
+                  >
+                    <Icon name="duplicate" size={14} /> Duplicate
+                  </button>
+                ) : null}
+                {pageInfo?.id && capabilities.canShare && !pageInfo.isLocked ? (
+                  <button
+                    type="button"
+                    className="db-menu-item"
+                    role="menuitem"
+                    onClick={() => {
+                      setPageMenuOpen(false);
+                      setMoveOpen(true);
+                    }}
+                  >
+                    <Icon name="arrow-right" size={14} /> Move to
+                  </button>
+                ) : null}
                 {capabilities.canEditContent ? (
                   <button
                     type="button"
@@ -1064,6 +1355,37 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
                   >
                     <Icon name="upload" size={14} /> Merge with CSV
                   </button>
+                ) : null}
+                {pageInfo?.id ? (
+                  <>
+                    <div className="db-menu-divider" />
+                    <div className="db-menu-label">Page notifications</div>
+                    {(
+                      [
+                        { mode: "all" as const, label: "All comments", icon: "bell" as const },
+                        { mode: "mentions" as const, label: "Replies and mentions", icon: "message-circle" as const },
+                        { mode: null, label: "Off", icon: "bell-off" as const },
+                      ] as const
+                    ).map((option) => {
+                      const currentMode = pageInfo.followMode ?? (pageInfo.following ? "all" : null);
+                      const selected = currentMode === option.mode;
+                      return (
+                        <button
+                          key={option.mode ?? "off"}
+                          type="button"
+                          className="db-menu-item"
+                          role="menuitemradio"
+                          aria-checked={selected}
+                          onClick={() => void updateFollowMode(option.mode)}
+                        >
+                          <Icon name={option.icon} size={14} />
+                          <span style={{ flex: 1 }}>{option.label}</span>
+                          {selected ? <Icon name="check" size={14} /> : null}
+                        </button>
+                      );
+                    })}
+                    <div className="db-menu-divider" />
+                  </>
                 ) : null}
                 {pageInfo?.id ? (
                   <Link
@@ -1095,6 +1417,19 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
                 >
                   <Icon name="download" size={14} /> Export JSON
                 </a>
+                {pageInfo?.id && capabilities.canShare && !pageInfo.isLocked ? (
+                  <>
+                    <div className="db-menu-divider" />
+                    <button
+                      type="button"
+                      className="db-menu-item db-menu-item-danger"
+                      role="menuitem"
+                      onClick={() => void moveDatabaseToTrash()}
+                    >
+                      <Icon name="trash" size={14} /> Move to trash
+                    </button>
+                  </>
+                ) : null}
               </div>
             ) : null}
           </div>
@@ -1658,6 +1993,29 @@ export function DatabasePage(props: { databaseId: string; workspaceId: string; o
           onMerged={async () => {
             await load();
             await loadView();
+            props.onPagesChanged?.();
+          }}
+        />
+      ) : null}
+      {duplicateOpen ? (
+        <DuplicateDatabaseModal
+          databaseId={bundle.database.id}
+          defaultName={bundle.database.name}
+          onClose={() => setDuplicateOpen(false)}
+          onDuplicated={(newDatabaseId) => {
+            props.onPagesChanged?.();
+            navigate(`/app/db/${newDatabaseId}`);
+          }}
+        />
+      ) : null}
+      {moveOpen && pageInfo?.id ? (
+        <MoveDatabaseModal
+          pageId={pageInfo.id}
+          workspaceId={props.workspaceId}
+          currentParentId={pageInfo.parentId ?? null}
+          onClose={() => setMoveOpen(false)}
+          onMoved={async () => {
+            await load();
             props.onPagesChanged?.();
           }}
         />

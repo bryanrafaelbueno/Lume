@@ -98,6 +98,8 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 49. Database merge with CSV: full-page databases expose `More database actions > Merge with CSV`. `POST /api/data-sources/:dataSourceId/merge-csv` parses CSV, maps columns to existing properties or creates new Text/Number/Checkbox/Date/URL/Email/Phone properties (added to views/forms), validates all rows before inserting, appends records without updating existing rows, enforces edit content access (full access to create properties) and respects database locks. The styled modal provides file upload, per-column `SelectMenu` mapping, skip column and validation warnings. See `DEF-IMPL-107`, `database-merge-csv.test.ts` and E2E `database-merge-csv.spec.ts`.
 
+50. Database page actions: `More database actions` on full-page databases includes `Copy link`, `Duplicate`, `Move to`, `Merge with CSV`, `Page notifications` (`All comments`/`Replies and mentions`/`Off`), `Open as page`, exports and confirmed `Move to trash`. `POST /api/databases/:databaseId/duplicate` copies the database page, data sources, properties (remapping internal references), access rules, views, templates, optional records with page blocks, dependencies and internal relations, with a styled modal offering duplicate with or without content. `GET /api/databases/:databaseId` exposes page `parentId`, `following` and `followMode`; move reuses `POST /api/pages/:pageId/move` and trash uses `DELETE /api/databases/:databaseId`. See `DEF-IMPL-108`, `database-duplicate.test.ts` and E2E `database-actions.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:

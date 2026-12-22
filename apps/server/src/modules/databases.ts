@@ -718,6 +718,11 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       );
       stats.push({ dataSourceId: ds.id, recordCount: Number(count.rows[0]?.count ?? 0) });
     }
+    const follow = await db.query<{ mode: string }>("SELECT mode FROM follows WHERE page_id = $1 AND user_id = $2", [
+      access.page.id,
+      access.userId,
+    ]);
+    const followMode = follow.rows[0] ? (follow.rows[0].mode === "mentions" ? "mentions" : "all") : null;
     return {
       database: serializableBundle(bundle),
       accessLevel: access.level,
@@ -733,7 +738,337 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
         icon: access.page.icon,
         isLocked: access.page.is_locked,
         teamspaceId: access.page.teamspace_id,
+        parentId: access.page.parent_id,
+        following: Boolean(follow.rows[0]),
+        followMode,
       },
+    };
+  });
+
+  app.post("/api/databases/:databaseId/duplicate", async (request, reply) => {
+    const { databaseId } = z.object({ databaseId: z.string() }).parse(request.params);
+    const { database, access } = await requireDatabasePageAccess(ctx, request, databaseId, "view");
+    if (!canPerform(access.level, "edit_content")) throw errors.forbidden("Insufficient permission to duplicate");
+    const input = z
+      .object({
+        name: z.string().trim().min(1).max(140).optional(),
+        withContent: z.boolean().default(true),
+      })
+      .parse(request.body ?? {});
+    const sourcePage = await getPageRow(db, access.page.id, database.workspace_id);
+    const sourceBundle = await loadDatabaseBundle(db, databaseId, database.workspace_id);
+    const newName = (input.name ?? `${database.name} (copy)`).slice(0, 140);
+
+    const dataSourceMap = new Map<string, string>();
+    const propertyMap = new Map<string, string>();
+    const viewMap = new Map<string, string>();
+    const recordMap = new Map<string, string>();
+    for (const dataSource of sourceBundle.dataSources) {
+      dataSourceMap.set(dataSource.id, newId("ds"));
+      for (const property of dataSource.properties) propertyMap.set(property.id, newId("prp"));
+    }
+    for (const view of sourceBundle.views) viewMap.set(view.id, newId("viw"));
+
+    const sourceDatabaseRecordIds = new Set<string>();
+    const recordsByDataSource = new Map<string, RecordRow[]>();
+    for (const dataSource of sourceBundle.dataSources) {
+      const allRecords = await db.query<RecordRow>(
+        `SELECT * FROM records WHERE data_source_id = $1 AND workspace_id = $2 AND deleted_at IS NULL AND archived_at IS NULL
+         ORDER BY position ASC, created_at ASC`,
+        [dataSource.id, database.workspace_id],
+      );
+      for (const record of allRecords.rows) sourceDatabaseRecordIds.add(record.id);
+      const copiedRecords = input.withContent
+        ? allRecords.rows
+        : allRecords.rows.filter((record) => record.is_template);
+      recordsByDataSource.set(dataSource.id, copiedRecords);
+      for (const record of copiedRecords) recordMap.set(record.id, newId("rec"));
+    }
+
+    const newDatabaseId = newId("db");
+    const oldWiki =
+      sourcePage.layout?.wiki && typeof sourcePage.layout.wiki === "object"
+        ? (sourcePage.layout.wiki as Record<string, unknown>)
+        : null;
+    const isWikiDatabase = Boolean(oldWiki && oldWiki.databaseId === databaseId);
+    const newLayout: Record<string, unknown> = {
+      ...(sourcePage.layout ?? {}),
+      type: "database",
+      databaseId: newDatabaseId,
+    };
+    if (isWikiDatabase && oldWiki) {
+      newLayout.wiki = {
+        ...oldWiki,
+        databaseId: newDatabaseId,
+        dataSourceId:
+          typeof oldWiki.dataSourceId === "string"
+            ? (dataSourceMap.get(oldWiki.dataSourceId) ?? oldWiki.dataSourceId)
+            : oldWiki.dataSourceId,
+        allPagesViewId:
+          typeof oldWiki.allPagesViewId === "string"
+            ? (viewMap.get(oldWiki.allPagesViewId) ?? oldWiki.allPagesViewId)
+            : oldWiki.allPagesViewId,
+        ownedByViewId:
+          typeof oldWiki.ownedByViewId === "string"
+            ? (viewMap.get(oldWiki.ownedByViewId) ?? oldWiki.ownedByViewId)
+            : oldWiki.ownedByViewId,
+      };
+    } else {
+      delete newLayout.wiki;
+    }
+
+    const remapPropertyConfig = (config: Record<string, unknown>): Record<string, unknown> => {
+      const next = { ...config };
+      if (typeof next.dataSourceId === "string" && dataSourceMap.has(next.dataSourceId)) {
+        next.dataSourceId = dataSourceMap.get(next.dataSourceId);
+      }
+      if (typeof next.syncedPropertyId === "string" && propertyMap.has(next.syncedPropertyId)) {
+        next.syncedPropertyId = propertyMap.get(next.syncedPropertyId);
+      }
+      if (typeof next.relationPropertyId === "string" && propertyMap.has(next.relationPropertyId)) {
+        next.relationPropertyId = propertyMap.get(next.relationPropertyId);
+      }
+      if (typeof next.targetPropertyId === "string" && propertyMap.has(next.targetPropertyId)) {
+        next.targetPropertyId = propertyMap.get(next.targetPropertyId);
+      }
+      return next;
+    };
+
+    const remapRecordProperties = (
+      properties: Record<string, unknown>,
+      dataSourceProperties: Array<{ name: string; type: string }>,
+    ): Record<string, unknown> => {
+      const result: Record<string, unknown> = {};
+      for (const [name, value] of Object.entries(properties)) {
+        const property = dataSourceProperties.find((item) => item.name === name);
+        if (property?.type === "relation" && Array.isArray(value)) {
+          const remapped: string[] = [];
+          for (const item of value) {
+            if (typeof item !== "string") continue;
+            if (recordMap.has(item)) remapped.push(recordMap.get(item)!);
+            else if (!sourceDatabaseRecordIds.has(item)) remapped.push(item);
+          }
+          result[name] = remapped;
+        } else {
+          result[name] = value;
+        }
+      }
+      return result;
+    };
+
+    const parentType: "workspace" | "page" =
+      sourcePage.parent_type === "page" && sourcePage.parent_id ? "page" : "workspace";
+    const parentId = parentType === "page" ? sourcePage.parent_id : null;
+
+    const created = await db.transaction(async (tx) => {
+      const newPage = await createPage(tx, {
+        workspaceId: database.workspace_id,
+        parentType,
+        parentId,
+        title: newName,
+        icon: sourcePage.icon ?? "▦",
+        cover: sourcePage.cover,
+        layout: newLayout,
+        teamspaceId: sourcePage.teamspace_id,
+        createdBy: access.userId,
+      });
+      await copyBlocksBetweenPages(tx, {
+        workspaceId: database.workspace_id,
+        sourcePageId: sourcePage.id,
+        targetPageId: newPage.id,
+        actorId: access.userId,
+      });
+      await tx.query(
+        "INSERT INTO databases (id, workspace_id, page_id, name, description, created_by, task_config) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)",
+        [
+          newDatabaseId,
+          database.workspace_id,
+          newPage.id,
+          newName,
+          database.description ?? "",
+          access.userId,
+          database.task_config ? JSON.stringify(database.task_config) : null,
+        ],
+      );
+
+      for (const dataSource of sourceBundle.dataSources) {
+        const newDataSourceId = dataSourceMap.get(dataSource.id)!;
+        await tx.query(
+          "INSERT INTO data_sources (id, workspace_id, database_id, name, position, created_by) VALUES ($1, $2, $3, $4, $5, $6)",
+          [newDataSourceId, database.workspace_id, newDatabaseId, dataSource.name, dataSource.position, access.userId],
+        );
+        for (const property of dataSource.properties) {
+          await tx.query(
+            "INSERT INTO database_properties (id, workspace_id, data_source_id, name, type, config, position) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)",
+            [
+              propertyMap.get(property.id)!,
+              database.workspace_id,
+              newDataSourceId,
+              property.name,
+              property.type,
+              JSON.stringify(remapPropertyConfig(property.config ?? {})),
+              property.position,
+            ],
+          );
+        }
+        const rules = await tx.query<{ property_id: string; level: string; created_by: string | null }>(
+          "SELECT property_id, level, created_by FROM page_access_rules WHERE data_source_id = $1 AND workspace_id = $2",
+          [dataSource.id, database.workspace_id],
+        );
+        for (const rule of rules.rows) {
+          const newPropertyId = propertyMap.get(rule.property_id);
+          if (!newPropertyId) continue;
+          await tx.query(
+            "INSERT INTO page_access_rules (id, workspace_id, data_source_id, property_id, level, created_by) VALUES ($1, $2, $3, $4, $5, $6)",
+            [newId("par"), database.workspace_id, newDataSourceId, newPropertyId, rule.level, rule.created_by],
+          );
+        }
+      }
+
+      for (const view of sourceBundle.views) {
+        const newDataSourceId = view.data_source_id
+          ? (dataSourceMap.get(view.data_source_id) ?? view.data_source_id)
+          : null;
+        await tx.query(
+          "INSERT INTO views (id, workspace_id, database_id, data_source_id, name, type, config, position, is_default, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10)",
+          [
+            viewMap.get(view.id)!,
+            database.workspace_id,
+            newDatabaseId,
+            newDataSourceId,
+            view.name,
+            view.type,
+            JSON.stringify(view.config ?? {}),
+            view.position,
+            view.is_default ?? false,
+            access.userId,
+          ],
+        );
+      }
+
+      const newRecordPages: PageRow[] = [];
+      const copiedRecordProperties = new Map<string, Record<string, unknown>>();
+      for (const dataSource of sourceBundle.dataSources) {
+        const newDataSourceId = dataSourceMap.get(dataSource.id)!;
+        const titleProperty = dataSource.properties.find((property) => property.type === "title");
+        for (const record of recordsByDataSource.get(dataSource.id) ?? []) {
+          const newRecordId = recordMap.get(record.id)!;
+          const sourceRecordPage = record.page_id
+            ? await getPageRow(tx, record.page_id, database.workspace_id).catch(() => null)
+            : null;
+          const rawTitle = titleProperty ? record.properties[titleProperty.name] : null;
+          const title =
+            typeof rawTitle === "string" && rawTitle.trim()
+              ? rawTitle.slice(0, 300)
+              : sourceRecordPage?.title || "Untitled";
+          const newRecordPage = await createPage(tx, {
+            workspaceId: database.workspace_id,
+            parentType: "page",
+            parentId: newPage.id,
+            title,
+            icon: sourceRecordPage?.icon ?? "▤",
+            cover: sourceRecordPage?.cover ?? null,
+            layout: isWikiDatabase
+              ? {}
+              : { databaseId: newDatabaseId, dataSourceId: newDataSourceId, recordId: newRecordId },
+            teamspaceId: sourcePage.teamspace_id,
+            createdBy: access.userId,
+            isTemplate: record.is_template,
+          });
+          if (sourceRecordPage) {
+            await copyBlocksBetweenPages(tx, {
+              workspaceId: database.workspace_id,
+              sourcePageId: sourceRecordPage.id,
+              targetPageId: newRecordPage.id,
+              actorId: access.userId,
+            });
+          }
+          const properties = remapRecordProperties(record.properties ?? {}, dataSource.properties);
+          copiedRecordProperties.set(newRecordId, properties);
+          const newParentRecordId = record.parent_record_id ? (recordMap.get(record.parent_record_id) ?? null) : null;
+          await tx.query(
+            `INSERT INTO records (id, workspace_id, data_source_id, page_id, properties, position, created_by, updated_by, is_template, template_name, is_default_template, parent_record_id)
+             VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $7, $8, $9, $10, $11)`,
+            [
+              newRecordId,
+              database.workspace_id,
+              newDataSourceId,
+              newRecordPage.id,
+              JSON.stringify(properties),
+              record.position,
+              access.userId,
+              record.is_template,
+              record.template_name ?? null,
+              record.is_default_template ?? false,
+              newParentRecordId,
+            ],
+          );
+          newRecordPages.push(newRecordPage);
+        }
+      }
+
+      const copiedSourceRecordIds = [...recordMap.keys()];
+      if (copiedSourceRecordIds.length > 0) {
+        const dependencies = await tx.query<{
+          record_id: string;
+          depends_on_record_id: string;
+          relation_type: string;
+        }>(
+          "SELECT record_id, depends_on_record_id, relation_type FROM record_dependencies WHERE record_id = ANY($1::text[])",
+          [copiedSourceRecordIds],
+        );
+        for (const dependency of dependencies.rows) {
+          const newRecordId = recordMap.get(dependency.record_id);
+          const newDependsOnId = recordMap.get(dependency.depends_on_record_id);
+          if (!newRecordId || !newDependsOnId) continue;
+          await tx.query(
+            "INSERT INTO record_dependencies (record_id, depends_on_record_id, relation_type) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+            [newRecordId, newDependsOnId, dependency.relation_type],
+          );
+        }
+      }
+
+      for (const dataSource of sourceBundle.dataSources) {
+        const newDataSourceId = dataSourceMap.get(dataSource.id)!;
+        for (const record of recordsByDataSource.get(dataSource.id) ?? []) {
+          const newRecordId = recordMap.get(record.id)!;
+          await syncRelationProperties(tx, {
+            workspaceId: database.workspace_id,
+            sourceDataSourceId: newDataSourceId,
+            sourceRecordId: newRecordId,
+            changedProperties: copiedRecordProperties.get(newRecordId) ?? {},
+            previousProperties: {},
+          });
+        }
+      }
+
+      return { newPage, newRecordPages };
+    });
+
+    await rebuildPageDerivedData(db, created.newPage);
+    for (const recordPage of created.newRecordPages) {
+      await rebuildPageDerivedData(db, recordPage);
+    }
+    await recordAudit(db, {
+      workspaceId: database.workspace_id,
+      actorId: access.userId,
+      action: "database.duplicated",
+      resourceType: "database",
+      resourceId: newDatabaseId,
+      metadata: { sourceId: databaseId, withContent: input.withContent, name: newName },
+    });
+    await publishEvent(db, {
+      workspaceId: database.workspace_id,
+      type: "page.created",
+      aggregateType: "page",
+      aggregateId: created.newPage.id,
+      payload: { id: created.newPage.id, duplicatedFrom: sourcePage.id, databaseId: newDatabaseId },
+    });
+    const newBundle = await loadDatabaseBundle(db, newDatabaseId, database.workspace_id);
+    reply.code(201);
+    return {
+      database: { ...serializableBundle(newBundle), pageId: created.newPage.id },
+      accessLevel: "full",
     };
   });
 
