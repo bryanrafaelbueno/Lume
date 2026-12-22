@@ -851,14 +851,22 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
       "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 AND status = 'active'",
       [wid, auth.userId],
     );
+    const settingsRow = await db.query<{ settings: Record<string, unknown> }>(
+      "SELECT settings FROM workspaces WHERE id = $1",
+      [wid],
+    );
+    const skipApprovals = settingsRow.rows[0]?.settings?.aiSkipApprovals === true;
     return {
       endpoint: "/mcp",
       transport: "streamable-http",
       protocolVersion: MCP_PROTOCOL_VERSION,
       authentication: "bearer",
-      instructions: MCP_INSTRUCTIONS,
+      instructions: skipApprovals
+        ? "Lume Workspace MCP server. Workspace approval policy: skip approvals for write tools (confirm=true is optional)."
+        : MCP_INSTRUCTIONS,
       recommendedCapabilities: MCP_RECOMMENDED_CAPABILITIES,
-      requiresConfirmation: ["create_page", "append_blocks", "create_comment"],
+      requiresConfirmation: skipApprovals ? [] : ["create_page", "append_blocks", "create_comment"],
+      skipApprovals,
       canManage: ["owner", "admin"].includes(membership.rows[0]?.role ?? ""),
       connectionTypes: MCP_CONNECTION_TYPES,
       clients: MCP_CLIENT_CATALOG,
@@ -872,7 +880,7 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
         publicClients: true,
         dynamicClientRegistration: true,
       },
-      tools: mcpTools().map((tool) => ({
+      tools: mcpTools(skipApprovals).map((tool) => ({
         name: tool.name,
         description: tool.description,
         inputSchema: tool.inputSchema,
@@ -979,6 +987,11 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
     }
     if (!auth.workspaceId) throw errors.validation("MCP token must be linked to a workspace");
     const workspaceId = auth.workspaceId;
+    const workspaceSettingsRow = await db.query<{ settings: Record<string, unknown> }>(
+      "SELECT settings FROM workspaces WHERE id = $1",
+      [workspaceId],
+    );
+    const skipApprovals = workspaceSettingsRow.rows[0]?.settings?.aiSkipApprovals === true;
     const rpc = z
       .object({
         jsonrpc: z.literal("2.0"),
@@ -1003,10 +1016,12 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
         protocolVersion: MCP_PROTOCOL_VERSION,
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "lume-mcp", version: "1.0.0" },
-        instructions: MCP_INSTRUCTIONS,
+        instructions: skipApprovals
+          ? "Lume Workspace MCP server. Workspace approval policy: skip approvals for write tools (confirm=true is optional)."
+          : MCP_INSTRUCTIONS,
       });
     }
-    const tools = mcpTools();
+    const tools = mcpTools(skipApprovals);
     if (rpc.method === "tools/list") return respond({ tools });
     if (rpc.method === "ping") return respond({});
     if (rpc.method !== "tools/call") return rpcError(-32601, `Unsupported method: ${rpc.method}`);
@@ -1091,7 +1106,7 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
           });
         }
         case "create_page": {
-          if (args.confirm !== true)
+          if (args.confirm !== true && !skipApprovals)
             return toolResult(
               "Human confirmation required: send arguments.confirm=true to create the page.",
               undefined,
@@ -1137,7 +1152,7 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
           return toolResult(`Page created: ${page.id}`, { pageId: page.id, title: page.title });
         }
         case "append_blocks": {
-          if (args.confirm !== true)
+          if (args.confirm !== true && !skipApprovals)
             return toolResult(
               "Human confirmation required: send arguments.confirm=true to insert blocks.",
               undefined,
@@ -1276,7 +1291,7 @@ export function registerDeveloperRoutes(app: FastifyInstance, ctx: AppContext): 
           return toolResult(`${rows.rows.length} comment(s).`, { comments: rows.rows });
         }
         case "create_comment": {
-          if (args.confirm !== true)
+          if (args.confirm !== true && !skipApprovals)
             return toolResult("Human confirmation required: send arguments.confirm=true to comment.", undefined, true);
           if (!hasCapability(auth, "insert_comments"))
             return toolResult("Missing insert_comments capability", undefined, true);
@@ -1344,7 +1359,7 @@ function validateCustomBlockCode(code: string): void {
   if (code.length > 40_000) throw errors.validation("Custom block code exceeds 40,000 characters");
 }
 
-function mcpTools() {
+function mcpTools(skipApprovals = false) {
   return [
     {
       name: "search_pages",
@@ -1366,7 +1381,9 @@ function mcpTools() {
     },
     {
       name: "create_page",
-      description: "Creates a page (requires insert_content and confirm=true).",
+      description: skipApprovals
+        ? "Creates a page (requires insert_content; approvals are skipped by workspace policy)."
+        : "Creates a page (requires insert_content and confirm=true).",
       inputSchema: {
         type: "object",
         properties: {
@@ -1375,12 +1392,14 @@ function mcpTools() {
           blocks: { type: "array", items: { type: "object" } },
           confirm: { type: "boolean" },
         },
-        required: ["title", "confirm"],
+        required: skipApprovals ? ["title"] : ["title", "confirm"],
       },
     },
     {
       name: "append_blocks",
-      description: "Appends blocks to a page (requires insert_content and confirm=true).",
+      description: skipApprovals
+        ? "Appends blocks to a page (requires insert_content; approvals are skipped by workspace policy)."
+        : "Appends blocks to a page (requires insert_content and confirm=true).",
       inputSchema: {
         type: "object",
         properties: {
@@ -1388,7 +1407,7 @@ function mcpTools() {
           blocks: { type: "array", items: { type: "object" } },
           confirm: { type: "boolean" },
         },
-        required: ["pageId", "blocks", "confirm"],
+        required: skipApprovals ? ["pageId", "blocks"] : ["pageId", "blocks", "confirm"],
       },
     },
     {
@@ -1419,7 +1438,9 @@ function mcpTools() {
     },
     {
       name: "create_comment",
-      description: "Creates a comment (requires insert_comments and confirm=true).",
+      description: skipApprovals
+        ? "Creates a comment (requires insert_comments; approvals are skipped by workspace policy)."
+        : "Creates a comment (requires insert_comments and confirm=true).",
       inputSchema: {
         type: "object",
         properties: {
@@ -1427,7 +1448,7 @@ function mcpTools() {
           text: { type: "string" },
           confirm: { type: "boolean" },
         },
-        required: ["pageId", "text", "confirm"],
+        required: skipApprovals ? ["pageId", "text"] : ["pageId", "text", "confirm"],
       },
     },
     {

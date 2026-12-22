@@ -2297,6 +2297,7 @@ function AiSettingsTab(props: {
   );
   const [allowMemories, setAllowMemories] = useState(props.workspace.settings?.aiMemories !== false);
   const [allowAgentMemories, setAllowAgentMemories] = useState(props.workspace.settings?.aiAgentMemories === true);
+  const [skipApprovals, setSkipApprovals] = useState(props.workspace.settings?.aiSkipApprovals === true);
   const [aiControlsBusy, setAiControlsBusy] = useState(false);
   const [transcriptionConfig, setTranscriptionConfig] = useState<AiConfigView | null>(null);
   const [transcriptionProvider, setTranscriptionProvider] = useState("none");
@@ -2426,6 +2427,7 @@ function AiSettingsTab(props: {
     setAllowSkillDownloads(props.workspace.settings?.allowSkillDownloads !== false);
     setAllowMemories(props.workspace.settings?.aiMemories !== false);
     setAllowAgentMemories(props.workspace.settings?.aiAgentMemories === true);
+    setSkipApprovals(props.workspace.settings?.aiSkipApprovals === true);
     setWebSearchEnabled(props.workspace.settings?.aiWebSearch === true);
     setWebBrowserEnabled(props.workspace.settings?.aiBrowserEnabled === true);
     setDefaultSkillDatabaseId(
@@ -2438,6 +2440,7 @@ function AiSettingsTab(props: {
     props.workspace.settings?.allowSkillDownloads,
     props.workspace.settings?.aiMemories,
     props.workspace.settings?.aiAgentMemories,
+    props.workspace.settings?.aiSkipApprovals,
     props.workspace.settings?.aiWebSearch,
     props.workspace.settings?.aiBrowserEnabled,
     props.workspace.settings?.defaultSkillDatabaseId,
@@ -2485,6 +2488,7 @@ function AiSettingsTab(props: {
           allowSkillDownloads,
           aiMemories: allowMemories,
           aiAgentMemories: allowAgentMemories,
+          aiSkipApprovals: skipApprovals,
           defaultSkillDatabaseId: defaultSkillDatabaseId || null,
         },
       });
@@ -2947,10 +2951,20 @@ function AiSettingsTab(props: {
             />
             Allow custom agents to use memories
           </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={skipApprovals}
+              onChange={(event) => setSkipApprovals(event.target.checked)}
+            />
+            Allow MCP write tools to skip approval
+          </label>
           <p className="small muted" style={{ margin: 0 }}>
             When skills are disabled, members cannot create, edit, run or delete skills. Downloads export a skill as a
             Markdown file. Memories are private to each member and are only used in their own chats; custom agent
-            memories are shared with everyone who can chat with that agent.
+            memories are shared with everyone who can chat with that agent. When MCP write approval is skipped,
+            create_page, append_blocks and create_comment no longer require confirm=true (capabilities and permissions
+            still apply).
           </p>
         </div>
         <div className="field" style={{ marginTop: 12 }}>

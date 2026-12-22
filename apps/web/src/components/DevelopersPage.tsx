@@ -902,6 +902,7 @@ function McpServerTab(props: { workspaceId: string }) {
     instructions: string;
     recommendedCapabilities: string[];
     requiresConfirmation: string[];
+    skipApprovals?: boolean;
     canManage?: boolean;
     connectionTypes?: Array<{ id: string; label: string; description: string }>;
     clients?: Array<{ id: string; name: string; description: string; configStyle: string }>;
@@ -1112,6 +1113,9 @@ function McpServerTab(props: { workspaceId: string }) {
           <span className="badge badge-muted">Streamable HTTP</span>
           <span className="badge badge-muted">Protocol {server?.protocolVersion ?? "2025-06-18"}</span>
           <span className="badge badge-muted">Bearer token</span>
+          <span className={`badge ${server?.skipApprovals ? "badge-warning" : "badge-muted"}`}>
+            {server?.skipApprovals ? "Approvals skipped" : "Confirm required"}
+          </span>
         </div>
         <div className="panel" style={{ marginTop: 10, overflowWrap: "anywhere" }}>
           <code>{endpointUrl}</code>
