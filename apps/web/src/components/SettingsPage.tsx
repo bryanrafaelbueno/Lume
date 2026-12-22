@@ -2136,12 +2136,37 @@ type AiConfigView = {
   source: string;
 };
 
+type WebSearchConfigView = {
+  provider: string;
+  baseUrl: string | null;
+  hasApiKey: boolean;
+  configured: boolean;
+  source: string;
+};
+
+type AiMemory = {
+  id: string;
+  content: string;
+  source: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+const WEB_SEARCH_PROVIDER_LABELS: Record<string, string> = {
+  none: "None (disabled)",
+  tavily: "Tavily",
+  brave: "Brave Search",
+  serper: "Serper",
+};
+
 function AiSettingsTab(props: {
   workspaceId: string;
   workspace: Workspace;
   onWorkspaceUpdate: (workspace: Workspace) => void;
 }) {
   const { notify } = useToast();
+  const confirm = useConfirm();
+  const prompt = usePrompt();
   const [config, setConfig] = useState<AiConfigView | null>(null);
   const [provider, setProvider] = useState("none");
   const [apiKey, setApiKey] = useState("");
@@ -2152,6 +2177,8 @@ function AiSettingsTab(props: {
   const [allowSkillDownloads, setAllowSkillDownloads] = useState(
     props.workspace.settings?.allowSkillDownloads !== false,
   );
+  const [allowMemories, setAllowMemories] = useState(props.workspace.settings?.aiMemories !== false);
+  const [allowAgentMemories, setAllowAgentMemories] = useState(props.workspace.settings?.aiAgentMemories === true);
   const [aiControlsBusy, setAiControlsBusy] = useState(false);
   const [transcriptionConfig, setTranscriptionConfig] = useState<AiConfigView | null>(null);
   const [transcriptionProvider, setTranscriptionProvider] = useState("none");
@@ -2160,6 +2187,17 @@ function AiSettingsTab(props: {
   const [transcriptionModel, setTranscriptionModel] = useState("");
   const [removeTranscriptionKey, setRemoveTranscriptionKey] = useState(false);
   const [transcriptionBusy, setTranscriptionBusy] = useState(false);
+  const [webSearchConfig, setWebSearchConfig] = useState<WebSearchConfigView | null>(null);
+  const [webSearchEnabled, setWebSearchEnabled] = useState(props.workspace.settings?.aiWebSearch === true);
+  const [webSearchProvider, setWebSearchProvider] = useState("none");
+  const [webSearchApiKey, setWebSearchApiKey] = useState("");
+  const [webSearchBaseUrl, setWebSearchBaseUrl] = useState("");
+  const [removeWebSearchKey, setRemoveWebSearchKey] = useState(false);
+  const [webSearchBusy, setWebSearchBusy] = useState(false);
+  const [memories, setMemories] = useState<AiMemory[]>([]);
+  const [memoriesEnabled, setMemoriesEnabled] = useState(props.workspace.settings?.aiMemories !== false);
+  const [memoryDraft, setMemoryDraft] = useState("");
+  const [memoryBusy, setMemoryBusy] = useState(false);
   const loadAi = useCallback(async () => {
     const result = await api.get<{ config: AiConfigView }>(`/api/workspaces/${props.workspaceId}/ai/config`);
     setConfig(result.config);
@@ -2176,14 +2214,42 @@ function AiSettingsTab(props: {
     setTranscriptionBaseUrl(result.config.baseUrl ?? "");
     setTranscriptionModel(result.config.model ?? "");
   }, [props.workspaceId]);
+  const loadWebSearch = useCallback(async () => {
+    const result = await api.get<{ config: WebSearchConfigView }>(
+      `/api/workspaces/${props.workspaceId}/ai/web-search-config`,
+    );
+    setWebSearchConfig(result.config);
+    setWebSearchProvider(
+      ["tavily", "brave", "serper"].includes(result.config.provider) ? result.config.provider : "none",
+    );
+    setWebSearchBaseUrl(result.config.baseUrl ?? "");
+  }, [props.workspaceId]);
+  const loadMemories = useCallback(async () => {
+    const result = await api.get<{ enabled: boolean; memories: AiMemory[] }>(
+      `/api/workspaces/${props.workspaceId}/ai/memories`,
+    );
+    setMemories(result.memories);
+    setMemoriesEnabled(result.enabled);
+  }, [props.workspaceId]);
   useEffect(() => {
-    void Promise.all([loadAi(), loadTranscription()]).catch((caught) => notify(errorMessage(caught), "error"));
-  }, [loadAi, loadTranscription, notify]);
+    void Promise.all([loadAi(), loadTranscription(), loadWebSearch(), loadMemories()]).catch((caught) =>
+      notify(errorMessage(caught), "error"),
+    );
+  }, [loadAi, loadTranscription, loadWebSearch, loadMemories, notify]);
   useEffect(() => {
     setDisableSkills(props.workspace.settings?.disableSkills === true);
     setAllowSkillDownloads(props.workspace.settings?.allowSkillDownloads !== false);
-  }, [props.workspace.settings?.disableSkills, props.workspace.settings?.allowSkillDownloads]);
-  if (!config || !transcriptionConfig) return <LoadingBlock />;
+    setAllowMemories(props.workspace.settings?.aiMemories !== false);
+    setAllowAgentMemories(props.workspace.settings?.aiAgentMemories === true);
+    setWebSearchEnabled(props.workspace.settings?.aiWebSearch === true);
+  }, [
+    props.workspace.settings?.disableSkills,
+    props.workspace.settings?.allowSkillDownloads,
+    props.workspace.settings?.aiMemories,
+    props.workspace.settings?.aiAgentMemories,
+    props.workspace.settings?.aiWebSearch,
+  ]);
+  if (!config || !transcriptionConfig || !webSearchConfig) return <LoadingBlock />;
   const savedKeyExists = config.hasApiKey;
   const savedTranscriptionKeyExists = transcriptionConfig.hasApiKey;
   async function saveAiConfiguration() {
@@ -2215,14 +2281,103 @@ function AiSettingsTab(props: {
     setAiControlsBusy(true);
     try {
       const result = await api.patch<{ workspace: Workspace }>(`/api/workspaces/${props.workspaceId}`, {
-        settings: { disableSkills, allowSkillDownloads },
+        settings: {
+          disableSkills,
+          allowSkillDownloads,
+          aiMemories: allowMemories,
+          aiAgentMemories: allowAgentMemories,
+        },
       });
       props.onWorkspaceUpdate(result.workspace);
+      await loadMemories();
       notify("Workspace AI controls saved.");
     } catch (caught) {
       notify(errorMessage(caught), "error");
     } finally {
       setAiControlsBusy(false);
+    }
+  }
+  async function saveWebSearchConfiguration() {
+    setWebSearchBusy(true);
+    try {
+      const key = webSearchApiKey.trim();
+      const hasSavedKey = webSearchConfig?.hasApiKey && !removeWebSearchKey;
+      if (webSearchProvider !== "none" && !key && !hasSavedKey) {
+        throw new Error("Enter the API key for the selected web search provider.");
+      }
+      const payload: Record<string, unknown> = {
+        provider: webSearchProvider,
+        baseUrl: webSearchProvider === "none" ? null : webSearchBaseUrl.trim() || null,
+      };
+      if (webSearchProvider === "none") payload.apiKey = null;
+      else if (removeWebSearchKey && !key) payload.apiKey = null;
+      else if (key) payload.apiKey = key;
+      await api.put(`/api/workspaces/${props.workspaceId}/ai/web-search-config`, payload);
+      const workspaceResult = await api.patch<{ workspace: Workspace }>(`/api/workspaces/${props.workspaceId}`, {
+        settings: { aiWebSearch: webSearchEnabled },
+      });
+      props.onWorkspaceUpdate(workspaceResult.workspace);
+      setWebSearchApiKey("");
+      setRemoveWebSearchKey(false);
+      await loadWebSearch();
+      notify("Web search settings saved.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setWebSearchBusy(false);
+    }
+  }
+  async function addMemory() {
+    const content = memoryDraft.trim();
+    if (!content) return;
+    setMemoryBusy(true);
+    try {
+      await api.post(`/api/workspaces/${props.workspaceId}/ai/memories`, { content });
+      setMemoryDraft("");
+      await loadMemories();
+      notify("Memory saved.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setMemoryBusy(false);
+    }
+  }
+  async function editMemory(memory: AiMemory) {
+    const next = await prompt({
+      title: "Edit memory",
+      label: "Memory",
+      defaultValue: memory.content,
+      confirmLabel: "Save memory",
+      placeholder: "What should Lume AI remember?",
+    });
+    if (next === null) return;
+    const content = next.trim();
+    if (!content) {
+      notify("Enter the memory text.", "error");
+      return;
+    }
+    try {
+      await api.patch(`/api/ai/memories/${memory.id}`, { content });
+      await loadMemories();
+      notify("Memory updated.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+  async function deleteMemory(memory: AiMemory) {
+    const approved = await confirm({
+      title: "Delete memory",
+      message: `Delete "${memory.content.slice(0, 80)}${memory.content.length > 80 ? "..." : ""}"? Lume AI will stop using it in future chats.`,
+      confirmLabel: "Delete memory",
+      danger: true,
+    });
+    if (!approved) return;
+    try {
+      await api.delete(`/api/ai/memories/${memory.id}`);
+      await loadMemories();
+      notify("Memory deleted.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
     }
   }
   async function saveTranscriptionConfiguration() {
@@ -2361,7 +2516,8 @@ function AiSettingsTab(props: {
           Workspace AI controls
         </IconHeading>
         <p className="small" style={{ marginBottom: 12 }}>
-          Control how members and agents can use skills and whether skills can be downloaded for local use.
+          Control how members and agents can use skills and memories, and whether skills can be downloaded for local
+          use.
         </p>
         <div className="stack" style={{ gap: 8 }}>
           <label className="checkbox-row">
@@ -2380,9 +2536,26 @@ function AiSettingsTab(props: {
             />
             Allow members to download skills
           </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={allowMemories}
+              onChange={(event) => setAllowMemories(event.target.checked)}
+            />
+            Allow members to use memories
+          </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={allowAgentMemories}
+              onChange={(event) => setAllowAgentMemories(event.target.checked)}
+            />
+            Allow custom agents to use memories
+          </label>
           <p className="small muted" style={{ margin: 0 }}>
             When skills are disabled, members cannot create, edit, run or delete skills. Downloads export a skill as a
-            Markdown file.
+            Markdown file. Memories are private to each member and are only used in their own chats; custom agent
+            memories are shared with everyone who can chat with that agent.
           </p>
         </div>
         <div className="row" style={{ marginTop: 12 }}>
@@ -2395,6 +2568,186 @@ function AiSettingsTab(props: {
             {aiControlsBusy ? <Spinner /> : <Icon name="check" size={14} />} Save AI controls
           </button>
         </div>
+      </section>
+      <section className="card">
+        <IconHeading icon="search" style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>
+          Web search
+        </IconHeading>
+        <p className="small" style={{ marginBottom: 12 }}>
+          Let Lume AI search the web for current information during chat. Choose a search provider and add its API key.
+          The key is encrypted and is never shown again.
+        </p>
+        <div className="banner" style={{ marginBottom: 12 }}>
+          {webSearchConfig.configured
+            ? `Web search is ready (${WEB_SEARCH_PROVIDER_LABELS[webSearchConfig.provider] ?? webSearchConfig.provider})`
+            : webSearchEnabled
+              ? "Web search is enabled but no provider is configured. Add a provider below."
+              : "Web search is off. Enable it and add a provider to let chat search the web."}
+        </div>
+        <div className="stack" style={{ gap: 8, marginBottom: 12 }}>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={webSearchEnabled}
+              onChange={(event) => setWebSearchEnabled(event.target.checked)}
+            />
+            Allow web search in chat
+          </label>
+        </div>
+        <div className="field">
+          <label className="label" htmlFor="web-search-provider">
+            Web search provider
+          </label>
+          <SelectMenu
+            id="web-search-provider"
+            value={webSearchProvider}
+            ariaLabel="Web search provider"
+            options={[
+              { value: "none", label: "None (disabled)", icon: "x" },
+              { value: "tavily", label: "Tavily", icon: "search" },
+              { value: "brave", label: "Brave Search", icon: "search" },
+              { value: "serper", label: "Serper", icon: "search" },
+            ]}
+            onChange={setWebSearchProvider}
+          />
+        </div>
+        {webSearchProvider !== "none" ? (
+          <>
+            <div className="field">
+              <label className="label" htmlFor="web-search-api-key">
+                Web search API key
+              </label>
+              <input
+                id="web-search-api-key"
+                className="input"
+                type="password"
+                autoComplete="off"
+                placeholder={
+                  webSearchConfig.hasApiKey && !removeWebSearchKey
+                    ? "Saved key - leave blank to keep"
+                    : "Enter your search provider API key"
+                }
+                value={webSearchApiKey}
+                onChange={(event) => {
+                  setWebSearchApiKey(event.target.value);
+                  if (event.target.value.trim()) setRemoveWebSearchKey(false);
+                }}
+              />
+              {webSearchConfig.hasApiKey ? (
+                <label className="checkbox-row" style={{ marginTop: 6 }}>
+                  <input
+                    type="checkbox"
+                    checked={removeWebSearchKey}
+                    onChange={(event) => setRemoveWebSearchKey(event.target.checked)}
+                  />{" "}
+                  Remove saved web search key
+                </label>
+              ) : null}
+            </div>
+            <div className="field">
+              <label className="label" htmlFor="web-search-base-url">
+                Web search base URL (optional)
+              </label>
+              <input
+                id="web-search-base-url"
+                className="input"
+                placeholder={
+                  webSearchProvider === "tavily"
+                    ? "https://api.tavily.com"
+                    : webSearchProvider === "brave"
+                      ? "https://api.search.brave.com"
+                      : "https://google.serper.dev"
+                }
+                value={webSearchBaseUrl}
+                onChange={(event) => setWebSearchBaseUrl(event.target.value)}
+              />
+              <p className="small" style={{ marginTop: 4 }}>
+                Override the provider endpoint only when using a compatible self-hosted or regional service.
+              </p>
+            </div>
+          </>
+        ) : null}
+        <div className="row" style={{ marginTop: 12 }}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={webSearchBusy}
+            onClick={() => void saveWebSearchConfiguration()}
+          >
+            {webSearchBusy ? <Spinner /> : <Icon name="check" size={14} />} Save web search
+          </button>
+        </div>
+      </section>
+      <section className="card">
+        <IconHeading icon="sparkles" style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>
+          Memories
+        </IconHeading>
+        <p className="small" style={{ marginBottom: 12 }}>
+          Save facts and preferences for Lume AI to remember in future chats. Personal memories are private to you and
+          are only included when you chat with Personal AI.
+        </p>
+        {!memoriesEnabled ? (
+          <div className="banner" style={{ marginBottom: 12 }}>
+            Memories are disabled for this workspace. An owner or admin can enable them in Workspace AI controls.
+          </div>
+        ) : null}
+        <div className="row" style={{ gap: 8, marginBottom: 12 }}>
+          <input
+            className="input"
+            style={{ flex: 1 }}
+            aria-label="New memory"
+            placeholder="e.g. Prefer concise answers with bullet points"
+            value={memoryDraft}
+            disabled={!memoriesEnabled || memoryBusy}
+            onChange={(event) => setMemoryDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                void addMemory();
+              }
+            }}
+          />
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!memoriesEnabled || memoryBusy || !memoryDraft.trim()}
+            onClick={() => void addMemory()}
+          >
+            {memoryBusy ? <Spinner /> : <Icon name="plus" size={14} />} Add memory
+          </button>
+        </div>
+        {memories.length === 0 ? (
+          <p className="small" style={{ margin: 0 }}>
+            No memories saved yet.
+          </p>
+        ) : (
+          <div className="stack" style={{ gap: 8 }}>
+            {memories.map((memory) => (
+              <div key={memory.id} className="item-row">
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div>{memory.content}</div>
+                  <div className="small muted">Updated {formatDate(memory.updatedAt)}</div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  aria-label={`Edit memory: ${memory.content}`}
+                  onClick={() => void editMemory(memory)}
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  aria-label={`Delete memory: ${memory.content}`}
+                  onClick={() => void deleteMemory(memory)}
+                >
+                  Delete
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
       <section className="card">
         <IconHeading icon="audio" style={{ fontSize: "var(--text-xl)", marginBottom: 8 }}>

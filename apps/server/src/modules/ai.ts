@@ -46,6 +46,7 @@ import {
   listBlocksFlat,
   rebuildPageDerivedData,
 } from "../services/pageService";
+import { resolveWebSearchConfig, webSearch } from "../services/webSearch";
 
 function connectorKeywords(query: string): string[] {
   const stop = new Set([
@@ -1024,6 +1025,25 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     };
   }
 
+  async function webSearchConfigView(wid: string) {
+    const runtime = await resolveWebSearchConfig(db, config, wid);
+    return {
+      provider: runtime.provider,
+      baseUrl: runtime.baseUrl,
+      hasApiKey: Boolean(runtime.apiKey),
+      configured: runtime.configured,
+      source: runtime.source,
+    };
+  }
+
+  async function memorySettings(wid: string): Promise<{ personalEnabled: boolean; agentEnabled: boolean }> {
+    const row = await db.query<{ settings: Record<string, unknown> }>("SELECT settings FROM workspaces WHERE id = $1", [
+      wid,
+    ]);
+    const settings = row.rows[0]?.settings ?? {};
+    return { personalEnabled: settings.aiMemories !== false, agentEnabled: settings.aiAgentMemories === true };
+  }
+
   app.get("/api/workspaces/:wid/ai/config", async (request) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
@@ -1154,6 +1174,280 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     return { config: await transcriptionConfigView(wid) };
   });
 
+  app.get("/api/workspaces/:wid/ai/web-search-config", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    await requireWorkspaceMember(db, wid, auth.userId);
+    return { config: await webSearchConfigView(wid) };
+  });
+
+  app.put("/api/workspaces/:wid/ai/web-search-config", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const { workspace, membership } = await requireWorkspaceMember(db, wid, auth.userId);
+    if (!["owner", "admin"].includes(membership.role)) {
+      throw errors.forbidden("Only owner/admin can configure web search");
+    }
+    const input = z
+      .object({
+        provider: z.enum(["none", "tavily", "brave", "serper"]),
+        apiKey: z.string().max(500).nullable().optional(),
+        baseUrl: z.string().trim().max(500).nullable().optional(),
+      })
+      .parse(request.body);
+    const previous = (workspace.settings?.webSearchConfig ?? {}) as { apiKeyEnc?: string | null };
+    let apiKeyEnc: string | null = previous.apiKeyEnc ?? null;
+    if (input.apiKey === null || input.apiKey === "") apiKeyEnc = null;
+    else if (typeof input.apiKey === "string" && input.apiKey.trim()) {
+      apiKeyEnc = encryptSecret(config.signingSecret, input.apiKey.trim());
+    }
+    let baseUrl = input.baseUrl?.trim() || null;
+    if (baseUrl) {
+      try {
+        const parsed = new URL(baseUrl);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error("unsupported protocol");
+      } catch {
+        throw errors.validation("Web search base URL must be a valid http(s) URL.");
+      }
+      baseUrl = baseUrl.replace(/\/+$/, "");
+    }
+    if (input.provider !== "none" && !apiKeyEnc) {
+      throw errors.validation("Provide the API key for the selected web search provider.");
+    }
+    const nextSettings = {
+      ...workspace.settings,
+      webSearchConfig: {
+        provider: input.provider,
+        apiKeyEnc: input.provider === "none" ? null : apiKeyEnc,
+        baseUrl: input.provider === "none" ? null : baseUrl,
+      },
+    };
+    await db.query("UPDATE workspaces SET settings = $2::jsonb, updated_at = now() WHERE id = $1", [
+      wid,
+      JSON.stringify(nextSettings),
+    ]);
+    await recordAudit(db, {
+      workspaceId: wid,
+      actorId: auth.userId,
+      action: "ai.web_search_config_updated",
+      resourceType: "workspace",
+      resourceId: wid,
+      metadata: { provider: input.provider, hasApiKey: Boolean(apiKeyEnc && input.provider !== "none") },
+    });
+    return { config: await webSearchConfigView(wid) };
+  });
+
+  app.get("/api/workspaces/:wid/ai/memories", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    await requireWorkspaceMember(db, wid, auth.userId);
+    const settings = await memorySettings(wid);
+    const rows = await db.query<{
+      id: string;
+      content: string;
+      source: string;
+      created_at: string;
+      updated_at: string;
+    }>(
+      "SELECT id, content, source, created_at, updated_at FROM ai_memories WHERE workspace_id = $1 AND user_id = $2 AND agent_id IS NULL ORDER BY updated_at DESC",
+      [wid, auth.userId],
+    );
+    return {
+      enabled: settings.personalEnabled,
+      agentMemoriesEnabled: settings.agentEnabled,
+      memories: rows.rows.map((row) => ({
+        id: row.id,
+        content: row.content,
+        source: row.source,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      })),
+    };
+  });
+
+  app.post("/api/workspaces/:wid/ai/memories", async (request, reply) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const { membership } = await requireWorkspaceMember(db, wid, auth.userId);
+    if (membership.role === "guest" || membership.role === "restricted") throw errors.forbidden();
+    const settings = await memorySettings(wid);
+    if (!settings.personalEnabled) throw errors.forbidden("Memories are disabled for this workspace.");
+    const input = z
+      .object({
+        content: z.string().trim().min(1).max(1000),
+        source: z.enum(["manual", "chat", "page"]).default("manual"),
+      })
+      .parse(request.body);
+    const id = newId("mem");
+    const row = await db.query<{ id: string; content: string; source: string; created_at: string; updated_at: string }>(
+      "INSERT INTO ai_memories (id, workspace_id, user_id, content, source, created_by) VALUES ($1, $2, $3, $4, $5, $3) RETURNING id, content, source, created_at, updated_at",
+      [id, wid, auth.userId, input.content, input.source],
+    );
+    await recordAudit(db, {
+      workspaceId: wid,
+      actorId: auth.userId,
+      action: "ai.memory_created",
+      resourceType: "ai_memory",
+      resourceId: id,
+    });
+    reply.code(201);
+    return {
+      memory: {
+        id: row.rows[0]!.id,
+        content: row.rows[0]!.content,
+        source: row.rows[0]!.source,
+        createdAt: row.rows[0]!.created_at,
+        updatedAt: row.rows[0]!.updated_at,
+      },
+    };
+  });
+
+  app.get("/api/ai/agents/:agentId/memories", async (request) => {
+    const { agentId } = z.object({ agentId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const agent = await db.query<{ workspace_id: string }>("SELECT workspace_id FROM ai_agents WHERE id = $1", [
+      agentId,
+    ]);
+    if (!agent.rows[0]) throw errors.notFound("Agent not found");
+    await requireWorkspaceMember(db, agent.rows[0].workspace_id, auth.userId);
+    const settings = await memorySettings(agent.rows[0].workspace_id);
+    const rows = await db.query<{
+      id: string;
+      content: string;
+      source: string;
+      created_at: string;
+      updated_at: string;
+    }>(
+      "SELECT id, content, source, created_at, updated_at FROM ai_memories WHERE workspace_id = $1 AND agent_id = $2 ORDER BY updated_at DESC",
+      [agent.rows[0].workspace_id, agentId],
+    );
+    return {
+      enabled: settings.agentEnabled,
+      memories: rows.rows.map((row) => ({
+        id: row.id,
+        content: row.content,
+        source: row.source,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      })),
+    };
+  });
+
+  app.post("/api/ai/agents/:agentId/memories", async (request, reply) => {
+    const { agentId } = z.object({ agentId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const agent = await db.query<{ workspace_id: string; created_by: string | null }>(
+      "SELECT workspace_id, created_by FROM ai_agents WHERE id = $1",
+      [agentId],
+    );
+    if (!agent.rows[0]) throw errors.notFound("Agent not found");
+    const { membership } = await requireWorkspaceMember(db, agent.rows[0].workspace_id, auth.userId);
+    if (!["owner", "admin"].includes(membership.role) && agent.rows[0].created_by !== auth.userId) {
+      throw errors.forbidden();
+    }
+    const settings = await memorySettings(agent.rows[0].workspace_id);
+    if (!settings.agentEnabled) throw errors.forbidden("Agent memories are disabled for this workspace.");
+    const input = z
+      .object({
+        content: z.string().trim().min(1).max(1000),
+        source: z.enum(["manual", "chat", "page"]).default("manual"),
+      })
+      .parse(request.body);
+    const id = newId("mem");
+    const row = await db.query<{ id: string; content: string; source: string; created_at: string; updated_at: string }>(
+      "INSERT INTO ai_memories (id, workspace_id, agent_id, content, source, created_by) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, content, source, created_at, updated_at",
+      [id, agent.rows[0].workspace_id, agentId, input.content, input.source, auth.userId],
+    );
+    await recordAudit(db, {
+      workspaceId: agent.rows[0].workspace_id,
+      actorId: auth.userId,
+      action: "ai.agent_memory_created",
+      resourceType: "ai_memory",
+      resourceId: id,
+      metadata: { agentId },
+    });
+    reply.code(201);
+    return {
+      memory: {
+        id: row.rows[0]!.id,
+        content: row.rows[0]!.content,
+        source: row.rows[0]!.source,
+        createdAt: row.rows[0]!.created_at,
+        updatedAt: row.rows[0]!.updated_at,
+      },
+    };
+  });
+
+  app.patch("/api/ai/memories/:memoryId", async (request) => {
+    const { memoryId } = z.object({ memoryId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const existing = await db.query<{
+      workspace_id: string;
+      user_id: string | null;
+      agent_id: string | null;
+    }>("SELECT workspace_id, user_id, agent_id FROM ai_memories WHERE id = $1", [memoryId]);
+    const memory = existing.rows[0];
+    if (!memory) throw errors.notFound("Memory not found");
+    if (memory.user_id) {
+      if (memory.user_id !== auth.userId) throw errors.forbidden();
+      await requireWorkspaceMember(db, memory.workspace_id, auth.userId);
+    } else if (memory.agent_id) {
+      const agent = await db.query<{ created_by: string | null }>("SELECT created_by FROM ai_agents WHERE id = $1", [
+        memory.agent_id,
+      ]);
+      const { membership } = await requireWorkspaceMember(db, memory.workspace_id, auth.userId);
+      if (!["owner", "admin"].includes(membership.role) && agent.rows[0]?.created_by !== auth.userId) {
+        throw errors.forbidden();
+      }
+    }
+    const input = z.object({ content: z.string().trim().min(1).max(1000) }).parse(request.body);
+    const updated = await db.query<{
+      id: string;
+      content: string;
+      source: string;
+      created_at: string;
+      updated_at: string;
+    }>(
+      "UPDATE ai_memories SET content = $2, updated_at = now() WHERE id = $1 RETURNING id, content, source, created_at, updated_at",
+      [memoryId, input.content],
+    );
+    return {
+      memory: {
+        id: updated.rows[0]!.id,
+        content: updated.rows[0]!.content,
+        source: updated.rows[0]!.source,
+        createdAt: updated.rows[0]!.created_at,
+        updatedAt: updated.rows[0]!.updated_at,
+      },
+    };
+  });
+
+  app.delete("/api/ai/memories/:memoryId", async (request) => {
+    const { memoryId } = z.object({ memoryId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const existing = await db.query<{
+      workspace_id: string;
+      user_id: string | null;
+      agent_id: string | null;
+    }>("SELECT workspace_id, user_id, agent_id FROM ai_memories WHERE id = $1", [memoryId]);
+    const memory = existing.rows[0];
+    if (!memory) throw errors.notFound("Memory not found");
+    if (memory.user_id) {
+      if (memory.user_id !== auth.userId) throw errors.forbidden();
+      await requireWorkspaceMember(db, memory.workspace_id, auth.userId);
+    } else if (memory.agent_id) {
+      const agent = await db.query<{ created_by: string | null }>("SELECT created_by FROM ai_agents WHERE id = $1", [
+        memory.agent_id,
+      ]);
+      const { membership } = await requireWorkspaceMember(db, memory.workspace_id, auth.userId);
+      if (!["owner", "admin"].includes(membership.role) && agent.rows[0]?.created_by !== auth.userId) {
+        throw errors.forbidden();
+      }
+    }
+    await db.query("DELETE FROM ai_memories WHERE id = $1", [memoryId]);
+    return { ok: true };
+  });
+
   app.get("/api/workspaces/:wid/ai/status", async (request) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
@@ -1173,6 +1467,12 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     );
     const runtime = await resolveAiConfig(db, config, wid);
     const transcriptionRuntime = await resolveTranscriptionConfig(db, config, wid);
+    const webSearchRuntime = await resolveWebSearchConfig(db, config, wid);
+    const workspaceRow = await db.query<{ settings: Record<string, unknown> }>(
+      "SELECT settings FROM workspaces WHERE id = $1",
+      [wid],
+    );
+    const workspaceSettings = workspaceRow.rows[0]?.settings ?? {};
     return {
       provider: runtime.provider,
       model: runtime.model || null,
@@ -1185,6 +1485,15 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         model: transcriptionRuntime.provider === "none" ? null : transcriptionRuntime.model || null,
         configured: transcriptionRuntime.configured && transcriptionRuntime.provider !== "none",
         source: transcriptionRuntime.source,
+      },
+      webSearch: {
+        enabled: Boolean(workspaceSettings.aiWebSearch),
+        configured: webSearchRuntime.configured,
+        provider: webSearchRuntime.provider,
+      },
+      memories: {
+        enabled: workspaceSettings.aiMemories !== false,
+        agentMemoriesEnabled: workspaceSettings.aiAgentMemories === true,
       },
       usage,
       policy: {
@@ -1343,6 +1652,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         agentId: z.string().nullable().optional(),
         pageId: z.string().nullable().optional(),
         useConnectors: z.boolean().default(true),
+        useWebSearch: z.boolean().default(true),
         mode: z.enum(["chat", "page_edit"]).default("chat"),
       })
       .parse(request.body);
@@ -1453,6 +1763,57 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
             mode: input.mode === "page_edit" ? "page_edit" : "chat",
           }),
         );
+      }
+    }
+    const workspaceSettingsRow = await db.query<{ settings: Record<string, unknown> }>(
+      "SELECT settings FROM workspaces WHERE id = $1",
+      [wid],
+    );
+    const workspaceSettings = workspaceSettingsRow.rows[0]?.settings ?? {};
+    const personalMemoriesEnabled = workspaceSettings.aiMemories !== false;
+    const agentMemoriesEnabled = workspaceSettings.aiAgentMemories === true;
+    if (agentId && agentMemoriesEnabled) {
+      const memories = await db.query<{ content: string }>(
+        "SELECT content FROM ai_memories WHERE workspace_id = $1 AND agent_id = $2 ORDER BY updated_at DESC LIMIT 20",
+        [wid, agentId],
+      );
+      if (memories.rows.length > 0) {
+        systemParts.push(
+          `Agent memories (persistent facts you may use):\n${memories.rows.map((memory) => `- ${memory.content}`).join("\n")}`,
+        );
+      }
+    } else if (!agentId && personalMemoriesEnabled) {
+      const memories = await db.query<{ content: string }>(
+        "SELECT content FROM ai_memories WHERE workspace_id = $1 AND user_id = $2 AND agent_id IS NULL ORDER BY updated_at DESC LIMIT 20",
+        [wid, auth.userId],
+      );
+      if (memories.rows.length > 0) {
+        systemParts.push(
+          `User memories (persistent preferences and facts the user saved):\n${memories.rows.map((memory) => `- ${memory.content}`).join("\n")}`,
+        );
+      }
+    }
+    if (workspaceSettings.aiWebSearch && input.useWebSearch) {
+      const searchRuntime = await resolveWebSearchConfig(db, config, wid);
+      if (searchRuntime.configured) {
+        try {
+          const results = await webSearch(input.message, searchRuntime, 4);
+          if (results.length > 0) {
+            for (const result of results) {
+              context.push({
+                id: `web:${result.url}`,
+                title: result.title,
+                content: `${result.snippet}\nURL: ${result.url}`,
+                snippet: result.snippet,
+              });
+            }
+            systemParts.push(
+              "Web search results are included in the supplied context. Use them for current facts and cite their titles and URLs when useful.",
+            );
+          }
+        } catch {
+          // Web search failures should not block the answer.
+        }
       }
     }
     const completion = await generateAiCompletion(db, config, {

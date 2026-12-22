@@ -11524,7 +11524,8 @@ button.comment-anchor-chip:hover {
   height: 22px !important;
   padding: 2px !important;
 }
-.chat-connectors-toggle {
+.chat-connectors-toggle,
+.chat-web-search-toggle {
   margin: 0;
   white-space: nowrap;
 }

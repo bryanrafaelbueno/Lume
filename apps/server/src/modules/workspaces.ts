@@ -43,6 +43,9 @@ const ALLOWED_SETTINGS = new Set([
   "aiPiiRedaction",
   "aiRequireConsent",
   "aiAgentIntersectionPolicy",
+  "aiWebSearch",
+  "aiMemories",
+  "aiAgentMemories",
   "allowPrivatePages",
   "allowedEmailDomains",
   "breakGlassUserIds",
@@ -282,6 +285,9 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
     if (input.settings) {
       for (const [key, value] of Object.entries(input.settings)) {
         if (!ALLOWED_SETTINGS.has(key)) throw errors.validation(`Setting not allowed: ${key}`);
+        if (["aiWebSearch", "aiMemories", "aiAgentMemories"].includes(key) && typeof value !== "boolean") {
+          throw errors.validation(`${key} must be a boolean`);
+        }
         if (key === "breakGlassUserIds" && membership.role !== "owner")
           throw errors.forbidden("Only owners can change break-glass");
         if (key === "allowedEmailDomains") {

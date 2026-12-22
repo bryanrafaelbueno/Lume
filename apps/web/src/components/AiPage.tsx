@@ -235,6 +235,8 @@ function ChatTab(props: { workspaceId: string }) {
   const [busy, setBusy] = useState(false);
   const [attachedPage, setAttachedPage] = useState<{ id: string; title: string; icon: string | null } | null>(null);
   const [useConnectors, setUseConnectors] = useState(true);
+  const [useWebSearch, setUseWebSearch] = useState(true);
+  const [webSearchAvailable, setWebSearchAvailable] = useState(false);
   const [attachOpen, setAttachOpen] = useState(false);
   const [pageQuery, setPageQuery] = useState("");
   const [pages, setPages] = useState<Array<{ id: string; title: string; icon: string | null; inTrash?: boolean }>>([]);
@@ -242,18 +244,24 @@ function ChatTab(props: { workspaceId: string }) {
   const [chatSearch, setChatSearch] = useState("");
   const [shareDialog, setShareDialog] = useState<{ sessionId: string; title: string; url: string } | null>(null);
   const loadSessions = useCallback(async () => {
-    const [sessionResult, agentResult, connectorResult] = await Promise.all([
+    const [sessionResult, agentResult, connectorResult, statusResult] = await Promise.all([
       api.get<{ sessions: typeof sessions }>(`/api/workspaces/${props.workspaceId}/ai/sessions`),
       api.get<{ agents: typeof agents }>(`/api/workspaces/${props.workspaceId}/ai/agents`),
       api.get<{ providers: Array<{ provider: string; label: string; configured: boolean }> }>(
         `/api/workspaces/${props.workspaceId}/ai/connectors`,
       ),
+      api
+        .get<{ webSearch?: { enabled: boolean; configured: boolean } }>(
+          `/api/workspaces/${props.workspaceId}/ai/status`,
+        )
+        .catch(() => ({ webSearch: undefined })),
     ]);
     setSessions(sessionResult.sessions);
     setAgents(agentResult.agents);
     setConnectedApps(
       connectorResult.providers.filter((provider) => provider.configured).map((provider) => provider.label),
     );
+    setWebSearchAvailable(Boolean(statusResult.webSearch?.enabled && statusResult.webSearch?.configured));
   }, [props.workspaceId]);
   useEffect(() => {
     void loadSessions().catch(() => undefined);
@@ -293,6 +301,7 @@ function ChatTab(props: { workspaceId: string }) {
           ...(agentId ? { agentId } : {}),
           ...(attachedPage ? { pageId: attachedPage.id } : {}),
           useConnectors,
+          useWebSearch,
         },
         signal: controller.signal,
       });
@@ -641,7 +650,18 @@ function ChatTab(props: { workspaceId: string }) {
                 {message.citations?.length ? (
                   <div className="row" style={{ marginTop: 8 }}>
                     {message.citations.map((citation, index) =>
-                      citation.pageId.startsWith("connector:") ? (
+                      citation.pageId.startsWith("web:") ? (
+                        <a
+                          key={`${citation.pageId}-${index}`}
+                          className="chip"
+                          href={citation.pageId.slice(4)}
+                          target="_blank"
+                          rel="noreferrer"
+                          title={citation.snippet}
+                        >
+                          <Icon name="globe" size={14} /> {citation.title}
+                        </a>
+                      ) : citation.pageId.startsWith("connector:") ? (
                         <span key={`${citation.pageId}-${index}`} className="chip" title={citation.snippet}>
                           <Icon name="plug" size={14} /> {citation.title}
                         </span>
@@ -695,14 +715,26 @@ function ChatTab(props: { workspaceId: string }) {
               ) : null}
             </div>
             {!agentId ? (
-              <label className="checkbox-row chat-connectors-toggle">
-                <input
-                  type="checkbox"
-                  checked={useConnectors}
-                  onChange={(event) => setUseConnectors(event.target.checked)}
-                />
-                Search connected apps
-              </label>
+              <>
+                <label className="checkbox-row chat-connectors-toggle">
+                  <input
+                    type="checkbox"
+                    checked={useConnectors}
+                    onChange={(event) => setUseConnectors(event.target.checked)}
+                  />
+                  Search connected apps
+                </label>
+                {webSearchAvailable ? (
+                  <label className="checkbox-row chat-web-search-toggle">
+                    <input
+                      type="checkbox"
+                      checked={useWebSearch}
+                      onChange={(event) => setUseWebSearch(event.target.checked)}
+                    />
+                    Search the web
+                  </label>
+                ) : null}
+              </>
             ) : null}
           </div>
           <div className="row" style={{ alignItems: "flex-end" }}>
@@ -1286,6 +1318,7 @@ function AgentsTab(props: { workspaceId: string }) {
   const [name, setName] = useState("");
   const [instructions, setInstructions] = useState("");
   const [accessAgent, setAccessAgent] = useState<{ id: string; name: string } | null>(null);
+  const [memoryAgent, setMemoryAgent] = useState<{ id: string; name: string } | null>(null);
   const load = useCallback(async () => {
     setAgents((await api.get<{ agents: typeof agents }>(`/api/workspaces/${props.workspaceId}/ai/agents`)).agents);
   }, [props.workspaceId]);
@@ -1366,6 +1399,14 @@ function AgentsTab(props: { workspaceId: string }) {
               <button
                 type="button"
                 className="btn btn-sm"
+                aria-label={`Memories for ${agent.name}`}
+                onClick={() => setMemoryAgent({ id: agent.id, name: agent.name })}
+              >
+                <Icon name="sparkles" size={14} /> Memories
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
                 onClick={async () => {
                   await api.patch(`/api/ai/agents/${agent.id}`, { enabled: !agent.enabled });
                   await load();
@@ -1399,7 +1440,135 @@ function AgentsTab(props: { workspaceId: string }) {
       {accessAgent ? (
         <AgentAccessModal workspaceId={props.workspaceId} agent={accessAgent} onClose={() => setAccessAgent(null)} />
       ) : null}
+      {memoryAgent ? <AgentMemoriesModal agent={memoryAgent} onClose={() => setMemoryAgent(null)} /> : null}
     </div>
+  );
+}
+
+function AgentMemoriesModal(props: { agent: { id: string; name: string }; onClose: () => void }) {
+  const { notify } = useToast();
+  const confirm = useConfirm();
+  const [enabled, setEnabled] = useState(true);
+  const [memories, setMemories] = useState<Array<{ id: string; content: string; updatedAt: string }>>([]);
+  const [draft, setDraft] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      const result = await api.get<{ enabled: boolean; memories: typeof memories }>(
+        `/api/ai/agents/${props.agent.id}/memories`,
+      );
+      setEnabled(result.enabled);
+      setMemories(result.memories);
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setLoading(false);
+    }
+  }, [notify, props.agent.id]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  async function addMemory() {
+    const content = draft.trim();
+    if (!content) return;
+    setBusy(true);
+    try {
+      await api.post(`/api/ai/agents/${props.agent.id}/memories`, { content });
+      setDraft("");
+      await load();
+      notify("Agent memory saved.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function deleteMemory(memory: { id: string; content: string }) {
+    const approved = await confirm({
+      title: "Delete agent memory",
+      message: `Delete "${memory.content.slice(0, 80)}${memory.content.length > 80 ? "..." : ""}" from ${props.agent.name}?`,
+      confirmLabel: "Delete memory",
+      danger: true,
+    });
+    if (!approved) return;
+    try {
+      await api.delete(`/api/ai/memories/${memory.id}`);
+      await load();
+      notify("Agent memory deleted.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+  return (
+    <Modal title={`Memories for ${props.agent.name}`} onClose={props.onClose} wide>
+      <div className="stack">
+        <p className="small" style={{ margin: 0 }}>
+          Agent memories are persistent facts shared with everyone who chats with this agent. They are only used when
+          agent memories are enabled for the workspace.
+        </p>
+        {!enabled ? (
+          <div className="banner">
+            Agent memories are disabled for this workspace. An owner or admin can enable them in Settings, AI tab.
+          </div>
+        ) : null}
+        {loading ? (
+          <LoadingBlock />
+        ) : (
+          <>
+            <div className="row" style={{ gap: 8 }}>
+              <input
+                className="input"
+                style={{ flex: 1 }}
+                aria-label="New agent memory"
+                placeholder="e.g. Always report metrics in USD"
+                value={draft}
+                disabled={!enabled || busy}
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    void addMemory();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!enabled || busy || !draft.trim()}
+                onClick={() => void addMemory()}
+              >
+                {busy ? <Spinner /> : <Icon name="plus" size={14} />} Add memory
+              </button>
+            </div>
+            {memories.length === 0 ? (
+              <p className="small" style={{ margin: 0 }}>
+                No memories saved for this agent yet.
+              </p>
+            ) : (
+              <div className="stack" style={{ gap: 8 }}>
+                {memories.map((memory) => (
+                  <div key={memory.id} className="item-row">
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div>{memory.content}</div>
+                      <div className="small muted">Updated {formatDate(memory.updatedAt)}</div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger"
+                      aria-label={`Delete agent memory: ${memory.content}`}
+                      onClick={() => void deleteMemory(memory)}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </Modal>
   );
 }
 
