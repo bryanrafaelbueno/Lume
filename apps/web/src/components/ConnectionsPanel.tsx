@@ -75,6 +75,7 @@ interface McpConnection {
   id: string;
   name: string;
   url: string;
+  transport: string;
   status: string;
   hasAuthToken: boolean;
   tools: McpTool[];
@@ -169,6 +170,7 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
   const [mcpName, setMcpName] = useState("");
   const [mcpUrl, setMcpUrl] = useState("");
   const [mcpToken, setMcpToken] = useState("");
+  const [mcpTransport, setMcpTransport] = useState<"streamable-http" | "sse">("streamable-http");
   const [mcpToolSession, setMcpToolSession] = useState<{
     connection: McpConnection;
     tool: McpTool;
@@ -395,6 +397,7 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
     setMcpName("");
     setMcpUrl("");
     setMcpToken("");
+    setMcpTransport("streamable-http");
     setMcpModalOpen(true);
   }
 
@@ -406,6 +409,7 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
       await api.post(`/api/workspaces/${props.workspaceId}/mcp/connections`, {
         name: mcpName.trim(),
         url: mcpUrl.trim(),
+        transport: mcpTransport,
         ...(token ? { authToken: token } : {}),
       });
       notify("MCP connection added.");
@@ -818,7 +822,7 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
               MCP connections
             </IconHeading>
             <p className="small" style={{ margin: "4px 0 0" }}>
-              Connect external Streamable HTTP MCP servers to discover tools and run them from Lume.
+              Connect external MCP servers over Streamable HTTP or SSE to discover tools and run them from Lume.
             </p>
           </div>
           <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
@@ -852,6 +856,9 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
                   {connection.url}
                 </div>
                 <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                  <span className="badge badge-muted">
+                    {connection.transport === "sse" ? "SSE" : "Streamable HTTP"}
+                  </span>
                   {connection.hasAuthToken ? <span className="badge badge-muted">Bearer token stored</span> : null}
                   <span className="badge badge-muted">{connection.tools.length} tool(s)</span>
                 </div>
@@ -934,14 +941,41 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
             />
           </div>
           <div className="field">
+            <label className="label" htmlFor="mcp-transport">
+              Transport
+            </label>
+            <SelectMenu
+              id="mcp-transport"
+              value={mcpTransport}
+              ariaLabel="MCP transport"
+              options={[
+                {
+                  value: "streamable-http",
+                  label: "Streamable HTTP",
+                  icon: "globe",
+                  description: "Recommended for new MCP servers.",
+                },
+                {
+                  value: "sse",
+                  label: "SSE (legacy)",
+                  icon: "message-circle",
+                  description: "For servers exposing the legacy HTTP+SSE transport.",
+                },
+              ]}
+              onChange={(value) => setMcpTransport(value === "sse" ? "sse" : "streamable-http")}
+            />
+          </div>
+          <div className="field">
             <label className="label" htmlFor="mcp-url">
               Server URL
             </label>
             <input
               id="mcp-url"
               className="input"
-              type="url"
-              placeholder="https://mcp.example.com/mcp"
+              type="text"
+              inputMode="url"
+              autoComplete="off"
+              placeholder={mcpTransport === "sse" ? "https://mcp.example.com/sse" : "https://mcp.example.com/mcp"}
               value={mcpUrl}
               onChange={(event) => setMcpUrl(event.target.value)}
             />
@@ -961,7 +995,9 @@ export function ConnectionsPanel(props: { workspaceId: string; canManage: boolea
             />
           </div>
           <p className="small" style={{ marginBottom: 0 }}>
-            The server must support MCP Streamable HTTP JSON-RPC methods initialize and tools/list.
+            {mcpTransport === "sse"
+              ? "The SSE server must expose an event stream with an endpoint event and accept JSON-RPC messages on that endpoint (initialize, tools/list, tools/call)."
+              : "The server must support MCP Streamable HTTP JSON-RPC methods initialize and tools/list."}
           </p>
         </Modal>
       ) : null}
