@@ -880,6 +880,7 @@ export function EditorPage(props: {
   workspaceId: string;
   userId: string;
   userName: string;
+  showDeveloperTools?: boolean;
   onPagesChanged: () => void;
 }) {
   const { t } = useLocale();
@@ -4504,6 +4505,21 @@ export function EditorPage(props: {
           <span className="badge badge-muted wiki-badge">
             <Icon name="layout-template" size={12} /> Wiki
           </span>
+        ) : null}
+        {props.showDeveloperTools ? (
+          <button
+            type="button"
+            className="badge badge-muted dev-resource-id"
+            aria-label={`Copy page ID ${props.pageId}`}
+            title="Copy page ID"
+            onClick={() => {
+              void copyTextToClipboard(props.pageId).then((copied) => {
+                notify(copied ? "Page ID copied." : "Could not copy page ID.", copied ? undefined : "error");
+              });
+            }}
+          >
+            ID: {props.pageId}
+          </button>
         ) : null}
         {presence.filter((item) => item.userId !== props.userId).length > 0 ? (
           <div className="presence-stack" aria-label="People editing now">

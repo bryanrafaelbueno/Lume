@@ -154,6 +154,61 @@ function validatePageLayout(layout: Record<string, unknown> | undefined) {
     ) {
       throw errors.validation("Database page panelPageIds must be an array of page ids");
     }
+    if (record.propertySections !== undefined) {
+      if (!Array.isArray(record.propertySections) || record.propertySections.length > 20) {
+        throw errors.validation("Database page propertySections must be an array of sections");
+      }
+      const ids = new Set<string>();
+      for (const rawSection of record.propertySections) {
+        if (!rawSection || typeof rawSection !== "object" || Array.isArray(rawSection)) {
+          throw errors.validation("Database page section must include an id, title and propertyNames");
+        }
+        const section = rawSection as Record<string, unknown>;
+        if (
+          typeof section.id !== "string" ||
+          section.id.trim().length === 0 ||
+          section.id.length > 100 ||
+          typeof section.title !== "string" ||
+          section.title.trim().length === 0 ||
+          section.title.length > 120 ||
+          !Array.isArray(section.propertyNames) ||
+          section.propertyNames.some((item) => typeof item !== "string" || item.length === 0 || item.length > 200)
+        ) {
+          throw errors.validation("Database page section must include an id, title and propertyNames");
+        }
+        if (ids.has(section.id)) throw errors.validation("Database page section ids must be unique");
+        ids.add(section.id);
+      }
+    }
+    if (record.tabs !== undefined) {
+      if (!Array.isArray(record.tabs) || record.tabs.length === 0 || record.tabs.length > 10) {
+        throw errors.validation("Database page tabs must be an array of tabs");
+      }
+      const ids = new Set<string>();
+      const allowedModules = ["header", "properties", "discussions", "content"];
+      for (const rawTab of record.tabs) {
+        if (!rawTab || typeof rawTab !== "object" || Array.isArray(rawTab)) {
+          throw errors.validation("Database page tab must include an id, title and modules");
+        }
+        const tab = rawTab as Record<string, unknown>;
+        if (
+          typeof tab.id !== "string" ||
+          tab.id.trim().length === 0 ||
+          tab.id.length > 100 ||
+          typeof tab.title !== "string" ||
+          tab.title.trim().length === 0 ||
+          tab.title.length > 120 ||
+          !Array.isArray(tab.modules)
+        ) {
+          throw errors.validation("Database page tab must include an id, title and modules");
+        }
+        if (tab.modules.some((item) => typeof item !== "string" || !allowedModules.includes(item))) {
+          throw errors.validation("Database page tab modules must contain header, properties, discussions or content");
+        }
+        if (ids.has(tab.id)) throw errors.validation("Database page tab ids must be unique");
+        ids.add(tab.id);
+      }
+    }
   }
 }
 

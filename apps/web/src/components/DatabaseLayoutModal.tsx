@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import {
+  DATABASE_MODULE_IDS,
   type DatabaseModuleId,
   type DatabasePageLayout,
   DEFAULT_DATABASE_PAGE_LAYOUT,
@@ -155,6 +156,81 @@ export function DatabaseLayoutModal(props: {
     update({ moduleOrder: order });
   }
 
+  function addSection() {
+    const existing = new Set(draft.propertySections.map((section) => section.id));
+    let counter = draft.propertySections.length + 1;
+    let id = `section-${counter}`;
+    while (existing.has(id)) {
+      counter += 1;
+      id = `section-${counter}`;
+    }
+    update({
+      propertySections: [
+        ...draft.propertySections,
+        { id, title: `Section ${draft.propertySections.length + 1}`, propertyNames: [] },
+      ],
+    });
+  }
+
+  function updateSection(id: string, patch: { title?: string }) {
+    update({
+      propertySections: draft.propertySections.map((section) =>
+        section.id === id ? { ...section, ...patch } : section,
+      ),
+    });
+  }
+
+  function removeSection(id: string) {
+    update({ propertySections: draft.propertySections.filter((section) => section.id !== id) });
+  }
+
+  function setPropertySection(propertyName: string, sectionId: string) {
+    update({
+      propertySections: draft.propertySections.map((section) => ({
+        ...section,
+        propertyNames:
+          section.id === sectionId
+            ? [...new Set([...section.propertyNames, propertyName])]
+            : section.propertyNames.filter((name) => name !== propertyName),
+      })),
+    });
+  }
+
+  function addTab() {
+    const existing = new Set(draft.tabs.map((tab) => tab.id));
+    let counter = draft.tabs.length + 1;
+    let id = `tab-${counter}`;
+    while (existing.has(id)) {
+      counter += 1;
+      id = `tab-${counter}`;
+    }
+    update({ tabs: [...draft.tabs, { id, title: `Tab ${draft.tabs.length + 1}`, modules: [] }] });
+  }
+
+  function updateTab(id: string, patch: { title?: string }) {
+    update({ tabs: draft.tabs.map((tab) => (tab.id === id ? { ...tab, ...patch } : tab)) });
+  }
+
+  function removeTab(id: string) {
+    if (draft.tabs.length <= 1) return;
+    update({ tabs: draft.tabs.filter((tab) => tab.id !== id) });
+  }
+
+  function toggleTabModule(id: string, moduleId: DatabaseModuleId) {
+    update({
+      tabs: draft.tabs.map((tab) =>
+        tab.id === id
+          ? {
+              ...tab,
+              modules: tab.modules.includes(moduleId)
+                ? tab.modules.filter((item) => item !== moduleId)
+                : [...tab.modules, moduleId],
+            }
+          : tab,
+      ),
+    });
+  }
+
   async function apply() {
     setSaving(true);
     try {
@@ -163,6 +239,10 @@ export function DatabaseLayoutModal(props: {
         headerProperties: draft.headerProperties.filter((name) => propertyNames.includes(name)),
         hiddenProperties: draft.hiddenProperties.filter((name) => propertyNames.includes(name)),
         propertyOrder: orderedProperties.map((property) => property.name),
+        propertySections: draft.propertySections.map((section) => ({
+          ...section,
+          propertyNames: section.propertyNames.filter((name) => propertyNames.includes(name)),
+        })),
       });
       await props.onApply(next);
     } finally {
@@ -204,6 +284,15 @@ export function DatabaseLayoutModal(props: {
               Preview: <strong>New page</strong>
             </span>
           </div>
+          {draft.structure === "tabs" ? (
+            <div className="db-layout-preview-tabs" role="presentation">
+              {draft.tabs.map((tab) => (
+                <span key={tab.id} className="db-layout-preview-tab">
+                  {tab.title || "Untitled tab"}
+                </span>
+              ))}
+            </div>
+          ) : null}
           {draft.moduleOrder.map((moduleId, index) => {
             const meta = MODULE_META[moduleId];
             return (
@@ -284,12 +373,6 @@ export function DatabaseLayoutModal(props: {
                 ) : null}
                 {moduleId === "properties" ? (
                   <>
-                    {draft.structure === "tabs" ? (
-                      <div className="db-layout-preview-tabs" role="presentation">
-                        <span className="db-layout-preview-tab active">Properties</span>
-                        <span className="db-layout-preview-tab">Details</span>
-                      </div>
-                    ) : null}
                     {groupProperties.length > 0 ? (
                       <div className="db-layout-group-preview">
                         {groupProperties.map((property) => (
@@ -364,6 +447,63 @@ export function DatabaseLayoutModal(props: {
               </button>
             </div>
           </div>
+          {draft.structure === "tabs" ? (
+            <div className="db-layout-section">
+              <div className="page-layout-section-label">Tabs</div>
+              <p className="small muted" style={{ margin: "0 0 6px" }}>
+                Name each tab and choose which modules appear in it.
+              </p>
+              <div className="db-layout-tabs-editor">
+                {draft.tabs.map((tab, index) => (
+                  <div key={tab.id} className="db-layout-tab-card">
+                    <div className="db-layout-tab-head">
+                      <input
+                        className="input input-sm"
+                        aria-label={`Tab ${index + 1} name`}
+                        placeholder="Tab name"
+                        value={tab.title}
+                        onChange={(event) => updateTab(tab.id, { title: event.target.value })}
+                      />
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label={`Remove tab ${index + 1}`}
+                        title="Remove tab"
+                        disabled={draft.tabs.length <= 1}
+                        onClick={() => removeTab(tab.id)}
+                      >
+                        <Icon name="trash" size={13} />
+                      </button>
+                    </div>
+                    <div
+                      className="row"
+                      style={{ gap: 4, flexWrap: "wrap" }}
+                      role="group"
+                      aria-label={`Modules for tab ${index + 1}`}
+                    >
+                      {DATABASE_MODULE_IDS.map((moduleId) => {
+                        const active = tab.modules.includes(moduleId);
+                        return (
+                          <button
+                            key={moduleId}
+                            type="button"
+                            className={`btn btn-sm${active ? " btn-primary" : ""}`}
+                            aria-pressed={active}
+                            onClick={() => toggleTabModule(tab.id, moduleId)}
+                          >
+                            {MODULE_META[moduleId].label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+                <button type="button" className="btn btn-sm" onClick={addTab}>
+                  <Icon name="plus" size={13} /> Add tab
+                </button>
+              </div>
+            </div>
+          ) : null}
           <div className="db-layout-section">
             <div className="page-layout-section-label">Options</div>
             <div className="field db-layout-inline-comments">
@@ -444,6 +584,36 @@ export function DatabaseLayoutModal(props: {
             <p className="small muted" style={{ margin: "0 0 6px" }}>
               {visibleProperties.length} of {orderedProperties.length} properties shown on record pages.
             </p>
+            <div className="db-layout-sections-editor">
+              <button type="button" className="btn btn-sm" onClick={addSection}>
+                <Icon name="plus" size={13} /> Add section
+              </button>
+              {draft.propertySections.map((section, index) => (
+                <div key={section.id} className="db-layout-section-card">
+                  <div className="db-layout-tab-head">
+                    <input
+                      className="input input-sm"
+                      aria-label={`Section ${index + 1} name`}
+                      placeholder="Section name"
+                      value={section.title}
+                      onChange={(event) => updateSection(section.id, { title: event.target.value })}
+                    />
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label={`Remove section ${index + 1}`}
+                      title="Remove section"
+                      onClick={() => removeSection(section.id)}
+                    >
+                      <Icon name="trash" size={13} />
+                    </button>
+                  </div>
+                  <span className="small muted">
+                    {section.propertyNames.length} propert{section.propertyNames.length === 1 ? "y" : "ies"}
+                  </span>
+                </div>
+              ))}
+            </div>
             <div className="db-layout-property-list">
               {orderedProperties.map((property, index) => {
                 const hidden = draft.hiddenProperties.includes(property.name);
@@ -451,6 +621,25 @@ export function DatabaseLayoutModal(props: {
                   <div key={property.name} className="db-layout-property-row is-static">
                     <Icon name={propertyIcon(property.type)} size={13} />
                     <span className="db-layout-property-name">{property.name}</span>
+                    {draft.propertySections.length > 0 ? (
+                      <SelectMenu
+                        className="db-layout-section-select"
+                        value={
+                          draft.propertySections.find((section) => section.propertyNames.includes(property.name))?.id ??
+                          ""
+                        }
+                        ariaLabel={`Section for ${property.name}`}
+                        options={[
+                          { value: "", label: "No section", icon: "x" },
+                          ...draft.propertySections.map((section, sectionIndex) => ({
+                            value: section.id,
+                            label: section.title || `Section ${sectionIndex + 1}`,
+                            icon: "list" as const,
+                          })),
+                        ]}
+                        onChange={(value) => setPropertySection(property.name, value)}
+                      />
+                    ) : null}
                     <button
                       type="button"
                       className="icon-btn"

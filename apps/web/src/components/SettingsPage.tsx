@@ -1045,6 +1045,7 @@ function WorkspaceTab(props: {
     ["aiPiiRedaction", "Redact PII before sending to AI"],
     ["aiRequireConsent", "Require consent for meeting recordings"],
     ["aiAgentIntersectionPolicy", "Agents only respond within the intersection of user permissions"],
+    ["showDeveloperTools", "Show developer tools and resource IDs"],
   ];
   async function save() {
     try {

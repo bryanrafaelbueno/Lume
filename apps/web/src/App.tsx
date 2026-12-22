@@ -356,6 +356,7 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
         workspaceId={workspace.id}
         userId={props.user.id}
         userName={props.user.name}
+        showDeveloperTools={Boolean(workspace.settings?.showDeveloperTools)}
         onPagesChanged={() => {
           void loadPages();
         }}
@@ -367,6 +368,7 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
         databaseId={dbMatch[1]!}
         workspaceId={workspace.id}
         userId={props.user.id}
+        showDeveloperTools={Boolean(workspace.settings?.showDeveloperTools)}
         onPagesChanged={() => {
           void loadPages();
         }}

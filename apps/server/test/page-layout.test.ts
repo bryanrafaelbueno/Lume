@@ -235,6 +235,11 @@ describe("Page appearance, layout options and page discussions", () => {
       headerProperties: ["Status"],
       hiddenProperties: ["Name"],
       propertyOrder: ["Status", "Name"],
+      propertySections: [{ id: "sec-status", title: "Details", propertyNames: ["Status"] }],
+      tabs: [
+        { id: "overview", title: "Overview", modules: ["header", "properties"] },
+        { id: "activity", title: "Activity", modules: ["discussions"] },
+      ],
     };
     const saved = await built.app.inject({
       method: "PATCH",
@@ -265,6 +270,45 @@ describe("Page appearance, layout options and page discussions", () => {
       [
         { layout: { databasePage: { panelPageIds: ["ok", 1] } } },
         "Database page panelPageIds must be an array of page ids",
+      ],
+      [
+        { layout: { databasePage: { propertySections: "nope" } } },
+        "Database page propertySections must be an array of sections",
+      ],
+      [
+        { layout: { databasePage: { propertySections: [{ id: "a", title: "", propertyNames: [] }] } } },
+        "Database page section must include an id, title and propertyNames",
+      ],
+      [
+        {
+          layout: {
+            databasePage: {
+              propertySections: [
+                { id: "same", title: "One", propertyNames: [] },
+                { id: "same", title: "Two", propertyNames: [] },
+              ],
+            },
+          },
+        },
+        "Database page section ids must be unique",
+      ],
+      [{ layout: { databasePage: { tabs: [] } } }, "Database page tabs must be an array of tabs"],
+      [
+        { layout: { databasePage: { tabs: [{ id: "a", title: "A", modules: ["sidebar"] }] } } },
+        "Database page tab modules must contain header, properties, discussions or content",
+      ],
+      [
+        {
+          layout: {
+            databasePage: {
+              tabs: [
+                { id: "same", title: "One", modules: [] },
+                { id: "same", title: "Two", modules: [] },
+              ],
+            },
+          },
+        },
+        "Database page tab ids must be unique",
       ],
       [
         { layout: { databasePage: { headerProperties: ["Status", 1] } } },

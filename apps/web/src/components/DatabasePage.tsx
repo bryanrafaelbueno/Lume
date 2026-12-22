@@ -841,6 +841,7 @@ export function DatabasePage(props: {
   databaseId: string;
   workspaceId: string;
   userId: string;
+  showDeveloperTools?: boolean;
   onPagesChanged?: () => void;
 }) {
   const { notify } = useToast();
@@ -1279,6 +1280,21 @@ export function DatabasePage(props: {
               }
             }}
           />
+          {props.showDeveloperTools ? (
+            <button
+              type="button"
+              className="badge badge-muted dev-resource-id"
+              aria-label={`Copy database ID ${bundle.database.id}`}
+              title="Copy database ID"
+              onClick={() => {
+                void copyTextToClipboard(bundle.database.id).then((copied) => {
+                  notify(copied ? "Database ID copied." : "Could not copy database ID.", copied ? undefined : "error");
+                });
+              }}
+            >
+              ID: {bundle.database.id}
+            </button>
+          ) : null}
           {pageInfo?.id && capabilities.canShare ? (
             <button
               type="button"
@@ -4208,7 +4224,7 @@ export function RecordPeek(props: {
   const prompt = usePrompt();
   const { numberFormat } = useUserAppPreferences();
   const layout = props.layout ?? DEFAULT_DATABASE_PAGE_LAYOUT;
-  const [peekTab, setPeekTab] = useState<"properties" | "details">("properties");
+  const [peekTab, setPeekTab] = useState<string>(() => layout.tabs[0]?.id ?? "properties");
   const orderedProperties = useMemo(() => {
     const byName = new Map(props.properties.map((property) => [property.name, property]));
     return [
@@ -4223,12 +4239,19 @@ export function RecordPeek(props: {
     (property) => layout.headerProperties.includes(property.name) && !layout.hiddenProperties.includes(property.name),
   );
   const groupProperties = visibleProperties.filter((property) => !layout.headerProperties.includes(property.name));
+  const activeTab = layout.tabs.find((tab) => tab.id === peekTab) ?? layout.tabs[0];
   const visibleModules = layout.moduleOrder.filter((moduleId) => {
     if (layout.structure === "simple") return true;
-    return peekTab === "properties"
-      ? moduleId === "header" || moduleId === "properties"
-      : moduleId === "content" || moduleId === "discussions";
+    return activeTab ? activeTab.modules.includes(moduleId) : false;
   });
+  const sectionGroups = layout.propertySections
+    .map((section) => ({
+      section,
+      properties: groupProperties.filter((property) => section.propertyNames.includes(property.name)),
+    }))
+    .filter((group) => group.properties.length > 0);
+  const sectionedNames = new Set(sectionGroups.flatMap((group) => group.properties.map((property) => property.name)));
+  const unsectionedProperties = groupProperties.filter((property) => !sectionedNames.has(property.name));
   const [currentId, setCurrentId] = useState(props.recordId);
   const [data, setData] = useState<{
     record: RecordRow;
@@ -4378,6 +4401,11 @@ export function RecordPeek(props: {
       cancelled = true;
     };
   }, [props.workspaceId, panelPageKey]);
+  useEffect(() => {
+    if (layout.structure === "tabs" && !layout.tabs.some((tab) => tab.id === peekTab)) {
+      setPeekTab(layout.tabs[0]?.id ?? "properties");
+    }
+  }, [layout.structure, layout.tabs, peekTab]);
   if (!data)
     return (
       <aside className={`record-peek${layout.fullWidth ? " record-peek-wide" : ""}`}>
@@ -4705,25 +4733,24 @@ export function RecordPeek(props: {
         ) : null}
         {layout.structure === "tabs" ? (
           <div className="record-peek-tabs" role="tablist" aria-label="Record page sections">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={peekTab === "properties"}
-              className={`view-tab${peekTab === "properties" ? " active" : ""}`}
-              onClick={() => setPeekTab("properties")}
-            >
-              Properties
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={peekTab === "details"}
-              className={`view-tab${peekTab === "details" ? " active" : ""}`}
-              onClick={() => setPeekTab("details")}
-            >
-              Details
-            </button>
+            {layout.tabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={activeTab?.id === tab.id}
+                className={`view-tab${activeTab?.id === tab.id ? " active" : ""}`}
+                onClick={() => setPeekTab(tab.id)}
+              >
+                {tab.title || "Untitled tab"}
+              </button>
+            ))}
           </div>
+        ) : null}
+        {layout.structure === "tabs" && visibleModules.length === 0 ? (
+          <p className="small muted" style={{ margin: 0 }}>
+            This tab has no modules yet.
+          </p>
         ) : null}
         {layout.panelPageIds.length > 0 && panelPages.length > 0 ? (
           <nav className="record-panel-links" aria-label="Record panel">
@@ -4774,7 +4801,13 @@ export function RecordPeek(props: {
           if (moduleId === "properties") {
             return (
               <section key={moduleId} className="record-module record-module-properties" data-module="properties">
-                {groupProperties.map((property) => renderPropertyField(property))}
+                {sectionGroups.map(({ section, properties: sectionProperties }) => (
+                  <div key={section.id} className="record-property-section" data-section={section.id}>
+                    <h3 className="record-property-section-title">{section.title || "Section"}</h3>
+                    {sectionProperties.map((property) => renderPropertyField(property))}
+                  </div>
+                ))}
+                {unsectionedProperties.map((property) => renderPropertyField(property))}
                 {props.canEdit ? (
                   <div className="row">
                     <button

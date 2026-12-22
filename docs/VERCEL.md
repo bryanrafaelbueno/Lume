@@ -114,6 +114,10 @@ The `lume-workspace` project on Vercel hosts the **web/PWA** and the **HTTP API*
 
 57. Session bootstrap and RecordPeek resilience: `GET /api/auth/me` retries transient network failures with backoff before showing signed-out state (401/403 still clear immediately), and RecordPeek backlinks/panel-page requests retry transient failures instead of showing empty data. See `DEF-IMPL-115`.
 
+58. Layout property sections and configurable tabs: `Customize layout` now supports property-group sections (`Add section`, rename, remove, per-property section assignment) and tab configuration (`With tabs`: rename/add/remove tabs and choose the modules in each tab) persisted in `layout.databasePage` (`propertySections`, `tabs`). `RecordPeek` renders the configured tabs and property sections. See `DEF-IMPL-116`, `page-layout.test.ts` and E2E `database-layout-sections-tabs.spec.ts`.
+
+59. Developer tools resource IDs: workspace setting `showDeveloperTools` (`Settings -> Workspace -> Show developer tools and resource IDs`) displays copyable page and database IDs in the editor and database headers. See `DEF-IMPL-117` and E2E `database-layout-sections-tabs.spec.ts`.
+
 ## Environment variables
 
 Injected by the Neon integration:

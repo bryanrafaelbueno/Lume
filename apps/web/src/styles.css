@@ -13329,3 +13329,66 @@ a.people-profile-row:focus-visible {
   gap: 4px;
   background: var(--color-surface-sunken);
 }
+
+/* ------------------------------- Database layout sections and tabs ------------------------------- */
+.db-layout-tabs-editor,
+.db-layout-sections-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.db-layout-tab-card,
+.db-layout-section-card {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.db-layout-tab-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.db-layout-tab-head .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.db-layout-section-select {
+  width: 150px;
+  flex: 0 0 150px;
+}
+
+.record-property-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.record-property-section-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-secondary);
+}
+
+.dev-resource-id {
+  border: 0;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.dev-resource-id:hover {
+  color: var(--color-accent-default);
+}

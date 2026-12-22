@@ -57,6 +57,7 @@ const ALLOWED_SETTINGS = new Set([
   "meetingInstructions",
   "disableSkills",
   "allowSkillDownloads",
+  "showDeveloperTools",
 ]);
 
 const sidebarPreferencesSchema = z.object({
