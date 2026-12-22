@@ -51,7 +51,9 @@ import {
   parsePdfBlocks,
   parseTrelloBoards,
   parseTxtBlocks,
+  parseWorkflowyOutline,
   type TrelloBoardImport,
+  type WorkflowyNode,
 } from "../services/importParsers";
 import {
   type BlockRow,
@@ -435,7 +437,20 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
     if (membership.role === "guest" || membership.role === "restricted") throw errors.forbidden();
     const input = z
       .object({
-        format: z.enum(["markdown", "html", "csv", "json", "zip", "txt", "pdf", "docx", "epub", "enex", "trello"]),
+        format: z.enum([
+          "markdown",
+          "html",
+          "csv",
+          "json",
+          "zip",
+          "txt",
+          "pdf",
+          "docx",
+          "epub",
+          "enex",
+          "trello",
+          "workflowy",
+        ]),
         content: z
           .string()
           .max(20 * 1024 * 1024)
@@ -492,7 +507,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
     const createPageFromParsed = async (
       parentId: string | null,
       title: string,
-      parsed: ParsedBlock[],
+      parsed: Array<ParsedBlock & { id?: string; parentId?: string | null }>,
     ): Promise<string> => {
       for (const block of parsed)
         validateBlockPayload({
@@ -511,9 +526,11 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
           ...(parsed.length > 0
             ? {
                 blocks: parsed.map((block) => ({
+                  ...(block.id ? { id: block.id } : {}),
                   type: block.type,
                   content: block.content,
                   richText: block.richText ?? [],
+                  ...(block.parentId !== undefined ? { parentId: block.parentId } : {}),
                 })),
               }
             : {}),
@@ -593,6 +610,26 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
     } else if (input.format === "trello") {
       const boards = parseTrelloBoards(rawContent!);
       for (const board of boards) await createTrelloDatabase(board);
+    } else if (input.format === "workflowy") {
+      const nodes = parseWorkflowyOutline(rawContent!);
+      if (nodes.length === 0) throw errors.validation("The Workflowy export is empty");
+      const blocks: Array<ParsedBlock & { id: string; parentId: string | null }> = [];
+      const flatten = (items: WorkflowyNode[], parentId: string | null) => {
+        for (const item of items) {
+          const blockId = newId("blk");
+          blocks.push({
+            id: blockId,
+            type: "bulleted_list_item",
+            richText: [{ text: item.text }],
+            content: {},
+            parentId,
+          });
+          flatten(item.children, blockId);
+        }
+      };
+      flatten(nodes, null);
+      const title = input.title ?? input.filename?.replace(/\.[^.]+$/, "") ?? "Workflowy import";
+      await createPageFromParsed(input.parentPageId ?? null, title, blocks);
     } else if (input.format === "json") {
       let payload: unknown;
       try {

@@ -2078,6 +2078,7 @@ const IMPORT_FORMAT_LABELS: Record<string, string> = {
   json: "Portable JSON",
   enex: "Evernote",
   trello: "Trello",
+  workflowy: "Workflowy",
   google_doc: "Google Docs",
   zip: "ZIP",
 };
@@ -2201,7 +2202,8 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
       }
       const text = await file.text();
       let detected = extension;
-      if (extension === "md" || extension === "markdown") detected = "markdown";
+      if (format === "workflowy" && extension === "txt") detected = "workflowy";
+      else if (extension === "md" || extension === "markdown") detected = "markdown";
       else if (extension === "htm" || extension === "html") detected = "html";
       else if (extension === "json") {
         try {
@@ -2213,7 +2215,7 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
           // Let the server report invalid JSON.
         }
       }
-      if (!["markdown", "html", "csv", "txt", "json", "enex", "trello"].includes(detected)) {
+      if (!["markdown", "html", "csv", "txt", "json", "enex", "trello", "workflowy"].includes(detected)) {
         throw new Error(
           "Unsupported file type. Choose a Markdown, HTML, CSV, TXT, JSON, PDF, DOCX, EPUB, ENEX or ZIP file.",
         );
@@ -2221,6 +2223,40 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
       await runImport({ format: detected, content: text, filename: file.name, title: explicitTitle });
     } catch (caught) {
       notify(errorMessage(caught), "error");
+    }
+  }
+  async function importWorkflowyFiles(fileList: FileList | null) {
+    const files = Array.from(fileList ?? []);
+    if (files.length === 0) return;
+    if (files.length > 10) {
+      notify("You can import up to 10 Workflowy files at a time.", "error");
+      return;
+    }
+    if (files.some((file) => file.size > 5 * 1024 * 1024)) {
+      notify("Workflowy export files can be up to 5 MiB each.", "error");
+      return;
+    }
+    setBusy(true);
+    try {
+      let pages = 0;
+      let blocks = 0;
+      for (const file of files) {
+        const text = await file.text();
+        const result = await api.post<{ pageIds: string[]; blocksImported: number }>(
+          `/api/workspaces/${props.workspaceId}/import`,
+          { format: "workflowy", content: text, filename: file.name },
+        );
+        pages += result.pageIds.length;
+        blocks += result.blocksImported;
+      }
+      setStatus(`Imported Workflowy: ${pages} page(s), ${blocks} blocks.`);
+      props.onChanged();
+      await loadHistory();
+      notify("Import complete.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setBusy(false);
     }
   }
   return (
@@ -2250,6 +2286,7 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
                   { value: "json", label: "Portable JSON (Lume export)", icon: "code" },
                   { value: "enex", label: "Evernote export (ENEX)", icon: "archive" },
                   { value: "trello", label: "Trello board (JSON)", icon: "board" },
+                  { value: "workflowy", label: "Workflowy outline (TXT)", icon: "list" },
                   { value: "zip", label: "ZIP archive", icon: "file" },
                 ]}
                 onChange={setFormat}
@@ -2406,6 +2443,32 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
                 ))
             )}
           </div>
+        ) : null}
+      </section>
+      <section className="card">
+        <IconHeading icon="list" style={{ fontSize: "var(--text-xl)", marginBottom: 10 }}>
+          Import from Workflowy
+        </IconHeading>
+        <p className="small" style={{ marginBottom: 10 }}>
+          Import topics and lists exported from Workflowy as plain text. Export your outline as a plain text file in
+          Workflowy, then upload up to 10 files of 5 MiB each. Each file becomes a page with nested bulleted items.
+        </p>
+        <input
+          type="file"
+          aria-label="Workflowy export files"
+          accept=".txt,text/plain"
+          multiple
+          onChange={(event) => {
+            const files = event.target.files;
+            const copy = files ? Array.from(files) : [];
+            event.target.value = "";
+            if (copy.length > 0) void importWorkflowyFiles(copy as unknown as FileList);
+          }}
+        />
+        {busy ? (
+          <p className="small" style={{ marginTop: 8 }}>
+            Processing…
+          </p>
         ) : null}
       </section>
       <section className="card">

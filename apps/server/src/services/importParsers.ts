@@ -96,6 +96,45 @@ function linesToBlocks(lines: string[]): ParsedBlock[] {
 }
 
 // ---------------------------------------------------------------------------
+// Workflowy plain-text outline export
+// ---------------------------------------------------------------------------
+export interface WorkflowyNode {
+  text: string;
+  children: WorkflowyNode[];
+}
+
+/**
+ * Parses Workflowy's plain-text export (one item per line, optional "- " bullets,
+ * indentation or tabs expressing nesting) into an ordered outline tree.
+ */
+export function parseWorkflowyOutline(content: string): WorkflowyNode[] {
+  const normalized = content.replace(/\r\n?/g, "\n").replace(/^\uFEFF/, "");
+  const roots: WorkflowyNode[] = [];
+  const stack: Array<{ indent: number; node: WorkflowyNode }> = [];
+  let total = 0;
+  for (const rawLine of normalized.split("\n")) {
+    if (!rawLine.trim()) continue;
+    const leading = rawLine.match(/^[ \t]*/)?.[0] ?? "";
+    const indent = leading.replace(/\t/g, "  ").length;
+    const text = rawLine
+      .slice(leading.length)
+      .trimEnd()
+      .replace(/^(?:[-*•]|\d+[.)])\s+/, "")
+      .trim();
+    if (!text) continue;
+    total += 1;
+    if (total > 10_000) throw errors.validation("The Workflowy export has too many items (maximum 10,000)");
+    if (stack.length >= 100) throw errors.validation("The Workflowy export is nested too deeply (maximum 100 levels)");
+    const node: WorkflowyNode = { text, children: [] };
+    while (stack.length > 0 && stack[stack.length - 1]!.indent >= indent) stack.pop();
+    if (stack.length === 0) roots.push(node);
+    else stack[stack.length - 1]!.node.children.push(node);
+    stack.push({ indent, node });
+  }
+  return roots;
+}
+
+// ---------------------------------------------------------------------------
 // Plain text (TXT)
 // ---------------------------------------------------------------------------
 export function parseTxtBlocks(content: string): ParsedBlock[] {

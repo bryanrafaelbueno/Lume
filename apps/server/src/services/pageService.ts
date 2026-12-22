@@ -325,6 +325,7 @@ export interface CreatePageInput {
   teamspaceId?: string | null;
   createdBy: string | null;
   blocks?: Array<{
+    id?: string;
     type: string;
     content?: Record<string, unknown>;
     richText?: RichTextSpan[];
@@ -393,7 +394,7 @@ export async function createPage(db: DbClient, input: CreatePageInput): Promise<
       `INSERT INTO blocks (id, workspace_id, page_id, parent_id, type, content, rich_text, position, created_by)
        VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9)`,
       [
-        newId("blk"),
+        block.id ?? newId("blk"),
         input.workspaceId,
         page.id,
         block.parentId ?? null,
