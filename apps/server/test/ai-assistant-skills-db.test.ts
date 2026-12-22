@@ -230,9 +230,14 @@ describe("AI assistant personalization and default skills database", () => {
       },
     });
     expect(skill.statusCode, skill.body).toBe(201);
+    const skillId = (skill.json() as { skill: { id: string } }).skill.id;
 
-    const records = await built.ctx.db.query<{ properties: Record<string, unknown> }>(
-      "SELECT properties FROM records WHERE workspace_id = $1 AND data_source_id = $2 AND is_template = false",
+    const records = await built.ctx.db.query<{
+      id: string;
+      page_id: string | null;
+      properties: Record<string, unknown>;
+    }>(
+      "SELECT id, page_id, properties FROM records WHERE workspace_id = $1 AND data_source_id = $2 AND is_template = false",
       [workspaceId, dataSourceId],
     );
     expect(records.rows).toHaveLength(1);
@@ -244,6 +249,57 @@ describe("AI assistant personalization and default skills database", () => {
       Owner: [owner.userId],
       Created: new Date().toISOString().slice(0, 10),
     });
+    const recordId = records.rows[0]!.id;
+    const recordPageId = records.rows[0]!.page_id;
+
+    // Editing the skill updates the linked record and its page title.
+    const edited = await built.app.inject({
+      method: "PATCH",
+      url: `/api/ai/skills/${skillId}`,
+      headers: headers(owner),
+      payload: {
+        name: "Weekly recap updated",
+        description: "Updated summary",
+        instructions: "Use five bullets.",
+      },
+    });
+    expect(edited.statusCode, edited.body).toBe(200);
+    const updatedRecord = await built.ctx.db.query<{ properties: Record<string, unknown> }>(
+      "SELECT properties FROM records WHERE id = $1",
+      [recordId],
+    );
+    expect(updatedRecord.rows[0]?.properties).toMatchObject({
+      Name: "Weekly recap updated",
+      Description: "Updated summary",
+      Instructions: "Use five bullets.",
+      Status: "Active",
+    });
+    if (recordPageId) {
+      const recordPage = await built.ctx.db.query<{ title: string }>("SELECT title FROM pages WHERE id = $1", [
+        recordPageId,
+      ]);
+      expect(recordPage.rows[0]?.title).toBe("Weekly recap updated");
+    }
+
+    // Deleting the skill archives the linked record and trashes its page.
+    const deleted = await built.app.inject({
+      method: "DELETE",
+      url: `/api/ai/skills/${skillId}`,
+      headers: headers(owner),
+    });
+    expect(deleted.statusCode, deleted.body).toBe(200);
+    const deletedRecord = await built.ctx.db.query<{ deleted_at: string | null; archived_at: string | null }>(
+      "SELECT deleted_at, archived_at FROM records WHERE id = $1",
+      [recordId],
+    );
+    expect(deletedRecord.rows[0]?.deleted_at).toBeTruthy();
+    expect(deletedRecord.rows[0]?.archived_at).toBeTruthy();
+    if (recordPageId) {
+      const trashedPage = await built.ctx.db.query<{ in_trash: boolean }>("SELECT in_trash FROM pages WHERE id = $1", [
+        recordPageId,
+      ]);
+      expect(trashedPage.rows[0]?.in_trash).toBe(true);
+    }
 
     // Clearing the default database stops adding records but skills can still be created.
     const cleared = await built.app.inject({
@@ -261,9 +317,117 @@ describe("AI assistant personalization and default skills database", () => {
     });
     expect(secondSkill.statusCode, secondSkill.body).toBe(201);
     const recordsAfter = await built.ctx.db.query<{ count: string }>(
-      "SELECT count(*)::text AS count FROM records WHERE workspace_id = $1 AND data_source_id = $2 AND is_template = false",
+      "SELECT count(*)::text AS count FROM records WHERE workspace_id = $1 AND data_source_id = $2 AND is_template = false AND deleted_at IS NULL",
       [workspaceId, dataSourceId],
     );
-    expect(Number(recordsAfter.rows[0]?.count ?? 0)).toBe(1);
+    expect(Number(recordsAfter.rows[0]?.count ?? 0)).toBe(0);
+  });
+
+  it("uses an existing page as personal assistant instructions and refreshes its content at chat time", async () => {
+    const owner = await register("assistant-page");
+    const workspaceId = await createWorkspace(owner, `Assistant Page WS ${Date.now()}`);
+    const base = `/api/workspaces/${workspaceId}`;
+    const configured = await built.app.inject({
+      method: "PUT",
+      url: `${base}/ai/config`,
+      headers: headers(owner),
+      payload: { provider: "openai", apiKey: "sk-assistant-page-key", baseUrl: fakeBaseUrl, model: "gpt-4o-mini" },
+    });
+    expect(configured.statusCode, configured.body).toBe(200);
+
+    const pageResponse = await built.app.inject({
+      method: "POST",
+      url: `${base}/pages`,
+      headers: headers(owner),
+      payload: { title: "Style Page", text: "Always answer in French." },
+    });
+    expect(pageResponse.statusCode, pageResponse.body).toBe(201);
+    const pageId = (pageResponse.json() as { page: { id: string } }).page.id;
+    const pageDetail = await built.app.inject({
+      method: "GET",
+      url: `/api/pages/${pageId}`,
+      headers: { cookie: owner.cookie },
+    });
+    const blockId = (pageDetail.json() as { blocks: Array<{ id: string; type: string }> }).blocks.find(
+      (block) => block.type === "paragraph",
+    )?.id;
+    expect(blockId).toBeTruthy();
+
+    const invalidPage = await built.app.inject({
+      method: "PATCH",
+      url: "/api/users/me",
+      headers: headers(owner),
+      payload: { aiAssistantInstructionsPageId: "pg_missing" },
+    });
+    expect(invalidPage.statusCode).toBe(400);
+
+    const saved = await built.app.inject({
+      method: "PATCH",
+      url: "/api/users/me",
+      headers: headers(owner),
+      payload: { aiAssistantInstructionsPageId: pageId },
+    });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect((saved.json() as { user: Record<string, unknown> }).user).toMatchObject({
+      aiAssistantInstructionsPageId: pageId,
+      aiAssistantInstructionsPageTitle: "Style Page",
+    });
+
+    received.length = 0;
+    const firstChat = await built.app.inject({
+      method: "POST",
+      url: `${base}/ai/chat`,
+      headers: headers(owner),
+      payload: { message: "Hello", useConnectors: false, useWebSearch: false },
+    });
+    expect(firstChat.statusCode, firstChat.body).toBe(201);
+    const firstSystem = (JSON.parse(received.at(-1)!) as { messages: Array<{ role: string; content: string }> })
+      .messages[0]!.content;
+    expect(firstSystem).toContain('Instructions from the page "Style Page"');
+    expect(firstSystem).toContain("Always answer in French.");
+
+    // Editing the page content is reflected in the next chat prompt.
+    const blockUpdate = await built.app.inject({
+      method: "PATCH",
+      url: `/api/blocks/${blockId}`,
+      headers: headers(owner),
+      payload: { text: "Always answer in Spanish." },
+    });
+    expect(blockUpdate.statusCode, blockUpdate.body).toBe(200);
+    received.length = 0;
+    const secondChat = await built.app.inject({
+      method: "POST",
+      url: `${base}/ai/chat`,
+      headers: headers(owner),
+      payload: { message: "Hello again", useConnectors: false, useWebSearch: false },
+    });
+    expect(secondChat.statusCode, secondChat.body).toBe(201);
+    const secondSystem = (JSON.parse(received.at(-1)!) as { messages: Array<{ role: string; content: string }> })
+      .messages[0]!.content;
+    expect(secondSystem).toContain("Always answer in Spanish.");
+    expect(secondSystem).not.toContain("Always answer in French.");
+
+    const cleared = await built.app.inject({
+      method: "PATCH",
+      url: "/api/users/me",
+      headers: headers(owner),
+      payload: { aiAssistantInstructionsPageId: null },
+    });
+    expect(cleared.statusCode, cleared.body).toBe(200);
+    expect((cleared.json() as { user: Record<string, unknown> }).user).toMatchObject({
+      aiAssistantInstructionsPageId: null,
+      aiAssistantInstructionsPageTitle: null,
+    });
+    received.length = 0;
+    const thirdChat = await built.app.inject({
+      method: "POST",
+      url: `${base}/ai/chat`,
+      headers: headers(owner),
+      payload: { message: "Hello third", useConnectors: false, useWebSearch: false },
+    });
+    expect(thirdChat.statusCode, thirdChat.body).toBe(201);
+    const thirdSystem = (JSON.parse(received.at(-1)!) as { messages: Array<{ role: string; content: string }> })
+      .messages[0]!.content;
+    expect(thirdSystem).not.toContain("Always answer in Spanish.");
   });
 });

@@ -2324,6 +2324,18 @@ function AiSettingsTab(props: {
   const [assistantName, setAssistantName] = useState(props.user.aiAssistantName ?? "");
   const [assistantIcon, setAssistantIcon] = useState(props.user.aiAssistantIcon ?? "sparkles");
   const [assistantInstructions, setAssistantInstructions] = useState(props.user.aiAssistantInstructions ?? "");
+  const [assistantPage, setAssistantPage] = useState<{ id: string; title: string } | null>(
+    props.user.aiAssistantInstructionsPageId
+      ? {
+          id: props.user.aiAssistantInstructionsPageId,
+          title: props.user.aiAssistantInstructionsPageTitle ?? "Untitled page",
+        }
+      : null,
+  );
+  const [assistantPagePickerOpen, setAssistantPagePickerOpen] = useState(false);
+  const [assistantPageQuery, setAssistantPageQuery] = useState("");
+  const [assistantPages, setAssistantPages] = useState<Array<{ id: string; title: string }>>([]);
+  const [assistantPagesLoading, setAssistantPagesLoading] = useState(false);
   const [assistantBusy, setAssistantBusy] = useState(false);
   const [databases, setDatabases] = useState<Array<{ id: string; name: string }>>([]);
   const [defaultSkillDatabaseId, setDefaultSkillDatabaseId] = useState(
@@ -2394,7 +2406,21 @@ function AiSettingsTab(props: {
     setAssistantName(props.user.aiAssistantName ?? "");
     setAssistantIcon(props.user.aiAssistantIcon ?? "sparkles");
     setAssistantInstructions(props.user.aiAssistantInstructions ?? "");
-  }, [props.user.aiAssistantName, props.user.aiAssistantIcon, props.user.aiAssistantInstructions]);
+    setAssistantPage(
+      props.user.aiAssistantInstructionsPageId
+        ? {
+            id: props.user.aiAssistantInstructionsPageId,
+            title: props.user.aiAssistantInstructionsPageTitle ?? "Untitled page",
+          }
+        : null,
+    );
+  }, [
+    props.user.aiAssistantName,
+    props.user.aiAssistantIcon,
+    props.user.aiAssistantInstructions,
+    props.user.aiAssistantInstructionsPageId,
+    props.user.aiAssistantInstructionsPageTitle,
+  ]);
   useEffect(() => {
     setDisableSkills(props.workspace.settings?.disableSkills === true);
     setAllowSkillDownloads(props.workspace.settings?.allowSkillDownloads !== false);
@@ -2471,6 +2497,25 @@ function AiSettingsTab(props: {
       setAiControlsBusy(false);
     }
   }
+  async function openAssistantPagePicker() {
+    setAssistantPageQuery("");
+    setAssistantPagePickerOpen(true);
+    setAssistantPagesLoading(true);
+    try {
+      const result = await api.getWithRetry<{
+        pages: Array<{ id: string; title: string; inTrash?: boolean }>;
+      }>(`/api/workspaces/${props.workspaceId}/pages`);
+      setAssistantPages(
+        result.pages
+          .filter((page) => !page.inTrash)
+          .map((page) => ({ id: page.id, title: page.title || "Untitled page" })),
+      );
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setAssistantPagesLoading(false);
+    }
+  }
   async function saveAssistantProfile() {
     setAssistantBusy(true);
     try {
@@ -2478,6 +2523,7 @@ function AiSettingsTab(props: {
         aiAssistantName: assistantName.trim(),
         aiAssistantIcon: assistantIcon,
         aiAssistantInstructions: assistantInstructions.trim(),
+        aiAssistantInstructionsPageId: assistantPage?.id ?? null,
       });
       props.onUserUpdate(result.user);
       notify("Assistant profile saved.");
@@ -2826,9 +2872,27 @@ function AiSettingsTab(props: {
               </button>
             ))}
           </div>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+            <button type="button" className="btn btn-sm" onClick={() => void openAssistantPagePicker()}>
+              <Icon name="file-text" size={14} /> Use a page
+            </button>
+            {assistantPage ? (
+              <span className="chip">
+                <Icon name="file-text" size={13} /> {assistantPage.title}
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label={`Remove instructions page ${assistantPage.title}`}
+                  onClick={() => setAssistantPage(null)}
+                >
+                  <Icon name="x" size={12} />
+                </button>
+              </span>
+            ) : null}
+          </div>
           <p className="small muted" style={{ marginTop: 6 }}>
-            Choose a preset or write your own style. Instructions apply to your personal AI conversations and do not
-            override custom agents.
+            Choose a preset, write your own style or use an existing page. Instructions apply to your personal AI
+            conversations and do not override custom agents.
           </p>
         </div>
         <div className="row" style={{ marginTop: 12 }}>
@@ -3308,6 +3372,52 @@ function AiSettingsTab(props: {
           Save settings
         </button>
       </div>
+      {assistantPagePickerOpen ? (
+        <Modal title="Use a page as instructions" onClose={() => setAssistantPagePickerOpen(false)} wide>
+          <div className="stack">
+            <p className="small" style={{ margin: 0 }}>
+              The content of the selected page is included with your personal assistant instructions when you chat.
+            </p>
+            <input
+              className="input"
+              aria-label="Search pages"
+              placeholder="Search pages by title"
+              value={assistantPageQuery}
+              onChange={(event) => setAssistantPageQuery(event.target.value)}
+            />
+            {assistantPagesLoading ? (
+              <LoadingBlock />
+            ) : (
+              <div className="stack" style={{ gap: 6, maxHeight: 320, overflowY: "auto" }}>
+                {assistantPages.filter((page) =>
+                  page.title.toLowerCase().includes(assistantPageQuery.trim().toLowerCase()),
+                ).length === 0 ? (
+                  <p className="small" style={{ margin: 0 }}>
+                    No pages found.
+                  </p>
+                ) : (
+                  assistantPages
+                    .filter((page) => page.title.toLowerCase().includes(assistantPageQuery.trim().toLowerCase()))
+                    .map((page) => (
+                      <button
+                        key={page.id}
+                        type="button"
+                        className="btn"
+                        style={{ justifyContent: "flex-start" }}
+                        onClick={() => {
+                          setAssistantPage({ id: page.id, title: page.title });
+                          setAssistantPagePickerOpen(false);
+                        }}
+                      >
+                        <Icon name="file-text" size={14} /> {page.title}
+                      </button>
+                    ))
+                )}
+              </div>
+            )}
+          </div>
+        </Modal>
+      ) : null}
     </div>
   );
 }

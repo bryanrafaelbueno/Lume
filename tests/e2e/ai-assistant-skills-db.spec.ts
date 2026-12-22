@@ -12,6 +12,12 @@ test.describe("Notion parity - AI assistant personalization and default skills d
       user.csrfToken,
     );
     const workspaceId = workspace.workspace.id;
+    const stylePage = await apiPost<{ page: { id: string } }>(
+      page.request,
+      `/api/workspaces/${workspaceId}/pages`,
+      { title: "Assistant Style", text: "Always answer in French." },
+      user.csrfToken,
+    );
     try {
       const databaseResponse = await apiPost<{
         database: { database: { id: string }; dataSources: Array<{ id: string }>; views: Array<{ id: string }> };
@@ -42,13 +48,28 @@ test.describe("Notion parity - AI assistant personalization and default skills d
       await expect(page.getByLabel("Assistant instructions")).toHaveValue(
         "Be concise and efficient. Prefer short answers, bullet points and direct next steps.",
       );
+      // Link an existing page as additional instructions.
+      await page.getByRole("button", { name: "Use a page", exact: true }).click();
+      const pagePicker = page.getByRole("dialog", { name: "Use a page as instructions" });
+      await expect(pagePicker).toBeVisible();
+      await pagePicker.getByLabel("Search pages").fill("Assistant Style");
+      await pagePicker.getByRole("button", { name: "Assistant Style", exact: true }).click();
+      await expect(pagePicker).toBeHidden();
+      await expect(page.locator(".chip", { hasText: "Assistant Style" })).toBeVisible();
+
       await page.getByRole("button", { name: "Save assistant profile", exact: true }).click();
       await expect(page.getByText("Assistant profile saved.").first()).toBeVisible();
       await expect
         .poll(async () => {
           const response = await page.request.get("/api/auth/me");
           const body = (await response.json()) as {
-            user: { aiAssistantName: string; aiAssistantIcon: string; aiAssistantInstructions: string };
+            user: {
+              aiAssistantName: string;
+              aiAssistantIcon: string;
+              aiAssistantInstructions: string;
+              aiAssistantInstructionsPageId: string | null;
+              aiAssistantInstructionsPageTitle: string | null;
+            };
           };
           return body.user;
         })
@@ -57,6 +78,8 @@ test.describe("Notion parity - AI assistant personalization and default skills d
           aiAssistantIcon: "rocket",
           aiAssistantInstructions:
             "Be concise and efficient. Prefer short answers, bullet points and direct next steps.",
+          aiAssistantInstructionsPageId: stylePage.page.id,
+          aiAssistantInstructionsPageTitle: "Assistant Style",
         });
 
       await page.reload();
@@ -66,6 +89,7 @@ test.describe("Notion parity - AI assistant personalization and default skills d
       await expect(page.getByLabel("Assistant instructions")).toHaveValue(
         "Be concise and efficient. Prefer short answers, bullet points and direct next steps.",
       );
+      await expect(page.locator(".chip", { hasText: "Assistant Style" })).toBeVisible();
 
       // Configure the default skills database in Workspace AI controls.
       await expect(page.getByRole("heading", { name: "Workspace AI controls", exact: true })).toBeVisible();
@@ -120,6 +144,42 @@ test.describe("Notion parity - AI assistant personalization and default skills d
             }),
           ]),
         );
+
+      // Editing and deleting the skill keeps the default skills database in sync.
+      const skillsResponse = await page.request.get(`/api/workspaces/${workspaceId}/ai/skills`);
+      const skills = ((await skillsResponse.json()) as { skills: Array<{ id: string; name: string }> }).skills;
+      const skillId = skills.find((skill) => skill.name === "Weekly recap")!.id;
+      const edited = await page.request.patch(`/api/ai/skills/${skillId}`, {
+        headers: { "x-csrf-token": user.csrfToken },
+        data: { name: "Weekly recap updated", instructions: "Use five bullets." },
+      });
+      expect(edited.ok(), await edited.text()).toBeTruthy();
+      await expect
+        .poll(async () => {
+          const response = await page.request.get(`/api/views/${viewId}/query`);
+          const body = (await response.json()) as {
+            records: Array<{ properties: Record<string, unknown> }>;
+          };
+          return body.records.map((record) => record.properties);
+        })
+        .toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ Name: "Weekly recap updated", Instructions: "Use five bullets." }),
+          ]),
+        );
+      const deleted = await page.request.delete(`/api/ai/skills/${skillId}`, {
+        headers: { "x-csrf-token": user.csrfToken },
+      });
+      expect(deleted.ok(), await deleted.text()).toBeTruthy();
+      await expect
+        .poll(async () => {
+          const response = await page.request.get(`/api/views/${viewId}/query`);
+          const body = (await response.json()) as {
+            records: Array<{ properties: Record<string, unknown> }>;
+          };
+          return body.records.map((record) => record.properties.Name);
+        })
+        .not.toContain("Weekly recap updated");
     } finally {
       await page.request
         .delete(`/api/workspaces/${workspaceId}`, { headers: { "x-csrf-token": user.csrfToken } })

@@ -38,7 +38,12 @@ import {
 } from "../services/aiService";
 import { extractEmailBody, extractPlainText, extractTextFromBytes } from "../services/connectorContent";
 import type { RecordRow } from "../services/databaseService";
-import { computeSourceRows, loadDatabaseBundle, validateRecordInput } from "../services/databaseService";
+import {
+  computeSourceRows,
+  loadDatabaseBundle,
+  loadDataSource,
+  validateRecordInput,
+} from "../services/databaseService";
 import { getOAuthAccessToken, oauthProviderConfigured, workspaceHasOAuthConnection } from "../services/oauthProviders";
 import {
   blocksToSearchContent,
@@ -2846,11 +2851,42 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     if (settings.disabled) throw errors.forbidden("Skills are disabled for this workspace.");
   }
 
+  type SkillRecordPayload = { name: string; description: string; instructions: string };
+
+  function skillDatabaseProperties(
+    properties: Array<{ name: string; type: string; config?: Record<string, unknown> | null }>,
+    skill: SkillRecordPayload,
+    userId: string,
+    existing: Record<string, unknown> = {},
+  ): Record<string, unknown> {
+    const next: Record<string, unknown> = { ...existing };
+    for (const property of properties) {
+      const lower = property.name.toLowerCase();
+      if (property.type === "title") next[property.name] = skill.name;
+      else if (property.type === "rich_text") {
+        if (lower.includes("instruction") || lower.includes("prompt")) next[property.name] = skill.instructions;
+        else if (lower.includes("desc")) next[property.name] = skill.description;
+        else if (lower.includes("skill") || lower.includes("name")) next[property.name] = skill.name;
+      } else if (property.type === "people" && (lower.includes("owner") || lower.includes("created"))) {
+        next[property.name] = [userId];
+      } else if (property.type === "date" && (lower.includes("created") || lower.includes("date"))) {
+        next[property.name] = new Date().toISOString().slice(0, 10);
+      } else if (property.type === "select" || property.type === "status") {
+        const options = Array.isArray(property.config?.options)
+          ? (property.config.options as unknown[]).map(String)
+          : [];
+        const active = options.find((option) => /^(active|enabled|ready|new|open)$/i.test(option));
+        if (active && (lower.includes("status") || lower.includes("state"))) next[property.name] = active;
+      }
+    }
+    return next;
+  }
+
   async function addSkillToDefaultDatabase(
     workspaceId: string,
     userId: string,
-    skill: { name: string; description: string; instructions: string },
-  ): Promise<void> {
+    skill: SkillRecordPayload,
+  ): Promise<{ recordId: string; databaseId: string; dataSourceId: string } | null> {
     try {
       const workspaceRow = await db.query<{ settings: Record<string, unknown> }>(
         "SELECT settings FROM workspaces WHERE id = $1",
@@ -2860,39 +2896,81 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         typeof workspaceRow.rows[0]?.settings?.defaultSkillDatabaseId === "string"
           ? (workspaceRow.rows[0].settings.defaultSkillDatabaseId as string)
           : "";
-      if (!databaseId) return;
+      if (!databaseId) return null;
       const bundle = await loadDatabaseBundle(db, databaseId, workspaceId);
       const dataSource = bundle.dataSources[0];
-      if (!dataSource) return;
-      const properties: Record<string, unknown> = {};
-      for (const property of dataSource.properties) {
-        const lower = property.name.toLowerCase();
-        if (property.type === "title") properties[property.name] = skill.name;
-        else if (property.type === "rich_text") {
-          if (lower.includes("instruction") || lower.includes("prompt")) properties[property.name] = skill.instructions;
-          else if (lower.includes("desc")) properties[property.name] = skill.description;
-          else if (lower.includes("skill") || lower.includes("name")) properties[property.name] = skill.name;
-        } else if (property.type === "people" && (lower.includes("owner") || lower.includes("created"))) {
-          properties[property.name] = [userId];
-        } else if (property.type === "date" && (lower.includes("created") || lower.includes("date"))) {
-          properties[property.name] = new Date().toISOString().slice(0, 10);
-        } else if (property.type === "select" || property.type === "status") {
-          const options = Array.isArray(property.config?.options)
-            ? (property.config.options as unknown[]).map(String)
-            : [];
-          const active = options.find((option) => /^(active|enabled|ready|new|open)$/i.test(option));
-          if (active && (lower.includes("status") || lower.includes("state"))) properties[property.name] = active;
-        }
-      }
-      await createRecordInternal(ctx, {
+      if (!dataSource) return null;
+      const created = await createRecordInternal(ctx, {
         workspaceId,
         dataSourceId: dataSource.id,
-        properties,
+        properties: skillDatabaseProperties(dataSource.properties, skill, userId),
         createdBy: userId,
         actorId: userId,
       });
+      return { recordId: created.record.id, databaseId, dataSourceId: dataSource.id };
     } catch {
       // The default skills database is optional; skill creation must not fail if it is unavailable.
+      return null;
+    }
+  }
+
+  async function syncSkillDefaultRecord(
+    skill: {
+      workspace_id: string;
+      default_record_id: string | null;
+      default_data_source_id: string | null;
+      created_by: string | null;
+    },
+    next: SkillRecordPayload,
+    actorId: string,
+  ): Promise<void> {
+    if (!skill.default_record_id || !skill.default_data_source_id) return;
+    try {
+      const { properties } = await loadDataSource(db, skill.default_data_source_id, skill.workspace_id);
+      const recordRow = await db.query<{
+        id: string;
+        properties: Record<string, unknown> | null;
+        page_id: string | null;
+      }>("SELECT id, properties, page_id FROM records WHERE id = $1 AND deleted_at IS NULL", [skill.default_record_id]);
+      const record = recordRow.rows[0];
+      if (!record) return;
+      const nextProperties = skillDatabaseProperties(
+        properties,
+        next,
+        skill.created_by ?? actorId,
+        record.properties ?? {},
+      );
+      await db.query("UPDATE records SET properties = $2::jsonb, updated_by = $3, updated_at = now() WHERE id = $1", [
+        record.id,
+        JSON.stringify(nextProperties),
+        actorId,
+      ]);
+      const titleProperty = properties.find((property) => property.type === "title");
+      if (record.page_id && titleProperty) {
+        await db.query("UPDATE pages SET title = $2, updated_at = now() WHERE id = $1", [record.page_id, next.name]);
+      }
+    } catch {
+      // Keep the skill edit even when the linked record cannot be updated.
+    }
+  }
+
+  async function removeSkillDefaultRecord(skill: { default_record_id: string | null }): Promise<void> {
+    if (!skill.default_record_id) return;
+    try {
+      const recordRow = await db.query<{ page_id: string | null }>("SELECT page_id FROM records WHERE id = $1", [
+        skill.default_record_id,
+      ]);
+      await db.query("UPDATE records SET deleted_at = now(), archived_at = now(), updated_at = now() WHERE id = $1", [
+        skill.default_record_id,
+      ]);
+      const pageId = recordRow.rows[0]?.page_id;
+      if (pageId) {
+        await db.query("UPDATE pages SET in_trash = true, trashed_at = now(), updated_at = now() WHERE id = $1", [
+          pageId,
+        ]);
+      }
+    } catch {
+      // Keep the skill deletion even when the linked record cannot be updated.
     }
   }
 
@@ -2959,7 +3037,13 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       "INSERT INTO ai_skills (id, workspace_id, name, description, instructions, files, created_by) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)",
       [id, wid, input.name, input.description, input.instructions, JSON.stringify(input.files), auth.userId],
     );
-    await addSkillToDefaultDatabase(wid, auth.userId, input);
+    const linked = await addSkillToDefaultDatabase(wid, auth.userId, input);
+    if (linked) {
+      await db.query(
+        "UPDATE ai_skills SET default_record_id = $2, default_database_id = $3, default_data_source_id = $4 WHERE id = $1",
+        [id, linked.recordId, linked.databaseId, linked.dataSourceId],
+      );
+    }
     reply.code(201);
     return { skill: { id, ...input } };
   });
@@ -2967,8 +3051,16 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.patch("/api/ai/skills/:skillId", async (request) => {
     const { skillId } = z.object({ skillId: z.string() }).parse(request.params);
     const auth = requireAuth(request);
-    const row = await db.query<{ workspace_id: string; created_by: string | null }>(
-      "SELECT workspace_id, created_by FROM ai_skills WHERE id = $1",
+    const row = await db.query<{
+      workspace_id: string;
+      created_by: string | null;
+      name: string;
+      description: string;
+      instructions: string;
+      default_record_id: string | null;
+      default_data_source_id: string | null;
+    }>(
+      "SELECT workspace_id, created_by, name, description, instructions, default_record_id, default_data_source_id FROM ai_skills WHERE id = $1",
       [skillId],
     );
     if (!row.rows[0]) throw errors.notFound("Skill not found");
@@ -3000,16 +3092,26 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         input.files ? JSON.stringify(input.files) : null,
       ],
     );
+    await syncSkillDefaultRecord(
+      row.rows[0],
+      {
+        name: input.name ?? row.rows[0].name,
+        description: input.description ?? row.rows[0].description,
+        instructions: input.instructions ?? row.rows[0].instructions,
+      },
+      auth.userId,
+    );
     return { ok: true };
   });
 
   app.delete("/api/ai/skills/:skillId", async (request) => {
     const { skillId } = z.object({ skillId: z.string() }).parse(request.params);
     const auth = requireAuth(request);
-    const row = await db.query<{ workspace_id: string; created_by: string | null }>(
-      "SELECT workspace_id, created_by FROM ai_skills WHERE id = $1",
-      [skillId],
-    );
+    const row = await db.query<{
+      workspace_id: string;
+      created_by: string | null;
+      default_record_id: string | null;
+    }>("SELECT workspace_id, created_by, default_record_id FROM ai_skills WHERE id = $1", [skillId]);
     if (!row.rows[0]) throw errors.notFound("Skill not found");
     const { membership } = await requireWorkspaceMember(db, row.rows[0].workspace_id, auth.userId);
     if (membership.role === "guest" || membership.role === "restricted") throw errors.forbidden();
@@ -3019,6 +3121,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       throw errors.forbidden("Only the skill creator or a workspace admin can delete this skill");
     }
     await db.query("DELETE FROM ai_skills WHERE id = $1", [skillId]);
+    await removeSkillDefaultRecord(row.rows[0]);
     return { ok: true };
   });
 

@@ -28,6 +28,8 @@ export interface CurrentUser {
   aiAssistantName?: string;
   aiAssistantIcon?: string;
   aiAssistantInstructions?: string;
+  aiAssistantInstructionsPageId?: string | null;
+  aiAssistantInstructionsPageTitle?: string | null;
   notificationPreferences?: {
     comments: boolean;
     sharing: boolean;

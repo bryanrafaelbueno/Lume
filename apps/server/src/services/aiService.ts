@@ -11,6 +11,7 @@ import { buildWorkspaceAccessMap } from "../lib/access";
 import type { AuthContext } from "../lib/auth";
 import { AppError, errors } from "../lib/errors";
 import { decryptSecret } from "../lib/secrets";
+import { blocksToSearchContent, getPageRow, listBlocksFlat } from "./pageService";
 
 export type AiAction = "writing" | "chat" | "connected_search" | "autofill" | "meeting_notes" | "agent" | "skill";
 
@@ -666,9 +667,29 @@ export async function generateAiCompletion(
     const userRow = await db.query<{
       ai_assistant_name?: string | null;
       ai_assistant_instructions?: string | null;
-    }>("SELECT ai_assistant_name, ai_assistant_instructions FROM users WHERE id = $1", [input.userId]);
+      ai_assistant_instructions_page_id?: string | null;
+    }>(
+      "SELECT ai_assistant_name, ai_assistant_instructions, ai_assistant_instructions_page_id FROM users WHERE id = $1",
+      [input.userId],
+    );
     assistantName = (userRow.rows[0]?.ai_assistant_name ?? "").trim();
     assistantInstructions = (userRow.rows[0]?.ai_assistant_instructions ?? "").trim();
+    const instructionsPageId = userRow.rows[0]?.ai_assistant_instructions_page_id;
+    if (instructionsPageId) {
+      try {
+        const page = await getPageRow(db, instructionsPageId);
+        if (page.workspace_id === input.workspaceId && !page.in_trash && !page.deleted_at) {
+          const blocks = await listBlocksFlat(db, page.id);
+          const body = blocksToSearchContent(blocks, 20_000);
+          const pageTitle = page.title || "Untitled page";
+          assistantInstructions = [assistantInstructions, `Instructions from the page "${pageTitle}":\n${body}`]
+            .filter(Boolean)
+            .join("\n\n");
+        }
+      } catch {
+        // Ignore unavailable instructions pages.
+      }
+    }
   }
   const personalParts = [
     assistantName

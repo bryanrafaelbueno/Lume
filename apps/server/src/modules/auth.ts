@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import QRCode from "qrcode";
 import { z } from "zod";
 import type { AppContext } from "../context";
+import { buildWorkspaceAccessMap } from "../lib/access";
 import {
   createSession,
   generateBase32Secret,
@@ -95,6 +96,8 @@ export function publicUser(row: {
   ai_assistant_name?: string | null;
   ai_assistant_icon?: string | null;
   ai_assistant_instructions?: string | null;
+  ai_assistant_instructions_page_id?: string | null;
+  ai_assistant_instructions_page_title?: string | null;
 }) {
   return {
     id: row.id,
@@ -120,6 +123,8 @@ export function publicUser(row: {
     aiAssistantName: row.ai_assistant_name ?? "",
     aiAssistantIcon: normalizeAiAssistantIcon(row.ai_assistant_icon),
     aiAssistantInstructions: row.ai_assistant_instructions ?? "",
+    aiAssistantInstructionsPageId: row.ai_assistant_instructions_page_id ?? null,
+    aiAssistantInstructionsPageTitle: row.ai_assistant_instructions_page_title ?? null,
   };
 }
 
@@ -311,6 +316,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
         aiAssistantName: z.string().max(60).optional(),
         aiAssistantIcon: z.string().max(40).optional(),
         aiAssistantInstructions: z.string().max(10_000).optional(),
+        aiAssistantInstructionsPageId: z.string().max(100).nullable().optional(),
         notificationPreferences: z
           .object({
             comments: z.boolean().optional(),
@@ -355,6 +361,24 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (input.aiAssistantIcon !== undefined && !isAiAssistantIcon(input.aiAssistantIcon)) {
       throw errors.validation("Unsupported assistant icon");
     }
+    let instructionsPageId: string | null = null;
+    let instructionsPageTitle: string | null = null;
+    const hasInstructionsPage = input.aiAssistantInstructionsPageId !== undefined;
+    if (input.aiAssistantInstructionsPageId) {
+      const pageRow = await db.query<{ id: string; workspace_id: string; title: string; in_trash: boolean }>(
+        "SELECT id, workspace_id, title, in_trash FROM pages WHERE id = $1 AND deleted_at IS NULL",
+        [input.aiAssistantInstructionsPageId],
+      );
+      const page = pageRow.rows[0];
+      if (!page || page.in_trash) throw errors.validation("Instructions page not found");
+      const map = await buildWorkspaceAccessMap(db, {
+        workspaceId: page.workspace_id,
+        auth: { kind: "session", userId, sessionId: "", csrfToken: "" },
+      });
+      if ((map.levels.get(page.id) ?? "none") === "none") throw errors.validation("Instructions page not found");
+      instructionsPageId = page.id;
+      instructionsPageTitle = page.title || "Untitled page";
+    }
     const hasAvatarIcon = input.avatarIcon !== undefined;
     const avatarIcon =
       input.avatarIcon === undefined || input.avatarIcon === null ? null : normalizeAvatarIcon(input.avatarIcon);
@@ -376,7 +400,10 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
         show_text_direction = COALESCE($18, show_text_direction),
         ai_assistant_name = COALESCE($19, ai_assistant_name),
         ai_assistant_icon = COALESCE($20, ai_assistant_icon),
-        ai_assistant_instructions = COALESCE($21, ai_assistant_instructions), updated_at = now()
+        ai_assistant_instructions = COALESCE($21, ai_assistant_instructions),
+        ai_assistant_instructions_page_id = CASE WHEN $22::boolean THEN $23 ELSE ai_assistant_instructions_page_id END,
+        ai_assistant_instructions_page_title = CASE WHEN $22::boolean THEN $24 ELSE ai_assistant_instructions_page_title END,
+        updated_at = now()
        WHERE id = $1 RETURNING *`,
       [
         userId,
@@ -400,6 +427,9 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
         input.aiAssistantName !== undefined ? input.aiAssistantName.trim() : null,
         input.aiAssistantIcon !== undefined ? input.aiAssistantIcon : null,
         input.aiAssistantInstructions !== undefined ? input.aiAssistantInstructions.trim() : null,
+        hasInstructionsPage,
+        instructionsPageId,
+        instructionsPageTitle,
       ],
     );
     return { user: publicUser(updated.rows[0]!) };
