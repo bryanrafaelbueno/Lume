@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api } from "../api";
+import { api, retryRequest } from "../api";
 import { formatDate } from "../i18n";
 import { Link, navigate } from "../navigation";
 import type { PageSummary } from "../types";
@@ -19,7 +19,7 @@ function useLoad<T>(path: string): {
   const reload = useCallback(async () => {
     setError(null);
     try {
-      setData(await api.get<T>(path));
+      setData(await api.getWithRetry<T>(path));
     } catch (caught) {
       setError(errorMessage(caught));
     }
@@ -1628,9 +1628,11 @@ export function CalendarPage(props: { workspaceId: string }) {
     const nextVisible = !isCalendarVisible(calendar);
     setCalendarVisibilityOverrides((current) => ({ ...current, [calendar.id]: nextVisible }));
     try {
-      await api.patch(`/api/workspaces/${props.workspaceId}/calendars/${calendar.id}`, {
-        visible: nextVisible,
-      });
+      await retryRequest(() =>
+        api.patch(`/api/workspaces/${props.workspaceId}/calendars/${calendar.id}`, {
+          visible: nextVisible,
+        }),
+      );
       notify(nextVisible ? `${calendar.name} shown.` : `${calendar.name} hidden.`);
       await data.reload();
     } catch (caught) {
