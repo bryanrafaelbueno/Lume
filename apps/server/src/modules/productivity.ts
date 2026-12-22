@@ -30,6 +30,13 @@ import { errors } from "../lib/errors";
 import { publishEvent, recordAudit, upsertSearchDocument } from "../lib/events";
 import { newId, slugify } from "../lib/ids";
 import {
+  calendarAccountsForUser,
+  ensureDefaultCalendars,
+  listCalendarsForUser,
+  localCalendarId,
+  visibleCalendarIds,
+} from "../services/calendarService";
+import {
   buildDataSourcesMap,
   listRecords,
   loadDatabaseBundle,
@@ -1190,6 +1197,9 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
     const query = z.object({ from: z.string().optional(), to: z.string().optional() }).parse(request.query);
     const from = query.from ? new Date(query.from) : new Date(Date.now() - 30 * 86_400_000);
     const to = query.to ? new Date(query.to) : new Date(Date.now() + 60 * 86_400_000);
+    const calendars = await listCalendarsForUser(db, wid, auth.userId);
+    const visibleIds = new Set(calendars.filter((calendar) => calendar.visible).map((calendar) => calendar.id));
+    const accounts = await calendarAccountsForUser(db, wid, auth.userId);
     const events = await db.query<{
       id: string;
       title: string;
@@ -1201,8 +1211,9 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
       location: string | null;
       page_id: string | null;
       provider: string;
+      calendar_id: string | null;
     }>(
-      `SELECT id, title, description, start_at, end_at, all_day, timezone, location, page_id, provider
+      `SELECT id, title, description, start_at, end_at, all_day, timezone, location, page_id, provider, calendar_id
        FROM calendar_events WHERE workspace_id = $1 AND start_at < $3 AND end_at > $2 ORDER BY start_at ASC`,
       [wid, from.toISOString(), to.toISOString()],
     );
@@ -1275,18 +1286,23 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
     return {
       from: from.toISOString(),
       to: to.toISOString(),
-      events: events.rows.map((event) => ({
-        id: event.id,
-        title: event.title,
-        description: event.description,
-        startAt: event.start_at,
-        endAt: event.end_at,
-        allDay: event.all_day,
-        timezone: event.timezone,
-        location: event.location,
-        pageId: event.page_id,
-        provider: event.provider,
-      })),
+      events: events.rows
+        .filter((event) => !event.calendar_id || visibleIds.has(event.calendar_id))
+        .map((event) => ({
+          id: event.id,
+          title: event.title,
+          description: event.description,
+          startAt: event.start_at,
+          endAt: event.end_at,
+          allDay: event.all_day,
+          timezone: event.timezone,
+          location: event.location,
+          pageId: event.page_id,
+          provider: event.provider,
+          calendarId: event.calendar_id,
+        })),
+      calendars,
+      accounts,
       items,
       connections: [
         ...integrationConnections.rows,
@@ -1297,6 +1313,150 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
         })),
       ],
     };
+  });
+
+  app.get("/api/workspaces/:wid/calendars", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const { membership } = await requireWorkspaceMember(db, wid, auth.userId);
+    void membership;
+    return {
+      calendars: await listCalendarsForUser(db, wid, auth.userId),
+      accounts: await calendarAccountsForUser(db, wid, auth.userId),
+    };
+  });
+
+  app.post("/api/workspaces/:wid/calendars", async (request, reply) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const { membership } = await requireWorkspaceMember(db, wid, auth.userId);
+    if (membership.role === "guest" || membership.role === "restricted") throw errors.forbidden();
+    const input = z
+      .object({
+        name: z.string().trim().min(1).max(80),
+        color: z
+          .string()
+          .regex(/^#[0-9a-fA-F]{6}$/)
+          .default("#2352D8"),
+      })
+      .parse(request.body);
+    await ensureDefaultCalendars(db, wid, auth.userId);
+    const calendarId = newId("cal");
+    const externalId = `local:${calendarId}`;
+    await db.query(
+      `INSERT INTO calendar_calendars (id, workspace_id, provider, external_id, name, color, is_primary, created_by)
+       VALUES ($1, $2, 'local', $3, $4, $5, false, $6)`,
+      [calendarId, wid, externalId, input.name, input.color, auth.userId],
+    );
+    await recordAudit(db, {
+      workspaceId: wid,
+      actorId: auth.userId,
+      action: "calendar.created",
+      resourceType: "calendar",
+      resourceId: calendarId,
+      metadata: { name: input.name, color: input.color },
+    });
+    reply.code(201);
+    return {
+      calendar: {
+        id: calendarId,
+        provider: "local",
+        externalId,
+        name: input.name,
+        color: input.color,
+        primary: false,
+        visible: true,
+      },
+    };
+  });
+
+  app.patch("/api/workspaces/:wid/calendars/:calendarId", async (request) => {
+    const { wid, calendarId } = z.object({ wid: z.string(), calendarId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const { membership } = await requireWorkspaceMember(db, wid, auth.userId);
+    const input = z
+      .object({
+        visible: z.boolean().optional(),
+        name: z.string().trim().min(1).max(80).optional(),
+        color: z
+          .string()
+          .regex(/^#[0-9a-fA-F]{6}$/)
+          .optional(),
+      })
+      .parse(request.body);
+    const existing = await db.query<{
+      id: string;
+      provider: string;
+      created_by: string | null;
+    }>("SELECT id, provider, created_by FROM calendar_calendars WHERE id = $1 AND workspace_id = $2", [
+      calendarId,
+      wid,
+    ]);
+    if (!existing.rows[0]) throw errors.notFound("Calendar not found");
+    if (input.visible !== undefined) {
+      await db.query(
+        `INSERT INTO calendar_visibility (workspace_id, user_id, calendar_id, visible, updated_at)
+         VALUES ($1, $2, $3, $4, now())
+         ON CONFLICT (workspace_id, user_id, calendar_id)
+         DO UPDATE SET visible = EXCLUDED.visible, updated_at = now()`,
+        [wid, auth.userId, calendarId, input.visible],
+      );
+      await recordAudit(db, {
+        workspaceId: wid,
+        actorId: auth.userId,
+        action: "calendar.visibility_updated",
+        resourceType: "calendar",
+        resourceId: calendarId,
+        metadata: { visible: input.visible },
+      });
+    }
+    if (input.name !== undefined || input.color !== undefined) {
+      if (
+        existing.rows[0].provider !== "local" ||
+        (existing.rows[0].created_by !== auth.userId && !["owner", "admin"].includes(membership.role))
+      ) {
+        throw errors.forbidden("Only the creator or an owner/admin can rename local calendars");
+      }
+      await db.query(
+        `UPDATE calendar_calendars SET name = COALESCE($2, name), color = COALESCE($3, color), updated_at = now()
+         WHERE id = $1`,
+        [calendarId, input.name ?? null, input.color ?? null],
+      );
+    }
+    const calendars = await listCalendarsForUser(db, wid, auth.userId);
+    return { calendar: calendars.find((calendar) => calendar.id === calendarId) ?? null };
+  });
+
+  app.delete("/api/workspaces/:wid/calendars/:calendarId", async (request) => {
+    const { wid, calendarId } = z.object({ wid: z.string(), calendarId: z.string() }).parse(request.params);
+    const auth = requireAuth(request);
+    const { membership } = await requireWorkspaceMember(db, wid, auth.userId);
+    const existing = await db.query<{
+      id: string;
+      provider: string;
+      is_primary: boolean;
+      created_by: string | null;
+    }>("SELECT id, provider, is_primary, created_by FROM calendar_calendars WHERE id = $1 AND workspace_id = $2", [
+      calendarId,
+      wid,
+    ]);
+    if (!existing.rows[0]) throw errors.notFound("Calendar not found");
+    if (existing.rows[0].is_primary || existing.rows[0].provider !== "local") {
+      throw errors.validation("Only custom local calendars can be deleted");
+    }
+    if (existing.rows[0].created_by !== auth.userId && !["owner", "admin"].includes(membership.role)) {
+      throw errors.forbidden("Only the creator or an owner/admin can delete this calendar");
+    }
+    await db.query("DELETE FROM calendar_events WHERE workspace_id = $1 AND calendar_id = $2", [wid, calendarId]);
+    await db.query("DELETE FROM calendar_calendars WHERE id = $1 AND workspace_id = $2", [calendarId, wid]);
+    await recordAudit(db, {
+      workspaceId: wid,
+      actorId: auth.userId,
+      action: "calendar.deleted",
+      resourceType: "calendar",
+      resourceId: calendarId,
+    });
+    return { ok: true };
   });
 
   app.post("/api/workspaces/:wid/calendar/events", async (request, reply) => {
@@ -1314,13 +1474,27 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
         timezone: z.string().default("UTC"),
         location: z.string().max(200).optional(),
         pageId: z.string().nullable().optional(),
+        calendarId: z.string().nullable().optional(),
       })
       .parse(request.body);
     if (new Date(input.endAt).getTime() < new Date(input.startAt).getTime())
       throw errors.validation("endAt must be after startAt");
+    await ensureDefaultCalendars(db, wid, auth.userId);
+    let calendarId = input.calendarId ?? localCalendarId(wid);
+    if (input.calendarId) {
+      const calendar = await db.query<{ id: string; provider: string }>(
+        "SELECT id, provider FROM calendar_calendars WHERE id = $1 AND workspace_id = $2",
+        [input.calendarId, wid],
+      );
+      if (!calendar.rows[0]) throw errors.validation("Calendar not found");
+      if (calendar.rows[0].provider !== "local") {
+        throw errors.validation("Events can only be created in local calendars");
+      }
+      calendarId = calendar.rows[0].id;
+    }
     const id = newId("cal");
     await db.query(
-      "INSERT INTO calendar_events (id, workspace_id, title, description, start_at, end_at, all_day, timezone, location, page_id, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+      "INSERT INTO calendar_events (id, workspace_id, title, description, start_at, end_at, all_day, timezone, location, page_id, calendar_id, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
       [
         id,
         wid,
@@ -1332,11 +1506,12 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
         input.timezone,
         input.location ?? null,
         input.pageId ?? null,
+        calendarId,
         auth.userId,
       ],
     );
     reply.code(201);
-    return { event: { id, ...input } };
+    return { event: { id, ...input, calendarId } };
   });
 
   app.patch("/api/calendar/events/:eventId", async (request) => {
@@ -1357,10 +1532,20 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
         startAt: z.string().datetime().optional(),
         endAt: z.string().datetime().optional(),
         location: z.string().max(200).nullable().optional(),
+        calendarId: z.string().nullable().optional(),
       })
       .parse(request.body);
+    if (input.calendarId) {
+      const calendar = await db.query<{ id: string; provider: string }>(
+        "SELECT id, provider FROM calendar_calendars WHERE id = $1 AND workspace_id = $2",
+        [input.calendarId, existing.rows[0].workspace_id],
+      );
+      if (!calendar.rows[0] || calendar.rows[0].provider !== "local") {
+        throw errors.validation("Calendar not found");
+      }
+    }
     await db.query(
-      "UPDATE calendar_events SET title = COALESCE($2, title), description = COALESCE($3, description), start_at = COALESCE($4::timestamptz, start_at), end_at = COALESCE($5::timestamptz, end_at), location = CASE WHEN $6::boolean THEN $7 ELSE location END, updated_at = now() WHERE id = $1",
+      "UPDATE calendar_events SET title = COALESCE($2, title), description = COALESCE($3, description), start_at = COALESCE($4::timestamptz, start_at), end_at = COALESCE($5::timestamptz, end_at), location = CASE WHEN $6::boolean THEN $7 ELSE location END, calendar_id = COALESCE($8, calendar_id), updated_at = now() WHERE id = $1",
       [
         eventId,
         input.title ?? null,
@@ -1369,6 +1554,7 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
         input.endAt ?? null,
         input.location !== undefined,
         input.location ?? null,
+        input.calendarId ?? null,
       ],
     );
     return { ok: true };
@@ -1393,14 +1579,16 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
     await requireWorkspaceMember(db, wid, auth.userId);
+    const visibleIds = await visibleCalendarIds(db, wid, auth.userId);
     const events = await db.query<{
       id: string;
       title: string;
       description: string;
       start_at: string;
       end_at: string;
+      calendar_id: string | null;
     }>(
-      "SELECT id, title, description, start_at, end_at FROM calendar_events WHERE workspace_id = $1 ORDER BY start_at",
+      "SELECT id, title, description, start_at, end_at, calendar_id FROM calendar_events WHERE workspace_id = $1 ORDER BY start_at",
       [wid],
     );
     const formatIcs = (iso: string) =>
@@ -1412,16 +1600,18 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
       "PRODID:-//Lume Workspace//Calendar//PT-BR",
-      ...events.rows.flatMap((event) => [
-        "BEGIN:VEVENT",
-        `UID:${event.id}@lume.local`,
-        `DTSTAMP:${formatIcs(new Date().toISOString())}`,
-        `DTSTART:${formatIcs(event.start_at)}`,
-        `DTEND:${formatIcs(event.end_at)}`,
-        `SUMMARY:${event.title.replace(/[\r\n,;]/g, " ")}`,
-        `DESCRIPTION:${event.description.replace(/[\r\n]/g, " ").replace(/[,;]/g, " ")}`,
-        "END:VEVENT",
-      ]),
+      ...events.rows
+        .filter((event) => !event.calendar_id || visibleIds.has(event.calendar_id))
+        .flatMap((event) => [
+          "BEGIN:VEVENT",
+          `UID:${event.id}@lume.local`,
+          `DTSTAMP:${formatIcs(new Date().toISOString())}`,
+          `DTSTART:${formatIcs(event.start_at)}`,
+          `DTEND:${formatIcs(event.end_at)}`,
+          `SUMMARY:${event.title.replace(/[\r\n,;]/g, " ")}`,
+          `DESCRIPTION:${event.description.replace(/[\r\n]/g, " ").replace(/[,;]/g, " ")}`,
+          "END:VEVENT",
+        ]),
       "END:VCALENDAR",
     ].join("\r\n");
     reply.header("content-type", "text/calendar; charset=utf-8");

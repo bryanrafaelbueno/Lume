@@ -2177,6 +2177,39 @@ p {
   color: var(--color-success-fg);
 }
 
+.calendar-visibility-card {
+  margin-bottom: var(--space-3);
+}
+
+.calendar-visibility-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.calendar-visibility-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-base);
+}
+
+.calendar-color-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+}
+
+.calendar-visible-toggle {
+  margin: 0;
+  white-space: nowrap;
+}
+
 .timeline {
   display: flex;
   flex-direction: column;

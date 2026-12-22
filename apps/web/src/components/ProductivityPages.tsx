@@ -1473,9 +1473,22 @@ export function CalendarPage(props: { workspaceId: string }) {
     location?: string | null;
     timezone?: string;
     pageId?: string | null;
+    calendarId?: string | null;
   };
+  type CalendarInfo = {
+    id: string;
+    provider: string;
+    externalId: string;
+    name: string;
+    color: string;
+    primary: boolean;
+    visible: boolean;
+  };
+  type CalendarAccount = { id: string; provider: string; email: string; status: string };
   const data = useLoad<{
     events: CalendarEvent[];
+    calendars: CalendarInfo[];
+    accounts: CalendarAccount[];
     items: Array<{
       id: string;
       source: string;
@@ -1497,7 +1510,24 @@ export function CalendarPage(props: { workspaceId: string }) {
   const [startAt, setStartAt] = useState("");
   const [endAt, setEndAt] = useState("");
   const [eventDescription, setEventDescription] = useState("");
+  const [eventCalendarId, setEventCalendarId] = useState("");
   const [savingEvent, setSavingEvent] = useState(false);
+  const [calendarModalOpen, setCalendarModalOpen] = useState(false);
+  const [calendarName, setCalendarName] = useState("");
+  const [calendarColor, setCalendarColor] = useState("#2352D8");
+  const [savingCalendar, setSavingCalendar] = useState(false);
+  const [calendarVisibilityOverrides, setCalendarVisibilityOverrides] = useState<Record<string, boolean>>({});
+  const CALENDAR_COLORS = [
+    { value: "#2352D8", label: "Blue" },
+    { value: "#0F9D58", label: "Green" },
+    { value: "#E37400", label: "Orange" },
+    { value: "#7B3FBF", label: "Purple" },
+    { value: "#C5221F", label: "Red" },
+    { value: "#0E8A7D", label: "Teal" },
+    { value: "#B8346A", label: "Pink" },
+    { value: "#5F6368", label: "Gray" },
+  ];
+  const localCalendars = (data.data?.calendars ?? []).filter((calendar) => calendar.provider === "local");
   const year = cursor.getFullYear();
   const month = cursor.getMonth();
   const startOffset = (new Date(year, month, 1).getDay() - weekStartsOn + 7) % 7;
@@ -1540,6 +1570,9 @@ export function CalendarPage(props: { workspaceId: string }) {
   const selectedEvent = selectedEventId
     ? ((data.data?.events ?? []).find((event) => event.id === selectedEventId) ?? null)
     : null;
+  const selectedEventCalendar = selectedEvent
+    ? (data.data?.calendars ?? []).find((calendar) => calendar.id === selectedEvent.calendarId)
+    : undefined;
   function pad(value: number): string {
     return String(value).padStart(2, "0");
   }
@@ -1566,12 +1599,16 @@ export function CalendarPage(props: { workspaceId: string }) {
     }
     return `${start.toLocaleString("en-US", { ...timeOptions, month: "short", day: "numeric", year: "numeric" })} - ${end.toLocaleString("en-US", { ...timeOptions, month: "short", day: "numeric", year: "numeric" })}`;
   }
+  function defaultLocalCalendarId(): string {
+    return (localCalendars.find((calendar) => calendar.visible) ?? localCalendars[0])?.id ?? "";
+  }
   function openCreateEvent() {
     setEventTitle("");
     setEventLocation("");
     setStartAt("");
     setEndAt("");
     setEventDescription("");
+    setEventCalendarId(defaultLocalCalendarId());
     setEventEditor({ mode: "create" });
   }
   function openEditEvent(event: CalendarEvent) {
@@ -1581,7 +1618,74 @@ export function CalendarPage(props: { workspaceId: string }) {
     setStartAt(toLocalDateTimeInput(event.startAt));
     setEndAt(toLocalDateTimeInput(event.endAt));
     setEventDescription(event.description ?? "");
+    setEventCalendarId(event.calendarId ?? defaultLocalCalendarId());
     setEventEditor({ mode: "edit", event });
+  }
+  function isCalendarVisible(calendar: CalendarInfo): boolean {
+    return calendarVisibilityOverrides[calendar.id] ?? calendar.visible;
+  }
+  async function toggleCalendarVisibility(calendar: CalendarInfo) {
+    const nextVisible = !isCalendarVisible(calendar);
+    setCalendarVisibilityOverrides((current) => ({ ...current, [calendar.id]: nextVisible }));
+    try {
+      await api.patch(`/api/workspaces/${props.workspaceId}/calendars/${calendar.id}`, {
+        visible: nextVisible,
+      });
+      notify(nextVisible ? `${calendar.name} shown.` : `${calendar.name} hidden.`);
+      await data.reload();
+    } catch (caught) {
+      setCalendarVisibilityOverrides((current) => ({ ...current, [calendar.id]: !nextVisible }));
+      notify(errorMessage(caught), "error");
+    }
+  }
+  async function deleteCalendar(calendar: CalendarInfo) {
+    const approved = await confirm({
+      title: "Delete calendar",
+      message: `Delete "${calendar.name}" and its events? This cannot be undone.`,
+      confirmLabel: "Delete calendar",
+      danger: true,
+    });
+    if (!approved) return;
+    try {
+      await api.delete(`/api/workspaces/${props.workspaceId}/calendars/${calendar.id}`);
+      notify("Calendar deleted.");
+      await data.reload();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+  async function addCalendar() {
+    if (!calendarName.trim() || savingCalendar) return;
+    setSavingCalendar(true);
+    try {
+      await api.post(`/api/workspaces/${props.workspaceId}/calendars`, {
+        name: calendarName.trim(),
+        color: calendarColor,
+      });
+      setCalendarModalOpen(false);
+      notify("Calendar added.");
+      await data.reload();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setSavingCalendar(false);
+    }
+  }
+  async function disconnectCalendarAccount(account: CalendarAccount) {
+    const approved = await confirm({
+      title: "Disconnect account",
+      message: `Disconnect ${account.email} from Lume? Google Calendar events stay until the next sync.`,
+      confirmLabel: "Disconnect account",
+      danger: true,
+    });
+    if (!approved) return;
+    try {
+      await api.delete(`/api/oauth-connections/${account.id}`);
+      notify("Google account disconnected.");
+      await data.reload();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
   }
   async function saveEvent() {
     if (!eventEditor || !eventTitle.trim() || !startAt || savingEvent) return;
@@ -1601,6 +1705,7 @@ export function CalendarPage(props: { workspaceId: string }) {
           endAt: endIso,
           allDay: false,
           location: eventLocation.trim() || undefined,
+          calendarId: eventCalendarId || undefined,
         });
         notify("Event created.");
       } else {
@@ -1610,6 +1715,7 @@ export function CalendarPage(props: { workspaceId: string }) {
           startAt: startIso,
           endAt: endIso,
           location: eventLocation.trim() || null,
+          calendarId: eventCalendarId || null,
         });
         notify("Event updated.");
       }
@@ -1707,6 +1813,75 @@ export function CalendarPage(props: { workspaceId: string }) {
         </div>
       </div>
       {data.error ? <ErrorBanner message={data.error} /> : null}
+      <section className="card calendar-visibility-card" aria-label="Calendar visibility">
+        <div className="row-between" style={{ gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+          <div>
+            <h2 style={{ fontSize: "var(--text-lg)", margin: 0 }}>Visibility</h2>
+            <p className="small muted" style={{ margin: "2px 0 0" }}>
+              {data.data?.accounts.length
+                ? `Connected account: ${data.data.accounts.map((account) => account.email).join(", ")}`
+                : "Local calendars and Google Calendar visibility."}
+            </p>
+          </div>
+          <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+            {(data.data?.accounts ?? []).map((account) => (
+              <button
+                key={account.id}
+                type="button"
+                className="btn btn-sm"
+                aria-label={`Disconnect ${account.email}`}
+                onClick={() => void disconnectCalendarAccount(account)}
+              >
+                <Icon name="log-out" size={13} /> Disconnect account
+              </button>
+            ))}
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setCalendarName("");
+                setCalendarColor("#2352D8");
+                setCalendarModalOpen(true);
+              }}
+            >
+              <Icon name="plus" size={13} /> Add calendar
+            </button>
+          </div>
+        </div>
+        <div className="calendar-visibility-list">
+          {(data.data?.calendars ?? []).map((calendar) => (
+            <div key={calendar.id} className="calendar-visibility-row">
+              <span className="calendar-color-dot" style={{ background: calendar.color }} aria-hidden="true" />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <strong>{calendar.name}</strong>
+                <div className="small muted">
+                  {calendar.provider === "google" ? "Google Calendar" : "Local calendar"}
+                  {calendar.primary ? " · Primary" : ""}
+                </div>
+              </div>
+              <label className="checkbox-row calendar-visible-toggle">
+                <input
+                  type="checkbox"
+                  checked={isCalendarVisible(calendar)}
+                  aria-label={`Show ${calendar.name}`}
+                  onChange={() => void toggleCalendarVisibility(calendar)}
+                />
+                Show
+              </label>
+              {calendar.provider === "local" && !calendar.primary ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  aria-label={`Delete ${calendar.name}`}
+                  onClick={() => void deleteCalendar(calendar)}
+                >
+                  <Icon name="trash" size={13} /> Delete
+                </button>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      </section>
       <div className="calendar-grid" role="grid" aria-label="Monthly calendar">
         {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
           .map((_, index, days) => days[(index + weekStartsOn) % 7])
@@ -1780,6 +1955,16 @@ export function CalendarPage(props: { workspaceId: string }) {
             <p className="small" style={{ margin: 0 }}>
               <Icon name="calendar" size={13} /> {formatEventRange(selectedEvent.startAt, selectedEvent.endAt)}
             </p>
+            {selectedEventCalendar ? (
+              <p className="small" style={{ margin: 0 }}>
+                <span
+                  className="calendar-color-dot"
+                  style={{ background: selectedEventCalendar.color, display: "inline-block", marginRight: 6 }}
+                  aria-hidden="true"
+                />
+                Calendar: {selectedEventCalendar.name}
+              </p>
+            ) : null}
             {selectedEvent.location ? (
               <p className="small" style={{ margin: 0 }}>
                 Location: {selectedEvent.location}
@@ -1820,6 +2005,22 @@ export function CalendarPage(props: { workspaceId: string }) {
             </>
           }
         >
+          <div className="field">
+            <label className="label" htmlFor="cal-calendar">
+              Calendar
+            </label>
+            <SelectMenu
+              id="cal-calendar"
+              value={eventCalendarId}
+              ariaLabel="Calendar"
+              options={localCalendars.map((calendar) => ({
+                value: calendar.id,
+                label: calendar.name,
+                icon: "calendar",
+              }))}
+              onChange={setEventCalendarId}
+            />
+          </div>
           <div className="field">
             <label className="label" htmlFor="cal-title">
               Title
@@ -1864,6 +2065,52 @@ export function CalendarPage(props: { workspaceId: string }) {
               className="textarea"
               value={eventDescription}
               onChange={(event) => setEventDescription(event.target.value)}
+            />
+          </div>
+        </Modal>
+      ) : null}
+      {calendarModalOpen ? (
+        <Modal
+          title="Add calendar"
+          onClose={() => setCalendarModalOpen(false)}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setCalendarModalOpen(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!calendarName.trim() || savingCalendar}
+                onClick={() => void addCalendar()}
+              >
+                {savingCalendar ? "Adding..." : "Create calendar"}
+              </button>
+            </>
+          }
+        >
+          <div className="field">
+            <label className="label" htmlFor="cal-new-name">
+              Name
+            </label>
+            <input
+              id="cal-new-name"
+              className="input"
+              placeholder="e.g. Work"
+              value={calendarName}
+              onChange={(event) => setCalendarName(event.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="cal-new-color">
+              Color
+            </label>
+            <SelectMenu
+              id="cal-new-color"
+              value={calendarColor}
+              ariaLabel="Color"
+              options={CALENDAR_COLORS}
+              onChange={setCalendarColor}
             />
           </div>
         </Modal>
