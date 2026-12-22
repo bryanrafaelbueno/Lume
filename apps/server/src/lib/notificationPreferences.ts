@@ -1,12 +1,13 @@
 export const NOTIFICATION_CATEGORIES = ["comments", "sharing", "reminders", "invitations"] as const;
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
-export type NotificationPreferences = Record<NotificationCategory, boolean>;
+export type NotificationPreferences = Record<NotificationCategory, boolean> & { email: boolean };
 
 export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   comments: true,
   sharing: true,
   reminders: true,
   invitations: true,
+  email: false,
 };
 
 export function normalizeNotificationPreferences(raw: unknown): NotificationPreferences {
@@ -16,6 +17,7 @@ export function normalizeNotificationPreferences(raw: unknown): NotificationPref
     sharing: typeof value.sharing === "boolean" ? value.sharing : true,
     reminders: typeof value.reminders === "boolean" ? value.reminders : true,
     invitations: typeof value.invitations === "boolean" ? value.invitations : true,
+    email: typeof value.email === "boolean" ? value.email : false,
   };
 }
 

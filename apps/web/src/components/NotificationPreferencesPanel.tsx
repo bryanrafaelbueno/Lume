@@ -5,13 +5,14 @@ import { Icon } from "./Icon";
 import { errorMessage, IconHeading, Spinner, useToast } from "./ui";
 
 type NotificationKey = "comments" | "sharing" | "reminders" | "invitations";
-type NotificationPreferences = Record<NotificationKey, boolean>;
+type NotificationPreferences = Record<NotificationKey, boolean> & { email: boolean };
 
 const DEFAULT_PREFERENCES: NotificationPreferences = {
   comments: true,
   sharing: true,
   reminders: true,
   invitations: true,
+  email: false,
 };
 
 const CATEGORIES: Array<{ key: NotificationKey; title: string; description: string }> = [
@@ -91,6 +92,26 @@ export function NotificationPreferencesPanel(props: { user: CurrentUser; onUserU
             />
           </label>
         ))}
+      </section>
+      <section className="card stack">
+        <IconHeading as="h3" icon="mail" size={16} style={{ margin: 0 }}>
+          Email notifications
+        </IconHeading>
+        <label className="notification-pref-row">
+          <span className="notification-pref-copy">
+            <strong>Email notifications</strong>
+            <span className="small muted">
+              Receive an email for new mentions, comments, shares and invitations. Uses the email transport configured
+              on this server.
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            aria-label="Email notifications"
+            checked={preferences.email}
+            onChange={(event) => setPreferences((current) => ({ ...current, email: event.target.checked }))}
+          />
+        </label>
       </section>
       <div className="settings-save-bar">
         <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void save()}>

@@ -323,6 +323,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
             sharing: z.boolean().optional(),
             reminders: z.boolean().optional(),
             invitations: z.boolean().optional(),
+            email: z.boolean().optional(),
           })
           .optional(),
       })

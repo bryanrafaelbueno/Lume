@@ -7,6 +7,7 @@ import { decryptSecret } from "../lib/secrets";
 import { applyRetentionPolicies } from "../modules/admin";
 import { rebuildSearchIndex } from "../modules/search";
 import { runAutomationsForEvent } from "./automationRunner";
+import { sendEmail } from "./email";
 import { type AgentRoutineRow, executeAgentRoutine } from "./routineRunner";
 
 export interface JobTickResult {
@@ -20,6 +21,8 @@ export interface JobTickResult {
   retentionWorkspaces: number;
   scheduledAutomations: number;
   routineRuns: number;
+  emailsSent: number;
+  emailsFailed: number;
   skipped?: boolean;
 }
 
@@ -46,6 +49,8 @@ export async function runJobTick(
     retentionWorkspaces: 0,
     scheduledAutomations: 0,
     routineRuns: 0,
+    emailsSent: 0,
+    emailsFailed: 0,
   };
 
   // 1. Outbox events: mark delivered to internal consumers (search index already updated synchronously).
@@ -294,6 +299,38 @@ export async function runJobTick(
     }
   }
 
+  // 9. Email notifications for users who opted in.
+  const pendingEmails = await db.query<{
+    id: string;
+    title: string;
+    body: string;
+    email: string;
+    workspace_name: string;
+  }>(
+    `SELECT n.id, n.title, n.body, u.email, w.name AS workspace_name
+     FROM notifications n
+     JOIN users u ON u.id = n.user_id
+     JOIN workspaces w ON w.id = n.workspace_id
+     WHERE n.email_sent_at IS NULL
+       AND COALESCE((u.notification_preferences->>'email')::boolean, false) = true
+     ORDER BY n.created_at ASC LIMIT 20`,
+  );
+  const baseUrl = (config.webOrigin || config.publicUrl || "").replace(/\/+$/, "");
+  for (const item of pendingEmails.rows) {
+    const link = baseUrl ? `${baseUrl}/app/inbox` : "/app/inbox";
+    const delivery = await sendEmail(config, {
+      to: item.email,
+      subject: `[Lume] ${item.title}`,
+      text: `${item.title}\n\n${item.body || "You have a new notification in Lume Workspace."}\n\nWorkspace: ${item.workspace_name}\nOpen Lume: ${link}`,
+    });
+    await db.query("UPDATE notifications SET email_sent_at = now(), email_error = $2 WHERE id = $1", [
+      item.id,
+      delivery.sent ? null : (delivery.error ?? "Email delivery failed"),
+    ]);
+    if (delivery.sent) result.emailsSent += 1;
+    else result.emailsFailed += 1;
+  }
+
   return result;
 }
 
@@ -328,6 +365,8 @@ export async function runJobTickExclusive(
       retentionWorkspaces: 0,
       scheduledAutomations: 0,
       routineRuns: 0,
+      emailsSent: 0,
+      emailsFailed: 0,
       skipped: true,
     };
   }
@@ -355,6 +394,8 @@ export async function runJobTickThrottled(ctx: AppContext, minIntervalMs = 10_00
       retentionWorkspaces: 0,
       scheduledAutomations: 0,
       routineRuns: 0,
+      emailsSent: 0,
+      emailsFailed: 0,
       skipped: true,
     };
   }
