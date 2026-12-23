@@ -231,12 +231,21 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
     setSessionId(id);
   }
   const [messages, setMessages] = useState<
-    Array<{ id: string; role: string; content: string; citations: Citation[]; createdAt: string }>
+    Array<{
+      id: string;
+      role: string;
+      content: string;
+      citations: Citation[];
+      attachments?: Array<{ name: string }>;
+      createdAt: string;
+    }>
   >([]);
   const [input, setInput] = useState("");
   const [agentId, setAgentId] = useState("");
   const [busy, setBusy] = useState(false);
   const [attachedPage, setAttachedPage] = useState<{ id: string; title: string; icon: string | null } | null>(null);
+  const [attachedFiles, setAttachedFiles] = useState<Array<{ name: string; content: string }>>([]);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [useConnectors, setUseConnectors] = useState(true);
   const [useWebSearch, setUseWebSearch] = useState(true);
   const [webSearchAvailable, setWebSearchAvailable] = useState(false);
@@ -283,7 +292,7 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
       notify(errorMessage(caught), "error");
     }
   }
-  async function runSend(text: string, seq: number) {
+  async function runSend(text: string, seq: number, attachments: Array<{ name: string; content: string }> = []) {
     const controller = new AbortController();
     abortRef.current = controller;
     setBusy(true);
@@ -294,6 +303,7 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
         role: "user",
         content: text,
         citations: [],
+        attachments: attachments.map((file) => ({ name: file.name })),
         createdAt: new Date().toISOString(),
       },
     ]);
@@ -308,6 +318,7 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
           message: text,
           ...(agentId ? { agentId } : {}),
           ...(attachedPage ? { pageId: attachedPage.id } : {}),
+          ...(attachments.length > 0 ? { attachments } : {}),
           useConnectors,
           useWebSearch,
         },
@@ -344,12 +355,50 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
       }
     }
   }
+  async function attachFiles(fileList: FileList | null) {
+    const files = Array.from(fileList ?? []);
+    if (files.length === 0) return;
+    const next = [...attachedFiles];
+    for (const file of files) {
+      if (next.length >= 5) {
+        notify("You can attach up to 5 text files per message.", "error");
+        break;
+      }
+      if (file.size > 1_000_000) {
+        notify(`${file.name} is larger than 1 MB.`, "error");
+        continue;
+      }
+      const content = await file.text();
+      if (!content.trim()) {
+        notify(`${file.name} is empty.`, "error");
+        continue;
+      }
+      if (content.length > 80_000) {
+        notify(`${file.name} is too large (maximum 80,000 characters).`, "error");
+        continue;
+      }
+      const totalChars = next.reduce((total, item) => total + item.content.length, 0);
+      if (totalChars + content.length > 160_000) {
+        notify("Attached files are too large (maximum 160,000 characters total).", "error");
+        break;
+      }
+      const existingIndex = next.findIndex((item) => item.name === file.name);
+      if (existingIndex >= 0) next[existingIndex] = { name: file.name, content };
+      else next.push({ name: file.name, content });
+    }
+    setAttachedFiles(next);
+  }
   function send() {
     const text = input.trim();
     if (!text) return;
+    const files = attachedFiles;
     if (busy) {
       if (aiFollowUp === "automatic") return;
       if (aiFollowUp === "queue") {
+        if (files.length > 0) {
+          notify("Wait for the current answer before sending attached files.", "error");
+          return;
+        }
         queueRef.current.push(text);
         setQueued([...queueRef.current]);
         setInput("");
@@ -357,13 +406,15 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
       }
       abortRef.current?.abort();
       setInput("");
+      if (files.length > 0) setAttachedFiles([]);
       const seq = ++activeSeqRef.current;
-      void runSend(text, seq);
+      void runSend(text, seq, files);
       return;
     }
     setInput("");
+    if (files.length > 0) setAttachedFiles([]);
     const seq = ++activeSeqRef.current;
-    void runSend(text, seq);
+    void runSend(text, seq, files);
   }
   async function renameSession(session: { id: string; title: string }) {
     const next = await prompt({
@@ -429,6 +480,7 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
         updateSessionId(null);
         setMessages([]);
         setAttachedPage(null);
+        setAttachedFiles([]);
       }
       notify("Chat deleted.");
       await loadSessions();
@@ -480,6 +532,7 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
                 updateSessionId(null);
                 setMessages([]);
                 setAttachedPage(null);
+                setAttachedFiles([]);
               }}
             >
               <Icon name="plus" size={14} /> New conversation
@@ -631,6 +684,15 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
                   background: message.role === "user" ? "var(--color-surface-sunken)" : "var(--color-accent-subtle)",
                 }}
               >
+                {message.attachments?.length ? (
+                  <div className="row" style={{ gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
+                    {message.attachments.map((file, index) => (
+                      <span key={`${file.name}-${index}`} className="chip">
+                        <Icon name="paperclip" size={12} /> {file.name}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
                 <div className="comment-meta">
                   <strong className="row" style={{ gap: 4, alignItems: "center" }}>
                     {message.role === "user" ? (
@@ -715,6 +777,28 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
               <button type="button" className="btn btn-sm" onClick={() => void openPagePicker()}>
                 <Icon name="paperclip" size={14} /> Attach page
               </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                aria-label="Attach text files"
+                multiple
+                accept=".txt,.md,.markdown,.csv,.json,.log,.yaml,.yml,text/plain,text/markdown,application/json"
+                style={{ display: "none" }}
+                onChange={(event) => {
+                  const files = event.target.files;
+                  const copy = files ? Array.from(files) : [];
+                  event.target.value = "";
+                  if (copy.length > 0) void attachFiles(copy as unknown as FileList);
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={busy}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Icon name="paperclip" size={14} /> Attach file
+              </button>
               {attachedPage ? (
                 <span className="chip chat-attachment">
                   <PageIcon icon={attachedPage.icon ?? "file-text"} size={14} />
@@ -729,6 +813,20 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
                   </button>
                 </span>
               ) : null}
+              {attachedFiles.map((file) => (
+                <span key={file.name} className="chip chat-attachment">
+                  <Icon name="paperclip" size={12} />
+                  <span className="chat-attachment-title">{file.name}</span>
+                  <button
+                    type="button"
+                    className="icon-btn chat-attachment-remove"
+                    aria-label={`Remove attached file ${file.name}`}
+                    onClick={() => setAttachedFiles((current) => current.filter((item) => item.name !== file.name))}
+                  >
+                    <Icon name="x" size={12} />
+                  </button>
+                </span>
+              ))}
             </div>
             {!agentId ? (
               <>
@@ -761,7 +859,9 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
               placeholder={
                 attachedPage
                   ? `Ask about ${attachedPage.title}…`
-                  : `Ask about your pages… (${composerShortcutHint(enterForNewLine)})`
+                  : attachedFiles.length > 0
+                    ? `Ask about ${attachedFiles.length} attached file(s)…`
+                    : `Ask about your pages… (${composerShortcutHint(enterForNewLine)})`
               }
               aria-label="Message to Lume AI"
               value={input}

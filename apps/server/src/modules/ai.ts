@@ -56,6 +56,15 @@ import { type BrowsedPage, browseUrls, extractUrlsFromText } from "../services/w
 import { resolveWebSearchConfig, webSearch } from "../services/webSearch";
 import { createRecordInternal } from "./databases";
 
+function attachmentNames(value: unknown): Array<{ name: string }> {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((item): item is { name: string } =>
+      Boolean(item && typeof item === "object" && typeof (item as { name?: unknown }).name === "string"),
+    )
+    .map((item) => ({ name: String(item.name).slice(0, 200) }));
+}
+
 function connectorKeywords(query: string): string[] {
   const stop = new Set([
     "the",
@@ -1710,8 +1719,28 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         useConnectors: z.boolean().default(true),
         useWebSearch: z.boolean().default(true),
         mode: z.enum(["chat", "page_edit"]).default("chat"),
+        attachments: z
+          .array(
+            z.object({
+              name: z.string().trim().min(1).max(200),
+              content: z.string().max(80_000),
+            }),
+          )
+          .max(5)
+          .optional(),
       })
       .parse(request.body);
+    const attachments = (input.attachments ?? []).map((file) => ({
+      name: file.name,
+      content: file.content,
+    }));
+    if (attachments.some((file) => !file.content.trim())) {
+      throw errors.validation("Attached files cannot be empty");
+    }
+    const attachmentChars = attachments.reduce((total, file) => total + file.content.length, 0);
+    if (attachmentChars > 160_000) {
+      throw errors.validation("Attached files are too large (maximum 160,000 characters total)");
+    }
 
     let sessionId = input.sessionId ?? null;
     let agentId: string | null = null;
@@ -1742,14 +1771,36 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         auth.userId,
       ]);
       if (!session.rows[0]) throw errors.notFound("Session not found");
-      const previousMessages = await db.query<{ role: string; content: string }>(
-        "SELECT role, content FROM ai_messages WHERE session_id = $1 AND role IN ('user', 'assistant') ORDER BY created_at DESC, id DESC LIMIT 8",
+      const previousMessages = await db.query<{
+        role: string;
+        content: string;
+        attachments: unknown;
+      }>(
+        "SELECT role, content, attachments FROM ai_messages WHERE session_id = $1 AND role IN ('user', 'assistant') ORDER BY created_at DESC, id DESC LIMIT 8",
         [sessionId],
       );
-      history = previousMessages.rows.reverse().map((row) => ({
-        role: row.role === "assistant" ? ("assistant" as const) : ("user" as const),
-        content: row.content.slice(0, 16_000),
-      }));
+      history = previousMessages.rows.reverse().map((row) => {
+        let content = row.content;
+        if (row.role === "user" && Array.isArray(row.attachments)) {
+          const files = row.attachments
+            .filter((item): item is { name: string; content?: unknown } =>
+              Boolean(item && typeof item === "object" && typeof (item as { name?: unknown }).name === "string"),
+            )
+            .map((item) => ({
+              name: String(item.name).slice(0, 200),
+              content: typeof item.content === "string" ? item.content.slice(0, 4_000) : "",
+            }));
+          if (files.length > 0) {
+            content += `\n\nAttached files from this message:\n${files
+              .map((file) => `- ${file.name}:\n${file.content}`)
+              .join("\n\n")}`;
+          }
+        }
+        return {
+          role: row.role === "assistant" ? ("assistant" as const) : ("user" as const),
+          content: content.slice(0, 24_000),
+        };
+      });
       while (history[0]?.role === "assistant") history.shift();
     } else {
       sessionId = newId("ais");
@@ -1760,8 +1811,8 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       reply.code(201);
     }
     await db.query(
-      "INSERT INTO ai_messages (id, workspace_id, session_id, role, content) VALUES ($1, $2, $3, 'user', $4)",
-      [newId("aim"), wid, sessionId, input.message],
+      "INSERT INTO ai_messages (id, workspace_id, session_id, role, content, attachments) VALUES ($1, $2, $3, 'user', $4, $5::jsonb)",
+      [newId("aim"), wid, sessionId, input.message, JSON.stringify(attachments)],
     );
 
     // Permission-aware retrieval: only pages visible to this principal (and, for custom agents, granted to the agent).
@@ -1914,6 +1965,19 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         }
       }
     }
+    const completionContext = context.map((item) => ({
+      id: item.id,
+      title: item.title,
+      content: item.content,
+    }));
+    if (attachments.length > 0) {
+      for (const file of attachments) {
+        completionContext.push({ id: "", title: file.name, content: file.content });
+      }
+      systemParts.push(
+        "The user attached text files; their contents are included in the supplied context. Use them to answer accurately.",
+      );
+    }
     const completion = await generateAiCompletion(db, config, {
       workspaceId: wid,
       userId: auth.userId,
@@ -1922,7 +1986,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       prompt: input.message,
       history,
       system: systemParts.join("\n\n"),
-      context: context.map((item) => ({ id: item.id, title: item.title, content: item.content })),
+      context: completionContext,
     });
     const messageId = newId("aim");
     await db.query(
@@ -2008,9 +2072,10 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       role: string;
       content: string;
       citations: unknown[];
+      attachments: unknown;
       created_at: string;
     }>(
-      "SELECT id, role, content, citations, created_at FROM ai_messages WHERE session_id = $1 ORDER BY created_at ASC",
+      "SELECT id, role, content, citations, attachments, created_at FROM ai_messages WHERE session_id = $1 ORDER BY created_at ASC",
       [sessionId],
     );
     return {
@@ -2020,6 +2085,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         role: msg.role,
         content: msg.content,
         citations: msg.citations,
+        attachments: attachmentNames(msg.attachments),
         createdAt: msg.created_at,
       })),
     };
@@ -2172,9 +2238,10 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       role: string;
       content: string;
       citations: unknown;
+      attachments: unknown;
       created_at: string;
     }>(
-      `SELECT id, role, content, citations, created_at FROM ai_messages
+      `SELECT id, role, content, citations, attachments, created_at FROM ai_messages
        WHERE session_id = $1 AND role IN ('user', 'assistant')
        ORDER BY created_at ASC, id ASC LIMIT 200`,
       [session.id],
@@ -2202,6 +2269,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
             role: message.role,
             content: message.content,
             citations,
+            attachments: attachmentNames(message.attachments),
             createdAt: new Date(message.created_at).toISOString(),
           };
         }),
