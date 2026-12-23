@@ -43,6 +43,7 @@ export interface AiCompletionInput {
   maxTokens?: number;
   recordTitle?: string;
   propertyName?: string;
+  model?: string;
 }
 
 export interface AiCompletionResult {
@@ -625,7 +626,8 @@ export async function generateAiCompletion(
   );
   const policy = { ...(policyRow.rows[0]?.settings ?? {}), ...(options.workspaceSettings ?? {}) };
   if (policy.enabled === false) throw errors.forbidden("AI features are disabled in this workspace");
-  const runtime = await resolveAiConfig(db, config, input.workspaceId);
+  const resolvedRuntime = await resolveAiConfig(db, config, input.workspaceId);
+  const runtime = input.model ? { ...resolvedRuntime, model: input.model } : resolvedRuntime;
   if (!runtime.configured || runtime.provider === "none") {
     throw new AppError(
       503,

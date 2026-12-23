@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { isModelAllowed, normalizeAllowedModels } from "@lume/core";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, apiRequest } from "../api";
 import { formatDate } from "../i18n";
 import { Link } from "../navigation";
@@ -251,6 +252,12 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
   const [skillPickerOpen, setSkillPickerOpen] = useState(false);
   const [skillFilter, setSkillFilter] = useState("");
   const [slashMode, setSlashMode] = useState(false);
+  const [selectedModel, setSelectedModel] = useState("");
+  const [aiModelMeta, setAiModelMeta] = useState<{ provider: string; model: string; allowedModels: string[] }>({
+    provider: "none",
+    model: "",
+    allowedModels: [],
+  });
   const [useConnectors, setUseConnectors] = useState(true);
   const [useWebSearch, setUseWebSearch] = useState(true);
   const [webSearchAvailable, setWebSearchAvailable] = useState(false);
@@ -260,6 +267,34 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
   const [pagesLoading, setPagesLoading] = useState(false);
   const [chatSearch, setChatSearch] = useState("");
   const [shareDialog, setShareDialog] = useState<{ sessionId: string; title: string; url: string } | null>(null);
+  const availableModels = useMemo(() => {
+    const presets: Record<string, string[]> = {
+      openai: ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1"],
+      anthropic: ["claude-3-5-haiku-latest", "claude-3-5-sonnet-latest"],
+      stub: ["lume-stub-1"],
+    };
+    const candidates = new Set<string>();
+    if (aiModelMeta.model) candidates.add(aiModelMeta.model);
+    for (const model of presets[aiModelMeta.provider] ?? []) candidates.add(model);
+    for (const pattern of aiModelMeta.allowedModels) {
+      if (!pattern.includes("*")) candidates.add(pattern);
+    }
+    return Array.from(candidates).filter((model) => isModelAllowed(model, aiModelMeta.allowedModels));
+  }, [aiModelMeta]);
+  const modelOptions = useMemo(
+    () => [
+      {
+        value: "",
+        label: aiModelMeta.model ? `Automatic (${aiModelMeta.model})` : "Automatic",
+        icon: "sparkles" as const,
+      },
+      ...availableModels.map((model) => ({ value: model, label: model, icon: "sparkles" as const })),
+    ],
+    [aiModelMeta.model, availableModels],
+  );
+  useEffect(() => {
+    if (selectedModel && !availableModels.includes(selectedModel)) setSelectedModel("");
+  }, [availableModels, selectedModel]);
   const loadSessions = useCallback(async () => {
     const [sessionResult, agentResult, connectorResult, statusResult, skillResult] = await Promise.all([
       api.getWithRetry<{ sessions: typeof sessions }>(`/api/workspaces/${props.workspaceId}/ai/sessions`),
@@ -268,10 +303,13 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
         `/api/workspaces/${props.workspaceId}/ai/connectors`,
       ),
       api
-        .getWithRetry<{ webSearch?: { enabled: boolean; configured: boolean; browserEnabled?: boolean } }>(
-          `/api/workspaces/${props.workspaceId}/ai/status`,
-        )
-        .catch(() => ({ webSearch: undefined })),
+        .getWithRetry<{
+          provider?: string;
+          model?: string | null;
+          policy?: { allowedModels?: unknown };
+          webSearch?: { enabled: boolean; configured: boolean; browserEnabled?: boolean };
+        }>(`/api/workspaces/${props.workspaceId}/ai/status`)
+        .catch(() => ({ provider: "none", model: null, policy: { allowedModels: undefined }, webSearch: undefined })),
       api
         .getWithRetry<{
           skills: Array<{ id: string; name: string; description: string }>;
@@ -299,6 +337,11 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
             description: skill.description,
           })),
     );
+    setAiModelMeta({
+      provider: typeof statusResult.provider === "string" ? statusResult.provider : "none",
+      model: typeof statusResult.model === "string" ? statusResult.model : "",
+      allowedModels: normalizeAllowedModels(statusResult.policy?.allowedModels),
+    });
   }, [props.workspaceId]);
   useEffect(() => {
     void loadSessions().catch(() => undefined);
@@ -317,6 +360,7 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
     seq: number,
     attachments: Array<{ name: string; content: string }> = [],
     skillId: string | null = null,
+    model: string | null = null,
   ) {
     const controller = new AbortController();
     abortRef.current = controller;
@@ -345,6 +389,7 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
           ...(attachedPage ? { pageId: attachedPage.id } : {}),
           ...(attachments.length > 0 ? { attachments } : {}),
           ...(skillId ? { skillId } : {}),
+          ...(model ? { model } : {}),
           useConnectors,
           useWebSearch,
         },
@@ -447,6 +492,7 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
     if (!text) return;
     const files = attachedFiles;
     const skillId = selectedSkill?.id ?? null;
+    const model = selectedModel || null;
     if (busy) {
       if (aiFollowUp === "automatic") return;
       if (aiFollowUp === "queue") {
@@ -464,7 +510,7 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
       if (files.length > 0) setAttachedFiles([]);
       if (skillId) setSelectedSkill(null);
       const seq = ++activeSeqRef.current;
-      void runSend(text, seq, files, skillId);
+      void runSend(text, seq, files, skillId, model);
       return;
     }
     setInput("");
@@ -472,7 +518,7 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
     if (skillId) setSelectedSkill(null);
     closeSkillPicker();
     const seq = ++activeSeqRef.current;
-    void runSend(text, seq, files, skillId);
+    void runSend(text, seq, files, skillId, model);
   }
   async function renameSession(session: { id: string; title: string }) {
     const next = await prompt({
@@ -540,6 +586,7 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
         setAttachedPage(null);
         setAttachedFiles([]);
         setSelectedSkill(null);
+        setSelectedModel("");
         closeSkillPicker();
       }
       notify("Chat deleted.");
@@ -594,6 +641,7 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
                 setAttachedPage(null);
                 setAttachedFiles([]);
                 setSelectedSkill(null);
+                setSelectedModel("");
                 closeSkillPicker();
               }}
             >
@@ -667,25 +715,41 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
         </aside>
         <section className="card stack">
           <div className="field" style={{ marginBottom: 0 }}>
-            <div className="row">
-              <label className="label" htmlFor="ai-agent">
-                Agent
-              </label>
-              <div style={{ width: 260 }}>
-                <SelectMenu
-                  id="ai-agent"
-                  value={agentId}
-                  ariaLabel="Agent"
-                  options={[
-                    { value: "", label: "Personal AI (user permissions)", icon: "user" },
-                    ...agents.map((agent) => ({
-                      value: agent.id,
-                      label: `Agent: ${agent.name}`,
-                      icon: "sparkles" as const,
-                    })),
-                  ]}
-                  onChange={setAgentId}
-                />
+            <div className="row" style={{ gap: 16, flexWrap: "wrap", alignItems: "flex-end" }}>
+              <div className="row" style={{ gap: 8 }}>
+                <label className="label" htmlFor="ai-agent">
+                  Agent
+                </label>
+                <div style={{ width: 260 }}>
+                  <SelectMenu
+                    id="ai-agent"
+                    value={agentId}
+                    ariaLabel="Agent"
+                    options={[
+                      { value: "", label: "Personal AI (user permissions)", icon: "user" },
+                      ...agents.map((agent) => ({
+                        value: agent.id,
+                        label: `Agent: ${agent.name}`,
+                        icon: "sparkles" as const,
+                      })),
+                    ]}
+                    onChange={setAgentId}
+                  />
+                </div>
+              </div>
+              <div className="row" style={{ gap: 8 }}>
+                <label className="label" htmlFor="ai-chat-model">
+                  Model
+                </label>
+                <div style={{ width: 220 }}>
+                  <SelectMenu
+                    id="ai-chat-model"
+                    value={selectedModel}
+                    ariaLabel="Model"
+                    options={modelOptions}
+                    onChange={setSelectedModel}
+                  />
+                </div>
               </div>
             </div>
             {agentId ? (

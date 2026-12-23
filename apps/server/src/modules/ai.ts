@@ -1717,6 +1717,13 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         agentId: z.string().nullable().optional(),
         pageId: z.string().nullable().optional(),
         skillId: z.string().nullable().optional(),
+        model: z
+          .string()
+          .trim()
+          .min(1)
+          .max(60)
+          .regex(/^[a-zA-Z0-9._:/*-]+$/)
+          .optional(),
         useConnectors: z.boolean().default(true),
         useWebSearch: z.boolean().default(true),
         mode: z.enum(["chat", "page_edit"]).default("chat"),
@@ -2006,6 +2013,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       history,
       system: systemParts.join("\n\n"),
       context: completionContext,
+      ...(input.model ? { model: input.model } : {}),
     });
     const messageId = newId("aim");
     await db.query(
