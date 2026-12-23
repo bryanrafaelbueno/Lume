@@ -202,6 +202,32 @@ function WritingTab(props: { workspaceId: string }) {
   );
 }
 
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(reader.error ?? new Error("Could not read file"));
+    reader.readAsDataURL(file);
+  });
+}
+
+function dataUrlByteLength(dataUrl: string): number {
+  const index = dataUrl.indexOf(",");
+  if (index < 0) return 0;
+  const base64 = dataUrl.slice(index + 1);
+  const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
+  return Math.max(0, Math.floor((base64.length * 3) / 4) - padding);
+}
+
+const IMAGE_EXTENSION_MIME: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+};
+const ALLOWED_IMAGE_MIME = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+
 function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
   const assistantName = props.user?.aiAssistantName?.trim() || "Lume AI";
   const assistantIcon = (props.user?.aiAssistantIcon || "sparkles") as IconName;
@@ -244,7 +270,7 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
       role: string;
       content: string;
       citations: Citation[];
-      attachments?: Array<{ name: string }>;
+      attachments?: Array<{ name: string; mimeType?: string; dataUrl?: string }>;
       createdAt: string;
     }>
   >([]);
@@ -252,7 +278,9 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
   const [agentId, setAgentId] = useState("");
   const [busy, setBusy] = useState(false);
   const [attachedPage, setAttachedPage] = useState<{ id: string; title: string; icon: string | null } | null>(null);
-  const [attachedFiles, setAttachedFiles] = useState<Array<{ name: string; content: string }>>([]);
+  const [attachedFiles, setAttachedFiles] = useState<
+    Array<{ name: string; content?: string; mimeType?: string; dataUrl?: string }>
+  >([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [skills, setSkills] = useState<Array<{ id: string; name: string; description: string }>>([]);
   const [selectedSkill, setSelectedSkill] = useState<{ id: string; name: string } | null>(null);
@@ -374,7 +402,7 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
   async function runSend(
     text: string,
     seq: number,
-    attachments: Array<{ name: string; content: string }> = [],
+    attachments: Array<{ name: string; content?: string; mimeType?: string; dataUrl?: string }> = [],
     skillId: string | null = null,
     model: string | null = null,
   ) {
@@ -388,7 +416,11 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
         role: "user",
         content: text,
         citations: [],
-        attachments: attachments.map((file) => ({ name: file.name })),
+        attachments: attachments.map((file) => ({
+          name: file.name,
+          ...(file.mimeType ? { mimeType: file.mimeType } : {}),
+          ...(file.dataUrl ? { dataUrl: file.dataUrl } : {}),
+        })),
         createdAt: new Date().toISOString(),
       },
     ]);
@@ -448,8 +480,35 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
     const next = [...attachedFiles];
     for (const file of files) {
       if (next.length >= 5) {
-        notify("You can attach up to 5 text files per message.", "error");
+        notify("You can attach up to 5 files per message.", "error");
         break;
+      }
+      const extension = Object.keys(IMAGE_EXTENSION_MIME).find((ext) => file.name.toLowerCase().endsWith(ext));
+      const detectedType = file.type.toLowerCase() || (extension ? IMAGE_EXTENSION_MIME[extension]! : "");
+      if (detectedType.startsWith("image/")) {
+        if (!ALLOWED_IMAGE_MIME.has(detectedType)) {
+          notify(`${file.name}: unsupported image type. Use PNG, JPEG, WebP or GIF.`, "error");
+          continue;
+        }
+        if (file.size > 1_500_000) {
+          notify(`${file.name} is larger than 1.5 MB.`, "error");
+          continue;
+        }
+        const totalBytes = next.reduce((total, item) => total + dataUrlByteLength(item.dataUrl ?? ""), 0);
+        if (totalBytes + file.size > 3_000_000) {
+          notify("Attached images are too large (maximum 3 MB total).", "error");
+          break;
+        }
+        try {
+          const dataUrl = await readFileAsDataUrl(file);
+          const image = { name: file.name, mimeType: detectedType, dataUrl };
+          const existingIndex = next.findIndex((item) => item.name === file.name);
+          if (existingIndex >= 0) next[existingIndex] = image;
+          else next.push(image);
+        } catch {
+          notify(`${file.name} could not be read.`, "error");
+        }
+        continue;
       }
       if (file.size > 1_000_000) {
         notify(`${file.name} is larger than 1 MB.`, "error");
@@ -464,7 +523,7 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
         notify(`${file.name} is too large (maximum 80,000 characters).`, "error");
         continue;
       }
-      const totalChars = next.reduce((total, item) => total + item.content.length, 0);
+      const totalChars = next.reduce((total, item) => total + (item.content?.length ?? 0), 0);
       if (totalChars + content.length > 160_000) {
         notify("Attached files are too large (maximum 160,000 characters total).", "error");
         break;
@@ -827,12 +886,19 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
                 }}
               >
                 {message.attachments?.length ? (
-                  <div className="row" style={{ gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
-                    {message.attachments.map((file, index) => (
-                      <span key={`${file.name}-${index}`} className="chip">
-                        <Icon name="paperclip" size={12} /> {file.name}
-                      </span>
-                    ))}
+                  <div className="row" style={{ gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
+                    {message.attachments.map((file, index) =>
+                      file.dataUrl && file.mimeType?.startsWith("image/") ? (
+                        <figure key={`${file.name}-${index}`} className="chat-image-figure">
+                          <img src={file.dataUrl} alt={file.name} className="chat-image-attachment" />
+                          <figcaption className="small muted">{file.name}</figcaption>
+                        </figure>
+                      ) : (
+                        <span key={`${file.name}-${index}`} className="chip">
+                          <Icon name="paperclip" size={12} /> {file.name}
+                        </span>
+                      ),
+                    )}
                   </div>
                 ) : null}
                 <div className="comment-meta">
@@ -922,9 +988,9 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
               <input
                 ref={fileInputRef}
                 type="file"
-                aria-label="Attach text files"
+                aria-label="Attach files"
                 multiple
-                accept=".txt,.md,.markdown,.csv,.json,.log,.yaml,.yml,text/plain,text/markdown,application/json"
+                accept=".txt,.md,.markdown,.csv,.json,.log,.yaml,.yml,.png,.jpg,.jpeg,.webp,.gif,text/plain,text/markdown,application/json,image/png,image/jpeg,image/webp,image/gif"
                 style={{ display: "none" }}
                 onChange={(event) => {
                   const files = event.target.files;
@@ -957,7 +1023,11 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
               ) : null}
               {attachedFiles.map((file) => (
                 <span key={file.name} className="chip chat-attachment">
-                  <Icon name="paperclip" size={12} />
+                  {file.dataUrl && file.mimeType?.startsWith("image/") ? (
+                    <img src={file.dataUrl} alt="" className="chat-attachment-thumb" />
+                  ) : (
+                    <Icon name="paperclip" size={12} />
+                  )}
                   <span className="chat-attachment-title">{file.name}</span>
                   <button
                     type="button"

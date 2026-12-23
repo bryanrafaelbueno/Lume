@@ -18,6 +18,7 @@ interface SharedChat {
     role: string;
     content: string;
     citations: string[];
+    attachments?: Array<{ name: string; mimeType?: string; dataUrl?: string }>;
     createdAt: string;
   }>;
 }
@@ -89,6 +90,22 @@ export function PublicChatPage(props: { token: string }) {
                 ) : (
                   <p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{message.content}</p>
                 )}
+                {message.attachments?.length ? (
+                  <div className="row" style={{ gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                    {message.attachments.map((file, index) =>
+                      file.dataUrl && file.mimeType?.startsWith("image/") ? (
+                        <figure key={`${file.name}-${index}`} className="chat-image-figure">
+                          <img src={file.dataUrl} alt={file.name} className="chat-image-attachment" />
+                          <figcaption className="small muted">{file.name}</figcaption>
+                        </figure>
+                      ) : (
+                        <span key={`${file.name}-${index}`} className="chip">
+                          <Icon name="paperclip" size={12} /> {file.name}
+                        </span>
+                      ),
+                    )}
+                  </div>
+                ) : null}
                 {message.citations.length > 0 ? (
                   <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 8 }}>
                     {message.citations.map((title, index) => (

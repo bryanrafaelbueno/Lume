@@ -44,6 +44,7 @@ export interface AiCompletionInput {
   recordTitle?: string;
   propertyName?: string;
   model?: string;
+  images?: Array<{ name: string; mimeType: string; dataUrl: string }>;
 }
 
 export interface AiCompletionResult {
@@ -423,12 +424,20 @@ async function callExternalProvider(
   try {
     if (runtime.provider === "openai") {
       const endpoint = resolveOpenAiEndpoint(runtime.baseUrl);
+      const images = input.images ?? [];
+      const userContent =
+        images.length > 0
+          ? [
+              { type: "text", text: userPrompt },
+              ...images.map((image) => ({ type: "image_url", image_url: { url: image.dataUrl } })),
+            ]
+          : userPrompt;
       const payload = JSON.stringify({
         model,
         messages: [
           { role: "system", content: systemPrompt },
           ...history.map((message) => ({ role: message.role, content: message.content })),
-          { role: "user", content: userPrompt },
+          { role: "user", content: userContent },
         ],
         ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
         temperature: 0.2,
@@ -481,6 +490,21 @@ async function callExternalProvider(
     }
     if (runtime.provider === "anthropic") {
       const base = (runtime.baseUrl ?? "https://api.anthropic.com").replace(/\/$/, "");
+      const images = input.images ?? [];
+      const userContent =
+        images.length > 0
+          ? [
+              ...images.map((image) => ({
+                type: "image",
+                source: {
+                  type: "base64",
+                  media_type: image.mimeType,
+                  data: image.dataUrl.slice(image.dataUrl.indexOf(",") + 1),
+                },
+              })),
+              { type: "text", text: userPrompt },
+            ]
+          : userPrompt;
       const response = await fetch(`${base}/v1/messages`, {
         method: "POST",
         headers: {
@@ -493,7 +517,7 @@ async function callExternalProvider(
           system: systemPrompt,
           messages: [
             ...history.map((message) => ({ role: message.role, content: message.content })),
-            { role: "user", content: userPrompt },
+            { role: "user", content: userContent },
           ],
           max_tokens: input.maxTokens ?? 8192,
         }),
@@ -508,6 +532,7 @@ async function callExternalProvider(
     }
     if (runtime.provider === "ollama") {
       const base = (runtime.baseUrl ?? "http://localhost:11434").replace(/\/$/, "");
+      const images = input.images ?? [];
       const response = await fetch(`${base}/api/generate`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -518,6 +543,9 @@ async function callExternalProvider(
             history.length > 0
               ? `${history.map((message) => `${message.role === "user" ? "User" : "Assistant"}: ${message.content}`).join("\n")}\nUser: ${userPrompt}`
               : userPrompt,
+          ...(images.length > 0
+            ? { images: images.map((image) => image.dataUrl.slice(image.dataUrl.indexOf(",") + 1)) }
+            : {}),
           stream: false,
           options: { num_predict: input.maxTokens ?? -1 },
         }),

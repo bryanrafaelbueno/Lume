@@ -56,13 +56,76 @@ import { type BrowsedPage, browseUrls, extractUrlsFromText } from "../services/w
 import { resolveWebSearchConfig, webSearch } from "../services/webSearch";
 import { createRecordInternal } from "./databases";
 
-function attachmentNames(value: unknown): Array<{ name: string }> {
+function attachmentNames(value: unknown): Array<{ name: string; mimeType?: string; dataUrl?: string }> {
   if (!Array.isArray(value)) return [];
   return value
-    .filter((item): item is { name: string } =>
+    .filter((item): item is { name: string; mimeType?: unknown; dataUrl?: unknown } =>
       Boolean(item && typeof item === "object" && typeof (item as { name?: unknown }).name === "string"),
     )
-    .map((item) => ({ name: String(item.name).slice(0, 200) }));
+    .map((item) => {
+      const name = String(item.name).slice(0, 200);
+      const mimeType =
+        typeof item.mimeType === "string" && item.mimeType.startsWith("image/") ? item.mimeType : undefined;
+      const dataUrl =
+        mimeType && typeof item.dataUrl === "string" && item.dataUrl.startsWith("data:image/")
+          ? item.dataUrl
+          : undefined;
+      return { name, ...(mimeType ? { mimeType } : {}), ...(dataUrl ? { dataUrl } : {}) };
+    });
+}
+
+const IMAGE_DATA_URL_PATTERN = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/;
+const MAX_IMAGE_BYTES = 1_500_000;
+const MAX_TOTAL_IMAGE_BYTES = 3_000_000;
+
+function detectImageMime(buffer: Buffer): string | null {
+  if (
+    buffer.length >= 8 &&
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47 &&
+    buffer[4] === 0x0d &&
+    buffer[5] === 0x0a &&
+    buffer[6] === 0x1a &&
+    buffer[7] === 0x0a
+  ) {
+    return "image/png";
+  }
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return "image/jpeg";
+  if (buffer.length >= 6) {
+    const header = buffer.toString("ascii", 0, 6);
+    if (header === "GIF87a" || header === "GIF89a") return "image/gif";
+  }
+  if (buffer.length >= 12 && buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP") {
+    return "image/webp";
+  }
+  return null;
+}
+
+function parseImageAttachment(input: { name: string; mimeType?: string | null; dataUrl?: string | null }): {
+  name: string;
+  mimeType: string;
+  dataUrl: string;
+  bytes: number;
+} {
+  const dataUrl = input.dataUrl?.trim() ?? "";
+  const match = IMAGE_DATA_URL_PATTERN.exec(dataUrl);
+  if (!match) {
+    throw errors.validation("Invalid image attachment. Use a PNG, JPEG, WebP or GIF data URL.");
+  }
+  const mimeType = match[1]!;
+  const declared = (input.mimeType ?? "").trim().toLowerCase();
+  if (declared && declared !== mimeType) {
+    throw errors.validation("Image type does not match the attached data");
+  }
+  const buffer = Buffer.from(match[2]!, "base64");
+  if (buffer.length === 0) throw errors.validation("Image attachments cannot be empty");
+  if (buffer.length > MAX_IMAGE_BYTES) throw errors.validation("Each image must be 1.5 MB or smaller");
+  if (detectImageMime(buffer) !== mimeType) {
+    throw errors.validation("Image data is invalid for its declared type");
+  }
+  return { name: input.name, mimeType, dataUrl, bytes: buffer.length };
 }
 
 function connectorKeywords(query: string): string[] {
@@ -1716,7 +1779,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
   // -------------------------------------------------------------------------
   // Chat / workspace Q&A with permission-aware retrieval (FUN-100)
   // -------------------------------------------------------------------------
-  app.post("/api/workspaces/:wid/ai/chat", async (request, reply) => {
+  app.post("/api/workspaces/:wid/ai/chat", { bodyLimit: 6 * 1024 * 1024 }, async (request, reply) => {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
     await requireAiMember(wid, auth.userId);
@@ -1741,21 +1804,41 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
           .array(
             z.object({
               name: z.string().trim().min(1).max(200),
-              content: z.string().max(80_000),
+              content: z.string().max(80_000).optional(),
+              mimeType: z.string().max(100).optional(),
+              dataUrl: z.string().max(2_100_000).optional(),
             }),
           )
           .max(5)
           .optional(),
       })
       .parse(request.body);
-    const attachments = (input.attachments ?? []).map((file) => ({
-      name: file.name,
-      content: file.content,
-    }));
-    if (attachments.some((file) => !file.content.trim())) {
-      throw errors.validation("Attached files cannot be empty");
+    const storedAttachments: Array<{
+      name: string;
+      content?: string;
+      mimeType?: string;
+      dataUrl?: string;
+    }> = [];
+    const imageAttachments: Array<{ name: string; mimeType: string; dataUrl: string }> = [];
+    let attachmentChars = 0;
+    let attachmentImageBytes = 0;
+    for (const file of input.attachments ?? []) {
+      if (file.dataUrl !== undefined) {
+        const image = parseImageAttachment(file);
+        attachmentImageBytes += image.bytes;
+        if (attachmentImageBytes > MAX_TOTAL_IMAGE_BYTES) {
+          throw errors.validation("Attached images are too large (maximum 3 MB total)");
+        }
+        const stored = { name: image.name, mimeType: image.mimeType, dataUrl: image.dataUrl };
+        storedAttachments.push(stored);
+        imageAttachments.push(stored);
+      } else {
+        const content = file.content ?? "";
+        if (!content.trim()) throw errors.validation("Attached files cannot be empty");
+        attachmentChars += content.length;
+        storedAttachments.push({ name: file.name, content });
+      }
     }
-    const attachmentChars = attachments.reduce((total, file) => total + file.content.length, 0);
     if (attachmentChars > 160_000) {
       throw errors.validation("Attached files are too large (maximum 160,000 characters total)");
     }
@@ -1819,16 +1902,17 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         let content = row.content;
         if (row.role === "user" && Array.isArray(row.attachments)) {
           const files = row.attachments
-            .filter((item): item is { name: string; content?: unknown } =>
+            .filter((item): item is { name: string; content?: unknown; mimeType?: unknown } =>
               Boolean(item && typeof item === "object" && typeof (item as { name?: unknown }).name === "string"),
             )
             .map((item) => ({
               name: String(item.name).slice(0, 200),
               content: typeof item.content === "string" ? item.content.slice(0, 4_000) : "",
+              image: typeof item.mimeType === "string" && item.mimeType.startsWith("image/"),
             }));
           if (files.length > 0) {
             content += `\n\nAttached files from this message:\n${files
-              .map((file) => `- ${file.name}:\n${file.content}`)
+              .map((file) => (file.image ? `- [Attached image: ${file.name}]` : `- ${file.name}:\n${file.content}`))
               .join("\n\n")}`;
           }
         }
@@ -1848,7 +1932,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     }
     await db.query(
       "INSERT INTO ai_messages (id, workspace_id, session_id, role, content, attachments) VALUES ($1, $2, $3, 'user', $4, $5::jsonb)",
-      [newId("aim"), wid, sessionId, input.message, JSON.stringify(attachments)],
+      [newId("aim"), wid, sessionId, input.message, JSON.stringify(storedAttachments)],
     );
 
     // Permission-aware retrieval: only pages visible to this principal (and, for custom agents, granted to the agent).
@@ -2006,13 +2090,22 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       title: item.title,
       content: item.content,
     }));
-    if (attachments.length > 0) {
-      for (const file of attachments) {
-        completionContext.push({ id: "", title: file.name, content: file.content });
+    if (storedAttachments.length > 0) {
+      for (const file of storedAttachments) {
+        if (typeof file.content === "string") {
+          completionContext.push({ id: "", title: file.name, content: file.content });
+        }
       }
-      systemParts.push(
-        "The user attached text files; their contents are included in the supplied context. Use them to answer accurately.",
-      );
+      if (attachmentChars > 0) {
+        systemParts.push(
+          "The user attached text files; their contents are included in the supplied context. Use them to answer accurately.",
+        );
+      }
+      if (imageAttachments.length > 0) {
+        systemParts.push(
+          `The user attached ${imageAttachments.length} image(s): ${imageAttachments.map((image) => image.name).join(", ")}. Inspect the images together with the question and say clearly when an image cannot be interpreted.`,
+        );
+      }
     }
     const completion = await generateAiCompletion(db, config, {
       workspaceId: wid,
@@ -2023,6 +2116,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       history,
       system: systemParts.join("\n\n"),
       context: completionContext,
+      ...(imageAttachments.length > 0 ? { images: imageAttachments } : {}),
       ...(input.model ? { model: input.model } : {}),
     });
     const messageId = newId("aim");

@@ -16,7 +16,7 @@ test.describe("Notion parity - AI chat text file attachments", () => {
     try {
       await page.goto("/app/ai?tab=chat");
       await expect(page.getByLabel("Message to Lume AI")).toBeVisible();
-      await page.getByLabel("Attach text files").setInputFiles([
+      await page.getByLabel("Attach files").setInputFiles([
         { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("Project launch is on Friday.") },
         { name: "plan.md", mimeType: "text/markdown", buffer: Buffer.from("# Plan\n- Ship the beta") },
       ]);
@@ -80,7 +80,7 @@ test.describe("Notion parity - AI chat text file attachments", () => {
       expect(configuredAi.ok(), await configuredAi.text()).toBeTruthy();
 
       await page.goto("/app/ai?tab=chat");
-      await page.getByLabel("Attach text files").setInputFiles({
+      await page.getByLabel("Attach files").setInputFiles({
         name: "notes.txt",
         mimeType: "text/plain",
         buffer: Buffer.from("Project launch is on Friday. Budget is approved."),
