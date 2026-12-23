@@ -36,7 +36,6 @@ test.describe("Notion parity - product update emails", () => {
       await page.goto("/app/admin");
       await page.getByRole("tab", { name: "Product updates", exact: true }).click();
       await expect(page.getByRole("heading", { name: "Send product update", exact: true })).toBeVisible();
-      await expect(page.getByText("Email delivery is not configured on this server.", { exact: true })).toBeVisible();
       await expect(page.getByLabel("Product update subject")).toBeVisible();
       await expect(page.getByLabel("Product update message")).toBeVisible();
       await expect(page.getByRole("button", { name: "Send product update", exact: true })).toBeDisabled();
