@@ -246,6 +246,11 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
   const [attachedPage, setAttachedPage] = useState<{ id: string; title: string; icon: string | null } | null>(null);
   const [attachedFiles, setAttachedFiles] = useState<Array<{ name: string; content: string }>>([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [skills, setSkills] = useState<Array<{ id: string; name: string; description: string }>>([]);
+  const [selectedSkill, setSelectedSkill] = useState<{ id: string; name: string } | null>(null);
+  const [skillPickerOpen, setSkillPickerOpen] = useState(false);
+  const [skillFilter, setSkillFilter] = useState("");
+  const [slashMode, setSlashMode] = useState(false);
   const [useConnectors, setUseConnectors] = useState(true);
   const [useWebSearch, setUseWebSearch] = useState(true);
   const [webSearchAvailable, setWebSearchAvailable] = useState(false);
@@ -256,7 +261,7 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
   const [chatSearch, setChatSearch] = useState("");
   const [shareDialog, setShareDialog] = useState<{ sessionId: string; title: string; url: string } | null>(null);
   const loadSessions = useCallback(async () => {
-    const [sessionResult, agentResult, connectorResult, statusResult] = await Promise.all([
+    const [sessionResult, agentResult, connectorResult, statusResult, skillResult] = await Promise.all([
       api.getWithRetry<{ sessions: typeof sessions }>(`/api/workspaces/${props.workspaceId}/ai/sessions`),
       api.getWithRetry<{ agents: typeof agents }>(`/api/workspaces/${props.workspaceId}/ai/agents`),
       api.getWithRetry<{ providers: Array<{ provider: string; label: string; configured: boolean }> }>(
@@ -267,6 +272,12 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
           `/api/workspaces/${props.workspaceId}/ai/status`,
         )
         .catch(() => ({ webSearch: undefined })),
+      api
+        .getWithRetry<{
+          skills: Array<{ id: string; name: string; description: string }>;
+          disabled?: boolean;
+        }>(`/api/workspaces/${props.workspaceId}/ai/skills`)
+        .catch(() => ({ skills: [], disabled: true })),
     ]);
     setSessions(sessionResult.sessions);
     setAgents(agentResult.agents);
@@ -278,6 +289,15 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
         (statusResult.webSearch?.enabled && statusResult.webSearch?.configured) ||
           statusResult.webSearch?.browserEnabled,
       ),
+    );
+    setSkills(
+      skillResult.disabled
+        ? []
+        : skillResult.skills.map((skill) => ({
+            id: skill.id,
+            name: skill.name,
+            description: skill.description,
+          })),
     );
   }, [props.workspaceId]);
   useEffect(() => {
@@ -292,7 +312,12 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
       notify(errorMessage(caught), "error");
     }
   }
-  async function runSend(text: string, seq: number, attachments: Array<{ name: string; content: string }> = []) {
+  async function runSend(
+    text: string,
+    seq: number,
+    attachments: Array<{ name: string; content: string }> = [],
+    skillId: string | null = null,
+  ) {
     const controller = new AbortController();
     abortRef.current = controller;
     setBusy(true);
@@ -319,6 +344,7 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
           ...(agentId ? { agentId } : {}),
           ...(attachedPage ? { pageId: attachedPage.id } : {}),
           ...(attachments.length > 0 ? { attachments } : {}),
+          ...(skillId ? { skillId } : {}),
           useConnectors,
           useWebSearch,
         },
@@ -388,15 +414,44 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
     }
     setAttachedFiles(next);
   }
+  function closeSkillPicker() {
+    setSkillPickerOpen(false);
+    setSlashMode(false);
+    setSkillFilter("");
+  }
+  function handleInputChange(value: string) {
+    setInput(value);
+    if (skills.length === 0) return;
+    const match = /^\/(\S*)$/.exec(value);
+    if (match) {
+      setSkillPickerOpen(true);
+      setSkillFilter(match[1] ?? "");
+      setSlashMode(true);
+    } else if (slashMode) {
+      closeSkillPicker();
+    }
+  }
+  function selectSkill(skill: { id: string; name: string }) {
+    setSelectedSkill(skill);
+    if (slashMode) setInput("");
+    closeSkillPicker();
+    window.requestAnimationFrame(() => document.getElementById("ai-chat-input")?.focus());
+  }
+  const filteredSkills = skills.filter((skill) => {
+    const term = skillFilter.trim().toLowerCase();
+    if (!term) return true;
+    return `${skill.name} ${skill.description}`.toLowerCase().includes(term);
+  });
   function send() {
     const text = input.trim();
     if (!text) return;
     const files = attachedFiles;
+    const skillId = selectedSkill?.id ?? null;
     if (busy) {
       if (aiFollowUp === "automatic") return;
       if (aiFollowUp === "queue") {
-        if (files.length > 0) {
-          notify("Wait for the current answer before sending attached files.", "error");
+        if (files.length > 0 || skillId) {
+          notify("Wait for the current answer before sending attachments or a skill.", "error");
           return;
         }
         queueRef.current.push(text);
@@ -407,14 +462,17 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
       abortRef.current?.abort();
       setInput("");
       if (files.length > 0) setAttachedFiles([]);
+      if (skillId) setSelectedSkill(null);
       const seq = ++activeSeqRef.current;
-      void runSend(text, seq, files);
+      void runSend(text, seq, files, skillId);
       return;
     }
     setInput("");
     if (files.length > 0) setAttachedFiles([]);
+    if (skillId) setSelectedSkill(null);
+    closeSkillPicker();
     const seq = ++activeSeqRef.current;
-    void runSend(text, seq, files);
+    void runSend(text, seq, files, skillId);
   }
   async function renameSession(session: { id: string; title: string }) {
     const next = await prompt({
@@ -481,6 +539,8 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
         setMessages([]);
         setAttachedPage(null);
         setAttachedFiles([]);
+        setSelectedSkill(null);
+        closeSkillPicker();
       }
       notify("Chat deleted.");
       await loadSessions();
@@ -533,6 +593,8 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
                 setMessages([]);
                 setAttachedPage(null);
                 setAttachedFiles([]);
+                setSelectedSkill(null);
+                closeSkillPicker();
               }}
             >
               <Icon name="plus" size={14} /> New conversation
@@ -827,6 +889,38 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
                   </button>
                 </span>
               ))}
+              {skills.length > 0 ? (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={busy}
+                  aria-expanded={skillPickerOpen}
+                  onClick={() => {
+                    if (skillPickerOpen) closeSkillPicker();
+                    else {
+                      setSkillPickerOpen(true);
+                      setSkillFilter("");
+                      setSlashMode(false);
+                    }
+                  }}
+                >
+                  <Icon name="lightbulb" size={14} /> Skills
+                </button>
+              ) : null}
+              {selectedSkill ? (
+                <span className="chip chat-attachment">
+                  <Icon name="lightbulb" size={12} />
+                  <span className="chat-attachment-title">Skill: {selectedSkill.name}</span>
+                  <button
+                    type="button"
+                    className="icon-btn chat-attachment-remove"
+                    aria-label={`Remove skill ${selectedSkill.name}`}
+                    onClick={() => setSelectedSkill(null)}
+                  >
+                    <Icon name="x" size={12} />
+                  </button>
+                </span>
+              ) : null}
             </div>
             {!agentId ? (
               <>
@@ -851,6 +945,44 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
               </>
             ) : null}
           </div>
+          {skillPickerOpen && skills.length > 0 ? (
+            <div className="panel stack" role="region" aria-label="Skills picker" style={{ gap: 6 }}>
+              <div className="row-between">
+                <strong>Skills</strong>
+                <button type="button" className="icon-btn" aria-label="Close skills picker" onClick={closeSkillPicker}>
+                  <Icon name="x" size={13} />
+                </button>
+              </div>
+              {!slashMode ? (
+                <input
+                  className="input"
+                  aria-label="Search skills"
+                  placeholder="Search skills"
+                  value={skillFilter}
+                  onChange={(event) => setSkillFilter(event.target.value)}
+                />
+              ) : null}
+              {filteredSkills.length === 0 ? (
+                <p className="small muted" style={{ margin: 0 }}>
+                  No skills match your search.
+                </p>
+              ) : (
+                filteredSkills.slice(0, 20).map((skill) => (
+                  <button key={skill.id} type="button" className="menu-item" onClick={() => selectSkill(skill)}>
+                    <Icon name="lightbulb" size={14} />
+                    <span style={{ flex: 1, textAlign: "left" }}>
+                      <strong>{skill.name}</strong>
+                      {skill.description ? (
+                        <span className="small muted" style={{ display: "block" }}>
+                          {skill.description}
+                        </span>
+                      ) : null}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          ) : null}
           <div className="row" style={{ alignItems: "flex-end" }}>
             <textarea
               id="ai-chat-input"
@@ -865,8 +997,13 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
               }
               aria-label="Message to Lume AI"
               value={input}
-              onChange={(event) => setInput(event.target.value)}
+              onChange={(event) => handleInputChange(event.target.value)}
               onKeyDown={(event) => {
+                if (event.key === "Escape" && skillPickerOpen) {
+                  event.preventDefault();
+                  closeSkillPicker();
+                  return;
+                }
                 if (isComposerSendShortcut(event, enterForNewLine)) {
                   event.preventDefault();
                   void send();

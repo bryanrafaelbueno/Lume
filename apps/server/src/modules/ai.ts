@@ -1716,6 +1716,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         message: z.string().trim().min(1).max(20_000),
         agentId: z.string().nullable().optional(),
         pageId: z.string().nullable().optional(),
+        skillId: z.string().nullable().optional(),
         useConnectors: z.boolean().default(true),
         useWebSearch: z.boolean().default(true),
         mode: z.enum(["chat", "page_edit"]).default("chat"),
@@ -1760,6 +1761,24 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
       systemParts.push(
         `${AGENT_SYSTEM_PROMPT}\n\nAgent name: ${agent.name}\nAgent instructions:\n${agent.instructions || "(none)"}`,
       );
+    }
+    if (input.skillId) {
+      const skillRow = await db.query<{
+        id: string;
+        name: string;
+        description: string;
+        instructions: string;
+      }>("SELECT id, name, description, instructions FROM ai_skills WHERE id = $1 AND workspace_id = $2", [
+        input.skillId,
+        wid,
+      ]);
+      const skill = skillRow.rows[0];
+      if (!skill) throw errors.notFound("Skill not found");
+      await assertSkillsEnabled(wid);
+      systemParts.push(
+        `${SKILL_SYSTEM_PROMPT}\n\nSkill name: ${skill.name}\nSkill instructions:\n${skill.instructions}`,
+      );
+      if (skill.description) systemParts.push(`Skill description: ${skill.description}`);
     }
     if (input.mode === "page_edit") systemParts.push(PAGE_EDIT_SYSTEM_PROMPT);
     else systemParts.push(CHAT_SYSTEM_PROMPT);
