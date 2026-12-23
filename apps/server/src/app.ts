@@ -21,6 +21,7 @@ import { registerAiRoutes } from "./modules/ai";
 import { registerAuthRoutes } from "./modules/auth";
 import { registerAutomationRoutes } from "./modules/automations";
 import { registerCollabRoutes } from "./modules/collab";
+import { registerContactRoutes } from "./modules/contacts";
 import { registerCoverRoutes } from "./modules/covers";
 import { registerDatabaseRoutes } from "./modules/databases";
 import { registerDeveloperRoutes } from "./modules/developer";
@@ -213,6 +214,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   registerIconRoutes(app);
   registerAuthRoutes(app, ctx);
   registerWorkspaceRoutes(app, ctx);
+  registerContactRoutes(app, ctx);
   registerPageRoutes(app, ctx);
   registerDatabaseRoutes(app, ctx);
   registerWikiRoutes(app, ctx);

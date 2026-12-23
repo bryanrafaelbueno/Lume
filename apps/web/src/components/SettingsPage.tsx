@@ -23,6 +23,7 @@ import {
 import { AccessRequestsPanel } from "./AccessRequestsPanel";
 import type { CurrentUser } from "./Auth";
 import { ConnectionsPanel } from "./ConnectionsPanel";
+import { ContactsPanel } from "./ContactsPanel";
 import { EmojiSettingsPanel } from "./EmojiSettingsPanel";
 import { Icon, type IconName, PageIcon } from "./Icon";
 import { IconPicker } from "./IconPicker";
@@ -116,7 +117,7 @@ const TAB_GROUPS: Array<{ id: string; label: string; tabs: SettingsTabDef[] }> =
         id: "members",
         label: "Members and invitations",
         icon: "user-plus",
-        keywords: ["people", "invite", "roles", "guests", "permissions"],
+        keywords: ["people", "invite", "roles", "guests", "permissions", "contacts", "contact import"],
       },
       {
         id: "requests",
@@ -1484,6 +1485,17 @@ function MembersTab(props: { workspaceId: string; workspaceName: string; canMana
   const { notify } = useToast();
   const confirm = useConfirm();
   const { t } = useLocale();
+  const [peopleView, setPeopleView] = useState<"members" | "contacts">(() =>
+    new URLSearchParams(window.location.search).get("people") === "contacts" ? "contacts" : "members",
+  );
+  const showContacts = props.canManage && peopleView === "contacts";
+  function switchPeopleView(next: "members" | "contacts") {
+    setPeopleView(next);
+    const url = new URL(window.location.href);
+    if (next === "contacts") url.searchParams.set("people", "contacts");
+    else url.searchParams.delete("people");
+    window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+  }
   const [data, setData] = useState<{
     members: UserSummary[];
     invitations: Array<{
@@ -1584,276 +1596,304 @@ function MembersTab(props: { workspaceId: string; workspaceName: string; canMana
   if (!data) return <LoadingBlock />;
   return (
     <div className="stack">
-      <section className="card">
-        <IconHeading icon="user-plus" style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>
-          Invite person
-        </IconHeading>
-        <div className="row">
-          <input
-            className="input"
-            style={{ flex: 1, minWidth: 200 }}
-            type="email"
-            placeholder="email@example.com"
-            aria-label="Invitee email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-          />
-          <div style={{ width: 180 }}>
-            <SelectMenu
-              value={role}
-              ariaLabel="Role"
-              options={[
-                { value: "member", label: "Member", icon: "user" },
-                { value: "admin", label: "Admin", icon: "shield" },
-                { value: "restricted", label: "Restricted member", icon: "lock" },
-                { value: "guest", label: "Guest", icon: "link" },
-                { value: "owner", label: "Owner", icon: "star-filled" },
-              ]}
-              onChange={setRole}
-            />
-          </div>
-          {role === "guest" ? (
-            <>
-              <div style={{ width: 200 }}>
-                <SelectMenu
-                  value={pageId}
-                  ariaLabel="Guest page"
-                  options={[
-                    { value: "", label: "Page...", icon: "file-text" },
-                    ...pages.map((page) => ({
-                      value: page.id,
-                      label: page.title || "Untitled",
-                      icon: "file-text" as const,
-                    })),
-                  ]}
-                  onChange={setPageId}
-                />
-              </div>
-              <div style={{ width: 140 }}>
-                <SelectMenu
-                  value={level}
-                  ariaLabel="Guest level"
-                  options={[
-                    { value: "view", label: "View", icon: "search" },
-                    { value: "comment", label: "Comment", icon: "message-circle" },
-                    { value: "edit", label: "Edit", icon: "type" },
-                    { value: "full", label: "Full", icon: "shield" },
-                  ]}
-                  onChange={setLevel}
-                />
-              </div>
-            </>
-          ) : null}
+      <div className="tabs" role="tablist" aria-label="People settings" style={{ marginBottom: 4 }}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={!showContacts}
+          className={`tab${!showContacts ? " active" : ""}`}
+          onClick={() => switchPeopleView("members")}
+        >
+          <Icon name="users" size={14} /> Members
+        </button>
+        {props.canManage ? (
           <button
             type="button"
-            className="btn btn-primary"
-            disabled={!email.trim() || (role === "guest" && !pageId)}
-            onClick={async () => {
-              try {
-                const recipient = email.trim();
-                const result = await api.post<{
-                  inviteToken: string;
-                  email?: { sent: boolean; provider: string; error?: string };
-                }>(`/api/workspaces/${props.workspaceId}/invitations`, {
-                  email: recipient,
-                  role,
-                  ...(role === "guest" ? { pageId, level } : {}),
-                });
-                setInviteToken(result.inviteToken);
-                setInviteStatus({
-                  emailSent: Boolean(result.email?.sent),
-                  provider: result.email?.provider ?? "none",
-                  ...(result.email?.error ? { error: result.email.error } : {}),
-                });
-                setEmail("");
-                await load();
-                notify(
-                  result.email?.sent
-                    ? `Invitation email sent to ${recipient}.`
-                    : "Invitation created. Email delivery is not configured, so share the link below.",
-                );
-              } catch (caught) {
-                notify(errorMessage(caught), "error");
-              }
-            }}
+            role="tab"
+            aria-selected={showContacts}
+            className={`tab${showContacts ? " active" : ""}`}
+            onClick={() => switchPeopleView("contacts")}
           >
-            <Icon name="mail" size={14} /> {t("common.invite")}
+            <Icon name="user-plus" size={14} /> Contacts
           </button>
-        </div>
-        {discoverPreview && discoverPreview.email === email.trim() ? (
-          <div className="invite-profile-preview" aria-live="polite" style={{ marginTop: 8 }}>
-            {discoverPreview.discoverable && discoverPreview.profile ? (
-              <>
-                <Avatar
-                  name={discoverPreview.profile.name}
-                  color={discoverPreview.profile.avatarColor}
-                  icon={discoverPreview.profile.avatarIcon}
-                  size={20}
-                />
-                <span>
-                  Inviting <strong>{discoverPreview.profile.name}</strong>
-                </span>
-              </>
-            ) : (
-              <span className="small muted">We will send an email invitation.</span>
-            )}
-          </div>
         ) : null}
-        {inviteToken ? (
-          <div className="stack" style={{ marginTop: 8 }}>
-            <div
-              className={`banner${inviteStatus?.emailSent ? " banner-success" : ""}`}
-              role="status"
-              style={{ margin: 0 }}
-            >
-              {inviteStatus?.emailSent
-                ? "Invitation email sent."
-                : inviteStatus?.error && inviteStatus.provider !== "none"
-                  ? `Email could not be sent: ${inviteStatus.error}`
-                  : "Invitation created. Email delivery is not configured, so share this link manually:"}
-            </div>
+      </div>
+      {showContacts ? (
+        <ContactsPanel workspaceId={props.workspaceId} />
+      ) : (
+        <>
+          <section className="card">
+            <IconHeading icon="user-plus" style={{ fontSize: "var(--text-xl)", marginBottom: 12 }}>
+              Invite person
+            </IconHeading>
             <div className="row">
-              <code className="code-block" style={{ flex: 1, overflowWrap: "anywhere" }}>
-                {window.location.origin}/invite/{inviteToken}
-              </code>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => {
-                  void navigator.clipboard
-                    ?.writeText(`${window.location.origin}/invite/${inviteToken}`)
-                    .catch(() => undefined);
-                  notify("Invitation link copied.");
-                }}
-              >
-                <Icon name="copy" size={13} /> Copy link
-              </button>
-            </div>
-          </div>
-        ) : null}
-      </section>
-      {props.canManage ? (
-        <section className="card stack">
-          <IconHeading icon="link" style={{ fontSize: "var(--text-xl)", margin: 0 }}>
-            Invite link
-          </IconHeading>
-          <p className="small" style={{ margin: 0 }}>
-            Anyone with this link can join {props.workspaceName} as a member. Only people who can invite members can see
-            this link. Generate a new link to replace the current one.
-          </p>
-          {inviteLinkError ? <ErrorBanner message={inviteLinkError} /> : null}
-          {inviteLink ? (
-            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-              <code className="code-block" style={{ flex: 1, minWidth: 220, overflowWrap: "anywhere" }}>
-                {window.location.origin}
-                {inviteLink.path}
-              </code>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => {
-                  void navigator.clipboard
-                    ?.writeText(`${window.location.origin}${inviteLink.path}`)
-                    .catch(() => undefined);
-                  notify("Invite link copied.");
-                }}
-              >
-                <Icon name="copy" size={13} /> Copy invite link
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={inviteLinkBusy}
-                onClick={() => void rotateInviteLink()}
-              >
-                {inviteLinkBusy ? <Spinner /> : <Icon name="refresh" size={13} />} New link
-              </button>
-            </div>
-          ) : !inviteLinkError ? (
-            <LoadingBlock label="Loading invite link" />
-          ) : null}
-        </section>
-      ) : null}
-      <section className="card">
-        <div className="row-between" style={{ gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
-          <IconHeading icon="users" style={{ fontSize: "var(--text-xl)", margin: 0 }}>
-            Members ({data.members.length})
-          </IconHeading>
-          <Link className="btn btn-sm" to="/app/people">
-            <Icon name="users" size={14} /> People directory
-          </Link>
-        </div>
-        <div className="stack">
-          {data.members.map((member) => (
-            <div key={member.userId} className="item-row">
-              <div style={{ flex: 1 }}>
-                <strong>
-                  <PersonHoverCard workspaceId={props.workspaceId} userId={member.userId} name={member.name} />
-                </strong>
-                <div className="small">{member.email}</div>
-              </div>
-              <div style={{ width: 150 }}>
+              <input
+                className="input"
+                style={{ flex: 1, minWidth: 200 }}
+                type="email"
+                placeholder="email@example.com"
+                aria-label="Invitee email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+              />
+              <div style={{ width: 180 }}>
                 <SelectMenu
-                  value={member.role}
-                  ariaLabel={`Role for ${member.name}`}
+                  value={role}
+                  ariaLabel="Role"
                   options={[
-                    { value: "owner", label: "Owner", icon: "star-filled" },
-                    { value: "admin", label: "Admin", icon: "shield" },
                     { value: "member", label: "Member", icon: "user" },
-                    { value: "restricted", label: "Restricted", icon: "lock" },
+                    { value: "admin", label: "Admin", icon: "shield" },
+                    { value: "restricted", label: "Restricted member", icon: "lock" },
                     { value: "guest", label: "Guest", icon: "link" },
+                    { value: "owner", label: "Owner", icon: "star-filled" },
                   ]}
-                  onChange={async (value) => {
-                    try {
-                      await api.patch(`/api/workspaces/${props.workspaceId}/members/${member.userId}`, {
-                        role: value,
-                      });
-                      await load();
-                    } catch (caught) {
-                      notify(errorMessage(caught), "error");
-                    }
-                  }}
+                  onChange={setRole}
                 />
               </div>
+              {role === "guest" ? (
+                <>
+                  <div style={{ width: 200 }}>
+                    <SelectMenu
+                      value={pageId}
+                      ariaLabel="Guest page"
+                      options={[
+                        { value: "", label: "Page...", icon: "file-text" },
+                        ...pages.map((page) => ({
+                          value: page.id,
+                          label: page.title || "Untitled",
+                          icon: "file-text" as const,
+                        })),
+                      ]}
+                      onChange={setPageId}
+                    />
+                  </div>
+                  <div style={{ width: 140 }}>
+                    <SelectMenu
+                      value={level}
+                      ariaLabel="Guest level"
+                      options={[
+                        { value: "view", label: "View", icon: "search" },
+                        { value: "comment", label: "Comment", icon: "message-circle" },
+                        { value: "edit", label: "Edit", icon: "type" },
+                        { value: "full", label: "Full", icon: "shield" },
+                      ]}
+                      onChange={setLevel}
+                    />
+                  </div>
+                </>
+              ) : null}
               <button
                 type="button"
-                className="btn btn-sm btn-danger"
+                className="btn btn-primary"
+                disabled={!email.trim() || (role === "guest" && !pageId)}
                 onClick={async () => {
-                  if (
-                    !(await confirm({
-                      title: "Remove member",
-                      message: `Remove ${member.name}?`,
-                      confirmLabel: "Remove",
-                      danger: true,
-                    }))
-                  )
-                    return;
                   try {
-                    await api.delete(`/api/workspaces/${props.workspaceId}/members/${member.userId}`);
+                    const recipient = email.trim();
+                    const result = await api.post<{
+                      inviteToken: string;
+                      email?: { sent: boolean; provider: string; error?: string };
+                    }>(`/api/workspaces/${props.workspaceId}/invitations`, {
+                      email: recipient,
+                      role,
+                      ...(role === "guest" ? { pageId, level } : {}),
+                    });
+                    setInviteToken(result.inviteToken);
+                    setInviteStatus({
+                      emailSent: Boolean(result.email?.sent),
+                      provider: result.email?.provider ?? "none",
+                      ...(result.email?.error ? { error: result.email.error } : {}),
+                    });
+                    setEmail("");
                     await load();
+                    notify(
+                      result.email?.sent
+                        ? `Invitation email sent to ${recipient}.`
+                        : "Invitation created. Email delivery is not configured, so share the link below.",
+                    );
                   } catch (caught) {
                     notify(errorMessage(caught), "error");
                   }
                 }}
               >
-                <Icon name="trash" size={13} /> Remove
+                <Icon name="mail" size={14} /> {t("common.invite")}
               </button>
             </div>
-          ))}
-        </div>
-        {data.invitations.length > 0 ? (
-          <>
-            <IconHeading as="h3" icon="mail" size={16} style={{ fontSize: "var(--text-md)", margin: "14px 0 6px" }}>
-              Pending invitations
-            </IconHeading>
-            {data.invitations.map((invitation) => (
-              <div key={invitation.id} className="small">
-                {invitation.email} · {invitation.role} · expires {formatDate(invitation.expiresAt)}
+            {discoverPreview && discoverPreview.email === email.trim() ? (
+              <div className="invite-profile-preview" aria-live="polite" style={{ marginTop: 8 }}>
+                {discoverPreview.discoverable && discoverPreview.profile ? (
+                  <>
+                    <Avatar
+                      name={discoverPreview.profile.name}
+                      color={discoverPreview.profile.avatarColor}
+                      icon={discoverPreview.profile.avatarIcon}
+                      size={20}
+                    />
+                    <span>
+                      Inviting <strong>{discoverPreview.profile.name}</strong>
+                    </span>
+                  </>
+                ) : (
+                  <span className="small muted">We will send an email invitation.</span>
+                )}
               </div>
-            ))}
-          </>
-        ) : null}
-      </section>
+            ) : null}
+            {inviteToken ? (
+              <div className="stack" style={{ marginTop: 8 }}>
+                <div
+                  className={`banner${inviteStatus?.emailSent ? " banner-success" : ""}`}
+                  role="status"
+                  style={{ margin: 0 }}
+                >
+                  {inviteStatus?.emailSent
+                    ? "Invitation email sent."
+                    : inviteStatus?.error && inviteStatus.provider !== "none"
+                      ? `Email could not be sent: ${inviteStatus.error}`
+                      : "Invitation created. Email delivery is not configured, so share this link manually:"}
+                </div>
+                <div className="row">
+                  <code className="code-block" style={{ flex: 1, overflowWrap: "anywhere" }}>
+                    {window.location.origin}/invite/{inviteToken}
+                  </code>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      void navigator.clipboard
+                        ?.writeText(`${window.location.origin}/invite/${inviteToken}`)
+                        .catch(() => undefined);
+                      notify("Invitation link copied.");
+                    }}
+                  >
+                    <Icon name="copy" size={13} /> Copy link
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </section>
+          {props.canManage ? (
+            <section className="card stack">
+              <IconHeading icon="link" style={{ fontSize: "var(--text-xl)", margin: 0 }}>
+                Invite link
+              </IconHeading>
+              <p className="small" style={{ margin: 0 }}>
+                Anyone with this link can join {props.workspaceName} as a member. Only people who can invite members can
+                see this link. Generate a new link to replace the current one.
+              </p>
+              {inviteLinkError ? <ErrorBanner message={inviteLinkError} /> : null}
+              {inviteLink ? (
+                <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                  <code className="code-block" style={{ flex: 1, minWidth: 220, overflowWrap: "anywhere" }}>
+                    {window.location.origin}
+                    {inviteLink.path}
+                  </code>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      void navigator.clipboard
+                        ?.writeText(`${window.location.origin}${inviteLink.path}`)
+                        .catch(() => undefined);
+                      notify("Invite link copied.");
+                    }}
+                  >
+                    <Icon name="copy" size={13} /> Copy invite link
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={inviteLinkBusy}
+                    onClick={() => void rotateInviteLink()}
+                  >
+                    {inviteLinkBusy ? <Spinner /> : <Icon name="refresh" size={13} />} New link
+                  </button>
+                </div>
+              ) : !inviteLinkError ? (
+                <LoadingBlock label="Loading invite link" />
+              ) : null}
+            </section>
+          ) : null}
+          <section className="card">
+            <div className="row-between" style={{ gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+              <IconHeading icon="users" style={{ fontSize: "var(--text-xl)", margin: 0 }}>
+                Members ({data.members.length})
+              </IconHeading>
+              <Link className="btn btn-sm" to="/app/people">
+                <Icon name="users" size={14} /> People directory
+              </Link>
+            </div>
+            <div className="stack">
+              {data.members.map((member) => (
+                <div key={member.userId} className="item-row">
+                  <div style={{ flex: 1 }}>
+                    <strong>
+                      <PersonHoverCard workspaceId={props.workspaceId} userId={member.userId} name={member.name} />
+                    </strong>
+                    <div className="small">{member.email}</div>
+                  </div>
+                  <div style={{ width: 150 }}>
+                    <SelectMenu
+                      value={member.role}
+                      ariaLabel={`Role for ${member.name}`}
+                      options={[
+                        { value: "owner", label: "Owner", icon: "star-filled" },
+                        { value: "admin", label: "Admin", icon: "shield" },
+                        { value: "member", label: "Member", icon: "user" },
+                        { value: "restricted", label: "Restricted", icon: "lock" },
+                        { value: "guest", label: "Guest", icon: "link" },
+                      ]}
+                      onChange={async (value) => {
+                        try {
+                          await api.patch(`/api/workspaces/${props.workspaceId}/members/${member.userId}`, {
+                            role: value,
+                          });
+                          await load();
+                        } catch (caught) {
+                          notify(errorMessage(caught), "error");
+                        }
+                      }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    onClick={async () => {
+                      if (
+                        !(await confirm({
+                          title: "Remove member",
+                          message: `Remove ${member.name}?`,
+                          confirmLabel: "Remove",
+                          danger: true,
+                        }))
+                      )
+                        return;
+                      try {
+                        await api.delete(`/api/workspaces/${props.workspaceId}/members/${member.userId}`);
+                        await load();
+                      } catch (caught) {
+                        notify(errorMessage(caught), "error");
+                      }
+                    }}
+                  >
+                    <Icon name="trash" size={13} /> Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+            {data.invitations.length > 0 ? (
+              <>
+                <IconHeading as="h3" icon="mail" size={16} style={{ fontSize: "var(--text-md)", margin: "14px 0 6px" }}>
+                  Pending invitations
+                </IconHeading>
+                {data.invitations.map((invitation) => (
+                  <div key={invitation.id} className="small">
+                    {invitation.email} · {invitation.role} · expires {formatDate(invitation.expiresAt)}
+                  </div>
+                ))}
+              </>
+            ) : null}
+          </section>
+        </>
+      )}
     </div>
   );
 }

@@ -223,12 +223,14 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
   const [connectedApps, setConnectedApps] = useState<string[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const sessionIdRef = useRef<string | null>(null);
+  const sessionLoadSeqRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const activeSeqRef = useRef(0);
   const queueRef = useRef<string[]>([]);
   const [queued, setQueued] = useState<string[]>([]);
   const initialSessionIdRef = useRef<string | null>(new URLSearchParams(window.location.search).get("session"));
   function updateSessionId(id: string | null) {
+    sessionLoadSeqRef.current += 1;
     sessionIdRef.current = id;
     setSessionId(id);
     const url = new URL(window.location.href);
@@ -352,11 +354,14 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
     void loadSessions().catch(() => undefined);
   }, [loadSessions]);
   async function openSession(id: string) {
+    const requestSeq = ++sessionLoadSeqRef.current;
     try {
       const result = await api.get<{ messages: typeof messages }>(`/api/ai/sessions/${id}/messages`);
+      if (requestSeq !== sessionLoadSeqRef.current) return;
       updateSessionId(id);
       setMessages(result.messages);
     } catch (caught) {
+      if (requestSeq !== sessionLoadSeqRef.current) return;
       notify(errorMessage(caught), "error");
     }
   }
