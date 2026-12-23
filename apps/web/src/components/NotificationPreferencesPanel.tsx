@@ -10,6 +10,7 @@ type NotificationPreferences = Record<NotificationKey, boolean> & {
   email: boolean;
   pageUpdatesEmail: boolean;
   workspaceDigestEmail: boolean;
+  productUpdateEmails: boolean;
   digestFrequency: "daily" | "weekly";
 };
 
@@ -21,6 +22,7 @@ const DEFAULT_PREFERENCES: NotificationPreferences = {
   email: false,
   pageUpdatesEmail: false,
   workspaceDigestEmail: false,
+  productUpdateEmails: false,
   digestFrequency: "weekly",
 };
 
@@ -156,6 +158,20 @@ export function NotificationPreferencesPanel(props: {
             checked={preferences.workspaceDigestEmail}
             onChange={(event) =>
               setPreferences((current) => ({ ...current, workspaceDigestEmail: event.target.checked }))
+            }
+          />
+        </label>
+        <label className="notification-pref-row">
+          <span className="notification-pref-copy">
+            <strong>Product updates and announcements</strong>
+            <span className="small muted">Receive occasional emails about new Lume features and product updates.</span>
+          </span>
+          <input
+            type="checkbox"
+            aria-label="Product updates emails"
+            checked={preferences.productUpdateEmails}
+            onChange={(event) =>
+              setPreferences((current) => ({ ...current, productUpdateEmails: event.target.checked }))
             }
           />
         </label>

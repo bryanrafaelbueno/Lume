@@ -3,7 +3,7 @@ import { api } from "../api";
 import { formatDate } from "../i18n";
 import { Icon } from "./Icon";
 import { SelectMenu } from "./SelectMenu";
-import { EmptyState, ErrorBanner, errorMessage, LoadingBlock, useConfirm, useToast } from "./ui";
+import { EmptyState, ErrorBanner, errorMessage, LoadingBlock, Spinner, useConfirm, useToast } from "./ui";
 
 const TABS = [
   ["audit", "Audit log & SIEM", "history"],
@@ -14,6 +14,7 @@ const TABS = [
   ["legal", "Legal hold", "lock"],
   ["retention", "Retention", "archive"],
   ["sessions", "Sessions", "clock"],
+  ["updates", "Product updates", "mail"],
   ["compliance", "Compliance posture", "shield"],
 ] as const;
 
@@ -51,6 +52,7 @@ export function AdminPage(props: { workspaceId: string }) {
       {tab === "legal" ? <LegalHoldTab workspaceId={props.workspaceId} /> : null}
       {tab === "retention" ? <RetentionTab workspaceId={props.workspaceId} /> : null}
       {tab === "sessions" ? <SessionsTab workspaceId={props.workspaceId} /> : null}
+      {tab === "updates" ? <ProductUpdatesTab workspaceId={props.workspaceId} /> : null}
       {tab === "compliance" ? <ComplianceTab workspaceId={props.workspaceId} /> : null}
     </div>
   );
@@ -841,6 +843,163 @@ function SessionsTab(props: { workspaceId: string }) {
         ))
       )}
     </section>
+  );
+}
+
+function ProductUpdatesTab(props: { workspaceId: string }) {
+  const { notify } = useToast();
+  const [data, setData] = useState<{
+    emailConfigured: boolean;
+    campaigns: Array<{
+      id: string;
+      subject: string;
+      body: string;
+      creatorName: string | null;
+      createdAt: string;
+      recipientCount: number;
+      sentCount: number;
+      failedCount: number;
+      pendingCount: number;
+    }>;
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [subject, setSubject] = useState("");
+  const [body, setBody] = useState("");
+  const [sending, setSending] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  const reload = useCallback(async () => {
+    try {
+      setData(await api.get<NonNullable<typeof data>>(`/api/workspaces/${props.workspaceId}/product-updates`));
+      setError(null);
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setLoading(false);
+    }
+  }, [props.workspaceId]);
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+  async function sendUpdate() {
+    if (!subject.trim() || !body.trim() || sending) return;
+    setSending(true);
+    setError(null);
+    setStatus(null);
+    try {
+      const result = await api.post<{ campaign: { recipientCount: number } }>(
+        `/api/workspaces/${props.workspaceId}/product-updates`,
+        { subject: subject.trim(), body: body.trim() },
+      );
+      setSubject("");
+      setBody("");
+      setStatus(`Product update queued for ${result.campaign.recipientCount} member(s).`);
+      notify("Product update queued.");
+      await reload();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setSending(false);
+    }
+  }
+  if (loading) return <LoadingBlock />;
+  if (!data) return error ? <ErrorBanner message={error} /> : <LoadingBlock />;
+  return (
+    <div className="stack">
+      <section className="card stack">
+        <div>
+          <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 4 }}>Send product update</h2>
+          <p className="small" style={{ margin: 0 }}>
+            Send an email announcement about new features to workspace members who enabled Product updates and
+            announcements in their notification settings. Delivery runs through the server email queue.
+          </p>
+        </div>
+        {!data.emailConfigured ? (
+          <div className="banner" role="status">
+            Email delivery is not configured on this server.
+          </div>
+        ) : null}
+        {error ? <ErrorBanner message={error} /> : null}
+        <div className="field">
+          <label className="label" htmlFor="product-update-subject">
+            Subject
+          </label>
+          <input
+            id="product-update-subject"
+            className="input"
+            aria-label="Product update subject"
+            placeholder="What's new in Lume"
+            value={subject}
+            onChange={(event) => setSubject(event.target.value)}
+          />
+        </div>
+        <div className="field">
+          <label className="label" htmlFor="product-update-message">
+            Message
+          </label>
+          <textarea
+            id="product-update-message"
+            className="textarea"
+            rows={6}
+            aria-label="Product update message"
+            placeholder="Describe the new features and improvements..."
+            value={body}
+            onChange={(event) => setBody(event.target.value)}
+          />
+        </div>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!data.emailConfigured || sending || !subject.trim() || !body.trim()}
+            onClick={() => void sendUpdate()}
+          >
+            {sending ? <Spinner /> : <Icon name="mail" size={14} />} Send product update
+          </button>
+          {status ? (
+            <span className="small" role="status">
+              {status}
+            </span>
+          ) : null}
+        </div>
+      </section>
+      <section className="card">
+        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Sent updates</h2>
+        {data.campaigns.length === 0 ? (
+          <EmptyState
+            title="No product updates sent yet"
+            hint="Queued announcements will appear here with delivery counts."
+          />
+        ) : (
+          <div className="stack" style={{ gap: 8 }}>
+            {data.campaigns.map((campaign) => (
+              <div key={campaign.id} className="item-row">
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <strong>{campaign.subject}</strong>
+                  <div className="small muted">
+                    {formatDate(campaign.createdAt)}
+                    {campaign.creatorName ? ` · ${campaign.creatorName}` : ""}
+                  </div>
+                  <p className="small" style={{ marginTop: 4, whiteSpace: "pre-wrap" }}>
+                    {campaign.body}
+                  </p>
+                </div>
+                <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                  <span className="badge badge-muted">{campaign.recipientCount} recipient(s)</span>
+                  <span className="badge badge-success">{campaign.sentCount} sent</span>
+                  {campaign.pendingCount > 0 ? (
+                    <span className="badge badge-muted">{campaign.pendingCount} pending</span>
+                  ) : null}
+                  {campaign.failedCount > 0 ? (
+                    <span className="badge badge-danger">{campaign.failedCount} failed</span>
+                  ) : null}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
   );
 }
 

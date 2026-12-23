@@ -1,0 +1,135 @@
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import type { AppContext } from "../context";
+import { assertWorkspaceAction, requireWorkspaceMember } from "../lib/access";
+import { requireAuth } from "../lib/auth";
+import { errors } from "../lib/errors";
+import { recordAudit } from "../lib/events";
+import { newId } from "../lib/ids";
+import { emailConfigured } from "../services/email";
+
+interface CampaignRow {
+  id: string;
+  subject: string;
+  body: string;
+  created_by: string | null;
+  creator_name: string | null;
+  created_at: string;
+  recipient_count: number;
+  sent_count: number;
+  failed_count: number;
+  pending_count: number;
+}
+
+function campaignJson(row: CampaignRow) {
+  return {
+    id: row.id,
+    subject: row.subject,
+    body: row.body,
+    createdBy: row.created_by,
+    creatorName: row.creator_name,
+    createdAt: new Date(row.created_at).toISOString(),
+    recipientCount: row.recipient_count,
+    sentCount: row.sent_count,
+    failedCount: row.failed_count,
+    pendingCount: row.pending_count,
+  };
+}
+
+export function registerProductUpdateRoutes(app: FastifyInstance, ctx: AppContext): void {
+  const { db, config } = ctx;
+
+  async function requireUpdateManager(request: Parameters<typeof requireAuth>[0], wid: string) {
+    const auth = requireAuth(request);
+    const { membership } = await requireWorkspaceMember(db, wid, auth.userId);
+    assertWorkspaceAction(membership.role, "manage_members");
+    return auth;
+  }
+
+  app.get("/api/workspaces/:wid/product-updates", async (request) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    await requireUpdateManager(request, wid);
+    const rows = await db.query<CampaignRow>(
+      `SELECT c.id, c.subject, c.body, c.created_by, u.name AS creator_name, c.created_at,
+         COUNT(d.id)::int AS recipient_count,
+         COUNT(d.id) FILTER (WHERE d.status = 'sent')::int AS sent_count,
+         COUNT(d.id) FILTER (WHERE d.status = 'failed')::int AS failed_count,
+         COUNT(d.id) FILTER (WHERE d.status = 'pending')::int AS pending_count
+       FROM product_update_campaigns c
+       LEFT JOIN product_update_deliveries d ON d.campaign_id = c.id
+       LEFT JOIN users u ON u.id = c.created_by
+       WHERE c.workspace_id = $1
+       GROUP BY c.id, u.name
+       ORDER BY c.created_at DESC, c.id DESC
+       LIMIT 50`,
+      [wid],
+    );
+    return {
+      emailConfigured: emailConfigured(config),
+      campaigns: rows.rows.map(campaignJson),
+    };
+  });
+
+  app.post("/api/workspaces/:wid/product-updates", async (request, reply) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const auth = await requireUpdateManager(request, wid);
+    if (!emailConfigured(config)) {
+      throw errors.validation("Email delivery is not configured on this server.");
+    }
+    const input = z
+      .object({
+        subject: z.string().trim().min(1).max(150),
+        body: z.string().trim().min(1).max(4000),
+      })
+      .parse(request.body);
+    const recipients = await db.query<{ user_id: string; email: string }>(
+      `SELECT u.id AS user_id, u.email
+       FROM users u
+       JOIN workspace_members wm ON wm.user_id = u.id
+       WHERE wm.workspace_id = $1 AND wm.status = 'active'
+         AND COALESCE((u.notification_preferences->>'productUpdateEmails')::boolean, false) = true
+       ORDER BY u.id`,
+      [wid],
+    );
+    if (recipients.rows.length === 0) {
+      throw errors.validation("No workspace members have enabled product update emails.");
+    }
+    const campaignId = newId("pup");
+    await db.transaction(async (tx) => {
+      await tx.query(
+        "INSERT INTO product_update_campaigns (id, workspace_id, subject, body, created_by) VALUES ($1, $2, $3, $4, $5)",
+        [campaignId, wid, input.subject, input.body, auth.userId],
+      );
+      for (const recipient of recipients.rows) {
+        await tx.query(
+          `INSERT INTO product_update_deliveries (id, campaign_id, workspace_id, user_id, email)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [newId("pud"), campaignId, wid, recipient.user_id, recipient.email],
+        );
+      }
+    });
+    await recordAudit(db, {
+      workspaceId: wid,
+      actorId: auth.userId,
+      action: "product_update.queued",
+      resourceType: "product_update",
+      resourceId: campaignId,
+      metadata: { subject: input.subject, recipients: recipients.rows.length },
+    });
+    reply.code(201);
+    return {
+      campaign: {
+        id: campaignId,
+        subject: input.subject,
+        body: input.body,
+        createdBy: auth.userId,
+        creatorName: null,
+        createdAt: new Date().toISOString(),
+        recipientCount: recipients.rows.length,
+        sentCount: 0,
+        failedCount: 0,
+        pendingCount: recipients.rows.length,
+      },
+    };
+  });
+}

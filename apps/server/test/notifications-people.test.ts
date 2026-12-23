@@ -87,6 +87,7 @@ describe("In-app notification preferences and people directory", () => {
       email: false,
       pageUpdatesEmail: false,
       workspaceDigestEmail: false,
+      productUpdateEmails: false,
       digestFrequency: "weekly",
     });
     const invalidPrefs = await built.app.inject({
@@ -132,6 +133,7 @@ describe("In-app notification preferences and people directory", () => {
       email: false,
       pageUpdatesEmail: false,
       workspaceDigestEmail: false,
+      productUpdateEmails: false,
       digestFrequency: "weekly",
     });
     const secondComment = await built.app.inject({

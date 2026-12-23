@@ -38,6 +38,7 @@ export interface CurrentUser {
     email?: boolean;
     pageUpdatesEmail?: boolean;
     workspaceDigestEmail?: boolean;
+    productUpdateEmails?: boolean;
     digestFrequency?: "daily" | "weekly";
   };
 }

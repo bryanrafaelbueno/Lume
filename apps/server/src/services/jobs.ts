@@ -34,6 +34,8 @@ export interface JobTickResult {
   notificationChannelsFailed: number;
   digestsSent: number;
   digestsFailed: number;
+  productUpdatesSent: number;
+  productUpdatesFailed: number;
   skipped?: boolean;
 }
 
@@ -66,6 +68,8 @@ export async function runJobTick(
     notificationChannelsFailed: 0,
     digestsSent: 0,
     digestsFailed: 0,
+    productUpdatesSent: 0,
+    productUpdatesFailed: 0,
   };
 
   // 1. Outbox events: mark delivered to internal consumers (search index already updated synchronously).
@@ -618,6 +622,59 @@ export async function runJobTick(
     }
   }
 
+  // 12. Product update announcement emails queued by workspace managers.
+  if (config.mailProvider !== "none") {
+    const pendingUpdates = await db.query<{
+      id: string;
+      email: string;
+      user_name: string | null;
+      subject: string;
+      body: string;
+    }>(
+      `SELECT d.id, d.email, u.name AS user_name, c.subject, c.body
+       FROM product_update_deliveries d
+       JOIN product_update_campaigns c ON c.id = d.campaign_id
+       LEFT JOIN users u ON u.id = d.user_id
+       WHERE d.status = 'pending'
+       ORDER BY d.created_at ASC, d.id ASC
+       LIMIT 50`,
+    );
+    const preferencesUrl = digestBaseUrl
+      ? `${digestBaseUrl}/app/settings?tab=notifications`
+      : "/app/settings?tab=notifications";
+    for (const update of pendingUpdates.rows) {
+      try {
+        const delivery = await sendEmail(config, {
+          to: update.email,
+          subject: `[Lume] ${update.subject}`,
+          text: `Hi ${update.user_name || "there"},\n\n${update.body}\n\nManage your email preferences: ${preferencesUrl}`,
+        });
+        await db.query(
+          `UPDATE product_update_deliveries
+           SET status = $2, attempts = attempts + 1, error = $3,
+               sent_at = CASE WHEN $2 = 'sent' THEN $4::timestamptz ELSE NULL END
+           WHERE id = $1`,
+          [
+            update.id,
+            delivery.sent ? "sent" : "failed",
+            delivery.sent ? null : (delivery.error ?? "Email delivery failed"),
+            now.toISOString(),
+          ],
+        );
+        if (delivery.sent) result.productUpdatesSent += 1;
+        else result.productUpdatesFailed += 1;
+      } catch (caught) {
+        await db
+          .query(
+            "UPDATE product_update_deliveries SET status = 'failed', attempts = attempts + 1, error = $2 WHERE id = $1",
+            [update.id, (caught as Error).message.slice(0, 300)],
+          )
+          .catch(() => undefined);
+        result.productUpdatesFailed += 1;
+      }
+    }
+  }
+
   return result;
 }
 
@@ -658,6 +715,8 @@ export async function runJobTickExclusive(
       notificationChannelsFailed: 0,
       digestsSent: 0,
       digestsFailed: 0,
+      productUpdatesSent: 0,
+      productUpdatesFailed: 0,
       skipped: true,
     };
   }
@@ -691,6 +750,8 @@ export async function runJobTickThrottled(ctx: AppContext, minIntervalMs = 10_00
       notificationChannelsFailed: 0,
       digestsSent: 0,
       digestsFailed: 0,
+      productUpdatesSent: 0,
+      productUpdatesFailed: 0,
       skipped: true,
     };
   }

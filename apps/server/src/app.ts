@@ -37,6 +37,7 @@ import { registerOAuthRoutes } from "./modules/oauth";
 import { registerPageRoutes } from "./modules/pages";
 import { registerPeopleRoutes } from "./modules/people";
 import { registerProductivityRoutes } from "./modules/productivity";
+import { registerProductUpdateRoutes } from "./modules/productUpdates";
 import { registerPublicApiRoutes } from "./modules/publicApi";
 import { registerRoutineRoutes } from "./modules/routines";
 import { registerSearchRoutes } from "./modules/search";
@@ -235,6 +236,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   registerPeopleRoutes(app, ctx);
   registerFormRoutes(app, ctx);
   registerEmojiRoutes(app, ctx);
+  registerProductUpdateRoutes(app, ctx);
   registerPublicApiRoutes(app, ctx);
   registerIntegrationRoutes(app, ctx);
   registerMailRoutes(app, ctx);

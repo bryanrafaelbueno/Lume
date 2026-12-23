@@ -5,6 +5,7 @@ export type NotificationPreferences = Record<NotificationCategory, boolean> & {
   email: boolean;
   pageUpdatesEmail: boolean;
   workspaceDigestEmail: boolean;
+  productUpdateEmails: boolean;
   digestFrequency: DigestFrequency;
 };
 
@@ -16,6 +17,7 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   email: false,
   pageUpdatesEmail: false,
   workspaceDigestEmail: false,
+  productUpdateEmails: false,
   digestFrequency: "weekly",
 };
 
@@ -29,6 +31,7 @@ export function normalizeNotificationPreferences(raw: unknown): NotificationPref
     email: typeof value.email === "boolean" ? value.email : false,
     pageUpdatesEmail: typeof value.pageUpdatesEmail === "boolean" ? value.pageUpdatesEmail : false,
     workspaceDigestEmail: typeof value.workspaceDigestEmail === "boolean" ? value.workspaceDigestEmail : false,
+    productUpdateEmails: typeof value.productUpdateEmails === "boolean" ? value.productUpdateEmails : false,
     digestFrequency: value.digestFrequency === "daily" ? "daily" : "weekly",
   };
 }
