@@ -2057,6 +2057,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     const input = z
       .object({
         q: z.string().trim().max(200).optional(),
+        includeShared: z.enum(["true", "false"]).optional(),
       })
       .parse(request.query);
     const search = input.q ?? "";
@@ -2100,18 +2101,54 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
           "SELECT id, agent_id, title, page_id, status, credits_used, share_token, created_at, updated_at, NULL::text AS match_content FROM ai_sessions WHERE workspace_id = $1 AND user_id = $2 ORDER BY updated_at DESC LIMIT 100",
           [wid, auth.userId],
         );
+    const sessions = rows.rows.map((row) => ({
+      id: row.id,
+      agentId: row.agent_id,
+      title: row.title,
+      pageId: row.page_id,
+      status: row.status,
+      usageUnits: row.credits_used,
+      shared: Boolean(row.share_token),
+      shareUrl: row.share_token ? `/share/chat/${row.share_token}` : null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      ...(search && row.match_content ? { snippet: chatMatchSnippet(row.match_content, search) } : {}),
+    }));
+    if (input.includeShared !== "true") return { sessions };
+    const sharedRows = await db.query<{
+      id: string;
+      title: string;
+      user_id: string | null;
+      owner_name: string | null;
+      share_token: string;
+      shared_at: string | null;
+      updated_at: string;
+      match_content: string | null;
+    }>(
+      `SELECT s.id, s.title, s.user_id, u.name AS owner_name, s.share_token, s.shared_at, s.updated_at,
+         CASE WHEN $2 = '' THEN NULL
+           ELSE (SELECT m.content FROM ai_messages m
+                 WHERE m.session_id = s.id AND STRPOS(LOWER(m.content), LOWER($2)) > 0
+                 ORDER BY m.created_at ASC LIMIT 1)
+         END AS match_content
+       FROM ai_sessions s LEFT JOIN users u ON u.id = s.user_id
+       WHERE s.workspace_id = $1 AND s.share_token IS NOT NULL AND s.shared_at IS NOT NULL
+         AND ($2 = '' OR STRPOS(LOWER(s.title), LOWER($2)) > 0
+           OR EXISTS (SELECT 1 FROM ai_messages m2
+                      WHERE m2.session_id = s.id AND STRPOS(LOWER(m2.content), LOWER($2)) > 0))
+       ORDER BY s.shared_at DESC NULLS LAST, s.updated_at DESC LIMIT 100`,
+      [wid, search],
+    );
     return {
-      sessions: rows.rows.map((row) => ({
+      sessions,
+      sharedChats: sharedRows.rows.map((row) => ({
         id: row.id,
-        agentId: row.agent_id,
         title: row.title,
-        pageId: row.page_id,
-        status: row.status,
-        usageUnits: row.credits_used,
-        shared: Boolean(row.share_token),
-        shareUrl: row.share_token ? `/share/chat/${row.share_token}` : null,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
+        ownerId: row.user_id,
+        ownerName: row.owner_name || "Workspace member",
+        sharedAt: row.shared_at ? new Date(row.shared_at).toISOString() : null,
+        updatedAt: new Date(row.updated_at).toISOString(),
+        url: `/share/chat/${row.share_token}`,
         ...(search && row.match_content ? { snippet: chatMatchSnippet(row.match_content, search) } : {}),
       })),
     };

@@ -30,7 +30,7 @@ function useLoad<T>(path: string): {
   return { data, error, reload };
 }
 
-export function SearchPage(props: { workspaceId: string }) {
+export function SearchPage(props: { workspaceId: string; currentUserId?: string }) {
   const [mode, setMode] = useState<"pages" | "chats">(() =>
     new URLSearchParams(window.location.search).get("tab") === "chats" ? "chats" : "pages",
   );
@@ -61,6 +61,18 @@ export function SearchPage(props: { workspaceId: string }) {
       title: string;
       updatedAt: string;
       shared?: boolean;
+      snippet?: string;
+    }>
+  >([]);
+  const [sharedChatResults, setSharedChatResults] = useState<
+    Array<{
+      id: string;
+      title: string;
+      ownerId: string | null;
+      ownerName: string;
+      sharedAt: string | null;
+      updatedAt: string;
+      url: string;
       snippet?: string;
     }>
   >([]);
@@ -198,13 +210,16 @@ export function SearchPage(props: { workspaceId: string }) {
       setChatLoading(true);
       setError(null);
       try {
-        const params = new URLSearchParams();
+        const params = new URLSearchParams({ includeShared: "true" });
         if (query.trim()) params.set("q", query.trim());
-        const queryString = params.toString();
-        const response = await api.get<{ sessions: typeof chatResults }>(
-          `/api/workspaces/${props.workspaceId}/ai/sessions${queryString ? `?${queryString}` : ""}`,
-        );
-        if (!cancelled) setChatResults(response.sessions);
+        const response = await api.get<{
+          sessions: typeof chatResults;
+          sharedChats?: typeof sharedChatResults;
+        }>(`/api/workspaces/${props.workspaceId}/ai/sessions?${params.toString()}`);
+        if (!cancelled) {
+          setChatResults(response.sessions);
+          setSharedChatResults((response.sharedChats ?? []).filter((chat) => chat.ownerId !== props.currentUserId));
+        }
       } catch (caught) {
         if (!cancelled) setError(errorMessage(caught));
       } finally {
@@ -215,7 +230,7 @@ export function SearchPage(props: { workspaceId: string }) {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [mode, query, props.workspaceId]);
+  }, [mode, query, props.currentUserId, props.workspaceId]);
   function openCommand(path: string) {
     if (path === "__new_page__") {
       void api
@@ -272,8 +287,10 @@ export function SearchPage(props: { workspaceId: string }) {
         />
         {mode === "chats" ? (
           <div className="row-between" style={{ marginTop: 10 }}>
-            <span className="small">Search your AI conversations by title or message content.</span>
-            <span className="small">{chatLoading ? "Searching..." : `${chatResults.length} chat(s)`}</span>
+            <span className="small">Search your AI conversations and shared chats by title or message content.</span>
+            <span className="small">
+              {chatLoading ? "Searching..." : `${chatResults.length + sharedChatResults.length} chat(s)`}
+            </span>
           </div>
         ) : (
           <div className="row" style={{ marginTop: 10, flexWrap: "wrap", gap: 8 }}>
@@ -383,42 +400,82 @@ export function SearchPage(props: { workspaceId: string }) {
       {mode === "chats" ? (
         <section>
           <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Chats</h2>
-          {chatResults.length === 0 && !chatLoading ? (
+          {chatResults.length === 0 && sharedChatResults.length === 0 && !chatLoading ? (
             <EmptyState
               title={query.trim() ? "No chats found" : "No chats yet"}
               hint={
                 query.trim()
-                  ? "Try another title or message term."
+                  ? "Try another title or message term, including shared chats."
                   : "Start a conversation with Lume AI and it will appear in chat history search."
               }
             />
           ) : null}
-          <div className="stack">
-            {chatResults.map((session) => (
-              <Link
-                key={session.id}
-                to={`/app/ai?tab=chat&session=${encodeURIComponent(session.id)}`}
-                className="card"
-                style={{ textDecoration: "none", color: "inherit" }}
-              >
-                <div className="row-between">
-                  <strong>
-                    <Icon name="message-circle" size={15} /> {session.title}
-                  </strong>
-                  <span className="small">{formatDate(session.updatedAt, "en-US", { dateStyle: "medium" })}</span>
-                </div>
-                {session.snippet ? (
-                  <p className="small" style={{ marginTop: 6 }}>
-                    {session.snippet}
-                  </p>
-                ) : null}
-                <div className="row" style={{ marginTop: 6, gap: 6 }}>
-                  <span className="badge badge-muted">chat</span>
-                  {session.shared ? <span className="badge badge-muted">Shared</span> : null}
-                </div>
-              </Link>
-            ))}
-          </div>
+          {chatResults.length === 0 && sharedChatResults.length > 0 && query.trim() ? (
+            <p className="small" style={{ marginBottom: 8 }}>
+              No personal chats match your search.
+            </p>
+          ) : null}
+          {chatResults.length > 0 ? (
+            <div className="stack">
+              {chatResults.map((session) => (
+                <Link
+                  key={session.id}
+                  to={`/app/ai?tab=chat&session=${encodeURIComponent(session.id)}`}
+                  className="card"
+                  style={{ textDecoration: "none", color: "inherit" }}
+                >
+                  <div className="row-between">
+                    <strong>
+                      <Icon name="message-circle" size={15} /> {session.title}
+                    </strong>
+                    <span className="small">{formatDate(session.updatedAt, "en-US", { dateStyle: "medium" })}</span>
+                  </div>
+                  {session.snippet ? (
+                    <p className="small" style={{ marginTop: 6 }}>
+                      {session.snippet}
+                    </p>
+                  ) : null}
+                  <div className="row" style={{ marginTop: 6, gap: 6 }}>
+                    <span className="badge badge-muted">chat</span>
+                    {session.shared ? <span className="badge badge-muted">Shared</span> : null}
+                  </div>
+                </Link>
+              ))}
+            </div>
+          ) : null}
+          {sharedChatResults.length > 0 ? (
+            <div style={{ marginTop: chatResults.length > 0 ? 18 : 0 }}>
+              <h3 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Shared with workspace</h3>
+              <div className="stack">
+                {sharedChatResults.map((chat) => (
+                  <Link
+                    key={chat.id}
+                    to={chat.url}
+                    className="card"
+                    style={{ textDecoration: "none", color: "inherit" }}
+                  >
+                    <div className="row-between">
+                      <strong>
+                        <Icon name="message-circle" size={15} /> {chat.title}
+                      </strong>
+                      <span className="small">
+                        {formatDate(chat.sharedAt ?? chat.updatedAt, "en-US", { dateStyle: "medium" })}
+                      </span>
+                    </div>
+                    {chat.snippet ? (
+                      <p className="small" style={{ marginTop: 6 }}>
+                        {chat.snippet}
+                      </p>
+                    ) : null}
+                    <div className="row" style={{ marginTop: 6, gap: 6 }}>
+                      <span className="badge badge-muted">Shared</span>
+                      <span className="small muted">by {chat.ownerName}</span>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          ) : null}
         </section>
       ) : (
         <section>

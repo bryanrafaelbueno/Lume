@@ -378,7 +378,8 @@ function WorkspaceApp(props: { user: CurrentUser; onUserUpdate: (user: CurrentUs
     content = <HomePage workspaceId={workspace.id} userId={props.user.id} userName={props.user.name} />;
   else if (path.startsWith("/app/meetings")) content = <MeetingsPage workspaceId={workspace.id} />;
   else if (path.startsWith("/app/people")) content = <PeoplePage workspaceId={workspace.id} />;
-  else if (path.startsWith("/app/search")) content = <SearchPage workspaceId={workspace.id} />;
+  else if (path.startsWith("/app/search"))
+    content = <SearchPage workspaceId={workspace.id} currentUserId={props.user.id} />;
   else if (path.startsWith("/app/inbox")) content = <InboxPage workspaceId={workspace.id} />;
   else if (path.startsWith("/app/trash"))
     content = (

@@ -149,4 +149,142 @@ describe("AI chat history search", () => {
     const afterDelete = await search(owner, "budget");
     expect(sessionsOf(afterDelete)).toEqual([]);
   });
+
+  it("searches shared workspace chats for members without exposing unshared ones", async () => {
+    const stamp = Date.now();
+    const owner = await register(`shared-chat-owner-${stamp}@example.com`, "Chat History Owner");
+    const member = await register(`shared-chat-member-${stamp}@example.com`, "Chat History Member");
+    const ws = await built.app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      headers: headers(owner),
+      payload: { name: "Shared Chat Search WS" },
+    });
+    expect(ws.statusCode, ws.body).toBe(201);
+    const workspaceId = (ws.json() as { workspace: { id: string } }).workspace.id;
+    const invite = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/invitations`,
+      headers: headers(owner),
+      payload: { email: member.email, role: "member" },
+    });
+    expect(invite.statusCode, invite.body).toBe(201);
+    const accepted = await built.app.inject({
+      method: "POST",
+      url: `/api/invitations/${(invite.json() as { inviteToken: string }).inviteToken}/accept`,
+      headers: headers(member),
+    });
+    expect(accepted.statusCode, accepted.body).toBe(200);
+
+    const createChat = async (sessionUser: { cookie: string; csrf: string }, message: string) => {
+      const response = await built.app.inject({
+        method: "POST",
+        url: `/api/workspaces/${workspaceId}/ai/chat`,
+        headers: headers(sessionUser),
+        payload: { message },
+      });
+      expect(response.statusCode, response.body).toBe(201);
+      return (response.json() as { sessionId: string }).sessionId;
+    };
+    const ownerSharedId = await createChat(owner, `Roadmap discussion ${"x".repeat(70)} shared-zebra-phrase`);
+    const ownerPrivateId = await createChat(owner, "Private unicorn-plan secret notes");
+    const memberSharedId = await createChat(member, "Member retrospective notes");
+    const rename = await built.app.inject({
+      method: "PATCH",
+      url: `/api/ai/sessions/${ownerSharedId}`,
+      headers: headers(owner),
+      payload: { title: "Public shared roadmap" },
+    });
+    expect(rename.statusCode, rename.body).toBe(200);
+    const shareOwner = await built.app.inject({
+      method: "POST",
+      url: `/api/ai/sessions/${ownerSharedId}/share`,
+      headers: headers(owner),
+      payload: {},
+    });
+    expect(shareOwner.statusCode, shareOwner.body).toBe(200);
+    expect((shareOwner.json() as { url: string }).url).toMatch(/^\/share\/chat\//);
+    const shareMember = await built.app.inject({
+      method: "POST",
+      url: `/api/ai/sessions/${memberSharedId}/share`,
+      headers: headers(member),
+      payload: {},
+    });
+    expect(shareMember.statusCode, shareMember.body).toBe(200);
+
+    const search = (session: { cookie: string }, params: string) =>
+      built.app.inject({
+        method: "GET",
+        url: `/api/workspaces/${workspaceId}/ai/sessions?${params}`,
+        headers: { cookie: session.cookie },
+      });
+    type SharedChat = {
+      id: string;
+      title: string;
+      ownerId: string | null;
+      ownerName: string;
+      sharedAt: string | null;
+      url: string;
+      snippet?: string;
+    };
+    const sharedOf = (response: { json: () => unknown }) =>
+      (response.json() as { sharedChats?: SharedChat[] }).sharedChats ?? [];
+    const sessionsOf = (response: { json: () => unknown }) =>
+      (response.json() as { sessions: Array<{ id: string }> }).sessions;
+
+    const ownerAll = await search(owner, "includeShared=true");
+    expect(ownerAll.statusCode, ownerAll.body).toBe(200);
+    expect(
+      sharedOf(ownerAll)
+        .map((chat) => chat.id)
+        .sort(),
+    ).toEqual([ownerSharedId, memberSharedId].sort());
+    expect(sharedOf(ownerAll).some((chat) => chat.id === ownerPrivateId)).toBeFalsy();
+
+    const memberByTitle = await search(member, "q=public%20shared&includeShared=true");
+    expect(memberByTitle.statusCode, memberByTitle.body).toBe(200);
+    expect(sessionsOf(memberByTitle)).toEqual([]);
+    expect(sharedOf(memberByTitle)).toHaveLength(1);
+    expect(sharedOf(memberByTitle)[0]).toMatchObject({
+      id: ownerSharedId,
+      title: "Public shared roadmap",
+      ownerId: owner.userId,
+      ownerName: "Chat History Owner",
+    });
+    expect(sharedOf(memberByTitle)[0]?.url).toMatch(/^\/share\/chat\//);
+    expect(sharedOf(memberByTitle)[0]?.snippet).toBeUndefined();
+
+    const memberByContent = await search(member, "q=shared-zebra-phrase&includeShared=true");
+    expect(memberByContent.statusCode, memberByContent.body).toBe(200);
+    expect(sharedOf(memberByContent)).toHaveLength(1);
+    expect(sharedOf(memberByContent)[0]?.snippet).toContain("shared-zebra-phrase");
+
+    const privateSearch = await search(member, "q=unicorn-plan&includeShared=true");
+    expect(sharedOf(privateSearch)).toEqual([]);
+
+    const withoutShared = await search(member, "q=public%20shared");
+    expect(withoutShared.statusCode, withoutShared.body).toBe(200);
+    expect((withoutShared.json() as { sharedChats?: unknown }).sharedChats).toBeUndefined();
+    expect(sessionsOf(withoutShared)).toEqual([]);
+
+    const ownerSearch = await search(owner, "q=roadmap&includeShared=true");
+    expect(sessionsOf(ownerSearch).map((session) => session.id)).toEqual([ownerSharedId]);
+    expect(sharedOf(ownerSearch).map((chat) => chat.id)).toEqual([ownerSharedId]);
+
+    const unshare = await built.app.inject({
+      method: "DELETE",
+      url: `/api/ai/sessions/${ownerSharedId}/share`,
+      headers: headers(owner),
+    });
+    expect(unshare.statusCode, unshare.body).toBe(200);
+    const afterUnshare = await search(member, "q=shared-zebra-phrase&includeShared=true");
+    expect(sharedOf(afterUnshare)).toEqual([]);
+    const memberOwnShared = await search(member, "q=retrospective&includeShared=true");
+    expect(sharedOf(memberOwnShared).map((chat) => chat.id)).toEqual([memberSharedId]);
+
+    const invalid = await search(member, "includeShared=maybe");
+    expect(invalid.statusCode).toBe(400);
+    const wildcard = await search(owner, "q=%25&includeShared=true");
+    expect(sharedOf(wildcard)).toEqual([]);
+  });
 });
