@@ -142,6 +142,8 @@ export function registerSearchRoutes(app: FastifyInstance, ctx: AppContext): voi
         types: z.string().optional(),
         scope: z.enum(["workspace", "page", "recent", "favorites"]).default("workspace"),
         pageId: z.string().optional(),
+        titleOnly: z.enum(["true", "false"]).optional(),
+        createdBy: z.string().optional(),
         limit: z.coerce.number().int().min(1).max(100).default(20),
         cursor: z.string().optional(),
       })
@@ -192,15 +194,38 @@ export function registerSearchRoutes(app: FastifyInstance, ctx: AppContext): voi
         metadata: { ...row.metadata, pageId: metaPageId },
       };
     });
+    let creatorFiltered = documents;
+    if (query.createdBy) {
+      const [createdPages, createdRecords, createdComments] = await Promise.all([
+        db.query<{ id: string }>("SELECT id FROM pages WHERE workspace_id = $1 AND created_by = $2", [
+          wid,
+          query.createdBy,
+        ]),
+        db.query<{ id: string }>("SELECT id FROM records WHERE workspace_id = $1 AND created_by = $2", [
+          wid,
+          query.createdBy,
+        ]),
+        db.query<{ id: string }>("SELECT id FROM comments WHERE workspace_id = $1 AND author_id = $2", [
+          wid,
+          query.createdBy,
+        ]),
+      ]);
+      const createdByType: Record<string, Set<string>> = {
+        page: new Set(createdPages.rows.map((row) => row.id)),
+        record: new Set(createdRecords.rows.map((row) => row.id)),
+        comment: new Set(createdComments.rows.map((row) => row.id)),
+      };
+      creatorFiltered = documents.filter((document) => createdByType[document.type]?.has(document.id) === true);
+    }
     // Expand "recent"/"favorites" scope to include pages and child records/comments sharing the page id.
     const scopedDocuments =
       query.scope === "recent" || query.scope === "favorites"
-        ? documents.filter((document) => {
+        ? creatorFiltered.filter((document) => {
             const pageId = typeof document.metadata?.pageId === "string" ? document.metadata.pageId : null;
             const set = query.scope === "recent" ? recentSet : favoriteSet;
             return pageId !== null && set.has(pageId);
           })
-        : documents;
+        : creatorFiltered;
     let result: ReturnType<typeof searchDocuments>;
     try {
       result = searchDocuments(scopedDocuments, {
@@ -216,6 +241,7 @@ export function registerSearchRoutes(app: FastifyInstance, ctx: AppContext): voi
           : {}),
         scope: query.scope,
         ...(query.pageId ? { pageId: query.pageId } : {}),
+        ...(query.titleOnly === "true" ? { titleOnly: true } : {}),
         recentIds,
         favoriteIds,
         limit: query.limit,

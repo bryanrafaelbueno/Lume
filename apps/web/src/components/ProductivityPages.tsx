@@ -34,6 +34,11 @@ export function SearchPage(props: { workspaceId: string }) {
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState("workspace");
   const [types, setTypes] = useState("");
+  const [titleOnly, setTitleOnly] = useState(false);
+  const [createdBy, setCreatedBy] = useState("");
+  const [selectedPageId, setSelectedPageId] = useState("");
+  const [pages, setPages] = useState<PageSummary[]>([]);
+  const [members, setMembers] = useState<Array<{ userId: string; name: string }>>([]);
   const [results, setResults] = useState<
     Array<{
       id: string;
@@ -118,12 +123,39 @@ export function SearchPage(props: { workspaceId: string }) {
     [query],
   );
   useEffect(() => {
+    let cancelled = false;
+    Promise.all([
+      api
+        .get<{ pages: PageSummary[] }>(`/api/workspaces/${props.workspaceId}/pages`)
+        .catch(() => ({ pages: [] as PageSummary[] })),
+      api
+        .get<{ members: Array<{ userId: string; name: string }> }>(`/api/workspaces/${props.workspaceId}/members`)
+        .catch(() => ({ members: [] as Array<{ userId: string; name: string }> })),
+    ]).then(([pagesResult, membersResult]) => {
+      if (cancelled) return;
+      setPages(pagesResult.pages.filter((page) => !page.inTrash));
+      setMembers(membersResult.members);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [props.workspaceId]);
+  useEffect(() => {
+    if (scope === "page" && !selectedPageId) {
+      setResults([]);
+      setTotal(0);
+      setLoading(false);
+      return;
+    }
     const timer = window.setTimeout(async () => {
       setLoading(true);
       setError(null);
       try {
         const params = new URLSearchParams({ q: query, scope, limit: "30" });
         if (types) params.set("types", types);
+        if (scope === "page" && selectedPageId) params.set("pageId", selectedPageId);
+        if (titleOnly) params.set("titleOnly", "true");
+        if (createdBy) params.set("createdBy", createdBy);
         const response = await api.get<{ results: typeof results; total: number }>(
           `/api/workspaces/${props.workspaceId}/search?${params.toString()}`,
         );
@@ -136,7 +168,7 @@ export function SearchPage(props: { workspaceId: string }) {
       }
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [query, scope, types, props.workspaceId]);
+  }, [query, scope, types, titleOnly, createdBy, selectedPageId, props.workspaceId]);
   function openCommand(path: string) {
     if (path === "__new_page__") {
       void api
@@ -171,7 +203,7 @@ export function SearchPage(props: { workspaceId: string }) {
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
-        <div className="row" style={{ marginTop: 10 }}>
+        <div className="row" style={{ marginTop: 10, flexWrap: "wrap", gap: 8 }}>
           <div style={{ width: 180 }}>
             <SelectMenu
               value={scope}
@@ -180,10 +212,26 @@ export function SearchPage(props: { workspaceId: string }) {
                 { value: "workspace", label: "Entire workspace", icon: "database" },
                 { value: "recent", label: "Recent", icon: "clock" },
                 { value: "favorites", label: "Favorites", icon: "star-filled" },
+                { value: "page", label: "In a page", icon: "file-text" },
               ]}
               onChange={setScope}
             />
           </div>
+          {scope === "page" ? (
+            <div style={{ width: 220 }}>
+              <SelectMenu
+                value={selectedPageId}
+                ariaLabel="In page"
+                placeholder="Choose a page"
+                options={pages.slice(0, 100).map((page) => ({
+                  value: page.id,
+                  label: page.title || "Untitled",
+                  icon: "file-text" as const,
+                }))}
+                onChange={setSelectedPageId}
+              />
+            </div>
+          ) : null}
           <div style={{ width: 160 }}>
             <SelectMenu
               value={types}
@@ -198,7 +246,37 @@ export function SearchPage(props: { workspaceId: string }) {
               onChange={setTypes}
             />
           </div>
-          <span className="small">{loading ? "Searching…" : `${total} result(s)`}</span>
+          <div style={{ width: 200 }}>
+            <SelectMenu
+              value={createdBy}
+              ariaLabel="Created by"
+              options={[
+                { value: "", label: "Created by anyone", icon: "users" },
+                ...members.slice(0, 100).map((member) => ({
+                  value: member.userId,
+                  label: member.name || "Workspace member",
+                  icon: "user" as const,
+                })),
+              ]}
+              onChange={setCreatedBy}
+            />
+          </div>
+          <label className="checkbox-row" style={{ margin: 0 }}>
+            <input
+              type="checkbox"
+              aria-label="Title only"
+              checked={titleOnly}
+              onChange={(event) => setTitleOnly(event.target.checked)}
+            />
+            Title only
+          </label>
+          <span className="small" style={{ alignSelf: "center" }}>
+            {scope === "page" && !selectedPageId
+              ? "Choose a page to search inside."
+              : loading
+                ? "Searching…"
+                : `${total} result(s)`}
+          </span>
         </div>
       </div>
       {error ? <ErrorBanner message={error} /> : null}

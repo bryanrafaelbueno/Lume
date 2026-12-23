@@ -22,6 +22,7 @@ export interface SearchQuery {
   favoriteIds?: readonly string[];
   limit?: number;
   cursor?: string | null;
+  titleOnly?: boolean;
 }
 
 export interface SearchHit {
@@ -142,17 +143,18 @@ export function searchDocuments(documents: readonly SearchDocument[], query: Sea
       const parentId = document.metadata?.parentId;
       if (document.id !== query.pageId && pageId !== query.pageId && parentId !== query.pageId) continue;
     }
-    const score = rankDocument(document, normalizedText, tokens, favorites.has(document.id));
+    const searchable = query.titleOnly ? { ...document, content: "" } : document;
+    const score = rankDocument(searchable, normalizedText, tokens, favorites.has(document.id));
     if (score <= 0) continue;
     // Explicit query with no matching text should not return unrelated documents;
     // partial token matches are allowed (e.g. natural-language questions).
     if (normalizedText.length > 0) {
-      const combined = normalizeSearchText(`${document.title} ${document.content}`);
+      const combined = normalizeSearchText(`${searchable.title} ${searchable.content}`);
       const phraseMatch = combined.includes(normalizedText);
       const anyTokenMatch = tokens.some((token) => combined.includes(token));
       if (!phraseMatch && !anyTokenMatch) continue;
     }
-    hits.push({ document, score, snippet: buildSnippet(document.content, tokens) });
+    hits.push({ document, score, snippet: buildSnippet(searchable.content, tokens) });
   }
   hits.sort((a, b) => b.score - a.score || a.document.title.localeCompare(b.document.title));
   return paginate(hits, query.limit, query.cursor);
