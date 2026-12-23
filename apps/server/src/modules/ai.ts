@@ -296,6 +296,16 @@ function markdownSectionBullets(markdown: string, heading: string): string[] {
   return items;
 }
 
+function chatMatchSnippet(content: string, query: string): string {
+  const source = content.replace(/\s+/g, " ").trim();
+  if (!source) return "";
+  const index = source.toLowerCase().indexOf(query.toLowerCase());
+  if (index < 0) return source.slice(0, 160);
+  const start = Math.max(0, index - 60);
+  const end = Math.min(source.length, index + query.length + 100);
+  return `${start > 0 ? "..." : ""}${source.slice(start, end)}${end < source.length ? "..." : ""}`;
+}
+
 export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, config } = ctx;
 
@@ -2044,20 +2054,52 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
     const { wid } = z.object({ wid: z.string() }).parse(request.params);
     const auth = requireAuth(request);
     await requireWorkspaceMember(db, wid, auth.userId);
-    const rows = await db.query<{
-      id: string;
-      agent_id: string | null;
-      title: string;
-      page_id: string | null;
-      status: string;
-      credits_used: number;
-      share_token: string | null;
-      created_at: string;
-      updated_at: string;
-    }>(
-      "SELECT id, agent_id, title, page_id, status, credits_used, share_token, created_at, updated_at FROM ai_sessions WHERE workspace_id = $1 AND user_id = $2 ORDER BY updated_at DESC LIMIT 100",
-      [wid, auth.userId],
-    );
+    const input = z
+      .object({
+        q: z.string().trim().max(200).optional(),
+      })
+      .parse(request.query);
+    const search = input.q ?? "";
+    const rows = search
+      ? await db.query<{
+          id: string;
+          agent_id: string | null;
+          title: string;
+          page_id: string | null;
+          status: string;
+          credits_used: number;
+          share_token: string | null;
+          created_at: string;
+          updated_at: string;
+          match_content: string | null;
+        }>(
+          `SELECT s.id, s.agent_id, s.title, s.page_id, s.status, s.credits_used, s.share_token, s.created_at, s.updated_at,
+             (SELECT m.content FROM ai_messages m
+              WHERE m.session_id = s.id AND STRPOS(LOWER(m.content), LOWER($3)) > 0
+              ORDER BY m.created_at ASC LIMIT 1) AS match_content
+           FROM ai_sessions s
+           WHERE s.workspace_id = $1 AND s.user_id = $2
+             AND (STRPOS(LOWER(s.title), LOWER($3)) > 0
+               OR EXISTS (SELECT 1 FROM ai_messages m2
+                          WHERE m2.session_id = s.id AND STRPOS(LOWER(m2.content), LOWER($3)) > 0))
+           ORDER BY s.updated_at DESC LIMIT 100`,
+          [wid, auth.userId, search],
+        )
+      : await db.query<{
+          id: string;
+          agent_id: string | null;
+          title: string;
+          page_id: string | null;
+          status: string;
+          credits_used: number;
+          share_token: string | null;
+          created_at: string;
+          updated_at: string;
+          match_content: string | null;
+        }>(
+          "SELECT id, agent_id, title, page_id, status, credits_used, share_token, created_at, updated_at, NULL::text AS match_content FROM ai_sessions WHERE workspace_id = $1 AND user_id = $2 ORDER BY updated_at DESC LIMIT 100",
+          [wid, auth.userId],
+        );
     return {
       sessions: rows.rows.map((row) => ({
         id: row.id,
@@ -2070,6 +2112,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext): void {
         shareUrl: row.share_token ? `/share/chat/${row.share_token}` : null,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
+        ...(search && row.match_content ? { snippet: chatMatchSnippet(row.match_content, search) } : {}),
       })),
     };
   });

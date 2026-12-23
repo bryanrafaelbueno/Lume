@@ -227,9 +227,14 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
   const activeSeqRef = useRef(0);
   const queueRef = useRef<string[]>([]);
   const [queued, setQueued] = useState<string[]>([]);
+  const initialSessionIdRef = useRef<string | null>(new URLSearchParams(window.location.search).get("session"));
   function updateSessionId(id: string | null) {
     sessionIdRef.current = id;
     setSessionId(id);
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set("session", id);
+    else url.searchParams.delete("session");
+    window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
   }
   const [messages, setMessages] = useState<
     Array<{
@@ -347,14 +352,20 @@ function ChatTab(props: { workspaceId: string; user?: CurrentUser }) {
     void loadSessions().catch(() => undefined);
   }, [loadSessions]);
   async function openSession(id: string) {
-    updateSessionId(id);
     try {
       const result = await api.get<{ messages: typeof messages }>(`/api/ai/sessions/${id}/messages`);
+      updateSessionId(id);
       setMessages(result.messages);
     } catch (caught) {
       notify(errorMessage(caught), "error");
     }
   }
+  useEffect(() => {
+    const requested = initialSessionIdRef.current;
+    if (!requested) return;
+    initialSessionIdRef.current = null;
+    void openSession(requested);
+  }, []);
   async function runSend(
     text: string,
     seq: number,

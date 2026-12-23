@@ -31,6 +31,9 @@ function useLoad<T>(path: string): {
 }
 
 export function SearchPage(props: { workspaceId: string }) {
+  const [mode, setMode] = useState<"pages" | "chats">(() =>
+    new URLSearchParams(window.location.search).get("tab") === "chats" ? "chats" : "pages",
+  );
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState("workspace");
   const [types, setTypes] = useState("");
@@ -52,6 +55,16 @@ export function SearchPage(props: { workspaceId: string }) {
   >([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [chatResults, setChatResults] = useState<
+    Array<{
+      id: string;
+      title: string;
+      updatedAt: string;
+      shared?: boolean;
+      snippet?: string;
+    }>
+  >([]);
+  const [chatLoading, setChatLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useState<HTMLInputElement | null>(null);
   const commands = useMemo(
@@ -140,7 +153,16 @@ export function SearchPage(props: { workspaceId: string }) {
       cancelled = true;
     };
   }, [props.workspaceId]);
+  function switchMode(next: "pages" | "chats") {
+    setMode(next);
+    setError(null);
+    const url = new URL(window.location.href);
+    if (next === "chats") url.searchParams.set("tab", "chats");
+    else url.searchParams.delete("tab");
+    window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+  }
   useEffect(() => {
+    if (mode !== "pages") return;
     if (scope === "page" && !selectedPageId) {
       setResults([]);
       setTotal(0);
@@ -168,7 +190,32 @@ export function SearchPage(props: { workspaceId: string }) {
       }
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [query, scope, types, titleOnly, createdBy, selectedPageId, props.workspaceId]);
+  }, [mode, query, scope, types, titleOnly, createdBy, selectedPageId, props.workspaceId]);
+  useEffect(() => {
+    if (mode !== "chats") return;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setChatLoading(true);
+      setError(null);
+      try {
+        const params = new URLSearchParams();
+        if (query.trim()) params.set("q", query.trim());
+        const queryString = params.toString();
+        const response = await api.get<{ sessions: typeof chatResults }>(
+          `/api/workspaces/${props.workspaceId}/ai/sessions${queryString ? `?${queryString}` : ""}`,
+        );
+        if (!cancelled) setChatResults(response.sessions);
+      } catch (caught) {
+        if (!cancelled) setError(errorMessage(caught));
+      } finally {
+        if (!cancelled) setChatLoading(false);
+      }
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [mode, query, props.workspaceId]);
   function openCommand(path: string) {
     if (path === "__new_page__") {
       void api
@@ -183,13 +230,33 @@ export function SearchPage(props: { workspaceId: string }) {
         <div>
           <h1>Search and Command Search</h1>
           <p className="page-subtitle">
-            Search accessible pages, databases, records, and comments. Shortcut: Ctrl + K.
+            Search accessible pages, databases, records, comments and your AI chat history. Shortcut: Ctrl + K.
           </p>
         </div>
       </div>
+      <div className="tabs" role="tablist" aria-label="Search tabs" style={{ marginBottom: 12 }}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "pages"}
+          className={`tab${mode === "pages" ? " active" : ""}`}
+          onClick={() => switchMode("pages")}
+        >
+          <Icon name="file-text" size={14} /> Pages
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "chats"}
+          className={`tab${mode === "chats" ? " active" : ""}`}
+          onClick={() => switchMode("chats")}
+        >
+          <Icon name="message-circle" size={14} /> Chats
+        </button>
+      </div>
       <div className="panel" style={{ marginBottom: 16 }}>
         <label className="sr-only" htmlFor="search-input">
-          Search workspace
+          {mode === "chats" ? "Search chat history" : "Search workspace"}
         </label>
         <input
           id="search-input"
@@ -198,89 +265,96 @@ export function SearchPage(props: { workspaceId: string }) {
           }}
           className="input"
           autoFocus
-          placeholder="Search pages, databases, records…"
+          placeholder={mode === "chats" ? "Search your chat history..." : "Search pages, databases, records..."}
           style={{ fontSize: "var(--text-lg)", minHeight: 44 }}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
-        <div className="row" style={{ marginTop: 10, flexWrap: "wrap", gap: 8 }}>
-          <div style={{ width: 180 }}>
-            <SelectMenu
-              value={scope}
-              ariaLabel="Search scope"
-              options={[
-                { value: "workspace", label: "Entire workspace", icon: "database" },
-                { value: "recent", label: "Recent", icon: "clock" },
-                { value: "favorites", label: "Favorites", icon: "star-filled" },
-                { value: "page", label: "In a page", icon: "file-text" },
-              ]}
-              onChange={setScope}
-            />
+        {mode === "chats" ? (
+          <div className="row-between" style={{ marginTop: 10 }}>
+            <span className="small">Search your AI conversations by title or message content.</span>
+            <span className="small">{chatLoading ? "Searching..." : `${chatResults.length} chat(s)`}</span>
           </div>
-          {scope === "page" ? (
-            <div style={{ width: 220 }}>
+        ) : (
+          <div className="row" style={{ marginTop: 10, flexWrap: "wrap", gap: 8 }}>
+            <div style={{ width: 180 }}>
               <SelectMenu
-                value={selectedPageId}
-                ariaLabel="In page"
-                placeholder="Choose a page"
-                options={pages.slice(0, 100).map((page) => ({
-                  value: page.id,
-                  label: page.title || "Untitled",
-                  icon: "file-text" as const,
-                }))}
-                onChange={setSelectedPageId}
+                value={scope}
+                ariaLabel="Search scope"
+                options={[
+                  { value: "workspace", label: "Entire workspace", icon: "database" },
+                  { value: "recent", label: "Recent", icon: "clock" },
+                  { value: "favorites", label: "Favorites", icon: "star-filled" },
+                  { value: "page", label: "In a page", icon: "file-text" },
+                ]}
+                onChange={setScope}
               />
             </div>
-          ) : null}
-          <div style={{ width: 160 }}>
-            <SelectMenu
-              value={types}
-              ariaLabel="Filter by type"
-              options={[
-                { value: "", label: "All types", icon: "list" },
-                { value: "page", label: "Pages", icon: "file-text" },
-                { value: "database", label: "Databases", icon: "database" },
-                { value: "record", label: "Records", icon: "table" },
-                { value: "comment", label: "Comments", icon: "message-circle" },
-              ]}
-              onChange={setTypes}
-            />
+            {scope === "page" ? (
+              <div style={{ width: 220 }}>
+                <SelectMenu
+                  value={selectedPageId}
+                  ariaLabel="In page"
+                  placeholder="Choose a page"
+                  options={pages.slice(0, 100).map((page) => ({
+                    value: page.id,
+                    label: page.title || "Untitled",
+                    icon: "file-text" as const,
+                  }))}
+                  onChange={setSelectedPageId}
+                />
+              </div>
+            ) : null}
+            <div style={{ width: 160 }}>
+              <SelectMenu
+                value={types}
+                ariaLabel="Filter by type"
+                options={[
+                  { value: "", label: "All types", icon: "list" },
+                  { value: "page", label: "Pages", icon: "file-text" },
+                  { value: "database", label: "Databases", icon: "database" },
+                  { value: "record", label: "Records", icon: "table" },
+                  { value: "comment", label: "Comments", icon: "message-circle" },
+                ]}
+                onChange={setTypes}
+              />
+            </div>
+            <div style={{ width: 200 }}>
+              <SelectMenu
+                value={createdBy}
+                ariaLabel="Created by"
+                options={[
+                  { value: "", label: "Created by anyone", icon: "users" },
+                  ...members.slice(0, 100).map((member) => ({
+                    value: member.userId,
+                    label: member.name || "Workspace member",
+                    icon: "user" as const,
+                  })),
+                ]}
+                onChange={setCreatedBy}
+              />
+            </div>
+            <label className="checkbox-row" style={{ margin: 0 }}>
+              <input
+                type="checkbox"
+                aria-label="Title only"
+                checked={titleOnly}
+                onChange={(event) => setTitleOnly(event.target.checked)}
+              />
+              Title only
+            </label>
+            <span className="small" style={{ alignSelf: "center" }}>
+              {scope === "page" && !selectedPageId
+                ? "Choose a page to search inside."
+                : loading
+                  ? "Searching..."
+                  : `${total} result(s)`}
+            </span>
           </div>
-          <div style={{ width: 200 }}>
-            <SelectMenu
-              value={createdBy}
-              ariaLabel="Created by"
-              options={[
-                { value: "", label: "Created by anyone", icon: "users" },
-                ...members.slice(0, 100).map((member) => ({
-                  value: member.userId,
-                  label: member.name || "Workspace member",
-                  icon: "user" as const,
-                })),
-              ]}
-              onChange={setCreatedBy}
-            />
-          </div>
-          <label className="checkbox-row" style={{ margin: 0 }}>
-            <input
-              type="checkbox"
-              aria-label="Title only"
-              checked={titleOnly}
-              onChange={(event) => setTitleOnly(event.target.checked)}
-            />
-            Title only
-          </label>
-          <span className="small" style={{ alignSelf: "center" }}>
-            {scope === "page" && !selectedPageId
-              ? "Choose a page to search inside."
-              : loading
-                ? "Searching…"
-                : `${total} result(s)`}
-          </span>
-        </div>
+        )}
       </div>
       {error ? <ErrorBanner message={error} /> : null}
-      {commands.length > 0 ? (
+      {mode === "pages" && commands.length > 0 ? (
         <section style={{ marginBottom: 16 }}>
           <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Commands</h2>
           <div className="panel" style={{ padding: 0 }}>
@@ -306,52 +380,94 @@ export function SearchPage(props: { workspaceId: string }) {
           </div>
         </section>
       ) : null}
-      <section>
-        <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Results</h2>
-        {results.length === 0 && !loading ? (
-          <EmptyState
-            title="No results"
-            hint="Try another term or adjust the filters. If search looks out of date, request a reindex in Settings, Workspace tab."
-          />
-        ) : null}
-        <div className="stack">
-          {results.map((result) => (
-            <Link
-              key={`${result.type}:${result.id}`}
-              to={
-                result.pageId
-                  ? `/app/page/${result.pageId}`
-                  : result.type === "database"
-                    ? `/app/db/${result.id}`
-                    : "/app"
+      {mode === "chats" ? (
+        <section>
+          <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Chats</h2>
+          {chatResults.length === 0 && !chatLoading ? (
+            <EmptyState
+              title={query.trim() ? "No chats found" : "No chats yet"}
+              hint={
+                query.trim()
+                  ? "Try another title or message term."
+                  : "Start a conversation with Lume AI and it will appear in chat history search."
               }
-              className="card"
-              style={{ textDecoration: "none", color: "inherit" }}
-            >
-              <div className="row-between">
-                <strong>
-                  <PageIcon
-                    icon={
-                      result.icon ??
-                      (result.type === "database"
-                        ? "database"
-                        : result.type === "comment"
-                          ? "message-circle"
-                          : "file-text")
-                    }
-                    size={15}
-                  />{" "}
-                  {result.title}
-                </strong>
-                <span className="badge badge-muted">{result.type}</span>
-              </div>
-              <p className="small" style={{ marginTop: 6 }}>
-                {result.snippet}
-              </p>
-            </Link>
-          ))}
-        </div>
-      </section>
+            />
+          ) : null}
+          <div className="stack">
+            {chatResults.map((session) => (
+              <Link
+                key={session.id}
+                to={`/app/ai?tab=chat&session=${encodeURIComponent(session.id)}`}
+                className="card"
+                style={{ textDecoration: "none", color: "inherit" }}
+              >
+                <div className="row-between">
+                  <strong>
+                    <Icon name="message-circle" size={15} /> {session.title}
+                  </strong>
+                  <span className="small">{formatDate(session.updatedAt, "en-US", { dateStyle: "medium" })}</span>
+                </div>
+                {session.snippet ? (
+                  <p className="small" style={{ marginTop: 6 }}>
+                    {session.snippet}
+                  </p>
+                ) : null}
+                <div className="row" style={{ marginTop: 6, gap: 6 }}>
+                  <span className="badge badge-muted">chat</span>
+                  {session.shared ? <span className="badge badge-muted">Shared</span> : null}
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : (
+        <section>
+          <h2 style={{ fontSize: "var(--text-lg)", marginBottom: 8 }}>Results</h2>
+          {results.length === 0 && !loading ? (
+            <EmptyState
+              title="No results"
+              hint="Try another term or adjust the filters. If search looks out of date, request a reindex in Settings, Workspace tab."
+            />
+          ) : null}
+          <div className="stack">
+            {results.map((result) => (
+              <Link
+                key={`${result.type}:${result.id}`}
+                to={
+                  result.pageId
+                    ? `/app/page/${result.pageId}`
+                    : result.type === "database"
+                      ? `/app/db/${result.id}`
+                      : "/app"
+                }
+                className="card"
+                style={{ textDecoration: "none", color: "inherit" }}
+              >
+                <div className="row-between">
+                  <strong>
+                    <PageIcon
+                      icon={
+                        result.icon ??
+                        (result.type === "database"
+                          ? "database"
+                          : result.type === "comment"
+                            ? "message-circle"
+                            : "file-text")
+                      }
+                      size={15}
+                    />{" "}
+                    {result.title}
+                  </strong>
+                  <span className="badge badge-muted">{result.type}</span>
+                </div>
+                <p className="small" style={{ marginTop: 6 }}>
+                  {result.snippet}
+                </p>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }
