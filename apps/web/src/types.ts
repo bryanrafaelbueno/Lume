@@ -11,6 +11,22 @@ export interface Workspace {
   limits?: { name: string; [key: string]: unknown };
 }
 
+export interface PageVerificationOwner {
+  userId: string;
+  name: string;
+  email: string;
+}
+
+export interface PageVerification {
+  state: "verified" | "unverified";
+  verifiedAt: string | null;
+  expiresAt: string | null;
+  verifiedBy: string | null;
+  verifiedByName: string | null;
+  expired: boolean;
+  owners: PageVerificationOwner[];
+}
+
 export interface PageSummary {
   id: string;
   workspaceId: string;
@@ -34,6 +50,9 @@ export interface PageSummary {
   generalAccess?: string;
   position?: string;
   trashedAt?: string | null;
+  verified?: boolean;
+  verificationExpiresAt?: string | null;
+  verification?: PageVerification;
 }
 
 export interface RichTextSpan {

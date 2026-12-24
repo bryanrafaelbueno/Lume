@@ -28,7 +28,16 @@ import * as Y from "yjs";
 import { ApiError, api } from "../api";
 import { formatDate, useLocale } from "../i18n";
 import { Link, navigate } from "../navigation";
-import type { Block, DatabaseBundle, PageSummary, PropertyDef, RecordRow, RichTextSpan, ViewDef } from "../types";
+import type {
+  Block,
+  DatabaseBundle,
+  PageSummary,
+  PageVerification,
+  PropertyDef,
+  RecordRow,
+  RichTextSpan,
+  ViewDef,
+} from "../types";
 import { type UploadProgressState, uploadWorkspaceFile } from "../upload";
 import { composerShortcutHint, isComposerSendShortcut, useUserAppPreferences } from "../userPreferences";
 import { AccessRequestCard } from "./AccessRequestCard";
@@ -92,6 +101,7 @@ import { MultiSelectCell } from "./MultiSelectCell";
 import { HistoryPanel, PageInsightsPanel } from "./PageActivityPanels";
 import { PageAiDrawer } from "./PageAiDrawer";
 import { CommentsPanel, type PageCommentItem } from "./PageCommentsPanel";
+import { PageVerificationModal } from "./PageVerificationModal";
 import { FilesPropertyCell, PlacePropertyCell, ValidatedLinkCell } from "./PropertyCells";
 import { PublicBlocks } from "./PublicPages";
 import { RelationCell } from "./RelationCell";
@@ -933,6 +943,7 @@ export function EditorPage(props: {
   const [blockMenu, setBlockMenu] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [moreMenuMaxHeight, setMoreMenuMaxHeight] = useState<number | null>(null);
+  const [verificationOpen, setVerificationOpen] = useState(false);
   const [layoutOpen, setLayoutOpen] = useState(false);
   const [pageAiOpen, setPageAiOpen] = useState(false);
   const [pageAiPrompt, setPageAiPrompt] = useState<string | null>(null);
@@ -4506,6 +4517,56 @@ export function EditorPage(props: {
             <Icon name="layout-template" size={12} /> Wiki
           </span>
         ) : null}
+        {detail.page.verification?.state === "verified" ? (
+          canEdit ? (
+            <button
+              type="button"
+              className="verification-pill verification-verified"
+              aria-label="Verified page"
+              title={
+                detail.page.verification.expiresAt
+                  ? `Expires ${formatDate(detail.page.verification.expiresAt, "en-US", { dateStyle: "medium" })}`
+                  : "Verified indefinitely"
+              }
+              onClick={() => setVerificationOpen(true)}
+            >
+              <Icon name="check-circle" size={13} />
+              <span>Verified</span>
+              {detail.page.verification.expiresAt ? (
+                <span className="verification-expiry">
+                  until {formatDate(detail.page.verification.expiresAt, "en-US", { dateStyle: "medium" })}
+                </span>
+              ) : null}
+            </button>
+          ) : (
+            <span
+              className="verification-pill verification-verified"
+              aria-label="Verified page"
+              title={
+                detail.page.verification.expiresAt
+                  ? `Expires ${formatDate(detail.page.verification.expiresAt, "en-US", { dateStyle: "medium" })}`
+                  : "Verified indefinitely"
+              }
+            >
+              <Icon name="check-circle" size={13} />
+              <span>Verified</span>
+              {detail.page.verification.expiresAt ? (
+                <span className="verification-expiry">
+                  until {formatDate(detail.page.verification.expiresAt, "en-US", { dateStyle: "medium" })}
+                </span>
+              ) : null}
+            </span>
+          )
+        ) : canEdit ? (
+          <button
+            type="button"
+            className="verification-pill verification-unverified"
+            aria-label="Verify page"
+            onClick={() => setVerificationOpen(true)}
+          >
+            <Icon name="shield" size={13} /> Verify
+          </button>
+        ) : null}
         {props.showDeveloperTools ? (
           <button
             type="button"
@@ -4765,6 +4826,20 @@ export function EditorPage(props: {
               >
                 <Icon name="link" size={14} /> Backlinks ({detail.backlinksCount})
               </button>
+              {canEdit ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    setVerificationOpen(true);
+                  }}
+                >
+                  <Icon name={detail.page.verification?.state === "verified" ? "check-circle" : "shield"} size={14} />{" "}
+                  {detail.page.verification?.state === "verified" ? "Verification..." : "Verify page"}
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="btn btn-sm btn-ghost"
@@ -5920,6 +5995,41 @@ export function EditorPage(props: {
         />
       ) : null}
       {panel === "insights" ? <PageInsightsPanel pageId={props.pageId} onClose={() => setPanel(null)} /> : null}
+      {verificationOpen && detail ? (
+        <PageVerificationModal
+          workspaceId={props.workspaceId}
+          pageId={props.pageId}
+          pageTitle={detail.page.title || "Untitled"}
+          verification={
+            detail.page.verification ?? {
+              state: "unverified",
+              verifiedAt: null,
+              expiresAt: null,
+              verifiedBy: null,
+              verifiedByName: null,
+              expired: false,
+              owners: [],
+            }
+          }
+          onClose={() => setVerificationOpen(false)}
+          onSaved={(verification: PageVerification) => {
+            setDetail((current) =>
+              current
+                ? {
+                    ...current,
+                    page: {
+                      ...current.page,
+                      verification,
+                      verified: verification.state === "verified",
+                      verificationExpiresAt: verification.expiresAt,
+                    },
+                  }
+                : current,
+            );
+            props.onPagesChanged();
+          }}
+        />
+      ) : null}
       {panel === "backlinks" ? <BacklinksPanel pageId={props.pageId} onClose={() => setPanel(null)} /> : null}
       {panel === "share" ? (
         <SharePanel

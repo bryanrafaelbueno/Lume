@@ -66,6 +66,10 @@ export interface PageRow {
   is_template: boolean;
   template_category: string | null;
   deleted_at: string | null;
+  verified_at?: string | null;
+  verification_expires_at?: string | null;
+  verified_by?: string | null;
+  verification_expiry_notified_at?: string | null;
 }
 
 export interface AccessResult {

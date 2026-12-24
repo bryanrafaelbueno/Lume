@@ -36,6 +36,7 @@ export interface JobTickResult {
   digestsFailed: number;
   productUpdatesSent: number;
   productUpdatesFailed: number;
+  verificationsExpired: number;
   skipped?: boolean;
 }
 
@@ -70,6 +71,7 @@ export async function runJobTick(
     digestsFailed: 0,
     productUpdatesSent: 0,
     productUpdatesFailed: 0,
+    verificationsExpired: 0,
   };
 
   // 1. Outbox events: mark delivered to internal consumers (search index already updated synchronously).
@@ -316,6 +318,39 @@ export async function runJobTick(
     } catch {
       // A routine failure is stored on the run when possible; keep the tick alive for other work.
     }
+  }
+
+  // 8b. Expired page verifications: notify owners once and mark the expiry notification as sent.
+  const expiredVerifications = await db.query<{ id: string; workspace_id: string; title: string }>(
+    `SELECT id, workspace_id, title FROM pages
+     WHERE verified_at IS NOT NULL AND verification_expires_at IS NOT NULL
+       AND verification_expires_at <= $1::timestamptz
+       AND verification_expiry_notified_at IS NULL
+       AND deleted_at IS NULL AND in_trash = false
+     ORDER BY verification_expires_at ASC LIMIT 50`,
+    [now.toISOString()],
+  );
+  for (const page of expiredVerifications.rows) {
+    const owners = await db.query<{ user_id: string }>("SELECT user_id FROM page_owners WHERE page_id = $1", [page.id]);
+    const ownerIds = owners.rows.map((row) => row.user_id);
+    if (ownerIds.length === 0) {
+      const creator = await db.query<{ created_by: string | null }>("SELECT created_by FROM pages WHERE id = $1", [
+        page.id,
+      ]);
+      if (creator.rows[0]?.created_by) ownerIds.push(creator.rows[0].created_by);
+    }
+    for (const userId of ownerIds) {
+      await createNotification(db, {
+        workspaceId: page.workspace_id,
+        userId,
+        type: "verification_expired",
+        title: "Page verification expired",
+        body: `Verification for "${page.title || "Untitled"}" expired. Re-verify the page to keep it trusted.`,
+        pageId: page.id,
+      });
+    }
+    await db.query("UPDATE pages SET verification_expiry_notified_at = $2 WHERE id = $1", [page.id, now.toISOString()]);
+    result.verificationsExpired += 1;
   }
 
   // 9. Email notifications for users who opted in.
@@ -719,6 +754,7 @@ export async function runJobTickExclusive(
       digestsFailed: 0,
       productUpdatesSent: 0,
       productUpdatesFailed: 0,
+      verificationsExpired: 0,
       skipped: true,
     };
   }
@@ -754,6 +790,7 @@ export async function runJobTickThrottled(ctx: AppContext, minIntervalMs = 10_00
       digestsFailed: 0,
       productUpdatesSent: 0,
       productUpdatesFailed: 0,
+      verificationsExpired: 0,
       skipped: true,
     };
   }

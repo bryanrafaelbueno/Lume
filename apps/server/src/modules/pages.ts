@@ -42,6 +42,7 @@ import {
   validateBlockPayload,
   validateRichText,
 } from "../services/pageService";
+import { pageVerificationJson } from "./pageVerification";
 
 function pageJson(page: PageRow) {
   return {
@@ -71,6 +72,11 @@ function pageJson(page: PageRow) {
     unlinkedFromTeamspace: page.unlinked_from_teamspace,
     inPrivateSection: page.in_private_section,
     isTemplate: page.is_template,
+    verified: Boolean(
+      page.verified_at &&
+        (!page.verification_expires_at || new Date(page.verification_expires_at).getTime() > Date.now()),
+    ),
+    verificationExpiresAt: page.verification_expires_at ?? null,
   };
 }
 
@@ -678,6 +684,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         following,
         followMode,
         breadcrumbs,
+        verification: await pageVerificationJson(db, pageId),
       },
       blocks: buildBlockTree(flat).map((node) => blockJson(node)),
       backlinksCount: Number(backlinks.rows[0]?.count ?? 0),

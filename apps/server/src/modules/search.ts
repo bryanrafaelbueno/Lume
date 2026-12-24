@@ -253,15 +253,33 @@ export function registerSearchRoutes(app: FastifyInstance, ctx: AppContext): voi
       }
       throw error;
     }
+    const verifiedPages = await db.query<{ id: string; verification_expires_at: string | null }>(
+      `SELECT id, verification_expires_at FROM pages
+       WHERE workspace_id = $1 AND verified_at IS NOT NULL AND deleted_at IS NULL AND in_trash = false
+         AND (verification_expires_at IS NULL OR verification_expires_at > now())`,
+      [wid],
+    );
+    const verifiedMap = new Map(
+      verifiedPages.rows.map((row) => [
+        row.id,
+        row.verification_expires_at ? new Date(row.verification_expires_at).toISOString() : null,
+      ]),
+    );
     return {
-      results: result.results.map((hit) => ({
-        ...hit.document,
-        metadata: undefined,
-        pageId: typeof hit.document.metadata?.pageId === "string" ? hit.document.metadata.pageId : null,
-        icon: typeof hit.document.metadata?.icon === "string" ? hit.document.metadata.icon : null,
-        score: hit.score,
-        snippet: hit.snippet,
-      })),
+      results: result.results.map((hit) => {
+        const pageId = typeof hit.document.metadata?.pageId === "string" ? hit.document.metadata.pageId : null;
+        const verified = pageId ? verifiedMap.has(pageId) : false;
+        return {
+          ...hit.document,
+          metadata: undefined,
+          pageId,
+          icon: typeof hit.document.metadata?.icon === "string" ? hit.document.metadata.icon : null,
+          verified,
+          verificationExpiresAt: verified && pageId ? (verifiedMap.get(pageId) ?? null) : null,
+          score: hit.score,
+          snippet: hit.snippet,
+        };
+      }),
       total: result.total,
       nextCursor: result.nextCursor,
       index: { indexedAt: null },

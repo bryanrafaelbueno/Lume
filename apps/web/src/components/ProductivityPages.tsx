@@ -50,6 +50,8 @@ export function SearchPage(props: { workspaceId: string; currentUserId?: string 
       snippet: string;
       pageId: string | null;
       icon: string | null;
+      verified?: boolean;
+      verificationExpiresAt?: string | null;
       score: number;
     }>
   >([]);
@@ -515,7 +517,21 @@ export function SearchPage(props: { workspaceId: string; currentUserId?: string 
                     />{" "}
                     {result.title}
                   </strong>
-                  <span className="badge badge-muted">{result.type}</span>
+                  <span className="row" style={{ gap: 6 }}>
+                    {result.verified ? (
+                      <span
+                        className="badge badge-success"
+                        title={
+                          result.verificationExpiresAt
+                            ? `Verified until ${formatDate(result.verificationExpiresAt, "en-US", { dateStyle: "medium" })}`
+                            : "Verified"
+                        }
+                      >
+                        <Icon name="check-circle" size={12} /> Verified
+                      </span>
+                    ) : null}
+                    <span className="badge badge-muted">{result.type}</span>
+                  </span>
                 </div>
                 <p className="small" style={{ marginTop: 6 }}>
                   {result.snippet}

@@ -35,6 +35,7 @@ import { registerMcpConnectionRoutes } from "./modules/mcpConnections";
 import { registerNotificationChannelRoutes } from "./modules/notificationChannels";
 import { registerOAuthRoutes } from "./modules/oauth";
 import { registerPageRoutes } from "./modules/pages";
+import { registerPageVerificationRoutes } from "./modules/pageVerification";
 import { registerPeopleRoutes } from "./modules/people";
 import { registerProductivityRoutes } from "./modules/productivity";
 import { registerProductUpdateRoutes } from "./modules/productUpdates";
@@ -217,6 +218,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   registerWorkspaceRoutes(app, ctx);
   registerContactRoutes(app, ctx);
   registerPageRoutes(app, ctx);
+  registerPageVerificationRoutes(app, ctx);
   registerDatabaseRoutes(app, ctx);
   registerWikiRoutes(app, ctx);
   registerDeveloperRoutes(app, ctx);
