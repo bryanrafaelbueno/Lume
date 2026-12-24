@@ -851,7 +851,12 @@ export function DatabasePage(props: {
     canEditContent: false,
     canEditStructure: false,
     canShare: false,
+    canCreate: false,
   });
+  const [propertyAccess, setPropertyAccess] = useState<
+    Record<string, Record<string, { level: string; ruleLevel: string; editable: boolean; valueVisible: boolean }>>
+  >({});
+  const [rowRestricted, setRowRestricted] = useState(false);
   const [pageInfo, setPageInfo] = useState<{
     id: string;
     title: string;
@@ -900,6 +905,8 @@ export function DatabasePage(props: {
   const [viewSettingsOpen, setViewSettingsOpen] = useState(false);
   const [templatesModalOpen, setTemplatesModalOpen] = useState(false);
   const [accessRulesOpen, setAccessRulesOpen] = useState(false);
+  const [databasePermissionsOpen, setDatabasePermissionsOpen] = useState(false);
+  const [propertyAccessOpen, setPropertyAccessOpen] = useState(false);
   const [taskDatabaseOpen, setTaskDatabaseOpen] = useState(false);
   const [sprintSettingsOpen, setSprintSettingsOpen] = useState(false);
   const [dangerRecord, setDangerRecord] = useState<string | null>(null);
@@ -936,11 +943,21 @@ export function DatabasePage(props: {
         database: DatabaseBundle;
         capabilities: typeof capabilities;
         accessLevel: string;
+        rowRestricted?: boolean;
+        propertyAccess?: Record<
+          string,
+          Record<string, { level: string; ruleLevel: string; editable: boolean; valueVisible: boolean }>
+        >;
         page: typeof pageInfo;
       }>(`/api/databases/${props.databaseId}`);
       setBundle(response.database);
-      setCapabilities(response.capabilities);
+      setCapabilities({
+        ...response.capabilities,
+        canCreate: response.capabilities.canCreate ?? response.capabilities.canEditContent,
+      });
       setAccessLevel(response.accessLevel);
+      setRowRestricted(response.rowRestricted === true);
+      setPropertyAccess(response.propertyAccess ?? {});
       setPageInfo(response.page);
       const dsId = activeDsId || response.database.dataSources[0]?.id || "";
       setActiveDsId(dsId);
@@ -961,6 +978,8 @@ export function DatabasePage(props: {
     setActiveDsId("");
     setActiveViewId("");
     setBundle(null);
+    setPropertyAccess({});
+    setRowRestricted(false);
     setLoading(true);
     void load(); // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.databaseId]);
@@ -971,6 +990,7 @@ export function DatabasePage(props: {
     bundle?.views.find((item) => item.dataSourceId === activeDs?.id) ??
     bundle?.views[0];
   const properties = activeDs?.properties ?? [];
+  const activePropertyAccess = activeDs ? (propertyAccess[activeDs.id] ?? {}) : {};
   const databaseLayout = useMemo(() => databasePageLayoutFromPage(pageInfo?.layout), [pageInfo?.layout]);
 
   const loadView = useCallback(async () => {
@@ -1149,6 +1169,11 @@ export function DatabasePage(props: {
   }
 
   async function updateRecordProperty(record: RecordRow, property: PropertyDef, value: unknown) {
+    const access = activePropertyAccess[property.name];
+    if (!capabilities.canEditContent || (access && !access.editable)) {
+      notify("You do not have permission to edit this property.", "error");
+      return;
+    }
     try {
       await api.patch(`/api/records/${record.id}`, { properties: { [property.name]: value } });
       await loadView();
@@ -1841,6 +1866,24 @@ export function DatabasePage(props: {
             <button
               type="button"
               className="icon-btn db-icon-action"
+              aria-label="Database permissions"
+              title="Database permissions"
+              onClick={() => setDatabasePermissionsOpen(true)}
+            >
+              <Icon name="users" size={16} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn db-icon-action"
+              aria-label="Property access"
+              title="Property access"
+              onClick={() => setPropertyAccessOpen(true)}
+            >
+              <Icon name="columns" size={16} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn db-icon-action"
               aria-label="Access rules"
               title="Access rules"
               onClick={() => setAccessRulesOpen(true)}
@@ -1876,7 +1919,7 @@ export function DatabasePage(props: {
             >
               <Icon name="sparkles" size={16} />
             </button>
-            {capabilities.canEditContent ? (
+            {capabilities.canCreate ? (
               <div className="db-new-split" ref={newMenuRef}>
                 <button
                   type="button"
@@ -1954,6 +1997,11 @@ export function DatabasePage(props: {
               Unlock page
             </button>
           ) : null}
+        </div>
+      ) : null}
+      {rowRestricted ? (
+        <div className="banner" role="status">
+          <Icon name="shield" size={14} /> You are viewing only pages shared with you through page-level access rules.
         </div>
       ) : null}
       {activeView?.type === "table" ? (
@@ -2414,6 +2462,21 @@ export function DatabasePage(props: {
           dataSourceName={activeDs.name}
           properties={properties}
           onClose={() => setAccessRulesOpen(false)}
+        />
+      ) : null}
+      {databasePermissionsOpen ? (
+        <DatabasePermissionsModal
+          databaseId={bundle.database.id}
+          onClose={() => setDatabasePermissionsOpen(false)}
+          onChanged={() => void load()}
+        />
+      ) : null}
+      {propertyAccessOpen && activeDs ? (
+        <PropertyAccessModal
+          dataSourceId={activeDs.id}
+          dataSourceName={activeDs.name}
+          onClose={() => setPropertyAccessOpen(false)}
+          onChanged={() => void load()}
         />
       ) : null}
       {taskDatabaseOpen ? (
@@ -7164,6 +7227,601 @@ function TaskDatabaseModal(props: {
         Records assigned to a person in the Assignee property show up in My tasks for that person, with status changes
         applied directly to the record.
       </p>
+    </Modal>
+  );
+}
+
+type DatabasePermissionLevel = "none" | "view" | "comment" | "edit" | "full";
+
+interface DatabasePermissionRow {
+  id: string;
+  principalKind: "user" | "group";
+  principalId: string;
+  name: string;
+  email: string | null;
+  level: DatabasePermissionLevel;
+  canCreatePages: boolean;
+}
+
+interface WorkspaceMemberRow {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+}
+
+interface WorkspaceGroupRow {
+  id: string;
+  name: string;
+}
+
+const DATABASE_PERMISSION_LEVEL_OPTIONS: SelectMenuOption[] = [
+  { value: "none", label: "No access", icon: "lock" },
+  { value: "view", label: "Can view", icon: "file-text" },
+  { value: "comment", label: "Can comment", icon: "message-circle" },
+  { value: "edit", label: "Can edit content", icon: "pencil" },
+  { value: "full", label: "Full access", icon: "key" },
+];
+
+function databasePermissionLevelLabel(level: string): string {
+  return DATABASE_PERMISSION_LEVEL_OPTIONS.find((option) => option.value === level)?.label ?? level;
+}
+
+function DatabasePermissionsModal(props: { databaseId: string; onClose: () => void; onChanged: () => void }) {
+  const { notify } = useToast();
+  const [loading, setLoading] = useState(true);
+  const [canManage, setCanManage] = useState(false);
+  const [permissions, setPermissions] = useState<DatabasePermissionRow[]>([]);
+  const [members, setMembers] = useState<WorkspaceMemberRow[]>([]);
+  const [groups, setGroups] = useState<WorkspaceGroupRow[]>([]);
+  const [principalKind, setPrincipalKind] = useState<"user" | "group">("user");
+  const [principalId, setPrincipalId] = useState("");
+  const [level, setLevel] = useState<DatabasePermissionLevel>("view");
+  const [canCreatePages, setCanCreatePages] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const response = await api.get<{
+        canManage: boolean;
+        permissions: DatabasePermissionRow[];
+        members: WorkspaceMemberRow[];
+        groups: WorkspaceGroupRow[];
+      }>(`/api/databases/${props.databaseId}/permissions`);
+      setCanManage(response.canManage);
+      setPermissions(response.permissions);
+      setMembers(response.members);
+      setGroups(response.groups);
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setLoading(false);
+    }
+  }, [props.databaseId, notify]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const principalOptions: SelectMenuOption[] =
+    principalKind === "user"
+      ? members.map((member) => ({ value: member.id, label: `${member.name} (${member.email})`, icon: "user" }))
+      : groups.map((group) => ({ value: group.id, label: group.name, icon: "users" }));
+  const showCreateOption = level !== "edit" && level !== "full";
+
+  async function savePermission() {
+    if (!principalId || saving) return;
+    setSaving(true);
+    try {
+      await api.put(`/api/databases/${props.databaseId}/permissions`, {
+        principalKind,
+        principalId,
+        level,
+        canCreatePages: showCreateOption ? canCreatePages : false,
+      });
+      notify("Permission saved.");
+      setPrincipalId("");
+      setCanCreatePages(false);
+      await load();
+      props.onChanged();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removePermission(permission: DatabasePermissionRow) {
+    try {
+      await api.delete(`/api/databases/${props.databaseId}/permissions/${permission.id}`);
+      notify("Permission removed.");
+      await load();
+      props.onChanged();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
+  return (
+    <Modal title="Database permissions" onClose={props.onClose} wide>
+      <p className="small" style={{ marginTop: 0 }}>
+        Set database-specific access for people and groups. Choose <strong>Can edit content</strong> to let someone edit
+        records without changing views or properties, or turn on <strong>Can also create pages</strong> so someone can
+        add pages without editing existing ones.
+      </p>
+      {loading ? (
+        <LoadingBlock />
+      ) : (
+        <div className="stack">
+          {permissions.length === 0 ? (
+            <EmptyState
+              title="No database permissions"
+              hint="Grant Can view, Can comment, Can edit content, Full access, or Can create pages to a person or group."
+            />
+          ) : (
+            <div className="access-rule-list">
+              {permissions.map((permission) => (
+                <div key={permission.id} className="item-row access-rule-row">
+                  <span className="access-rule-icon" aria-hidden="true">
+                    <Icon name={permission.principalKind === "group" ? "users" : "user"} size={16} />
+                  </span>
+                  <div className="access-rule-copy">
+                    <strong>{permission.name}</strong>
+                    <span className="small">
+                      {permission.principalKind === "group" ? "Group" : permission.email || "Workspace member"}
+                      {permission.canCreatePages ? " · Can also create pages" : ""}
+                    </span>
+                  </div>
+                  <span
+                    className={`badge ${permission.level === "full" ? "badge-success" : permission.level === "edit" ? "badge-warning" : "badge-muted"}`}
+                  >
+                    {permission.level === "none" && permission.canCreatePages
+                      ? "Can only create"
+                      : databasePermissionLevelLabel(permission.level)}
+                  </span>
+                  {canManage ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger"
+                      aria-label={`Remove permission for ${permission.name}`}
+                      onClick={() => void removePermission(permission)}
+                    >
+                      Remove
+                    </button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          )}
+          {canManage ? (
+            <div className="access-rule-builder">
+              <div className="access-rule-builder-grid">
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <span className="label">Principal type</span>
+                  <SelectMenu
+                    value={principalKind}
+                    options={[
+                      { value: "user", label: "Person", icon: "user" },
+                      { value: "group", label: "Group", icon: "users" },
+                    ]}
+                    onChange={(value) => {
+                      setPrincipalKind(value === "group" ? "group" : "user");
+                      setPrincipalId("");
+                    }}
+                    ariaLabel="Principal kind"
+                  />
+                </div>
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <span className="label">{principalKind === "group" ? "Group" : "Person"}</span>
+                  <SelectMenu
+                    value={principalId}
+                    options={[
+                      {
+                        value: "",
+                        label: principalKind === "group" ? "Choose a group" : "Choose a person",
+                        icon: principalKind === "group" ? "users" : "user",
+                      },
+                      ...principalOptions,
+                    ]}
+                    onChange={setPrincipalId}
+                    ariaLabel="Permission principal"
+                    disabled={principalOptions.length === 0}
+                  />
+                </div>
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <span className="label">Access level</span>
+                  <SelectMenu
+                    value={level}
+                    options={DATABASE_PERMISSION_LEVEL_OPTIONS}
+                    onChange={(value) => setLevel(value as DatabasePermissionLevel)}
+                    ariaLabel="Permission access level"
+                  />
+                </div>
+              </div>
+              {showCreateOption ? (
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={canCreatePages}
+                    onChange={(event) => setCanCreatePages(event.target.checked)}
+                  />
+                  Can also create pages
+                </label>
+              ) : null}
+              <div className="row" style={{ gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={!principalId || saving}
+                  onClick={() => void savePermission()}
+                >
+                  {saving ? <Spinner /> : "Save permission"}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p className="small" style={{ marginBottom: 0 }}>
+              Only people with full access to this database can change database permissions.
+            </p>
+          )}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+type PropertyRuleValue = "inherit" | "edit_property" | "edit_values" | "view_values" | "view_property" | "none";
+
+interface PropertyRuleExceptionDraft {
+  principalKind: "user" | "group";
+  principalId: string;
+  principalName: string | null;
+  level: PropertyRuleValue;
+}
+
+interface PropertyRuleEntry {
+  id: string;
+  name: string;
+  type: string;
+  defaultLevel: PropertyRuleValue;
+  exceptions: Array<{
+    id: string;
+    principalKind: "user" | "group";
+    principalId: string;
+    principalName: string | null;
+    level: PropertyRuleValue;
+  }>;
+}
+
+const PROPERTY_RULE_LABELS: Record<PropertyRuleValue, string> = {
+  inherit: "Inherit from database",
+  edit_property: "Can edit property & values",
+  edit_values: "Can edit values only",
+  view_values: "Can view property & values",
+  view_property: "Can view property only",
+  none: "No access",
+};
+
+const PROPERTY_RULE_OPTIONS: SelectMenuOption[] = [
+  { value: "inherit", label: "Inherit from database", icon: "refresh" },
+  { value: "edit_property", label: "Can edit property & values", icon: "pencil" },
+  { value: "edit_values", label: "Can edit values only", icon: "pencil" },
+  { value: "view_values", label: "Can view property & values", icon: "file-text" },
+  { value: "view_property", label: "Can view property only", icon: "lock" },
+  { value: "none", label: "No access", icon: "lock" },
+];
+
+const PROPERTY_EXCEPTION_OPTIONS = PROPERTY_RULE_OPTIONS.filter((option) => option.value !== "inherit");
+
+function PropertyAccessModal(props: {
+  dataSourceId: string;
+  dataSourceName: string;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const { notify } = useToast();
+  const [loading, setLoading] = useState(true);
+  const [canManage, setCanManage] = useState(false);
+  const [entries, setEntries] = useState<PropertyRuleEntry[]>([]);
+  const [members, setMembers] = useState<WorkspaceMemberRow[]>([]);
+  const [groups, setGroups] = useState<WorkspaceGroupRow[]>([]);
+  const [selectedName, setSelectedName] = useState("");
+  const selectedRef = useRef("");
+  const [draftDefault, setDraftDefault] = useState<PropertyRuleValue>("inherit");
+  const [draftExceptions, setDraftExceptions] = useState<PropertyRuleExceptionDraft[]>([]);
+  const [principalKind, setPrincipalKind] = useState<"user" | "group">("user");
+  const [principalId, setPrincipalId] = useState("");
+  const [exceptionLevel, setExceptionLevel] = useState<PropertyRuleValue>("view_values");
+  const [saving, setSaving] = useState(false);
+
+  const applyEntry = useCallback((entriesList: PropertyRuleEntry[], name: string) => {
+    const entry = entriesList.find((item) => item.name === name);
+    setDraftDefault(entry?.defaultLevel ?? "inherit");
+    setDraftExceptions(
+      entry?.exceptions.map((exception) => ({
+        principalKind: exception.principalKind,
+        principalId: exception.principalId,
+        principalName: exception.principalName,
+        level: exception.level,
+      })) ?? [],
+    );
+  }, []);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const response = await api.get<{
+        canManage: boolean;
+        properties: PropertyRuleEntry[];
+        members: WorkspaceMemberRow[];
+        groups: WorkspaceGroupRow[];
+      }>(`/api/data-sources/${props.dataSourceId}/property-access`);
+      setCanManage(response.canManage);
+      setEntries(response.properties);
+      setMembers(response.members);
+      setGroups(response.groups);
+      const preferred = selectedRef.current;
+      const next = response.properties.find((item) => item.name === preferred) ?? response.properties[0];
+      const nextName = next?.name ?? "";
+      selectedRef.current = nextName;
+      setSelectedName(nextName);
+      applyEntry(response.properties, nextName);
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setLoading(false);
+    }
+  }, [props.dataSourceId, notify, applyEntry]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  function selectProperty(name: string) {
+    selectedRef.current = name;
+    setSelectedName(name);
+    applyEntry(entries, name);
+    setPrincipalId("");
+  }
+
+  const selectedEntry = entries.find((entry) => entry.name === selectedName);
+  const principalOptions: SelectMenuOption[] =
+    principalKind === "user"
+      ? members.map((member) => ({ value: member.id, label: `${member.name} (${member.email})`, icon: "user" }))
+      : groups.map((group) => ({ value: group.id, label: group.name, icon: "users" }));
+
+  function addException() {
+    if (!principalId) return;
+    const principalName =
+      principalKind === "user"
+        ? (members.find((member) => member.id === principalId)?.name ?? null)
+        : (groups.find((group) => group.id === principalId)?.name ?? null);
+    setDraftExceptions((current) => [
+      ...current.filter(
+        (exception) => !(exception.principalKind === principalKind && exception.principalId === principalId),
+      ),
+      { principalKind, principalId, principalName, level: exceptionLevel },
+    ]);
+    setPrincipalId("");
+  }
+
+  async function savePropertyAccess() {
+    if (!selectedName || saving) return;
+    setSaving(true);
+    try {
+      await api.put(`/api/data-sources/${props.dataSourceId}/property-access/${encodeURIComponent(selectedName)}`, {
+        defaultLevel: draftDefault,
+        exceptions: draftExceptions.map((exception) => ({
+          principalKind: exception.principalKind,
+          principalId: exception.principalId,
+          level: exception.level,
+        })),
+      });
+      notify("Property access saved.");
+      await load();
+      props.onChanged();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function resetPropertyAccess() {
+    if (!selectedName || saving) return;
+    setSaving(true);
+    try {
+      await api.put(`/api/data-sources/${props.dataSourceId}/property-access/${encodeURIComponent(selectedName)}`, {
+        defaultLevel: "inherit",
+        exceptions: [],
+      });
+      notify("Property access reset.");
+      await load();
+      props.onChanged();
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal title="Property access" onClose={props.onClose} wide>
+      <p className="small" style={{ marginTop: 0 }}>
+        Control who can see and edit each property in <strong>{props.dataSourceName}</strong>. Rules only restrict
+        people without full database access; full access always sees and edits every property.
+      </p>
+      {loading ? (
+        <LoadingBlock />
+      ) : entries.length === 0 ? (
+        <EmptyState
+          title="No restrictable properties"
+          hint="Title, created by, created time, last edited by and last edited time properties cannot be restricted."
+        />
+      ) : (
+        <div className="stack">
+          <div role="list" aria-label="Properties with access rules" className="access-rule-list">
+            {entries.map((entry) => (
+              <div key={entry.name} className="item-row access-rule-row" role="listitem">
+                <button
+                  type="button"
+                  className={`btn btn-sm${entry.name === selectedName ? " btn-primary" : ""}`}
+                  aria-label={`Select property ${entry.name}`}
+                  aria-pressed={entry.name === selectedName}
+                  onClick={() => selectProperty(entry.name)}
+                >
+                  <Icon name="columns" size={14} /> {entry.name}
+                </button>
+                <span className="small" style={{ flex: 1 }}>
+                  {PROPERTY_RULE_LABELS[entry.defaultLevel]}
+                  {entry.exceptions.length > 0
+                    ? ` · ${entry.exceptions.length} exception${entry.exceptions.length === 1 ? "" : "s"}`
+                    : ""}
+                </span>
+                {entry.defaultLevel !== "inherit" ? <span className="badge badge-muted">Restricted</span> : null}
+              </div>
+            ))}
+          </div>
+          {selectedEntry ? (
+            <section className="panel" aria-label={`Access settings for ${selectedEntry.name}`}>
+              <h3 style={{ margin: "0 0 8px", fontSize: "var(--text-md)" }}>{selectedEntry.name}</h3>
+              {canManage ? (
+                <>
+                  <div className="field">
+                    <span className="label">Default access for everyone</span>
+                    <SelectMenu
+                      value={draftDefault}
+                      options={PROPERTY_RULE_OPTIONS}
+                      onChange={(value) => setDraftDefault(value as PropertyRuleValue)}
+                      ariaLabel="Default property access"
+                    />
+                  </div>
+                  <div className="field">
+                    <span className="label">Exceptions</span>
+                    {draftExceptions.length === 0 ? (
+                      <p className="small" style={{ margin: 0 }}>
+                        No exceptions. Everyone with database access follows the default above.
+                      </p>
+                    ) : (
+                      <div role="list" aria-label="Property access exceptions">
+                        {draftExceptions.map((exception) => (
+                          <div
+                            key={`${exception.principalKind}:${exception.principalId}`}
+                            className="item-row access-rule-row"
+                            role="listitem"
+                          >
+                            <span className="access-rule-icon" aria-hidden="true">
+                              <Icon name={exception.principalKind === "group" ? "users" : "user"} size={16} />
+                            </span>
+                            <div className="access-rule-copy">
+                              <strong>{exception.principalName ?? exception.principalId}</strong>
+                              <span className="small">{PROPERTY_RULE_LABELS[exception.level]}</span>
+                            </div>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              aria-label={`Remove exception for ${exception.principalName ?? exception.principalId}`}
+                              onClick={() =>
+                                setDraftExceptions((current) =>
+                                  current.filter(
+                                    (item) =>
+                                      !(
+                                        item.principalKind === exception.principalKind &&
+                                        item.principalId === exception.principalId
+                                      ),
+                                  ),
+                                )
+                              }
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div className="access-rule-builder-grid">
+                    <div className="field" style={{ marginBottom: 0 }}>
+                      <span className="label">Exception type</span>
+                      <SelectMenu
+                        value={principalKind}
+                        options={[
+                          { value: "user", label: "Person", icon: "user" },
+                          { value: "group", label: "Group", icon: "users" },
+                        ]}
+                        onChange={(value) => {
+                          setPrincipalKind(value === "group" ? "group" : "user");
+                          setPrincipalId("");
+                        }}
+                        ariaLabel="Exception kind"
+                      />
+                    </div>
+                    <div className="field" style={{ marginBottom: 0 }}>
+                      <span className="label">{principalKind === "group" ? "Group" : "Person"}</span>
+                      <SelectMenu
+                        value={principalId}
+                        options={[
+                          {
+                            value: "",
+                            label: principalKind === "group" ? "Choose a group" : "Choose a person",
+                            icon: principalKind === "group" ? "users" : "user",
+                          },
+                          ...principalOptions,
+                        ]}
+                        onChange={setPrincipalId}
+                        ariaLabel="Exception principal"
+                        disabled={principalOptions.length === 0}
+                      />
+                    </div>
+                    <div className="field" style={{ marginBottom: 0 }}>
+                      <span className="label">Exception access</span>
+                      <SelectMenu
+                        value={exceptionLevel}
+                        options={PROPERTY_EXCEPTION_OPTIONS}
+                        onChange={(value) => setExceptionLevel(value as PropertyRuleValue)}
+                        ariaLabel="Exception access level"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={!principalId}
+                      onClick={addException}
+                      style={{ alignSelf: "end" }}
+                    >
+                      Add exception
+                    </button>
+                  </div>
+                  <div className="row" style={{ gap: 8, marginTop: 12 }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={saving}
+                      onClick={() => void savePropertyAccess()}
+                    >
+                      {saving ? <Spinner /> : "Save property access"}
+                    </button>
+                    <button type="button" className="btn" disabled={saving} onClick={() => void resetPropertyAccess()}>
+                      Reset property access
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <p className="small" style={{ margin: 0 }}>
+                  Only people with full access to this database can change property access. Your current access is shown
+                  in the database view.
+                </p>
+              )}
+            </section>
+          ) : null}
+          {!canManage ? (
+            <p className="small" style={{ marginBottom: 0 }}>
+              Database and property access can be managed only by people with full access.
+            </p>
+          ) : null}
+        </div>
+      )}
     </Modal>
   );
 }

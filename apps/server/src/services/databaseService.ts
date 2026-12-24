@@ -21,6 +21,7 @@ import {
 import type { DbClient } from "../db/client";
 import { errors } from "../lib/errors";
 import { newId } from "../lib/ids";
+import { visibleRecordIdsForDataSource } from "./databasePermissions";
 
 export interface DatabaseRow {
   id: string;
@@ -192,6 +193,7 @@ export async function buildDataSourcesMap(
   workspaceId: string,
   databaseId: string,
   archivedMode: ArchivedRecordsMode = "exclude",
+  rowUserId?: string | null,
 ): Promise<{
   bundle: DatabaseBundle;
   map: Map<string, DataSourceData>;
@@ -201,7 +203,11 @@ export async function buildDataSourcesMap(
   const map = new Map<string, DataSourceData>();
   const recordsBySource = new Map<string, RecordRow[]>();
   for (const ds of bundle.dataSources) {
-    const records = await listRecords(db, ds.id, false, archivedMode);
+    let records = await listRecords(db, ds.id, false, archivedMode);
+    if (rowUserId) {
+      const visible = await visibleRecordIdsForDataSource(db, ds.id, workspaceId, rowUserId);
+      records = records.filter((record) => visible.has(record.id));
+    }
     recordsBySource.set(ds.id, records);
     map.set(ds.id, {
       id: ds.id,
@@ -284,7 +290,7 @@ export async function computeSourceRows(
   db: DbClient,
   workspaceId: string,
   dataSourceId: string,
-  options: { now?: Date; timezone?: string; archivedMode?: ArchivedRecordsMode } = {},
+  options: { now?: Date; timezone?: string; archivedMode?: ArchivedRecordsMode; rowUserId?: string | null } = {},
 ): Promise<{
   dataSource: DataSourceRow;
   database: DatabaseRow;
@@ -294,7 +300,13 @@ export async function computeSourceRows(
   errors: Map<string, Array<{ property: string; code: string; message: string }>>;
 }> {
   const { dataSource, database, properties } = await loadDataSource(db, dataSourceId, workspaceId);
-  const built = await buildDataSourcesMap(db, workspaceId, database.id, options.archivedMode ?? "exclude");
+  const built = await buildDataSourcesMap(
+    db,
+    workspaceId,
+    database.id,
+    options.archivedMode ?? "exclude",
+    options.rowUserId ?? null,
+  );
   // Relations can point to data sources in other databases of the same workspace.
   // Load those targets transitively so rollups and formulas can read their values.
   const queued = new Set<string>(built.map.keys());
@@ -323,7 +335,11 @@ export async function computeSourceRows(
       "SELECT id, name, type, config, position FROM database_properties WHERE data_source_id = $1 ORDER BY position ASC, created_at ASC",
       [targetSource.id],
     );
-    const targetRecords = await listRecords(db, targetSource.id, false, options.archivedMode ?? "exclude");
+    let targetRecords = await listRecords(db, targetSource.id, false, options.archivedMode ?? "exclude");
+    if (options.rowUserId) {
+      const visible = await visibleRecordIdsForDataSource(db, targetSource.id, workspaceId, options.rowUserId);
+      targetRecords = targetRecords.filter((record) => visible.has(record.id));
+    }
     built.recordsBySource.set(targetSource.id, targetRecords);
     built.map.set(targetSource.id, {
       id: targetSource.id,
@@ -364,12 +380,14 @@ export async function queryDataSource(
     now?: Date;
     timezone?: string;
     archivedMode?: ArchivedRecordsMode;
+    rowUserId?: string | null;
   },
 ): Promise<ComputedViewResult> {
   const source = await computeSourceRows(db, input.workspaceId, input.dataSourceId, {
     ...(input.now ? { now: input.now } : {}),
     ...(input.timezone ? { timezone: input.timezone } : {}),
     ...(input.archivedMode ? { archivedMode: input.archivedMode } : {}),
+    ...(input.rowUserId ? { rowUserId: input.rowUserId } : {}),
   });
   const properties = source.properties as PropertyDefinition[];
   const viewConfig: ViewConfig = input.view?.config ?? ({ type: "table" } as ViewConfig);
@@ -491,6 +509,7 @@ export async function queryView(
     now?: Date;
     timezone?: string;
     archivedMode?: ArchivedRecordsMode;
+    rowUserId?: string | null;
   },
 ): Promise<{ view: ViewRow; dataSourceId: string; result: ComputedViewResult }> {
   const viewResult = await db.query<ViewRow>("SELECT * FROM views WHERE id = $1 AND workspace_id = $2", [
@@ -513,6 +532,7 @@ export async function queryView(
     ...(input.now ? { now: input.now } : {}),
     ...(input.timezone ? { timezone: input.timezone } : {}),
     ...(input.archivedMode ? { archivedMode: input.archivedMode } : {}),
+    ...(input.rowUserId ? { rowUserId: input.rowUserId } : {}),
   });
   return { view, dataSourceId, result };
 }

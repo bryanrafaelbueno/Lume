@@ -16,11 +16,13 @@ import { z } from "zod";
 import type { AppContext } from "../context";
 import type { DbClient } from "../db/client";
 import {
+  type AccessResult,
   assertPageUnlocked,
   buildWorkspaceAccessMap,
   type PageRow,
   requirePageAccess,
-  requirePageView,
+  requireWorkspaceMember,
+  resolvePageAccess,
 } from "../lib/access";
 import { requireAuth } from "../lib/auth";
 import { errors } from "../lib/errors";
@@ -28,8 +30,19 @@ import { publishEvent, recordAudit, upsertSearchDocument } from "../lib/events";
 import { newId } from "../lib/ids";
 import { runAutomationsForEvent } from "../services/automationRunner";
 import {
+  databaseCreateGrant,
+  type EffectivePropertyAccess,
+  isRestrictableProperty,
+  maskRecordProperties,
+  PROPERTY_RULE_LEVELS,
+  type PropertyRuleLevel,
+  resolvePropertyAccessForUser,
+  visibleRecordIdsForDataSource,
+} from "../services/databasePermissions";
+import {
   computeSourceRows,
   type DatabaseBundle,
+  type DatabaseRow,
   type DataSourceRow,
   isValidPropertyType,
   loadDatabase,
@@ -141,6 +154,43 @@ function viewJson(view: ViewRow) {
   };
 }
 
+async function databaseHasRowAccess(
+  db: DbClient,
+  databaseId: string,
+  workspaceId: string,
+  userId: string,
+): Promise<boolean> {
+  const sources = await db.query<{ id: string }>(
+    "SELECT id FROM data_sources WHERE database_id = $1 AND workspace_id = $2",
+    [databaseId, workspaceId],
+  );
+  for (const source of sources.rows) {
+    const visible = await visibleRecordIdsForDataSource(db, source.id, workspaceId, userId);
+    if (visible.size > 0) return true;
+  }
+  return false;
+}
+
+async function syntheticRowAccess(
+  ctx: AppContext,
+  database: DatabaseRow,
+  userId: string,
+  level: "view" | "none",
+): Promise<AccessResult> {
+  const { workspace, membership } = await requireWorkspaceMember(ctx.db, database.workspace_id, userId);
+  const page = await getPageRow(ctx.db, database.page_id!, database.workspace_id);
+  return {
+    level,
+    page,
+    workspace,
+    membership,
+    role: membership.role,
+    userId,
+    capabilities: null,
+    sources: [],
+  };
+}
+
 async function requireDatabasePageAccess(
   ctx: AppContext,
   request: FastifyRequest,
@@ -150,14 +200,40 @@ async function requireDatabasePageAccess(
   const database = await loadDatabase(ctx.db, databaseId);
   if (!database.page_id) throw errors.notFound("Database has no associated page");
   const auth = requireAuth(request);
-  const access = await requirePageAccess(ctx.db, {
+  const resolved = await resolvePageAccess(ctx.db, {
     workspaceId: database.workspace_id,
     auth,
     pageId: database.page_id,
-    action,
   });
+  let access: AccessResult | null = null;
+  let rowRestricted = false;
+  if (resolved) {
+    access = await requirePageAccess(ctx.db, {
+      workspaceId: database.workspace_id,
+      auth,
+      pageId: database.page_id,
+      action,
+    });
+  } else if (action === "view" && auth.userId) {
+    const hasRows = await databaseHasRowAccess(ctx.db, database.id, database.workspace_id, auth.userId);
+    if (hasRows) {
+      access = await syntheticRowAccess(ctx, database, auth.userId, "view");
+      rowRestricted = true;
+    }
+  }
+  if (!access) throw errors.notFound("Page not found");
   if (action === "edit_content" || action === "edit_structure") assertPageUnlocked(access);
-  return { database, access };
+  const canCreatePages =
+    auth.userId !== null && auth.userId !== undefined
+      ? await databaseCreateGrant(ctx.db, database.workspace_id, database.id, auth.userId)
+      : false;
+  return {
+    database,
+    access,
+    rowRestricted,
+    canCreatePages,
+    canCreate: (canPerform(access.level, "edit_content") || canCreatePages) && !access.page.is_locked,
+  };
 }
 
 async function requireDataSourcePageAccess(
@@ -167,39 +243,45 @@ async function requireDataSourcePageAccess(
   action: "view" | "edit_content" | "edit_structure" | "share",
 ) {
   const bundle = await loadDataSource(ctx.db, dataSourceId);
-  if (!bundle.database.page_id) throw errors.notFound("Database has no associated page");
-  const auth = requireAuth(request);
-  const access = await requirePageAccess(ctx.db, {
-    workspaceId: bundle.database.workspace_id,
-    auth,
-    pageId: bundle.database.page_id,
-    action,
-  });
-  if (action === "edit_content" || action === "edit_structure") assertPageUnlocked(access);
-  return { ...bundle, access };
+  const databaseAccess = await requireDatabasePageAccess(ctx, request, bundle.database.id, action);
+  return { ...bundle, ...databaseAccess };
 }
 
-async function requireRecordPageAccess(
-  ctx: AppContext,
-  request: FastifyRequest,
-  recordId: string,
-  action: "view" | "edit_content" | "share",
-) {
-  const result = await ctx.db.query<RecordRow>("SELECT * FROM records WHERE id = $1 AND deleted_at IS NULL", [
-    recordId,
-  ]);
-  const record = result.rows[0];
-  if (!record) throw errors.notFound("Record not found");
-  if (!record.page_id) throw errors.notFound("Record has no associated page");
+async function requireDataSourceCreateAccess(ctx: AppContext, request: FastifyRequest, dataSourceId: string) {
+  const bundle = await loadDataSource(ctx.db, dataSourceId);
+  const database = bundle.database;
+  if (!database.page_id) throw errors.notFound("Database has no associated page");
   const auth = requireAuth(request);
-  const access = await requirePageAccess(ctx.db, {
-    workspaceId: record.workspace_id,
+  const resolved = await resolvePageAccess(ctx.db, {
+    workspaceId: database.workspace_id,
     auth,
-    pageId: record.page_id,
-    action,
+    pageId: database.page_id,
   });
-  if (action === "edit_content") assertPageUnlocked(access);
-  return { record, access };
+  const canCreatePages =
+    auth.userId !== null && auth.userId !== undefined
+      ? await databaseCreateGrant(ctx.db, database.workspace_id, database.id, auth.userId)
+      : false;
+  let access: AccessResult | null = null;
+  if (resolved) {
+    if (canPerform(resolved.level, "edit_content")) {
+      access = await requirePageAccess(ctx.db, {
+        workspaceId: database.workspace_id,
+        auth,
+        pageId: database.page_id,
+        action: "edit_content",
+      });
+    } else if (canCreatePages) {
+      access = resolved;
+    } else {
+      throw errors.forbidden("Insufficient permission for this action");
+    }
+  } else if (canCreatePages && auth.userId) {
+    access = await syntheticRowAccess(ctx, database, auth.userId, "none");
+  } else {
+    throw errors.notFound("Page not found");
+  }
+  if (access.page.is_locked) throw errors.forbidden("Database is locked");
+  return { ...bundle, access, rowRestricted: false, canCreatePages, canCreate: true };
 }
 
 export async function createDatabaseInternal(
@@ -384,6 +466,56 @@ async function copyBlocksBetweenPages(
   };
   for (const root of tree) await insertNode(root, null);
   return copied;
+}
+
+async function requireRecordPageAccess(
+  ctx: AppContext,
+  request: FastifyRequest,
+  recordId: string,
+  action: "view" | "edit_content" | "share",
+) {
+  const result = await ctx.db.query<RecordRow>("SELECT * FROM records WHERE id = $1 AND deleted_at IS NULL", [
+    recordId,
+  ]);
+  const record = result.rows[0];
+  if (!record) throw errors.notFound("Record not found");
+  if (!record.page_id) throw errors.notFound("Record has no associated page");
+  const auth = requireAuth(request);
+  const access = await requirePageAccess(ctx.db, {
+    workspaceId: record.workspace_id,
+    auth,
+    pageId: record.page_id,
+    action,
+  });
+  if (action === "edit_content") assertPageUnlocked(access);
+  return { record, access };
+}
+
+function maskQueryResult<
+  T extends {
+    records: Array<{ properties: Record<string, unknown>; rawProperties: Record<string, unknown> }>;
+    calculations: Record<string, unknown>;
+    errors: Record<string, Array<{ property: string }>>;
+  },
+>(result: T, propertyAccess: Record<string, EffectivePropertyAccess>): T {
+  const records = result.records.map((record) => ({
+    ...record,
+    properties: maskRecordProperties(record.properties, propertyAccess),
+    rawProperties: maskRecordProperties(record.rawProperties, propertyAccess),
+  }));
+  const calculations = Object.fromEntries(
+    Object.entries(result.calculations).filter(([key]) => {
+      const access = propertyAccess[key];
+      return !access || access.valueVisible;
+    }),
+  );
+  const errors = Object.fromEntries(
+    Object.entries(result.errors).map(([recordId, list]) => [
+      recordId,
+      list.filter((entry) => propertyAccess[entry.property]?.valueVisible !== false),
+    ]),
+  );
+  return { ...result, records, calculations, errors } as T;
 }
 
 export async function createRecordInternal(
@@ -713,15 +845,41 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
 
   app.get("/api/databases/:databaseId", async (request) => {
     const { databaseId } = z.object({ databaseId: z.string() }).parse(request.params);
-    const { access, database } = await requireDatabasePageAccess(ctx, request, databaseId, "view");
+    const { access, database, rowRestricted, canCreatePages, canCreate } = await requireDatabasePageAccess(
+      ctx,
+      request,
+      databaseId,
+      "view",
+    );
     const bundle = await loadDatabaseBundle(db, databaseId, database.workspace_id);
+    const propertyAccessByDs: Record<string, Record<string, EffectivePropertyAccess>> = {};
+    const visibleDataSources = [];
+    for (const ds of bundle.dataSources) {
+      const propertyAccess = await resolvePropertyAccessForUser(db, {
+        workspaceId: database.workspace_id,
+        dataSourceId: ds.id,
+        userId: access.userId,
+        databaseLevel: access.level,
+        properties: ds.properties,
+      });
+      propertyAccessByDs[ds.id] = propertyAccess;
+      visibleDataSources.push({
+        ...ds,
+        properties: ds.properties.filter((property) => propertyAccess[property.name]?.level !== "none"),
+      });
+    }
     const stats = [];
     for (const ds of bundle.dataSources) {
       const count = await db.query<{ count: string }>(
         "SELECT count(*)::text AS count FROM records WHERE data_source_id = $1 AND deleted_at IS NULL AND archived_at IS NULL AND is_template = false",
         [ds.id],
       );
-      stats.push({ dataSourceId: ds.id, recordCount: Number(count.rows[0]?.count ?? 0) });
+      let recordCount = Number(count.rows[0]?.count ?? 0);
+      if (rowRestricted && access.userId) {
+        const visibleIds = await visibleRecordIdsForDataSource(db, ds.id, database.workspace_id, access.userId);
+        recordCount = visibleIds.size;
+      }
+      stats.push({ dataSourceId: ds.id, recordCount });
     }
     const follow = await db.query<{ mode: string }>("SELECT mode FROM follows WHERE page_id = $1 AND user_id = $2", [
       access.page.id,
@@ -729,12 +887,16 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     ]);
     const followMode = follow.rows[0] ? (follow.rows[0].mode === "mentions" ? "mentions" : "all") : null;
     return {
-      database: serializableBundle(bundle),
+      database: serializableBundle({ ...bundle, dataSources: visibleDataSources }),
       accessLevel: access.level,
+      rowRestricted,
+      canCreatePages,
+      propertyAccess: propertyAccessByDs,
       capabilities: {
         canEditContent: canPerform(access.level, "edit_content") && !access.page.is_locked,
         canEditStructure: canPerform(access.level, "edit_structure") && !access.page.is_locked,
-        canShare: canPerform(access.level, "share"),
+        canShare: canPerform(access.level, "share") && !rowRestricted,
+        canCreate,
       },
       stats,
       page: {
@@ -896,6 +1058,34 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
           database.task_config ? JSON.stringify(database.task_config) : null,
         ],
       );
+      const permissionRows = await tx.query<{
+        principal_kind: string;
+        principal_id: string;
+        level: string;
+        can_create_pages: boolean;
+        created_by: string | null;
+      }>(
+        `SELECT principal_kind, principal_id, level, can_create_pages, created_by
+         FROM database_permissions WHERE database_id = $1 AND workspace_id = $2`,
+        [database.id, database.workspace_id],
+      );
+      for (const permission of permissionRows.rows) {
+        await tx.query(
+          `INSERT INTO database_permissions
+             (id, workspace_id, database_id, principal_kind, principal_id, level, can_create_pages, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [
+            newId("dbp"),
+            database.workspace_id,
+            newDatabaseId,
+            permission.principal_kind,
+            permission.principal_id,
+            permission.level,
+            permission.can_create_pages,
+            permission.created_by,
+          ],
+        );
+      }
 
       for (const dataSource of sourceBundle.dataSources) {
         const newDataSourceId = dataSourceMap.get(dataSource.id)!;
@@ -921,12 +1111,42 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
           "SELECT property_id, level, created_by FROM page_access_rules WHERE data_source_id = $1 AND workspace_id = $2",
           [dataSource.id, database.workspace_id],
         );
+        const propertyByName = new Map(dataSource.properties.map((property) => [property.name, property.id]));
         for (const rule of rules.rows) {
-          const newPropertyId = propertyMap.get(rule.property_id);
+          const newPropertyId =
+            propertyMap.get(rule.property_id) ?? propertyMap.get(propertyByName.get(rule.property_id) ?? "");
           if (!newPropertyId) continue;
           await tx.query(
             "INSERT INTO page_access_rules (id, workspace_id, data_source_id, property_id, level, created_by) VALUES ($1, $2, $3, $4, $5, $6)",
             [newId("par"), database.workspace_id, newDataSourceId, newPropertyId, rule.level, rule.created_by],
+          );
+        }
+        const propertyRules = await tx.query<{
+          property_id: string;
+          principal_kind: string;
+          principal_id: string;
+          level: string;
+          created_by: string | null;
+        }>(
+          `SELECT property_id, principal_kind, principal_id, level, created_by
+           FROM property_access_rules WHERE data_source_id = $1 AND workspace_id = $2`,
+          [dataSource.id, database.workspace_id],
+        );
+        for (const rule of propertyRules.rows) {
+          await tx.query(
+            `INSERT INTO property_access_rules
+               (id, workspace_id, data_source_id, property_id, principal_kind, principal_id, level, created_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+            [
+              newId("pra"),
+              database.workspace_id,
+              newDataSourceId,
+              rule.property_id,
+              rule.principal_kind,
+              rule.principal_id,
+              rule.level,
+              rule.created_by,
+            ],
           );
         }
       }
@@ -1577,12 +1797,20 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
   // -------------------------------------------------------------------------
   app.get("/api/data-sources/:dataSourceId/records", async (request) => {
     const { dataSourceId } = z.object({ dataSourceId: z.string() }).parse(request.params);
-    const { database, access, dataSource, properties } = await requireDataSourcePageAccess(
+    const { database, access, dataSource, properties, rowRestricted } = await requireDataSourcePageAccess(
       ctx,
       request,
       dataSourceId,
       "view",
     );
+    const propertyAccess = await resolvePropertyAccessForUser(db, {
+      workspaceId: database.workspace_id,
+      dataSourceId,
+      userId: access.userId,
+      databaseLevel: access.level,
+      properties,
+    });
+    const visibleProperties = properties.filter((property) => propertyAccess[property.name]?.level !== "none");
     const query = z
       .object({
         limit: z.coerce.number().int().min(1).max(100).optional(),
@@ -1604,11 +1832,12 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       );
       return {
         dataSourceId,
-        schema: { id: dataSource.id, name: dataSource.name, properties },
+        schema: { id: dataSource.id, name: dataSource.name, properties: visibleProperties },
+        propertyAccess,
         templates: templates.rows.map((row) => ({
           id: row.id,
           name: row.template_name ?? "Template",
-          properties: row.properties,
+          properties: maskRecordProperties(row.properties, propertyAccess),
           pageId: row.page_id,
           isDefault: row.is_default_template === true,
         })),
@@ -1637,18 +1866,21 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       ...(sorts ? { sorts } : {}),
       ...(query.limit !== undefined ? { limit: query.limit } : {}),
       ...(query.cursor ? { cursor: query.cursor } : {}),
+      ...(rowRestricted && access.userId ? { rowUserId: access.userId } : {}),
     });
     return {
       dataSourceId,
       accessLevel: access.level,
-      schema: { id: dataSource.id, name: dataSource.name, properties },
-      ...result,
+      rowRestricted,
+      propertyAccess,
+      schema: { id: dataSource.id, name: dataSource.name, properties: visibleProperties },
+      ...maskQueryResult(result, propertyAccess),
     };
   });
 
   app.post("/api/data-sources/:dataSourceId/records", async (request, reply) => {
     const { dataSourceId } = z.object({ dataSourceId: z.string() }).parse(request.params);
-    const { database, access } = await requireDataSourcePageAccess(ctx, request, dataSourceId, "edit_content");
+    const { database, access, properties } = await requireDataSourceCreateAccess(ctx, request, dataSourceId);
     if (access.page.is_locked) throw errors.forbidden("Database is locked");
     const input = z
       .object({
@@ -1657,6 +1889,19 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
         parentRecordId: z.string().nullable().optional(),
       })
       .parse(request.body);
+    const propertyAccess = await resolvePropertyAccessForUser(db, {
+      workspaceId: database.workspace_id,
+      dataSourceId,
+      userId: access.userId,
+      databaseLevel: canPerform(access.level, "edit_content") ? access.level : "edit",
+      properties,
+    });
+    for (const key of Object.keys(input.properties)) {
+      const property = properties.find((item) => item.name === key || item.id === key);
+      if (property && propertyAccess[property.name] && !propertyAccess[property.name]!.editable) {
+        throw errors.forbidden(`You do not have permission to edit property "${property.name}"`);
+      }
+    }
     const created = await createRecordInternal(ctx, {
       workspaceId: database.workspace_id,
       dataSourceId,
@@ -1937,6 +2182,13 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     const sourceInfo = await loadDataSource(db, record.data_source_id, record.workspace_id);
     const bundle = await loadDatabaseBundle(db, sourceInfo.database.id);
     const source = bundle.dataSources.find((ds) => ds.id === record.data_source_id);
+    const propertyAccess = await resolvePropertyAccessForUser(db, {
+      workspaceId: record.workspace_id,
+      dataSourceId: record.data_source_id,
+      userId: access.userId,
+      databaseLevel: access.level,
+      properties: sourceInfo.properties,
+    });
     const computed = await computeSourceRows(db, record.workspace_id, record.data_source_id);
     const blocks = record.page_id ? await listBlocksFlat(db, record.page_id) : [];
     const page = record.page_id ? await getPageRow(db, record.page_id) : null;
@@ -1958,16 +2210,22 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     const parentRecord = record.parent_record_id
       ? computed.records.find((item) => item.id === record.parent_record_id)
       : null;
+    const visibleSourceProperties = source
+      ? source.properties.filter((property) => propertyAccess[property.name]?.level !== "none")
+      : [];
     return {
       record: recordJson(record, page),
-      properties: computed.rendered.get(record.id) ?? record.properties,
-      errors: computed.errors.get(record.id) ?? [],
+      properties: maskRecordProperties(computed.rendered.get(record.id) ?? record.properties, propertyAccess),
+      propertyAccess,
+      errors: (computed.errors.get(record.id) ?? []).filter(
+        (entry) => propertyAccess[entry.property]?.valueVisible !== false,
+      ),
       parent: parentRecord ? { id: parentRecord.id, title: titleOfRecord(parentRecord.id) } : null,
       subitems,
       schema: source
         ? {
             dataSource: { id: source.id, name: source.name, databaseId: source.database_id },
-            properties: source.properties,
+            properties: visibleSourceProperties,
           }
         : null,
       page: page ? { id: page.id, title: page.title, icon: page.icon, layout: page.layout } : null,
@@ -1998,6 +2256,19 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       })
       .parse(request.body);
     const { database, properties } = await loadDataSource(db, record.data_source_id);
+    const propertyAccess = await resolvePropertyAccessForUser(db, {
+      workspaceId: record.workspace_id,
+      dataSourceId: record.data_source_id,
+      userId: access.userId,
+      databaseLevel: access.level,
+      properties,
+    });
+    for (const key of Object.keys(input.properties)) {
+      const property = properties.find((item) => item.name === key || item.id === key);
+      if (property && propertyAccess[property.name] && !propertyAccess[property.name]!.editable) {
+        throw errors.forbidden(`You do not have permission to edit property "${property.name}"`);
+      }
+    }
     const validated = await validateRecordInput(db, record.workspace_id, properties, input.properties);
     const changedProperties = Object.keys(validated);
     // Detect attempted writes to read-only properties (mass assignment protection).
@@ -2087,7 +2358,8 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     const page = record.page_id ? await getPageRow(db, record.page_id) : null;
     return {
       record: recordJson(updated.rows[0]!, page),
-      properties: computed.rendered.get(recordId) ?? updated.rows[0]!.properties,
+      properties: maskRecordProperties(computed.rendered.get(recordId) ?? updated.rows[0]!.properties, propertyAccess),
+      propertyAccess,
       etag: updated.rows[0]!.updated_at,
     };
   });
@@ -2495,6 +2767,370 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     return { ok: true };
   });
 
+  // Database-scoped permissions ("Can create" / "Can edit content" / full access)
+  app.get("/api/databases/:databaseId/permissions", async (request) => {
+    const { databaseId } = z.object({ databaseId: z.string() }).parse(request.params);
+    const { database, access, rowRestricted } = await requireDatabasePageAccess(ctx, request, databaseId, "view");
+    const canManage = canPerform(access.level, "share") && !rowRestricted;
+    const rows = await db.query<{
+      id: string;
+      principal_kind: "user" | "group";
+      principal_id: string;
+      level: string;
+      can_create_pages: boolean;
+      name: string | null;
+      email: string | null;
+    }>(
+      `SELECT dp.id, dp.principal_kind, dp.principal_id, dp.level, dp.can_create_pages,
+              CASE WHEN dp.principal_kind = 'user' THEN u.name ELSE g.name END AS name,
+              CASE WHEN dp.principal_kind = 'user' THEN u.email ELSE NULL END AS email
+       FROM database_permissions dp
+       LEFT JOIN users u ON dp.principal_kind = 'user' AND u.id = dp.principal_id
+       LEFT JOIN groups g ON dp.principal_kind = 'group' AND g.id = dp.principal_id
+       WHERE dp.database_id = $1 AND dp.workspace_id = $2
+       ORDER BY dp.created_at ASC`,
+      [databaseId, database.workspace_id],
+    );
+    const members = canManage
+      ? (
+          await db.query<{ id: string; name: string; email: string; role: string }>(
+            `SELECT u.id, u.name, u.email, wm.role
+             FROM workspace_members wm JOIN users u ON u.id = wm.user_id
+             WHERE wm.workspace_id = $1 AND wm.status = 'active'
+             ORDER BY u.name ASC`,
+            [database.workspace_id],
+          )
+        ).rows
+      : [];
+    const groups = canManage
+      ? (
+          await db.query<{ id: string; name: string }>(
+            "SELECT id, name FROM groups WHERE workspace_id = $1 ORDER BY name ASC",
+            [database.workspace_id],
+          )
+        ).rows
+      : [];
+    return {
+      canManage,
+      permissions: rows.rows.map((row) => ({
+        id: row.id,
+        principalKind: row.principal_kind,
+        principalId: row.principal_id,
+        name: row.name ?? "Unknown",
+        email: row.email,
+        level: row.level,
+        canCreatePages: row.can_create_pages,
+      })),
+      members,
+      groups,
+    };
+  });
+
+  app.put("/api/databases/:databaseId/permissions", async (request) => {
+    const { databaseId } = z.object({ databaseId: z.string() }).parse(request.params);
+    const { database, access } = await requireDatabasePageAccess(ctx, request, databaseId, "share");
+    const input = z
+      .object({
+        principalKind: z.enum(["user", "group"]),
+        principalId: z.string().min(1),
+        level: z.enum(["none", "view", "comment", "edit", "full"]),
+        canCreatePages: z.boolean().default(false),
+      })
+      .parse(request.body);
+    if (input.principalKind === "user") {
+      const member = await db.query(
+        "SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 AND status = 'active'",
+        [database.workspace_id, input.principalId],
+      );
+      if (!member.rows[0]) throw errors.validation("User is not an active member of this workspace");
+    } else {
+      const group = await db.query("SELECT 1 FROM groups WHERE id = $1 AND workspace_id = $2", [
+        input.principalId,
+        database.workspace_id,
+      ]);
+      if (!group.rows[0]) throw errors.validation("Group not found in this workspace");
+    }
+    if (input.level === "none" && !input.canCreatePages) {
+      await db.query(
+        "DELETE FROM database_permissions WHERE database_id = $1 AND workspace_id = $2 AND principal_kind = $3 AND principal_id = $4",
+        [databaseId, database.workspace_id, input.principalKind, input.principalId],
+      );
+      await recordAudit(db, {
+        workspaceId: database.workspace_id,
+        actorId: access.userId,
+        action: "database.permission_updated",
+        resourceType: "database",
+        resourceId: databaseId,
+        metadata: {
+          principalKind: input.principalKind,
+          principalId: input.principalId,
+          level: "none",
+          canCreatePages: false,
+        },
+      });
+      return { deleted: true, permission: null };
+    }
+    const id = newId("dbp");
+    const saved = await db.query<{
+      id: string;
+      principal_kind: string;
+      principal_id: string;
+      level: string;
+      can_create_pages: boolean;
+    }>(
+      `INSERT INTO database_permissions (id, workspace_id, database_id, principal_kind, principal_id, level, can_create_pages, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT (database_id, principal_kind, principal_id) DO UPDATE
+       SET level = EXCLUDED.level, can_create_pages = EXCLUDED.can_create_pages, updated_at = now()
+       RETURNING id, principal_kind, principal_id, level, can_create_pages`,
+      [
+        id,
+        database.workspace_id,
+        databaseId,
+        input.principalKind,
+        input.principalId,
+        input.level,
+        input.canCreatePages,
+        access.userId,
+      ],
+    );
+    await recordAudit(db, {
+      workspaceId: database.workspace_id,
+      actorId: access.userId,
+      action: "database.permission_updated",
+      resourceType: "database",
+      resourceId: databaseId,
+      metadata: {
+        principalKind: input.principalKind,
+        principalId: input.principalId,
+        level: input.level,
+        canCreatePages: input.canCreatePages,
+      },
+    });
+    const row = saved.rows[0]!;
+    return {
+      deleted: false,
+      permission: {
+        id: row.id,
+        principalKind: row.principal_kind,
+        principalId: row.principal_id,
+        level: row.level,
+        canCreatePages: row.can_create_pages,
+      },
+    };
+  });
+
+  app.delete("/api/databases/:databaseId/permissions/:permissionId", async (request) => {
+    const { databaseId, permissionId } = z
+      .object({ databaseId: z.string(), permissionId: z.string() })
+      .parse(request.params);
+    const { database, access } = await requireDatabasePageAccess(ctx, request, databaseId, "share");
+    const removed = await db.query(
+      "DELETE FROM database_permissions WHERE id = $1 AND database_id = $2 AND workspace_id = $3",
+      [permissionId, databaseId, database.workspace_id],
+    );
+    if (removed.rowCount === 0) throw errors.notFound("Permission not found");
+    await recordAudit(db, {
+      workspaceId: database.workspace_id,
+      actorId: access.userId,
+      action: "database.permission_removed",
+      resourceType: "database",
+      resourceId: databaseId,
+      metadata: { permissionId },
+    });
+    return { ok: true };
+  });
+
+  // Property-level access rules (Business/Enterprise)
+  app.get("/api/data-sources/:dataSourceId/property-access", async (request) => {
+    const { dataSourceId } = z.object({ dataSourceId: z.string() }).parse(request.params);
+    const { database, access, properties, rowRestricted } = await requireDataSourcePageAccess(
+      ctx,
+      request,
+      dataSourceId,
+      "view",
+    );
+    const canManage = canPerform(access.level, "share") && !rowRestricted;
+    const restrictable = properties.filter((property) => isRestrictableProperty(property.type));
+    const rawRules = canManage
+      ? (
+          await db.query<{
+            id: string;
+            property_id: string;
+            principal_kind: "default" | "user" | "group";
+            principal_id: string;
+            level: PropertyRuleLevel;
+            principal_name: string | null;
+          }>(
+            `SELECT r.id, r.property_id, r.principal_kind, r.principal_id, r.level,
+                    CASE WHEN r.principal_kind = 'user' THEN u.name
+                         WHEN r.principal_kind = 'group' THEN g.name ELSE NULL END AS principal_name
+             FROM property_access_rules r
+             LEFT JOIN users u ON r.principal_kind = 'user' AND u.id = r.principal_id
+             LEFT JOIN groups g ON r.principal_kind = 'group' AND g.id = r.principal_id
+             WHERE r.data_source_id = $1 AND r.workspace_id = $2
+             ORDER BY r.created_at ASC`,
+            [dataSourceId, database.workspace_id],
+          )
+        ).rows
+      : [];
+    const members = canManage
+      ? (
+          await db.query<{ id: string; name: string; email: string }>(
+            `SELECT u.id, u.name, u.email
+             FROM workspace_members wm JOIN users u ON u.id = wm.user_id
+             WHERE wm.workspace_id = $1 AND wm.status = 'active'
+             ORDER BY u.name ASC`,
+            [database.workspace_id],
+          )
+        ).rows
+      : [];
+    const groups = canManage
+      ? (
+          await db.query<{ id: string; name: string }>(
+            "SELECT id, name FROM groups WHERE workspace_id = $1 ORDER BY name ASC",
+            [database.workspace_id],
+          )
+        ).rows
+      : [];
+    return {
+      canManage,
+      properties: restrictable.map((property) => {
+        const propRules = rawRules.filter((rule) => rule.property_id === property.name);
+        const defaultRule = propRules.find((rule) => rule.principal_kind === "default");
+        return {
+          id: property.id,
+          name: property.name,
+          type: property.type,
+          defaultLevel: defaultRule?.level ?? "inherit",
+          exceptions: propRules
+            .filter((rule) => rule.principal_kind !== "default")
+            .map((rule) => ({
+              id: rule.id,
+              principalKind: rule.principal_kind,
+              principalId: rule.principal_id,
+              principalName: rule.principal_name,
+              level: rule.level,
+            })),
+        };
+      }),
+      members,
+      groups,
+    };
+  });
+
+  app.put("/api/data-sources/:dataSourceId/property-access/:propertyId", async (request) => {
+    const { dataSourceId, propertyId } = z
+      .object({ dataSourceId: z.string(), propertyId: z.string() })
+      .parse(request.params);
+    const { database, access, properties } = await requireDataSourcePageAccess(ctx, request, dataSourceId, "share");
+    if (access.page.is_locked) throw errors.forbidden("Database is locked");
+    const input = z
+      .object({
+        defaultLevel: z.enum(PROPERTY_RULE_LEVELS as unknown as [PropertyRuleLevel, ...PropertyRuleLevel[]]),
+        exceptions: z
+          .array(
+            z.object({
+              principalKind: z.enum(["user", "group"]),
+              principalId: z.string().min(1),
+              level: z.enum(PROPERTY_RULE_LEVELS as unknown as [PropertyRuleLevel, ...PropertyRuleLevel[]]),
+            }),
+          )
+          .max(100)
+          .default([]),
+      })
+      .parse(request.body);
+    const property = properties.find((item) => item.id === propertyId || item.name === propertyId);
+    if (!property) throw errors.notFound("Property not found");
+    if (!isRestrictableProperty(property.type)) {
+      throw errors.validation("This property type cannot be restricted");
+    }
+    const seen = new Set<string>();
+    for (const exception of input.exceptions) {
+      if (exception.level === "inherit") continue;
+      const key = `${exception.principalKind}:${exception.principalId}`;
+      if (seen.has(key)) throw errors.validation("Duplicate exception for the same principal");
+      seen.add(key);
+      if (exception.principalKind === "user") {
+        const member = await db.query(
+          "SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 AND status = 'active'",
+          [database.workspace_id, exception.principalId],
+        );
+        if (!member.rows[0]) throw errors.validation("User is not an active member of this workspace");
+      } else {
+        const group = await db.query("SELECT 1 FROM groups WHERE id = $1 AND workspace_id = $2", [
+          exception.principalId,
+          database.workspace_id,
+        ]);
+        if (!group.rows[0]) throw errors.validation("Group not found in this workspace");
+      }
+    }
+    const hasRules =
+      input.defaultLevel !== "inherit" || input.exceptions.some((exception) => exception.level !== "inherit");
+    if (hasRules) {
+      const existing = await db.query<{ property_id: string }>(
+        `SELECT DISTINCT property_id FROM property_access_rules
+         WHERE data_source_id = $1 AND workspace_id = $2 AND property_id <> $3`,
+        [dataSourceId, database.workspace_id, property.name],
+      );
+      if (existing.rows.length >= 20) {
+        throw errors.validation("A maximum of 20 properties can have access rules");
+      }
+    }
+    const exceptions = input.exceptions.filter((exception) => exception.level !== "inherit");
+    await db.transaction(async (tx) => {
+      await tx.query(
+        "DELETE FROM property_access_rules WHERE data_source_id = $1 AND workspace_id = $2 AND property_id = $3",
+        [dataSourceId, database.workspace_id, property.name],
+      );
+      if (input.defaultLevel !== "inherit") {
+        await tx.query(
+          `INSERT INTO property_access_rules (id, workspace_id, data_source_id, property_id, principal_kind, principal_id, level, created_by)
+           VALUES ($1, $2, $3, $4, 'default', '', $5, $6)`,
+          [newId("pra"), database.workspace_id, dataSourceId, property.name, input.defaultLevel, access.userId],
+        );
+      }
+      for (const exception of exceptions) {
+        await tx.query(
+          `INSERT INTO property_access_rules (id, workspace_id, data_source_id, property_id, principal_kind, principal_id, level, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [
+            newId("pra"),
+            database.workspace_id,
+            dataSourceId,
+            property.name,
+            exception.principalKind,
+            exception.principalId,
+            exception.level,
+            access.userId,
+          ],
+        );
+      }
+    });
+    await recordAudit(db, {
+      workspaceId: database.workspace_id,
+      actorId: access.userId,
+      action: "property_access.updated",
+      resourceType: "property",
+      resourceId: property.id,
+      metadata: {
+        dataSourceId,
+        property: property.name,
+        defaultLevel: input.defaultLevel,
+        exceptions: exceptions.length,
+      },
+    });
+    return {
+      propertyId: property.name,
+      defaultLevel: input.defaultLevel,
+      exceptions: exceptions.map((exception) => ({
+        principalKind: exception.principalKind,
+        principalId: exception.principalId,
+        level: exception.level,
+      })),
+    };
+  });
+
   // Page-level access rules (FUN-PERM-114 base)
   app.get("/api/data-sources/:dataSourceId/access-rules", async (request) => {
     const { dataSourceId } = z.object({ dataSourceId: z.string() }).parse(request.params);
@@ -2747,11 +3383,8 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     const database = await loadDatabase(db, view.database_id);
     if (!database.page_id) throw errors.notFound("Database has no page");
     const auth = requireAuth(request);
-    const access = await requirePageView(db, {
-      workspaceId: database.workspace_id,
-      auth,
-      pageId: database.page_id,
-    });
+    const databaseAccess = await requireDatabasePageAccess(ctx, request, database.id, "view");
+    const { access, rowRestricted } = databaseAccess;
     const query = z
       .object({
         limit: z.coerce.number().int().min(1).max(100).optional(),
@@ -2761,6 +3394,14 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       .parse(request.query);
     const dataSourceId = view.data_source_id ?? (await loadDatabaseBundle(db, database.id)).dataSources[0]?.id;
     if (!dataSourceId) throw errors.notFound("View has no data source");
+    const dataSourceInfo = await loadDataSource(db, dataSourceId, database.workspace_id);
+    const propertyAccess = await resolvePropertyAccessForUser(db, {
+      workspaceId: database.workspace_id,
+      dataSourceId,
+      userId: access.userId,
+      databaseLevel: access.level,
+      properties: dataSourceInfo.properties,
+    });
     if (view.type === "dashboard") {
       const widgets = Array.isArray(view.config.widgets) ? view.config.widgets : [];
       const results = [];
@@ -2783,10 +3424,18 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
           } as ViewRow,
           limit: 20,
           archivedMode: query.archived,
+          ...(rowRestricted && access.userId ? { rowUserId: access.userId } : {}),
         });
-        results.push({ widget, result });
+        results.push({ widget, result: maskQueryResult(result, propertyAccess) });
       }
-      return { view: viewJson(view), dataSourceId, accessLevel: access.level, dashboard: results };
+      return {
+        view: viewJson(view),
+        dataSourceId,
+        accessLevel: access.level,
+        rowRestricted,
+        propertyAccess,
+        dashboard: results,
+      };
     }
     const ownerFilter =
       view.config?.ownedByViewer === true
@@ -2802,12 +3451,15 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       ...(ownerFilter ? { filter: ownerFilter } : {}),
       ...(query.limit !== undefined ? { limit: query.limit } : {}),
       ...(query.cursor ? { cursor: query.cursor } : {}),
+      ...(rowRestricted && access.userId ? { rowUserId: access.userId } : {}),
     });
     return {
       view: viewJson(result.view),
       dataSourceId,
       accessLevel: access.level,
-      ...result.result,
+      rowRestricted,
+      propertyAccess,
+      ...maskQueryResult(result.result, propertyAccess),
     };
   });
 

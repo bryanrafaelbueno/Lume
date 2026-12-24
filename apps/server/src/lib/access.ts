@@ -313,6 +313,32 @@ async function evaluateForPrincipal(
     level: row.level,
     denied: row.denied,
   }));
+  const databasePermissionRows = await db.query<{
+    page_id: string;
+    principal_kind: "user" | "group";
+    principal_id: string;
+    level: AccessLevel;
+  }>(
+    `SELECT d.page_id, dp.principal_kind, dp.principal_id, dp.level
+     FROM database_permissions dp JOIN databases d ON d.id = dp.database_id
+     WHERE dp.workspace_id = $1 AND d.page_id = ANY($2::text[]) AND dp.level <> 'none'`,
+    [workspace.id, lineageIds],
+  );
+  for (const row of databasePermissionRows.rows) {
+    if (!row.page_id) continue;
+    const matches =
+      (row.principal_kind === "user" && row.principal_id === principal.userId) ||
+      (row.principal_kind === "group" && principal.groupIds.includes(row.principal_id));
+    if (!matches) continue;
+    acl.push({
+      resourceType: "page",
+      resourceId: row.page_id,
+      principalKind: row.principal_kind,
+      principalId: row.principal_id,
+      level: row.level,
+      denied: false,
+    });
+  }
   const resources = new Map<string, ResourceNode>();
   for (const item of lineage) resources.set(item.id, toResourceNode(item));
 
@@ -356,20 +382,34 @@ async function evaluateForPrincipal(
 
   const pageLevelRules: Array<{ resourceId: string; userId: string; level: AccessLevel }> = [];
   if (options.includePageRules !== false && principal.userId) {
-    const record = await db.query<{ data_source_id: string; properties: Record<string, unknown> }>(
-      "SELECT data_source_id, properties FROM records WHERE page_id = $1 AND workspace_id = $2 AND deleted_at IS NULL",
+    const record = await db.query<{
+      data_source_id: string;
+      properties: Record<string, unknown>;
+      created_by: string | null;
+    }>(
+      "SELECT data_source_id, properties, created_by FROM records WHERE page_id = $1 AND workspace_id = $2 AND deleted_at IS NULL",
       [page.id, workspace.id],
     );
     const recordRow = record.rows[0];
     if (recordRow) {
-      const rules = await db.query<{ property_id: string; level: AccessLevel }>(
-        "SELECT property_id, level FROM page_access_rules WHERE data_source_id = $1 AND workspace_id = $2",
+      const rules = await db.query<{ property_id: string; level: AccessLevel; property_type: string | null }>(
+        `SELECT r.property_id, r.level, p.type AS property_type
+         FROM page_access_rules r
+         LEFT JOIN database_properties p
+           ON p.data_source_id = r.data_source_id AND (p.name = r.property_id OR p.id = r.property_id)
+         WHERE r.data_source_id = $1 AND r.workspace_id = $2`,
         [recordRow.data_source_id, workspace.id],
       );
       for (const rule of rules.rows) {
-        const raw = recordRow.properties[rule.property_id];
-        const ids = Array.isArray(raw) ? raw : typeof raw === "string" ? [raw] : [];
-        if (ids.includes(principal.userId)) {
+        const matches =
+          rule.property_type === "created_by"
+            ? recordRow.created_by === principal.userId
+            : (() => {
+                const raw = recordRow.properties[rule.property_id];
+                const ids = Array.isArray(raw) ? raw : typeof raw === "string" ? [raw] : [];
+                return ids.includes(principal.userId!);
+              })();
+        if (matches) {
           pageLevelRules.push({ resourceId: page.id, userId: principal.userId, level: rule.level });
         }
       }
@@ -680,6 +720,32 @@ export async function buildWorkspaceAccessMap(
     level: row.level,
     denied: row.denied,
   }));
+  const databasePermissionRows = await db.query<{
+    page_id: string;
+    principal_kind: "user" | "group";
+    principal_id: string;
+    level: AccessLevel;
+  }>(
+    `SELECT d.page_id, dp.principal_kind, dp.principal_id, dp.level
+     FROM database_permissions dp JOIN databases d ON d.id = dp.database_id
+     WHERE dp.workspace_id = $1 AND d.page_id IS NOT NULL AND dp.level <> 'none'`,
+    [workspace.id],
+  );
+  for (const row of databasePermissionRows.rows) {
+    if (!row.page_id) continue;
+    const matches =
+      (row.principal_kind === "user" && row.principal_id === built.principal.userId) ||
+      (row.principal_kind === "group" && built.principal.groupIds.includes(row.principal_id));
+    if (!matches) continue;
+    acl.push({
+      resourceType: "page",
+      resourceId: row.page_id,
+      principalKind: row.principal_kind,
+      principalId: row.principal_id,
+      level: row.level,
+      denied: false,
+    });
+  }
   const teams = await db.query<{ id: string; is_default: boolean; default_level: AccessLevel }>(
     "SELECT id, is_default, default_level FROM teams WHERE workspace_id = $1 AND archived_at IS NULL",
     [workspace.id],
@@ -712,12 +778,22 @@ export async function buildWorkspaceAccessMap(
     page_id: string | null;
     data_source_id: string;
     properties: Record<string, unknown>;
+    created_by: string | null;
   }>(
-    "SELECT page_id, data_source_id, properties FROM records WHERE workspace_id = $1 AND deleted_at IS NULL AND page_id IS NOT NULL",
+    "SELECT page_id, data_source_id, properties, created_by FROM records WHERE workspace_id = $1 AND deleted_at IS NULL AND page_id IS NOT NULL",
     [workspace.id],
   );
-  const rules = await db.query<{ data_source_id: string; property_id: string; level: AccessLevel }>(
-    "SELECT data_source_id, property_id, level FROM page_access_rules WHERE workspace_id = $1",
+  const rules = await db.query<{
+    data_source_id: string;
+    property_id: string;
+    level: AccessLevel;
+    property_type: string | null;
+  }>(
+    `SELECT r.data_source_id, r.property_id, r.level, p.type AS property_type
+     FROM page_access_rules r
+     LEFT JOIN database_properties p
+       ON p.data_source_id = r.data_source_id AND (p.name = r.property_id OR p.id = r.property_id)
+     WHERE r.workspace_id = $1`,
     [workspace.id],
   );
   const recordByPage = new Map(records.rows.map((row) => [row.page_id!, row]));
@@ -726,9 +802,15 @@ export async function buildWorkspaceAccessMap(
     for (const rule of rules.rows) {
       for (const record of records.rows) {
         if (record.data_source_id !== rule.data_source_id || !record.page_id) continue;
-        const raw = record.properties[rule.property_id];
-        const ids = Array.isArray(raw) ? raw : typeof raw === "string" ? [raw] : [];
-        if (ids.includes(built.principal.userId)) {
+        const matches =
+          rule.property_type === "created_by"
+            ? record.created_by === built.principal.userId
+            : (() => {
+                const raw = record.properties[rule.property_id];
+                const ids = Array.isArray(raw) ? raw : typeof raw === "string" ? [raw] : [];
+                return ids.includes(built.principal.userId!);
+              })();
+        if (matches) {
           pageLevelRules.push({
             resourceId: record.page_id,
             userId: built.principal.userId,
