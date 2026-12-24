@@ -1,3 +1,4 @@
+import { type FormLogicRule, validateFormLogicRules } from "./forms";
 /** Database, properties, filters, sorts, rollups, formulas and views (FUN-034..FUN-064). */
 
 import { isSafeUrl } from "./blocks";
@@ -1172,7 +1173,13 @@ export interface ViewConfig {
     property?: string;
     aggregate?: CalculationType;
   }>;
-  form?: { fields?: string[]; submitLabel?: string; successMessage?: string; public?: boolean };
+  form?: {
+    fields?: string[];
+    submitLabel?: string;
+    successMessage?: string;
+    public?: boolean;
+    logic?: FormLogicRule[];
+  };
   boardGroupProperty?: string;
   cardSize?: "small" | "medium" | "large";
   subitemFilterScope?: "parents_and_subitems" | "parents_only" | "subitems_only";
@@ -1297,7 +1304,7 @@ export function validateViewConfig(config: Partial<ViewConfig>, properties: read
         errors.push("Dashboard widgets must be a list");
       }
       break;
-    case "form":
+    case "form": {
       if (config.form?.fields !== undefined) {
         if (!Array.isArray(config.form.fields) || config.form.fields.length === 0) {
           errors.push("Form requires at least one field");
@@ -1307,7 +1314,17 @@ export function validateViewConfig(config: Partial<ViewConfig>, properties: read
           }
         }
       }
+      const displayedFields = new Set(
+        Array.isArray(config.form?.fields) ? config.form.fields : [...propertyByName.keys()],
+      );
+      const logicError = validateFormLogicRules(
+        config.form?.logic,
+        [...propertyByName.entries()].map(([name, property]) => ({ name, type: property.type })),
+        displayedFields,
+      );
+      if (logicError) errors.push(logicError);
       break;
+    }
     case "table":
     case "gallery":
     case "list":

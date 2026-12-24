@@ -6,8 +6,10 @@ import {
   type PropertyDefinition,
   parseCsv,
   type SortSpec,
+  sanitizeFormLogic,
   type ViewConfig,
   validateViewConfig,
+  visibleFormFieldNames,
 } from "@lume/core";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -2829,6 +2831,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
         description: (config.form as { description?: string } | undefined)?.description ?? "",
         submitLabel: config.form?.submitLabel ?? "Submit",
         successMessage: config.form?.successMessage ?? "Response recorded.",
+        logic: sanitizeFormLogic(config.form?.logic),
         fields: ds.properties
           .filter(
             (property) =>
@@ -2881,9 +2884,17 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     if (!dataSourceId) throw errors.notFound("Form has no data source");
     const { properties } = await loadDataSource(db, dataSourceId);
     const allowedFields = config.form?.fields ?? properties.map((property) => property.name);
+    const formFields = properties
+      .filter((property) => allowedFields.includes(property.name))
+      .map((property) => ({ name: property.name, type: property.type }));
+    const currentValues: Record<string, unknown> = {};
+    for (const property of properties) {
+      if (input.data[property.name] !== undefined) currentValues[property.name] = input.data[property.name];
+    }
+    const visibleFields = new Set(visibleFormFieldNames(formFields, config.form?.logic, currentValues));
     const filtered: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(input.data)) {
-      if (allowedFields.includes(key)) filtered[key] = value;
+      if (allowedFields.includes(key) && visibleFields.has(key)) filtered[key] = value;
     }
     const created = await createRecordInternal(ctx, {
       workspaceId: database.workspace_id,

@@ -3,6 +3,7 @@ export * from "./aiPolicy";
 export * from "./automations";
 export * from "./blocks";
 export * from "./database";
+export * from "./forms";
 export { evaluateFormula, evaluateFormulaOrThrow } from "./formula/evaluator";
 export {
   ALL_FUNCTION_NAMES,

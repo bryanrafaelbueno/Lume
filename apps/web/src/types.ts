@@ -111,6 +111,7 @@ export interface ViewConfig {
     successMessage?: string;
     public?: boolean;
     description?: string;
+    logic?: Array<{ when: string; equals: string; show: string }>;
   };
   [key: string]: unknown;
 }

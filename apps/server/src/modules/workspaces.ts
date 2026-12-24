@@ -5,6 +5,7 @@ import {
   SIDEBAR_APP_IDS,
   SIDEBAR_BUILTIN_LINKS,
   SIDEBAR_BUILTIN_SECTIONS,
+  toCsv,
   type WorkspaceRole,
 } from "@lume/core";
 import type { FastifyInstance } from "fastify";
@@ -538,6 +539,46 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: AppContext): 
         level: row.level,
       })),
     };
+  });
+
+  app.get("/api/workspaces/:wid/members/export", async (request, reply) => {
+    const { wid } = z.object({ wid: z.string() }).parse(request.params);
+    const userId = requireUserId(request);
+    const { workspace, membership } = await requireWorkspaceMember(db, wid, userId);
+    assertWorkspaceAction(membership.role, "manage_members");
+    const rows = await db.query<{
+      user_id: string;
+      name: string;
+      email: string;
+      role: string;
+      status: string;
+      joined_at: string | null;
+      groups: string;
+    }>(
+      `SELECT wm.user_id, u.name, u.email, wm.role, wm.status, wm.joined_at,
+         COALESCE((SELECT string_agg(g.name, '; ' ORDER BY g.name)
+                   FROM group_members gm JOIN groups g ON g.id = gm.group_id
+                   WHERE gm.user_id = u.id AND g.workspace_id = $1), '') AS groups
+       FROM workspace_members wm JOIN users u ON u.id = wm.user_id
+       WHERE wm.workspace_id = $1
+       ORDER BY wm.created_at ASC, u.email ASC`,
+      [wid],
+    );
+    const csv = toCsv(
+      rows.rows.map((row) => ({
+        Name: row.name,
+        Email: row.email,
+        Role: row.role,
+        Status: row.status,
+        Groups: row.groups,
+        "User ID": row.user_id,
+        "Joined at": row.joined_at ? new Date(row.joined_at).toISOString() : "",
+      })),
+      ["Name", "Email", "Role", "Status", "Groups", "User ID", "Joined at"],
+    );
+    reply.header("content-type", "text/csv; charset=utf-8");
+    reply.header("content-disposition", `attachment; filename="${slugify(workspace.name)}-members.csv"`);
+    return reply.send(csv);
   });
 
   app.post("/api/workspaces/:wid/invitations", async (request, reply) => {

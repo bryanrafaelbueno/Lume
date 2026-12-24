@@ -1,4 +1,4 @@
-import { canPerform, parseCsv, parseVerificationValue } from "@lume/core";
+import { canPerform, type FormLogicRule, parseCsv, parseVerificationValue, visibleFormFieldNames } from "@lume/core";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { type DatabasePageLayout, DEFAULT_DATABASE_PAGE_LAYOUT, databasePageLayoutFromPage } from "../databaseLayout";
@@ -3674,6 +3674,19 @@ export function MapView(props: {
   );
 }
 
+function formConditionValueOptions(property: PropertyDef): Array<{ value: string; label: string }> {
+  if (property.type === "checkbox") {
+    return [
+      { value: "true", label: "Checked" },
+      { value: "false", label: "Unchecked" },
+    ];
+  }
+  return normalizeSelectOptions(property.config.options).map((option) => ({
+    value: option.value,
+    label: option.value,
+  }));
+}
+
 export function FormView(props: {
   view: ViewDef;
   properties: PropertyDef[];
@@ -3692,6 +3705,61 @@ export function FormView(props: {
   const [successMessage, setSuccessMessage] = useState(formConfig.successMessage ?? "Response recorded.");
   const [description, setDescription] = useState(String((formConfig as { description?: string }).description ?? ""));
   const [isPublic, setIsPublic] = useState(formConfig.public !== false);
+  const [logic, setLogic] = useState<FormLogicRule[]>(() =>
+    Array.isArray(formConfig.logic) ? (formConfig.logic as FormLogicRule[]) : [],
+  );
+  const writableProperties = props.properties.filter(
+    (property) => !isReadOnlyType(property.type) && property.type !== "verification",
+  );
+  const conditionSources = writableProperties.filter(
+    (property) =>
+      property.type === "checkbox" ||
+      (["select", "status", "multi_select"].includes(property.type) &&
+        normalizeSelectOptions(property.config.options).length > 0),
+  );
+  function defaultLogicTarget(sourceName: string): string {
+    return (
+      writableProperties.find(
+        (property) => fields.includes(property.name) && property.name !== sourceName && property.type !== "title",
+      )?.name ??
+      writableProperties.find((property) => fields.includes(property.name) && property.name !== sourceName)?.name ??
+      ""
+    );
+  }
+  function addLogicRule() {
+    const source = conditionSources.find((property) => fields.includes(property.name));
+    if (!source) {
+      notify(
+        "Add a multiple-choice, multi-select or checkbox question to the form before adding conditional logic.",
+        "error",
+      );
+      return;
+    }
+    const targetName = defaultLogicTarget(source.name);
+    if (!targetName) {
+      notify("Add another question to the form before adding conditional logic.", "error");
+      return;
+    }
+    setLogic((current) => [
+      ...current,
+      { when: source.name, equals: formConditionValueOptions(source)[0]?.value ?? "", show: targetName },
+    ]);
+  }
+  function updateLogicRule(index: number, patch: Partial<FormLogicRule>) {
+    setLogic((current) =>
+      current.map((rule, ruleIndex) => {
+        if (ruleIndex !== index) return rule;
+        const next = { ...rule, ...patch };
+        if (patch.when && patch.when !== rule.when) {
+          const source = props.properties.find((property) => property.name === next.when);
+          next.equals = source ? (formConditionValueOptions(source)[0]?.value ?? "") : "";
+          if (next.show === next.when) next.show = defaultLogicTarget(next.when) || next.show;
+        }
+        if (next.show === next.when) next.show = defaultLogicTarget(next.when) || next.show;
+        return next;
+      }),
+    );
+  }
   useEffect(() => {
     const next = props.view.config.form ?? {};
     setFields(next.fields ?? props.properties.map((property) => property.name));
@@ -3699,11 +3767,15 @@ export function FormView(props: {
     setSuccessMessage(next.successMessage ?? "Response recorded.");
     setDescription(String((next as { description?: string }).description ?? ""));
     setIsPublic(next.public !== false);
+    setLogic(Array.isArray(next.logic) ? (next.logic as FormLogicRule[]) : []);
   }, [props.view.id, props.properties]);
   async function save() {
     try {
+      const validLogic = logic.filter(
+        (rule) => fields.includes(rule.when) && fields.includes(rule.show) && rule.when !== rule.show && rule.equals,
+      );
       await api.patch(`/api/views/${props.view.id}`, {
-        config: { form: { fields, submitLabel, successMessage, description, public: isPublic } },
+        config: { form: { fields, submitLabel, successMessage, description, public: isPublic, logic: validLogic } },
       });
       notify("Form updated.");
       props.onSaved();
@@ -3798,19 +3870,104 @@ export function FormView(props: {
                     type="checkbox"
                     checked={fields.includes(property.name)}
                     disabled={!props.canEdit}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setFields((current) =>
                         event.target.checked
                           ? [...current, property.name]
                           : current.filter((name) => name !== property.name),
-                      )
-                    }
+                      );
+                      if (!event.target.checked) {
+                        setLogic((current) =>
+                          current.filter((rule) => rule.when !== property.name && rule.show !== property.name),
+                        );
+                      }
+                    }}
                   />
                   {property.name}{" "}
                   <span className="small">({PROPERTY_TYPE_LABELS[property.type] ?? property.type})</span>
                 </label>
               ))}
           </fieldset>
+          <div className="panel" style={{ marginTop: 12 }}>
+            <div className="row-between" style={{ gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+              <strong>Conditional logic</strong>
+              <button type="button" className="btn btn-sm" disabled={!props.canEdit} onClick={addLogicRule}>
+                <Icon name="plus" size={13} /> Add conditional logic
+              </button>
+            </div>
+            <p className="small" style={{ marginTop: 0 }}>
+              Show follow-up questions only when a multiple-choice, multi-select or checkbox question matches one exact
+              answer. Questions with conditions stay hidden until a rule matches.
+            </p>
+            {logic.length === 0 ? (
+              <p className="small muted" style={{ marginBottom: 0 }}>
+                No conditional logic yet.
+              </p>
+            ) : (
+              <div className="stack" style={{ gap: 8 }}>
+                {logic.map((rule, index) => {
+                  const sourceProperty = props.properties.find((property) => property.name === rule.when);
+                  const valueOptions = sourceProperty ? formConditionValueOptions(sourceProperty) : [];
+                  return (
+                    <div
+                      key={`${index}-${rule.when}-${rule.show}`}
+                      className="row"
+                      style={{ gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}
+                    >
+                      <div style={{ width: 170 }}>
+                        <span className="label">When</span>
+                        <SelectMenu
+                          value={rule.when}
+                          ariaLabel={`Condition ${index + 1} question`}
+                          options={conditionSources
+                            .filter((property) => fields.includes(property.name))
+                            .map((property) => ({ value: property.name, label: property.name, icon: "list" as const }))}
+                          onChange={(value) => updateLogicRule(index, { when: value })}
+                        />
+                      </div>
+                      <div style={{ width: 170 }}>
+                        <span className="label">is</span>
+                        <SelectMenu
+                          value={rule.equals}
+                          ariaLabel={`Condition ${index + 1} answer`}
+                          options={valueOptions.map((option) => ({
+                            value: option.value,
+                            label: option.label,
+                            icon: "circle-dot" as const,
+                          }))}
+                          onChange={(value) => updateLogicRule(index, { equals: value })}
+                        />
+                      </div>
+                      <div style={{ width: 190 }}>
+                        <span className="label">Show</span>
+                        <SelectMenu
+                          value={rule.show}
+                          ariaLabel={`Condition ${index + 1} show`}
+                          options={writableProperties
+                            .filter((property) => fields.includes(property.name) && property.name !== rule.when)
+                            .map((property) => ({
+                              value: property.name,
+                              label: property.name,
+                              icon: "file-text" as const,
+                            }))}
+                          onChange={(value) => updateLogicRule(index, { show: value })}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label={`Remove condition ${index + 1}`}
+                        disabled={!props.canEdit}
+                        onClick={() => setLogic((current) => current.filter((_, ruleIndex) => ruleIndex !== index))}
+                      >
+                        <Icon name="trash" size={14} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
           {props.canEdit ? (
             <div className="row" style={{ marginTop: 12 }}>
               <button
@@ -3844,6 +4001,7 @@ export function PublicFormEmbed(props: { viewId: string }) {
     description: string;
     submitLabel: string;
     successMessage: string;
+    logic?: FormLogicRule[];
     fields: Array<{
       name: string;
       type: string;
@@ -3874,6 +4032,8 @@ export function PublicFormEmbed(props: { viewId: string }) {
   }
   if (error && !form) return <ErrorBanner message={error} />;
   if (!form) return <LoadingBlock />;
+  const visibleFieldNames = new Set(visibleFormFieldNames(form.fields, form.logic ?? [], values));
+  const visibleFormFields = form.fields.filter((field) => visibleFieldNames.has(field.name));
   if (message)
     return (
       <div className="card form-preview">
@@ -3890,7 +4050,7 @@ export function PublicFormEmbed(props: { viewId: string }) {
       onSubmit={async (event) => {
         event.preventDefault();
         const nextErrors: Record<string, string> = {};
-        for (const field of form.fields) {
+        for (const field of visibleFormFields) {
           const message = publicFormFieldError(field, values[field.name] ?? "");
           if (message) nextErrors[field.name] = message;
         }
@@ -3909,7 +4069,7 @@ export function PublicFormEmbed(props: { viewId: string }) {
         setError(null);
         try {
           const data: Record<string, unknown> = {};
-          for (const field of form.fields) {
+          for (const field of visibleFormFields) {
             const raw = values[field.name] ?? "";
             const config = field.config ?? {};
             if (field.type === "number") data[field.name] = raw.trim() === "" ? null : Number(raw);
@@ -3946,7 +4106,7 @@ export function PublicFormEmbed(props: { viewId: string }) {
           {error}
         </div>
       ) : null}
-      {form.fields.map((field) => {
+      {visibleFormFields.map((field) => {
         const fieldError = fieldErrors[field.name];
         const placeholder =
           field.type === "url"
@@ -3987,6 +4147,38 @@ export function PublicFormEmbed(props: { viewId: string }) {
                 onChange={(value) => setValues({ ...values, [field.name]: value })}
                 ariaLabel={field.name}
               />
+            ) : field.type === "multi_select" && normalizeSelectOptions(field.config.options).length > 0 ? (
+              <div
+                id={`form-field-${field.name}`}
+                className="row"
+                role="group"
+                aria-label={field.name}
+                style={{ gap: 8, flexWrap: "wrap" }}
+              >
+                {normalizeSelectOptions(field.config.options).map((option) => {
+                  const selected = (values[field.name] ?? "")
+                    .split(",")
+                    .map((item) => item.trim())
+                    .filter(Boolean);
+                  return (
+                    <label key={option.value} className="checkbox-row" style={{ margin: 0 }}>
+                      <input
+                        type="checkbox"
+                        aria-label={`${field.name}: ${option.value}`}
+                        checked={selected.includes(option.value)}
+                        onChange={(event) => {
+                          const next = event.target.checked
+                            ? [...selected, option.value]
+                            : selected.filter((item) => item !== option.value);
+                          setValues({ ...values, [field.name]: next.join(",") });
+                          clearFieldError(field.name);
+                        }}
+                      />
+                      {option.value}
+                    </label>
+                  );
+                })}
+              </div>
             ) : field.type === "select" || field.type === "status" ? (
               <SelectMenu
                 id={`form-field-${field.name}`}

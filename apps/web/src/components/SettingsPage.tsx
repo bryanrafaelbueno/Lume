@@ -1817,9 +1817,16 @@ function MembersTab(props: { workspaceId: string; workspaceName: string; canMana
               <IconHeading icon="users" style={{ fontSize: "var(--text-xl)", margin: 0 }}>
                 Members ({data.members.length})
               </IconHeading>
-              <Link className="btn btn-sm" to="/app/people">
-                <Icon name="users" size={14} /> People directory
-              </Link>
+              <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                {props.canManage ? (
+                  <a className="btn btn-sm" href={`/api/workspaces/${props.workspaceId}/members/export`} download>
+                    <Icon name="download" size={14} /> Export members CSV
+                  </a>
+                ) : null}
+                <Link className="btn btn-sm" to="/app/people">
+                  <Icon name="users" size={14} /> People directory
+                </Link>
+              </div>
             </div>
             <div className="stack">
               {data.members.map((member) => (
