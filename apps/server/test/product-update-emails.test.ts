@@ -404,4 +404,154 @@ describe("Product update emails", () => {
     expect(noMoreRetry.statusCode).toBe(400);
     expect(noMoreRetry.body).toContain("No failed deliveries to retry");
   });
+
+  it("holds scheduled campaigns until the scheduled time and cancels pending deliveries", async () => {
+    sentEmails.length = 0;
+    failNextEmail = false;
+    const owner = await register(built, "product-update-schedule-owner", "Schedule Owner");
+    const member = await register(built, "product-update-schedule-member", "Schedule Member");
+    const workspaceId = await createWorkspace(built, owner, `Product Update Schedule WS ${Date.now()}`);
+    await inviteMember(built, owner, member, workspaceId);
+    await setProductUpdateEmails(built, owner, true);
+    await setProductUpdateEmails(built, member, true);
+    sentEmails.length = 0;
+
+    const past = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/product-updates`,
+      headers: headers(owner),
+      payload: {
+        subject: "Past campaign",
+        body: "Cannot schedule in the past.",
+        scheduledAt: new Date(Date.now() - 60_000).toISOString(),
+      },
+    });
+    expect(past.statusCode).toBe(400);
+    expect(past.body).toContain("Scheduled time must be in the future");
+    const invalidDate = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/product-updates`,
+      headers: headers(owner),
+      payload: { subject: "Bad date", body: "Invalid date.", scheduledAt: "not-a-date" },
+    });
+    expect(invalidDate.statusCode).toBe(400);
+    expect(invalidDate.body).toContain("Invalid scheduled time");
+
+    const scheduledIso = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    const scheduledResponse = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/product-updates`,
+      headers: headers(owner),
+      payload: {
+        subject: "Scheduled campaign",
+        body: "Held until the scheduled time.",
+        scheduledAt: scheduledIso,
+      },
+    });
+    expect(scheduledResponse.statusCode, scheduledResponse.body).toBe(201);
+    const scheduledCampaign = (
+      scheduledResponse.json() as {
+        campaign: { id: string; scheduledAt: string | null; recipientCount: number; pendingCount: number };
+      }
+    ).campaign;
+    expect(scheduledCampaign.scheduledAt).toBe(scheduledIso);
+    expect(scheduledCampaign.recipientCount).toBe(2);
+    expect(scheduledCampaign.pendingCount).toBe(2);
+
+    const earlyTick = await runJobTick(built.ctx);
+    expect(earlyTick.productUpdatesSent).toBe(0);
+    expect(sentEmails).toHaveLength(0);
+
+    const dueTick = await runJobTick(built.ctx, { now: new Date(Date.now() + 2 * 60 * 60 * 1000) });
+    expect(dueTick.productUpdatesSent).toBe(2);
+    expect(sentEmails).toHaveLength(2);
+
+    const cancelScheduled = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/product-updates`,
+      headers: headers(owner),
+      payload: {
+        subject: "Campaign to cancel",
+        body: "Will be canceled before sending.",
+        scheduledAt: new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString(),
+      },
+    });
+    expect(cancelScheduled.statusCode, cancelScheduled.body).toBe(201);
+    const cancelCampaignId = (cancelScheduled.json() as { campaign: { id: string } }).campaign.id;
+    const memberCancel = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/product-updates/${cancelCampaignId}/cancel`,
+      headers: headers(member),
+      payload: {},
+    });
+    expect(memberCancel.statusCode).toBe(403);
+    const canceled = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/product-updates/${cancelCampaignId}/cancel`,
+      headers: headers(owner),
+      payload: {},
+    });
+    expect(canceled.statusCode, canceled.body).toBe(200);
+    expect(canceled.json()).toEqual({ canceled: 2 });
+    const audit = await built.ctx.db.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM audit_logs WHERE workspace_id = $1 AND action = 'product_update.canceled'",
+      [workspaceId],
+    );
+    expect(Number(audit.rows[0]?.count)).toBe(1);
+
+    const canceledDetails = await built.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/product-updates/${cancelCampaignId}/deliveries`,
+      headers: headers(owner),
+    });
+    const canceledBody = canceledDetails.json() as {
+      campaign: {
+        canceledAt: string | null;
+        recipientCount: number;
+        sentCount: number;
+        failedCount: number;
+        pendingCount: number;
+        canceledCount: number;
+      };
+      deliveries: Array<{ status: string }>;
+    };
+    expect(canceledBody.campaign).toMatchObject({
+      recipientCount: 2,
+      sentCount: 0,
+      failedCount: 0,
+      pendingCount: 0,
+      canceledCount: 2,
+    });
+    expect(canceledBody.campaign.canceledAt).toBeTruthy();
+    expect(canceledBody.deliveries.map((delivery) => delivery.status)).toEqual(["canceled", "canceled"]);
+
+    const canceledTick = await runJobTick(built.ctx, { now: new Date(Date.now() + 4 * 60 * 60 * 1000) });
+    expect(canceledTick.productUpdatesSent).toBe(0);
+    expect(canceledTick.productUpdatesFailed).toBe(0);
+    expect(sentEmails).toHaveLength(2);
+
+    const retryCanceled = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/product-updates/${cancelCampaignId}/retry`,
+      headers: headers(owner),
+      payload: {},
+    });
+    expect(retryCanceled.statusCode).toBe(400);
+    expect(retryCanceled.body).toContain("Canceled product updates cannot be retried");
+    const cancelAgain = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/product-updates/${cancelCampaignId}/cancel`,
+      headers: headers(owner),
+      payload: {},
+    });
+    expect(cancelAgain.statusCode).toBe(400);
+    expect(cancelAgain.body).toContain("already canceled");
+    const missingCancel = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/product-updates/pup_missing/cancel`,
+      headers: headers(owner),
+      payload: {},
+    });
+    expect(missingCancel.statusCode).toBe(404);
+  });
 });

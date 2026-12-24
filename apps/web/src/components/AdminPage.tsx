@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { formatDate } from "../i18n";
+import { DateTimeField } from "./DateTimeField";
 import { Icon } from "./Icon";
 import { SelectMenu } from "./SelectMenu";
 import { EmptyState, ErrorBanner, errorMessage, LoadingBlock, Spinner, useConfirm, useToast } from "./ui";
@@ -848,6 +849,7 @@ function SessionsTab(props: { workspaceId: string }) {
 
 function ProductUpdatesTab(props: { workspaceId: string }) {
   const { notify } = useToast();
+  const confirm = useConfirm();
   const [data, setData] = useState<{
     emailConfigured: boolean;
     campaigns: Array<{
@@ -856,16 +858,20 @@ function ProductUpdatesTab(props: { workspaceId: string }) {
       body: string;
       creatorName: string | null;
       createdAt: string;
+      scheduledAt: string | null;
+      canceledAt: string | null;
       recipientCount: number;
       sentCount: number;
       failedCount: number;
       pendingCount: number;
+      canceledCount: number;
     }>;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
+  const [scheduledAt, setScheduledAt] = useState("");
   const [sending, setSending] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [expandedCampaignId, setExpandedCampaignId] = useState<string | null>(null);
@@ -901,14 +907,24 @@ function ProductUpdatesTab(props: { workspaceId: string }) {
     setError(null);
     setStatus(null);
     try {
-      const result = await api.post<{ campaign: { recipientCount: number } }>(
+      const scheduledIso = scheduledAt ? new Date(scheduledAt).toISOString() : null;
+      const result = await api.post<{ campaign: { recipientCount: number; scheduledAt: string | null } }>(
         `/api/workspaces/${props.workspaceId}/product-updates`,
-        { subject: subject.trim(), body: body.trim() },
+        {
+          subject: subject.trim(),
+          body: body.trim(),
+          ...(scheduledIso ? { scheduledAt: scheduledIso } : {}),
+        },
       );
       setSubject("");
       setBody("");
-      setStatus(`Product update queued for ${result.campaign.recipientCount} member(s).`);
-      notify("Product update queued.");
+      setScheduledAt("");
+      setStatus(
+        result.campaign.scheduledAt
+          ? `Product update scheduled for ${result.campaign.recipientCount} member(s).`
+          : `Product update queued for ${result.campaign.recipientCount} member(s).`,
+      );
+      notify(result.campaign.scheduledAt ? "Product update scheduled." : "Product update queued.");
       await reload();
     } catch (caught) {
       setError(errorMessage(caught));
@@ -940,6 +956,30 @@ function ProductUpdatesTab(props: { workspaceId: string }) {
     setExpandedCampaignId(campaignId);
     setDeliveries([]);
     await loadDeliveries(campaignId);
+  }
+  async function cancelCampaign(campaign: { id: string; subject: string; pendingCount: number }) {
+    const approved = await confirm({
+      title: "Cancel product update",
+      message: `Cancel ${campaign.pendingCount} pending delivery(ies) for "${campaign.subject}"?`,
+      confirmLabel: "Cancel update",
+      danger: true,
+    });
+    if (!approved) return;
+    setError(null);
+    setStatus(null);
+    try {
+      const result = await api.post<{ canceled: number }>(
+        `/api/workspaces/${props.workspaceId}/product-updates/${campaign.id}/cancel`,
+        {},
+      );
+      const message = `Canceled ${result.canceled} pending delivery(ies).`;
+      setStatus(message);
+      notify(message);
+      await reload();
+      if (expandedCampaignId === campaign.id) await loadDeliveries(campaign.id);
+    } catch (caught) {
+      setError(errorMessage(caught));
+    }
   }
   async function retryFailed(campaignId: string) {
     setRetryingId(campaignId);
@@ -1006,6 +1046,27 @@ function ProductUpdatesTab(props: { workspaceId: string }) {
             onChange={(event) => setBody(event.target.value)}
           />
         </div>
+        <div className="field">
+          <span className="label">Schedule for (optional)</span>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <DateTimeField
+              id="product-update-schedule"
+              value={scheduledAt || null}
+              onChange={setScheduledAt}
+              ariaLabel="Schedule for"
+            />
+            {scheduledAt ? (
+              <button type="button" className="btn btn-sm" onClick={() => setScheduledAt("")}>
+                Clear schedule
+              </button>
+            ) : null}
+            <span className="small muted">
+              {scheduledAt
+                ? "Deliveries are held until the selected time."
+                : "Leave empty to send on the next job tick."}
+            </span>
+          </div>
+        </div>
         <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           <button
             type="button"
@@ -1037,13 +1098,15 @@ function ProductUpdatesTab(props: { workspaceId: string }) {
                   <strong>{campaign.subject}</strong>
                   <div className="small muted">
                     {formatDate(campaign.createdAt)}
+                    {campaign.scheduledAt ? ` · Scheduled for ${formatDate(campaign.scheduledAt)}` : ""}
+                    {campaign.canceledAt ? ` · Canceled ${formatDate(campaign.canceledAt)}` : ""}
                     {campaign.creatorName ? ` · ${campaign.creatorName}` : ""}
                   </div>
                   <p className="small" style={{ marginTop: 4, whiteSpace: "pre-wrap" }}>
                     {campaign.body}
                   </p>
                   <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-                    {campaign.failedCount > 0 ? (
+                    {campaign.failedCount > 0 && !campaign.canceledAt ? (
                       <button
                         type="button"
                         className="btn btn-sm"
@@ -1052,6 +1115,16 @@ function ProductUpdatesTab(props: { workspaceId: string }) {
                         onClick={() => void retryFailed(campaign.id)}
                       >
                         {retryingId === campaign.id ? <Spinner /> : <Icon name="refresh" size={13} />} Retry failed
+                      </button>
+                    ) : null}
+                    {campaign.pendingCount > 0 && !campaign.canceledAt ? (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-danger"
+                        aria-label={`Cancel product update ${campaign.subject}`}
+                        onClick={() => void cancelCampaign(campaign)}
+                      >
+                        <Icon name="x" size={13} /> Cancel update
                       </button>
                     ) : null}
                     <button
@@ -1108,12 +1181,18 @@ function ProductUpdatesTab(props: { workspaceId: string }) {
                 </div>
                 <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
                   <span className="badge badge-muted">{campaign.recipientCount} recipient(s)</span>
+                  {campaign.scheduledAt && campaign.pendingCount > 0 && !campaign.canceledAt ? (
+                    <span className="badge badge-muted">Scheduled</span>
+                  ) : null}
                   <span className="badge badge-success">{campaign.sentCount} sent</span>
                   {campaign.pendingCount > 0 ? (
                     <span className="badge badge-muted">{campaign.pendingCount} pending</span>
                   ) : null}
                   {campaign.failedCount > 0 ? (
                     <span className="badge badge-danger">{campaign.failedCount} failed</span>
+                  ) : null}
+                  {campaign.canceledCount > 0 ? (
+                    <span className="badge badge-muted">{campaign.canceledCount} canceled</span>
                   ) : null}
                 </div>
               </div>

@@ -38,6 +38,10 @@ test.describe("Notion parity - product update emails", () => {
       await expect(page.getByRole("heading", { name: "Send product update", exact: true })).toBeVisible();
       await expect(page.getByLabel("Product update subject")).toBeVisible();
       await expect(page.getByLabel("Product update message")).toBeVisible();
+      await page.getByRole("button", { name: /^Schedule for:/ }).click();
+      await expect(page.getByRole("dialog", { name: "Schedule for calendar" })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog", { name: "Schedule for calendar" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Send product update", exact: true })).toBeDisabled();
       await expect(page.getByRole("heading", { name: "Sent updates", exact: true })).toBeVisible();
       await expect(page.getByText("No product updates sent yet", { exact: true })).toBeVisible();

@@ -635,9 +635,11 @@ export async function runJobTick(
        FROM product_update_deliveries d
        JOIN product_update_campaigns c ON c.id = d.campaign_id
        LEFT JOIN users u ON u.id = d.user_id
-       WHERE d.status = 'pending'
+       WHERE d.status = 'pending' AND c.canceled_at IS NULL
+         AND (c.scheduled_at IS NULL OR c.scheduled_at <= $1::timestamptz)
        ORDER BY d.created_at ASC, d.id ASC
        LIMIT 50`,
+      [now.toISOString()],
     );
     const preferencesUrl = digestBaseUrl
       ? `${digestBaseUrl}/app/settings?tab=notifications`
