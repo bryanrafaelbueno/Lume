@@ -860,6 +860,12 @@ function ProductUpdatesTab(props: { workspaceId: string }) {
       createdAt: string;
       scheduledAt: string | null;
       canceledAt: string | null;
+      segment: {
+        roles?: string[];
+        groupIds?: string[];
+        emailDomains?: string[];
+        excludeUserIds?: string[];
+      } | null;
       recipientCount: number;
       sentCount: number;
       failedCount: number;
@@ -872,6 +878,10 @@ function ProductUpdatesTab(props: { workspaceId: string }) {
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [scheduledAt, setScheduledAt] = useState("");
+  const [groups, setGroups] = useState<Array<{ id: string; name: string }>>([]);
+  const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
+  const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([]);
+  const [emailDomains, setEmailDomains] = useState("");
   const [sending, setSending] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [expandedCampaignId, setExpandedCampaignId] = useState<string | null>(null);
@@ -890,7 +900,12 @@ function ProductUpdatesTab(props: { workspaceId: string }) {
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const reload = useCallback(async () => {
     try {
-      setData(await api.get<NonNullable<typeof data>>(`/api/workspaces/${props.workspaceId}/product-updates`));
+      const [updates, groupResponse] = await Promise.all([
+        api.get<NonNullable<typeof data>>(`/api/workspaces/${props.workspaceId}/product-updates`),
+        api.get<{ groups: Array<{ id: string; name: string }> }>(`/api/workspaces/${props.workspaceId}/groups`),
+      ]);
+      setData(updates);
+      setGroups(groupResponse.groups);
       setError(null);
     } catch (caught) {
       setError(errorMessage(caught));
@@ -908,17 +923,30 @@ function ProductUpdatesTab(props: { workspaceId: string }) {
     setStatus(null);
     try {
       const scheduledIso = scheduledAt ? new Date(scheduledAt).toISOString() : null;
+      const domains = emailDomains
+        .split(/[\s,;]+/)
+        .map((domain) => domain.trim().toLowerCase().replace(/^@+/, ""))
+        .filter(Boolean);
+      const segment = {
+        ...(selectedRoles.length > 0 ? { roles: selectedRoles } : {}),
+        ...(selectedGroupIds.length > 0 ? { groupIds: selectedGroupIds } : {}),
+        ...(domains.length > 0 ? { emailDomains: domains } : {}),
+      };
       const result = await api.post<{ campaign: { recipientCount: number; scheduledAt: string | null } }>(
         `/api/workspaces/${props.workspaceId}/product-updates`,
         {
           subject: subject.trim(),
           body: body.trim(),
           ...(scheduledIso ? { scheduledAt: scheduledIso } : {}),
+          ...(Object.keys(segment).length > 0 ? { segment } : {}),
         },
       );
       setSubject("");
       setBody("");
       setScheduledAt("");
+      setSelectedRoles([]);
+      setSelectedGroupIds([]);
+      setEmailDomains("");
       setStatus(
         result.campaign.scheduledAt
           ? `Product update scheduled for ${result.campaign.recipientCount} member(s).`
@@ -1067,6 +1095,82 @@ function ProductUpdatesTab(props: { workspaceId: string }) {
             </span>
           </div>
         </div>
+        <div className="field">
+          <span className="label">Audience segment (optional)</span>
+          <p className="small muted" style={{ marginTop: 0 }}>
+            Leave everything empty to reach every opted-in member. Selected filters combine with AND.
+          </p>
+          <fieldset
+            aria-label="Audience roles"
+            style={{ border: "1px solid var(--color-border-subtle)", borderRadius: 8, padding: 10, marginBottom: 8 }}
+          >
+            <legend className="label">Roles</legend>
+            <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
+              {(
+                [
+                  ["owner", "Owner"],
+                  ["admin", "Admin"],
+                  ["member", "Member"],
+                  ["restricted", "Restricted"],
+                  ["guest", "Guest"],
+                ] as const
+              ).map(([value, label]) => (
+                <label key={value} className="checkbox-row" style={{ margin: 0 }}>
+                  <input
+                    type="checkbox"
+                    checked={selectedRoles.includes(value)}
+                    onChange={(event) =>
+                      setSelectedRoles((current) =>
+                        event.target.checked ? [...current, value] : current.filter((role) => role !== value),
+                      )
+                    }
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {groups.length > 0 ? (
+            <fieldset
+              aria-label="Audience groups"
+              style={{ border: "1px solid var(--color-border-subtle)", borderRadius: 8, padding: 10, marginBottom: 8 }}
+            >
+              <legend className="label">Groups (match any)</legend>
+              <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
+                {groups.map((group) => (
+                  <label key={group.id} className="checkbox-row" style={{ margin: 0 }}>
+                    <input
+                      type="checkbox"
+                      checked={selectedGroupIds.includes(group.id)}
+                      onChange={(event) =>
+                        setSelectedGroupIds((current) =>
+                          event.target.checked ? [...current, group.id] : current.filter((id) => id !== group.id),
+                        )
+                      }
+                    />
+                    {group.name}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          ) : null}
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label className="label" htmlFor="product-update-domains">
+              Email domains
+            </label>
+            <input
+              id="product-update-domains"
+              className="input"
+              aria-label="Audience email domains"
+              placeholder="example.com, partner.org"
+              value={emailDomains}
+              onChange={(event) => setEmailDomains(event.target.value)}
+            />
+            <p className="small muted" style={{ margin: "4px 0 0" }}>
+              Only opted-in members whose email domain matches one of these values.
+            </p>
+          </div>
+        </div>
         <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           <button
             type="button"
@@ -1102,6 +1206,27 @@ function ProductUpdatesTab(props: { workspaceId: string }) {
                     {campaign.canceledAt ? ` · Canceled ${formatDate(campaign.canceledAt)}` : ""}
                     {campaign.creatorName ? ` · ${campaign.creatorName}` : ""}
                   </div>
+                  {campaign.segment ? (
+                    <div className="small muted">
+                      Audience:{" "}
+                      {[
+                        campaign.segment.roles?.length ? `roles ${campaign.segment.roles.join(", ")}` : null,
+                        campaign.segment.groupIds?.length
+                          ? `groups ${campaign.segment.groupIds
+                              .map((id) => groups.find((group) => group.id === id)?.name ?? id)
+                              .join(", ")}`
+                          : null,
+                        campaign.segment.emailDomains?.length
+                          ? `domains ${campaign.segment.emailDomains.join(", ")}`
+                          : null,
+                        campaign.segment.excludeUserIds?.length
+                          ? `${campaign.segment.excludeUserIds.length} excluded`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </div>
+                  ) : null}
                   <p className="small" style={{ marginTop: 4, whiteSpace: "pre-wrap" }}>
                     {campaign.body}
                   </p>

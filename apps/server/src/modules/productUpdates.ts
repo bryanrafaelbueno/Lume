@@ -8,6 +8,13 @@ import { recordAudit } from "../lib/events";
 import { newId } from "../lib/ids";
 import { emailConfigured } from "../services/email";
 
+interface CampaignSegment {
+  roles?: string[];
+  groupIds?: string[];
+  emailDomains?: string[];
+  excludeUserIds?: string[];
+}
+
 interface CampaignRow {
   id: string;
   subject: string;
@@ -17,6 +24,7 @@ interface CampaignRow {
   created_at: string;
   scheduled_at: string | null;
   canceled_at: string | null;
+  segment: CampaignSegment | null;
   recipient_count: number;
   sent_count: number;
   failed_count: number;
@@ -34,6 +42,7 @@ function campaignJson(row: CampaignRow) {
     createdAt: new Date(row.created_at).toISOString(),
     scheduledAt: row.scheduled_at ? new Date(row.scheduled_at).toISOString() : null,
     canceledAt: row.canceled_at ? new Date(row.canceled_at).toISOString() : null,
+    segment: row.segment ?? null,
     recipientCount: row.recipient_count,
     sentCount: row.sent_count,
     failedCount: row.failed_count,
@@ -43,7 +52,7 @@ function campaignJson(row: CampaignRow) {
 }
 
 const CAMPAIGN_SELECT = `SELECT c.id, c.subject, c.body, c.created_by, u.name AS creator_name, c.created_at,
-    c.scheduled_at, c.canceled_at,
+    c.scheduled_at, c.canceled_at, c.segment,
     COUNT(d.id)::int AS recipient_count,
     COUNT(d.id) FILTER (WHERE d.status = 'sent')::int AS sent_count,
     COUNT(d.id) FILTER (WHERE d.status = 'failed')::int AS failed_count,
@@ -69,7 +78,7 @@ export function registerProductUpdateRoutes(app: FastifyInstance, ctx: AppContex
     const rows = await db.query<CampaignRow>(
       `${CAMPAIGN_SELECT}
        WHERE c.workspace_id = $1
-       GROUP BY c.id, u.name, c.scheduled_at, c.canceled_at
+       GROUP BY c.id, u.name, c.scheduled_at, c.canceled_at, c.segment
        ORDER BY c.created_at DESC, c.id DESC
        LIMIT 50`,
       [wid],
@@ -91,8 +100,62 @@ export function registerProductUpdateRoutes(app: FastifyInstance, ctx: AppContex
         subject: z.string().trim().min(1).max(150),
         body: z.string().trim().min(1).max(4000),
         scheduledAt: z.string().trim().max(80).nullable().optional(),
+        segment: z
+          .object({
+            roles: z
+              .array(z.enum(["owner", "admin", "member", "restricted", "guest"]))
+              .max(5)
+              .optional(),
+            groupIds: z.array(z.string().min(1)).max(50).optional(),
+            emailDomains: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
+            excludeUserIds: z.array(z.string().min(1)).max(200).optional(),
+          })
+          .optional(),
       })
       .parse(request.body);
+    const rawSegment = input.segment;
+    const segment: CampaignSegment | null = rawSegment
+      ? {
+          ...(rawSegment.roles && rawSegment.roles.length > 0 ? { roles: [...new Set(rawSegment.roles)] } : {}),
+          ...(rawSegment.groupIds && rawSegment.groupIds.length > 0
+            ? { groupIds: [...new Set(rawSegment.groupIds)] }
+            : {}),
+          ...(rawSegment.emailDomains && rawSegment.emailDomains.length > 0
+            ? {
+                emailDomains: [
+                  ...new Set(rawSegment.emailDomains.map((domain) => domain.toLowerCase().replace(/^@+/, ""))),
+                ],
+              }
+            : {}),
+          ...(rawSegment.excludeUserIds && rawSegment.excludeUserIds.length > 0
+            ? { excludeUserIds: [...new Set(rawSegment.excludeUserIds)] }
+            : {}),
+        }
+      : null;
+    const hasSegment = Boolean(
+      segment &&
+        ((segment.roles?.length ?? 0) > 0 ||
+          (segment.groupIds?.length ?? 0) > 0 ||
+          (segment.emailDomains?.length ?? 0) > 0 ||
+          (segment.excludeUserIds?.length ?? 0) > 0),
+    );
+    const normalizedSegment = hasSegment ? segment : null;
+    if (normalizedSegment?.groupIds) {
+      const found = await db.query<{ id: string }>(
+        "SELECT id FROM groups WHERE workspace_id = $1 AND id = ANY($2::text[])",
+        [wid, normalizedSegment.groupIds],
+      );
+      if (found.rows.length !== normalizedSegment.groupIds.length) {
+        throw errors.validation("Segment references a group outside this workspace");
+      }
+    }
+    if (normalizedSegment?.emailDomains) {
+      for (const domain of normalizedSegment.emailDomains) {
+        if (!/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(domain) || domain.includes("..")) {
+          throw errors.validation(`Invalid email domain in segment: ${domain}`);
+        }
+      }
+    }
     let scheduledAt: Date | null = null;
     if (input.scheduledAt) {
       const parsed = new Date(input.scheduledAt);
@@ -100,24 +163,57 @@ export function registerProductUpdateRoutes(app: FastifyInstance, ctx: AppContex
       if (parsed.getTime() <= Date.now()) throw errors.validation("Scheduled time must be in the future");
       scheduledAt = parsed;
     }
+    const recipientParams: unknown[] = [wid];
+    let recipientWhere = `wm.workspace_id = $1 AND wm.status = 'active'
+         AND COALESCE((u.notification_preferences->>'productUpdateEmails')::boolean, false) = true`;
+    if (normalizedSegment?.roles && normalizedSegment.roles.length > 0) {
+      recipientParams.push(normalizedSegment.roles);
+      recipientWhere += ` AND wm.role = ANY($${recipientParams.length}::text[])`;
+    }
+    if (normalizedSegment?.groupIds && normalizedSegment.groupIds.length > 0) {
+      recipientParams.push(normalizedSegment.groupIds);
+      recipientWhere += ` AND EXISTS (
+        SELECT 1 FROM group_members gm
+        WHERE gm.user_id = u.id AND gm.group_id = ANY($${recipientParams.length}::text[])
+      )`;
+    }
+    if (normalizedSegment?.emailDomains && normalizedSegment.emailDomains.length > 0) {
+      recipientParams.push(normalizedSegment.emailDomains);
+      recipientWhere += ` AND lower(split_part(u.email, '@', 2)) = ANY($${recipientParams.length}::text[])`;
+    }
+    if (normalizedSegment?.excludeUserIds && normalizedSegment.excludeUserIds.length > 0) {
+      recipientParams.push(normalizedSegment.excludeUserIds);
+      recipientWhere += ` AND NOT (u.id = ANY($${recipientParams.length}::text[]))`;
+    }
     const recipients = await db.query<{ user_id: string; email: string }>(
       `SELECT u.id AS user_id, u.email
        FROM users u
        JOIN workspace_members wm ON wm.user_id = u.id
-       WHERE wm.workspace_id = $1 AND wm.status = 'active'
-         AND COALESCE((u.notification_preferences->>'productUpdateEmails')::boolean, false) = true
+       WHERE ${recipientWhere}
        ORDER BY u.id`,
-      [wid],
+      recipientParams,
     );
     if (recipients.rows.length === 0) {
-      throw errors.validation("No workspace members have enabled product update emails.");
+      throw errors.validation(
+        normalizedSegment
+          ? "No workspace members match this audience segment."
+          : "No workspace members have enabled product update emails.",
+      );
     }
     const campaignId = newId("pup");
     await db.transaction(async (tx) => {
       await tx.query(
-        `INSERT INTO product_update_campaigns (id, workspace_id, subject, body, created_by, scheduled_at)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [campaignId, wid, input.subject, input.body, auth.userId, scheduledAt ? scheduledAt.toISOString() : null],
+        `INSERT INTO product_update_campaigns (id, workspace_id, subject, body, created_by, scheduled_at, segment)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
+        [
+          campaignId,
+          wid,
+          input.subject,
+          input.body,
+          auth.userId,
+          scheduledAt ? scheduledAt.toISOString() : null,
+          normalizedSegment ? JSON.stringify(normalizedSegment) : null,
+        ],
       );
       for (const recipient of recipients.rows) {
         await tx.query(
@@ -137,6 +233,7 @@ export function registerProductUpdateRoutes(app: FastifyInstance, ctx: AppContex
         subject: input.subject,
         recipients: recipients.rows.length,
         scheduledAt: scheduledAt ? scheduledAt.toISOString() : null,
+        segment: normalizedSegment,
       },
     });
     reply.code(201);
@@ -150,6 +247,7 @@ export function registerProductUpdateRoutes(app: FastifyInstance, ctx: AppContex
         createdAt: new Date().toISOString(),
         scheduledAt: scheduledAt ? scheduledAt.toISOString() : null,
         canceledAt: null,
+        segment: normalizedSegment,
         recipientCount: recipients.rows.length,
         sentCount: 0,
         failedCount: 0,
@@ -165,7 +263,7 @@ export function registerProductUpdateRoutes(app: FastifyInstance, ctx: AppContex
     const campaign = await db.query<CampaignRow>(
       `${CAMPAIGN_SELECT}
        WHERE c.workspace_id = $1 AND c.id = $2
-       GROUP BY c.id, u.name, c.scheduled_at, c.canceled_at`,
+       GROUP BY c.id, u.name, c.scheduled_at, c.canceled_at, c.segment`,
       [wid, campaignId],
     );
     if (!campaign.rows[0]) throw errors.notFound("Product update not found");

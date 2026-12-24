@@ -59,7 +59,7 @@ test.describe("Notion parity - workspace contacts", () => {
       });
       await expect(page.getByRole("textbox", { name: "Contact CSV", exact: true })).toHaveValue(/Linus Torvalds/);
       await page.getByRole("button", { name: "Import contacts", exact: true }).click();
-      await expect(page.getByText("Imported 1 contact(s).", { exact: true })).toBeVisible();
+      await expect(page.getByText("Imported 1 contact(s).", { exact: true }).first()).toBeVisible();
       await expect(page.getByText("Linus Torvalds", { exact: true })).toBeVisible();
 
       await page.getByRole("button", { name: "Delete Grace Hopper", exact: true }).click();
