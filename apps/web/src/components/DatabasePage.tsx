@@ -939,7 +939,7 @@ export function DatabasePage(props: {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const response = await api.get<{
+      const response = await api.getWithRetry<{
         database: DatabaseBundle;
         capabilities: typeof capabilities;
         accessLevel: string;
@@ -1008,7 +1008,7 @@ export function DatabasePage(props: {
         });
       } else {
         const archivedParam = showArchivedRecords ? "&archived=only" : "";
-        const data = await api.get<QueryResult>(`/api/views/${activeView.id}/query?limit=100${archivedParam}`);
+        const data = await api.getWithRetry<QueryResult>(`/api/views/${activeView.id}/query?limit=100${archivedParam}`);
         setResult(data);
       }
     } catch (caught) {
@@ -7283,7 +7283,7 @@ function DatabasePermissionsModal(props: { databaseId: string; onClose: () => vo
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const response = await api.get<{
+      const response = await api.getWithRetry<{
         canManage: boolean;
         permissions: DatabasePermissionRow[];
         members: WorkspaceMemberRow[];
@@ -7551,7 +7551,7 @@ function PropertyAccessModal(props: {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const response = await api.get<{
+      const response = await api.getWithRetry<{
         canManage: boolean;
         properties: PropertyRuleEntry[];
         members: WorkspaceMemberRow[];
