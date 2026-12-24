@@ -283,4 +283,125 @@ describe("Product update emails", () => {
       await local.close();
     }
   });
+
+  it("lists delivery details and retries failed deliveries back through the job tick", async () => {
+    sentEmails.length = 0;
+    failNextEmail = false;
+    const owner = await register(built, "product-update-retry-owner", "Retry Owner");
+    const member = await register(built, "product-update-retry-member", "Retry Member");
+    const workspaceId = await createWorkspace(built, owner, `Product Update Retry WS ${Date.now()}`);
+    await inviteMember(built, owner, member, workspaceId);
+    await setProductUpdateEmails(built, owner, true);
+    await setProductUpdateEmails(built, member, true);
+    const created = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/product-updates`,
+      headers: headers(owner),
+      payload: { subject: "Retry campaign", body: "Delivery retry body." },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const campaignId = (created.json() as { campaign: { id: string } }).campaign.id;
+
+    const otherWorkspaceId = await createWorkspace(built, owner, `Product Update Other WS ${Date.now()}`);
+    const crossDeliveries = await built.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${otherWorkspaceId}/product-updates/${campaignId}/deliveries`,
+      headers: headers(owner),
+    });
+    expect(crossDeliveries.statusCode).toBe(404);
+    const memberDeliveries = await built.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/product-updates/${campaignId}/deliveries`,
+      headers: headers(member),
+    });
+    expect(memberDeliveries.statusCode).toBe(403);
+
+    failNextEmail = true;
+    sentEmails.length = 0;
+    const firstTick = await runJobTick(built.ctx);
+    expect(firstTick.productUpdatesSent).toBe(1);
+    expect(firstTick.productUpdatesFailed).toBe(1);
+    expect(sentEmails).toHaveLength(1);
+
+    const details = await built.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/product-updates/${campaignId}/deliveries`,
+      headers: headers(owner),
+    });
+    expect(details.statusCode, details.body).toBe(200);
+    const detailsBody = details.json() as {
+      campaign: { recipientCount: number; sentCount: number; failedCount: number; pendingCount: number };
+      deliveries: Array<{ id: string; email: string; status: string; error: string | null; attempts: number }>;
+    };
+    expect(detailsBody.campaign).toMatchObject({
+      recipientCount: 2,
+      sentCount: 1,
+      failedCount: 1,
+      pendingCount: 0,
+    });
+    expect(detailsBody.deliveries).toHaveLength(2);
+    const failedDelivery = detailsBody.deliveries.find((delivery) => delivery.status === "failed");
+    expect(failedDelivery?.error).toContain("Resend error (500)");
+    expect(failedDelivery?.attempts).toBe(1);
+
+    const memberRetry = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/product-updates/${campaignId}/retry`,
+      headers: headers(member),
+      payload: {},
+    });
+    expect(memberRetry.statusCode).toBe(403);
+    const retry = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/product-updates/${campaignId}/retry`,
+      headers: headers(owner),
+      payload: {},
+    });
+    expect(retry.statusCode, retry.body).toBe(200);
+    expect(retry.json()).toEqual({ retried: 1 });
+    const audit = await built.ctx.db.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM audit_logs WHERE workspace_id = $1 AND action = 'product_update.retry_queued'",
+      [workspaceId],
+    );
+    expect(Number(audit.rows[0]?.count)).toBe(1);
+
+    const retriedDetails = await built.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/product-updates/${campaignId}/deliveries`,
+      headers: headers(owner),
+    });
+    const retriedBody = retriedDetails.json() as {
+      campaign: { sentCount: number; failedCount: number; pendingCount: number };
+      deliveries: Array<{ email: string; status: string; attempts: number; error: string | null }>;
+    };
+    expect(retriedBody.campaign).toMatchObject({ sentCount: 1, failedCount: 0, pendingCount: 1 });
+    expect(retriedBody.deliveries.filter((delivery) => delivery.status === "pending")).toHaveLength(1);
+    expect(retriedBody.deliveries.every((delivery) => delivery.error === null)).toBe(true);
+
+    const secondTick = await runJobTick(built.ctx);
+    expect(secondTick.productUpdatesSent).toBe(1);
+    expect(secondTick.productUpdatesFailed).toBe(0);
+    expect(sentEmails).toHaveLength(2);
+    const finalDetails = await built.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/product-updates/${campaignId}/deliveries`,
+      headers: headers(owner),
+    });
+    const finalBody = finalDetails.json() as {
+      campaign: { sentCount: number; failedCount: number; pendingCount: number };
+      deliveries: Array<{ status: string; attempts: number }>;
+    };
+    expect(finalBody.campaign).toMatchObject({ sentCount: 2, failedCount: 0, pendingCount: 0 });
+    expect(finalBody.deliveries.every((delivery) => delivery.status === "sent")).toBe(true);
+    expect(finalBody.deliveries.some((delivery) => delivery.attempts === 2)).toBe(true);
+
+    const noMoreRetry = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/product-updates/${campaignId}/retry`,
+      headers: headers(owner),
+      payload: {},
+    });
+    expect(noMoreRetry.statusCode).toBe(400);
+    expect(noMoreRetry.body).toContain("No failed deliveries to retry");
+  });
 });

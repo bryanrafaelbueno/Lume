@@ -132,4 +132,82 @@ export function registerProductUpdateRoutes(app: FastifyInstance, ctx: AppContex
       },
     };
   });
+
+  app.get("/api/workspaces/:wid/product-updates/:campaignId/deliveries", async (request) => {
+    const { wid, campaignId } = z.object({ wid: z.string(), campaignId: z.string() }).parse(request.params);
+    await requireUpdateManager(request, wid);
+    const campaign = await db.query<CampaignRow>(
+      `SELECT c.id, c.subject, c.body, c.created_by, u.name AS creator_name, c.created_at,
+         COUNT(d.id)::int AS recipient_count,
+         COUNT(d.id) FILTER (WHERE d.status = 'sent')::int AS sent_count,
+         COUNT(d.id) FILTER (WHERE d.status = 'failed')::int AS failed_count,
+         COUNT(d.id) FILTER (WHERE d.status = 'pending')::int AS pending_count
+       FROM product_update_campaigns c
+       LEFT JOIN product_update_deliveries d ON d.campaign_id = c.id
+       LEFT JOIN users u ON u.id = c.created_by
+       WHERE c.workspace_id = $1 AND c.id = $2
+       GROUP BY c.id, u.name`,
+      [wid, campaignId],
+    );
+    if (!campaign.rows[0]) throw errors.notFound("Product update not found");
+    const deliveries = await db.query<{
+      id: string;
+      email: string;
+      user_name: string | null;
+      status: string;
+      attempts: number;
+      error: string | null;
+      sent_at: string | null;
+      created_at: string;
+    }>(
+      `SELECT d.id, d.email, u.name AS user_name, d.status, d.attempts, d.error, d.sent_at, d.created_at
+       FROM product_update_deliveries d LEFT JOIN users u ON u.id = d.user_id
+       WHERE d.campaign_id = $1 AND d.workspace_id = $2
+       ORDER BY d.email ASC, d.id ASC`,
+      [campaignId, wid],
+    );
+    return {
+      campaign: campaignJson(campaign.rows[0]),
+      deliveries: deliveries.rows.map((row) => ({
+        id: row.id,
+        email: row.email,
+        userName: row.user_name,
+        status: row.status,
+        attempts: row.attempts,
+        error: row.error,
+        sentAt: row.sent_at ? new Date(row.sent_at).toISOString() : null,
+        createdAt: new Date(row.created_at).toISOString(),
+      })),
+    };
+  });
+
+  app.post("/api/workspaces/:wid/product-updates/:campaignId/retry", async (request) => {
+    const { wid, campaignId } = z.object({ wid: z.string(), campaignId: z.string() }).parse(request.params);
+    const auth = await requireUpdateManager(request, wid);
+    if (!emailConfigured(config)) {
+      throw errors.validation("Email delivery is not configured on this server.");
+    }
+    const campaign = await db.query<{ id: string }>(
+      "SELECT id FROM product_update_campaigns WHERE id = $1 AND workspace_id = $2",
+      [campaignId, wid],
+    );
+    if (!campaign.rows[0]) throw errors.notFound("Product update not found");
+    const retried = await db.query<{ id: string }>(
+      `UPDATE product_update_deliveries
+       SET status = 'pending', error = NULL
+       WHERE campaign_id = $1 AND workspace_id = $2 AND status = 'failed'
+       RETURNING id`,
+      [campaignId, wid],
+    );
+    if (retried.rows.length === 0) throw errors.validation("No failed deliveries to retry");
+    await recordAudit(db, {
+      workspaceId: wid,
+      actorId: auth.userId,
+      action: "product_update.retry_queued",
+      resourceType: "product_update",
+      resourceId: campaignId,
+      metadata: { retried: retried.rows.length },
+    });
+    return { retried: retried.rows.length };
+  });
 }

@@ -868,6 +868,20 @@ function ProductUpdatesTab(props: { workspaceId: string }) {
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
+  const [expandedCampaignId, setExpandedCampaignId] = useState<string | null>(null);
+  const [deliveries, setDeliveries] = useState<
+    Array<{
+      id: string;
+      email: string;
+      userName: string | null;
+      status: string;
+      attempts: number;
+      error: string | null;
+      sentAt: string | null;
+    }>
+  >([]);
+  const [deliveriesLoading, setDeliveriesLoading] = useState(false);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
   const reload = useCallback(async () => {
     try {
       setData(await api.get<NonNullable<typeof data>>(`/api/workspaces/${props.workspaceId}/product-updates`));
@@ -900,6 +914,51 @@ function ProductUpdatesTab(props: { workspaceId: string }) {
       setError(errorMessage(caught));
     } finally {
       setSending(false);
+    }
+  }
+  async function loadDeliveries(campaignId: string) {
+    setDeliveriesLoading(true);
+    try {
+      const result = await api.get<{ deliveries: typeof deliveries }>(
+        `/api/workspaces/${props.workspaceId}/product-updates/${campaignId}/deliveries`,
+      );
+      setDeliveries(result.deliveries);
+    } catch (caught) {
+      setError(errorMessage(caught));
+      setExpandedCampaignId(null);
+      setDeliveries([]);
+    } finally {
+      setDeliveriesLoading(false);
+    }
+  }
+  async function toggleDeliveries(campaignId: string) {
+    if (expandedCampaignId === campaignId) {
+      setExpandedCampaignId(null);
+      setDeliveries([]);
+      return;
+    }
+    setExpandedCampaignId(campaignId);
+    setDeliveries([]);
+    await loadDeliveries(campaignId);
+  }
+  async function retryFailed(campaignId: string) {
+    setRetryingId(campaignId);
+    setError(null);
+    setStatus(null);
+    try {
+      const result = await api.post<{ retried: number }>(
+        `/api/workspaces/${props.workspaceId}/product-updates/${campaignId}/retry`,
+        {},
+      );
+      const message = `Retry queued for ${result.retried} delivery(ies).`;
+      setStatus(message);
+      notify(message);
+      await reload();
+      if (expandedCampaignId === campaignId) await loadDeliveries(campaignId);
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setRetryingId(null);
     }
   }
   if (loading) return <LoadingBlock />;
@@ -983,6 +1042,69 @@ function ProductUpdatesTab(props: { workspaceId: string }) {
                   <p className="small" style={{ marginTop: 4, whiteSpace: "pre-wrap" }}>
                     {campaign.body}
                   </p>
+                  <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+                    {campaign.failedCount > 0 ? (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={!data.emailConfigured || retryingId === campaign.id}
+                        aria-label={`Retry failed deliveries for ${campaign.subject}`}
+                        onClick={() => void retryFailed(campaign.id)}
+                      >
+                        {retryingId === campaign.id ? <Spinner /> : <Icon name="refresh" size={13} />} Retry failed
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      aria-label={
+                        expandedCampaignId === campaign.id
+                          ? `Hide deliveries for ${campaign.subject}`
+                          : `View deliveries for ${campaign.subject}`
+                      }
+                      onClick={() => void toggleDeliveries(campaign.id)}
+                    >
+                      <Icon name="list" size={13} />{" "}
+                      {expandedCampaignId === campaign.id ? "Hide deliveries" : "View deliveries"}
+                    </button>
+                  </div>
+                  {expandedCampaignId === campaign.id ? (
+                    <div style={{ marginTop: 8 }}>
+                      {deliveriesLoading ? (
+                        <p className="small">Loading deliveries...</p>
+                      ) : deliveries.length === 0 ? (
+                        <p className="small">No deliveries found.</p>
+                      ) : (
+                        <div className="stack" style={{ gap: 4 }}>
+                          {deliveries.map((delivery) => (
+                            <div
+                              key={delivery.id}
+                              className="small"
+                              style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}
+                            >
+                              <span>
+                                {delivery.userName ? `${delivery.userName} (${delivery.email})` : delivery.email}
+                              </span>
+                              <span className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                                <span
+                                  className={`badge ${
+                                    delivery.status === "sent"
+                                      ? "badge-success"
+                                      : delivery.status === "failed"
+                                        ? "badge-danger"
+                                        : "badge-muted"
+                                  }`}
+                                >
+                                  {delivery.status}
+                                </span>
+                                {delivery.error ? <span className="muted">{delivery.error}</span> : null}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
                 </div>
                 <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
                   <span className="badge badge-muted">{campaign.recipientCount} recipient(s)</span>
