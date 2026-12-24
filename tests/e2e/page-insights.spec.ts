@@ -1,15 +1,18 @@
 import { expect, test } from "@playwright/test";
-import { apiPatch, apiPost, openDemoApp } from "./helpers";
+import { apiPatch, apiPost, registerViaApi, uniqueEmail } from "./helpers";
 
 test.describe("Notion parity - page updates and metrics", () => {
   test("shows page updates, views chart, viewers, editors and persists the viewing-history choice", async ({
     page,
   }) => {
-    const session = await openDemoApp(page);
-    const ws = (await (await page.request.get("/api/workspaces")).json()) as {
-      workspaces: Array<{ id: string }>;
-    };
-    const workspaceId = ws.workspaces[0]!.id;
+    const session = await registerViaApi(page.request, uniqueEmail("page-insights"), "Page Insights User");
+    const workspace = await apiPost<{ workspace: { id: string } }>(
+      page.request,
+      "/api/workspaces",
+      { name: `Page Insights E2E ${Date.now()}` },
+      session.csrfToken,
+    );
+    const workspaceId = workspace.workspace.id;
     const created = await apiPost<{ page: { id: string } }>(
       page.request,
       `/api/workspaces/${workspaceId}/pages`,
@@ -63,9 +66,9 @@ test.describe("Notion parity - page updates and metrics", () => {
       await page.keyboard.press("Escape");
       await expect(reopened).toBeHidden();
     } finally {
-      await page.request.delete(`/api/pages/${pageId}/permanent`, {
-        headers: { "x-csrf-token": session.csrfToken },
-      });
+      await page.request
+        .delete(`/api/workspaces/${workspaceId}`, { headers: { "x-csrf-token": session.csrfToken } })
+        .catch(() => undefined);
     }
   });
 });
