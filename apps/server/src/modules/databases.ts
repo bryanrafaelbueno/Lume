@@ -3479,6 +3479,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     if (workspace.rows[0]?.settings.disablePublicLinks === true) throw errors.notFound("Form not found");
     const ds = await loadDataSource(db, view.data_source_id ?? "");
     const fields = config.form?.fields ?? ds.properties.map((property) => property.name);
+    const fieldSettings = config.form?.fieldSettings ?? {};
     return {
       form: {
         id: view.id,
@@ -3486,6 +3487,8 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
         description: (config.form as { description?: string } | undefined)?.description ?? "",
         submitLabel: config.form?.submitLabel ?? "Submit",
         successMessage: config.form?.successMessage ?? "Response recorded.",
+        confirmationTitle: config.form?.confirmationTitle ?? "",
+        buttonColor: config.form?.buttonColor ?? "blue",
         logic: sanitizeFormLogic(config.form?.logic),
         fields: ds.properties
           .filter(
@@ -3501,12 +3504,25 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
                 "unique_id",
               ].includes(property.type),
           )
-          .map((property) => ({
-            name: property.name,
-            type: property.type,
-            required: property.type === "title",
-            config: property.config ?? {},
-          })),
+          .map((property) => {
+            const setting = fieldSettings[property.name] ?? {};
+            const display =
+              property.type === "select" || property.type === "status"
+                ? setting.display === "list"
+                  ? "list"
+                  : "dropdown"
+                : setting.display === "dropdown"
+                  ? "dropdown"
+                  : "list";
+            return {
+              name: property.name,
+              type: property.type,
+              required: typeof setting.required === "boolean" ? setting.required : property.type === "title",
+              description: typeof setting.description === "string" ? setting.description : "",
+              display,
+              config: property.config ?? {},
+            };
+          }),
       },
     };
   });
@@ -3547,6 +3563,38 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       if (input.data[property.name] !== undefined) currentValues[property.name] = input.data[property.name];
     }
     const visibleFields = new Set(visibleFormFieldNames(formFields, config.form?.logic, currentValues));
+    const fieldSettings = config.form?.fieldSettings ?? {};
+    const missingRequired: Array<{ path: string; message: string }> = [];
+    const readOnlyTypes = [
+      "formula",
+      "rollup",
+      "created_time",
+      "created_by",
+      "last_edited_time",
+      "last_edited_by",
+      "unique_id",
+    ];
+    for (const property of properties) {
+      if (!allowedFields.includes(property.name) || !visibleFields.has(property.name)) continue;
+      if (readOnlyTypes.includes(property.type)) continue;
+      const setting = fieldSettings[property.name];
+      const required =
+        setting && typeof setting === "object" && typeof setting.required === "boolean"
+          ? setting.required
+          : property.type === "title";
+      if (!required) continue;
+      const value = input.data[property.name];
+      const empty =
+        property.type === "checkbox"
+          ? value !== true
+          : Array.isArray(value)
+            ? value.length === 0
+            : value === undefined || value === null || (typeof value === "string" && value.trim() === "");
+      if (empty) missingRequired.push({ path: property.name, message: "This field is required." });
+    }
+    if (missingRequired.length > 0) {
+      throw errors.validation("Required fields are missing", missingRequired);
+    }
     const filtered: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(input.data)) {
       if (allowedFields.includes(key) && visibleFields.has(key)) filtered[key] = value;

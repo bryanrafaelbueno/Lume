@@ -1149,6 +1149,26 @@ export const VIEW_TYPES = [
 
 export type ViewType = (typeof VIEW_TYPES)[number];
 
+export const FORM_BUTTON_COLORS = [
+  "gray",
+  "blue",
+  "green",
+  "yellow",
+  "orange",
+  "red",
+  "purple",
+  "pink",
+  "brown",
+] as const;
+
+export type FormButtonColor = (typeof FORM_BUTTON_COLORS)[number];
+
+export interface FormFieldSetting {
+  description?: string;
+  required?: boolean;
+  display?: "list" | "dropdown";
+}
+
 export interface ViewConfig {
   type: ViewType;
   name?: string;
@@ -1177,6 +1197,10 @@ export interface ViewConfig {
     fields?: string[];
     submitLabel?: string;
     successMessage?: string;
+    confirmationTitle?: string;
+    description?: string;
+    buttonColor?: FormButtonColor;
+    fieldSettings?: Record<string, FormFieldSetting>;
     public?: boolean;
     logic?: FormLogicRule[];
   };
@@ -1317,6 +1341,74 @@ export function validateViewConfig(config: Partial<ViewConfig>, properties: read
       const displayedFields = new Set(
         Array.isArray(config.form?.fields) ? config.form.fields : [...propertyByName.keys()],
       );
+      if (config.form?.description !== undefined) {
+        if (typeof config.form.description !== "string" || config.form.description.length > 1000) {
+          errors.push("Form description must be 1000 characters or fewer");
+        }
+      }
+      if (config.form?.submitLabel !== undefined) {
+        if (typeof config.form.submitLabel !== "string" || config.form.submitLabel.length > 100) {
+          errors.push("Form button text must be 100 characters or fewer");
+        }
+      }
+      if (config.form?.successMessage !== undefined) {
+        if (typeof config.form.successMessage !== "string" || config.form.successMessage.length > 2000) {
+          errors.push("Form confirmation message must be 2000 characters or fewer");
+        }
+      }
+      if (config.form?.confirmationTitle !== undefined) {
+        if (typeof config.form.confirmationTitle !== "string" || config.form.confirmationTitle.length > 120) {
+          errors.push("Form confirmation title must be 120 characters or fewer");
+        }
+      }
+      if (
+        config.form?.buttonColor !== undefined &&
+        !(FORM_BUTTON_COLORS as readonly string[]).includes(String(config.form.buttonColor))
+      ) {
+        errors.push("Invalid form button color");
+      }
+      if (config.form?.fieldSettings !== undefined) {
+        if (
+          !config.form.fieldSettings ||
+          typeof config.form.fieldSettings !== "object" ||
+          Array.isArray(config.form.fieldSettings)
+        ) {
+          errors.push("Form field settings must be an object");
+        } else {
+          for (const [name, rawSetting] of Object.entries(config.form.fieldSettings)) {
+            const property = propertyByName.get(name);
+            if (!property) {
+              errors.push(`Form field settings reference a nonexistent field: ${name}`);
+              continue;
+            }
+            if (!displayedFields.has(name)) {
+              errors.push(`Form field settings reference a field not displayed on the form: ${name}`);
+            }
+            if (!rawSetting || typeof rawSetting !== "object" || Array.isArray(rawSetting)) {
+              errors.push(`Invalid form field settings for ${name}`);
+              continue;
+            }
+            const setting = rawSetting as Record<string, unknown>;
+            if (setting.description !== undefined) {
+              if (typeof setting.description !== "string" || setting.description.length > 500) {
+                errors.push(`Form question description for ${name} must be 500 characters or fewer`);
+              }
+            }
+            if (setting.required !== undefined && typeof setting.required !== "boolean") {
+              errors.push(`Form required setting for ${name} must be true or false`);
+            }
+            if (setting.display !== undefined) {
+              if (setting.display !== "list" && setting.display !== "dropdown") {
+                errors.push(`Form options display for ${name} must be list or dropdown`);
+              } else if (!["select", "status", "multi_select"].includes(property.type)) {
+                errors.push(
+                  `Form options display is only available for select, status or multi-select fields: ${name}`,
+                );
+              }
+            }
+          }
+        }
+      }
       const logicError = validateFormLogicRules(
         config.form?.logic,
         [...propertyByName.entries()].map(([name, property]) => ({ name, type: property.type })),

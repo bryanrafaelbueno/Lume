@@ -132,6 +132,9 @@ export interface ViewConfig {
     fields?: string[];
     submitLabel?: string;
     successMessage?: string;
+    confirmationTitle?: string;
+    buttonColor?: "gray" | "blue" | "green" | "yellow" | "orange" | "red" | "purple" | "pink" | "brown";
+    fieldSettings?: Record<string, { description?: string; required?: boolean; display?: "list" | "dropdown" }>;
     public?: boolean;
     description?: string;
     logic?: Array<{ when: string; equals: string; show: string }>;

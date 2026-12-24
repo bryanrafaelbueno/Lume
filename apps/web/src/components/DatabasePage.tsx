@@ -1,4 +1,11 @@
-import { canPerform, type FormLogicRule, parseCsv, parseVerificationValue, visibleFormFieldNames } from "@lume/core";
+import {
+  canPerform,
+  type FormButtonColor,
+  type FormLogicRule,
+  parseCsv,
+  parseVerificationValue,
+  visibleFormFieldNames,
+} from "@lume/core";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { type DatabasePageLayout, DEFAULT_DATABASE_PAGE_LAYOUT, databasePageLayoutFromPage } from "../databaseLayout";
@@ -3762,6 +3769,53 @@ function formConditionValueOptions(property: PropertyDef): Array<{ value: string
   }));
 }
 
+interface FormQuestionSettingDraft {
+  description: string;
+  required: boolean;
+  display: "list" | "dropdown";
+}
+
+const FORM_BUTTON_COLOR_OPTIONS: SelectMenuOption[] = [
+  { value: "blue", label: "Blue", icon: "palette" },
+  { value: "green", label: "Green", icon: "palette" },
+  { value: "yellow", label: "Yellow", icon: "palette" },
+  { value: "orange", label: "Orange", icon: "palette" },
+  { value: "red", label: "Red", icon: "palette" },
+  { value: "purple", label: "Purple", icon: "palette" },
+  { value: "pink", label: "Pink", icon: "palette" },
+  { value: "brown", label: "Brown", icon: "palette" },
+  { value: "gray", label: "Gray", icon: "palette" },
+];
+
+const FORM_BUTTON_PALETTES: Record<string, { background: string; color: string }> = {
+  gray: { background: "var(--color-surface-sunken)", color: "var(--color-text-primary)" },
+  blue: { background: "var(--color-accent-default)", color: "var(--color-text-on-accent)" },
+  green: { background: "var(--color-success-fg)", color: "var(--color-text-on-accent)" },
+  yellow: { background: "var(--color-block-bg-yellow)", color: "var(--color-block-text-yellow)" },
+  orange: { background: "var(--color-block-bg-orange)", color: "var(--color-block-text-orange)" },
+  red: { background: "var(--color-danger-fg)", color: "var(--color-text-on-accent)" },
+  purple: { background: "var(--color-block-bg-purple)", color: "var(--color-block-text-purple)" },
+  pink: { background: "var(--color-block-bg-pink)", color: "var(--color-block-text-pink)" },
+  brown: { background: "var(--color-block-bg-brown)", color: "var(--color-block-text-brown)" },
+};
+
+function defaultFormQuestionSettings(
+  properties: ReadonlyArray<{ name: string; type: string }>,
+  raw: Record<string, { description?: unknown; required?: unknown; display?: unknown }> | undefined,
+): Record<string, FormQuestionSettingDraft> {
+  const result: Record<string, FormQuestionSettingDraft> = {};
+  for (const property of properties) {
+    const entry = raw?.[property.name];
+    const fallbackDisplay = property.type === "multi_select" ? "list" : "dropdown";
+    result[property.name] = {
+      description: typeof entry?.description === "string" ? entry.description : "",
+      required: typeof entry?.required === "boolean" ? entry.required : property.type === "title",
+      display: entry?.display === "list" ? "list" : entry?.display === "dropdown" ? "dropdown" : fallbackDisplay,
+    };
+  }
+  return result;
+}
+
 export function FormView(props: {
   view: ViewDef;
   properties: PropertyDef[];
@@ -3778,7 +3832,12 @@ export function FormView(props: {
   );
   const [submitLabel, setSubmitLabel] = useState(formConfig.submitLabel ?? "Send");
   const [successMessage, setSuccessMessage] = useState(formConfig.successMessage ?? "Response recorded.");
+  const [confirmationTitle, setConfirmationTitle] = useState(formConfig.confirmationTitle ?? "");
+  const [buttonColor, setButtonColor] = useState<FormButtonColor>(formConfig.buttonColor ?? "blue");
   const [description, setDescription] = useState(String((formConfig as { description?: string }).description ?? ""));
+  const [questionSettings, setQuestionSettings] = useState<Record<string, FormQuestionSettingDraft>>(() =>
+    defaultFormQuestionSettings(props.properties, formConfig.fieldSettings),
+  );
   const [isPublic, setIsPublic] = useState(formConfig.public !== false);
   const [logic, setLogic] = useState<FormLogicRule[]>(() =>
     Array.isArray(formConfig.logic) ? (formConfig.logic as FormLogicRule[]) : [],
@@ -3840,7 +3899,10 @@ export function FormView(props: {
     setFields(next.fields ?? props.properties.map((property) => property.name));
     setSubmitLabel(next.submitLabel ?? "Send");
     setSuccessMessage(next.successMessage ?? "Response recorded.");
+    setConfirmationTitle(next.confirmationTitle ?? "");
+    setButtonColor(next.buttonColor ?? "blue");
     setDescription(String((next as { description?: string }).description ?? ""));
+    setQuestionSettings(defaultFormQuestionSettings(props.properties, next.fieldSettings));
     setIsPublic(next.public !== false);
     setLogic(Array.isArray(next.logic) ? (next.logic as FormLogicRule[]) : []);
   }, [props.view.id, props.properties]);
@@ -3849,8 +3911,33 @@ export function FormView(props: {
       const validLogic = logic.filter(
         (rule) => fields.includes(rule.when) && fields.includes(rule.show) && rule.when !== rule.show && rule.equals,
       );
+      const fieldSettings: Record<string, { description?: string; required?: boolean; display?: "list" | "dropdown" }> =
+        {};
+      for (const name of fields) {
+        const property = props.properties.find((item) => item.name === name);
+        const draft = questionSettings[name];
+        if (!property || !draft) continue;
+        const entry: { description?: string; required?: boolean; display?: "list" | "dropdown" } = {};
+        if (draft.description.trim()) entry.description = draft.description.trim();
+        const defaultRequired = property.type === "title";
+        if (draft.required !== defaultRequired) entry.required = draft.required;
+        if (["select", "status"].includes(property.type) && draft.display === "list") entry.display = "list";
+        if (Object.keys(entry).length > 0) fieldSettings[name] = entry;
+      }
       await api.patch(`/api/views/${props.view.id}`, {
-        config: { form: { fields, submitLabel, successMessage, description, public: isPublic, logic: validLogic } },
+        config: {
+          form: {
+            fields,
+            submitLabel,
+            successMessage,
+            confirmationTitle,
+            buttonColor,
+            description,
+            public: isPublic,
+            logic: validLogic,
+            fieldSettings,
+          },
+        },
       });
       notify("Form updated.");
       props.onSaved();
@@ -3902,25 +3989,53 @@ export function FormView(props: {
               onChange={(event) => setDescription(event.target.value)}
             />
           </div>
+          <div className="row" style={{ gap: 12, flexWrap: "wrap", alignItems: "flex-start" }}>
+            <div className="field" style={{ flex: "1 1 240px", marginBottom: 0 }}>
+              <label className="label" htmlFor="form-submit">
+                Button text
+              </label>
+              <input
+                id="form-submit"
+                className="input"
+                maxLength={100}
+                value={submitLabel}
+                disabled={!props.canEdit}
+                onChange={(event) => setSubmitLabel(event.target.value)}
+              />
+            </div>
+            <div className="field" style={{ width: 200, marginBottom: 0 }}>
+              <span className="label">Button color</span>
+              <SelectMenu
+                value={buttonColor}
+                options={FORM_BUTTON_COLOR_OPTIONS}
+                onChange={(value) => setButtonColor(value as FormButtonColor)}
+                ariaLabel="Button color"
+                disabled={!props.canEdit}
+              />
+            </div>
+          </div>
           <div className="field">
-            <label className="label" htmlFor="form-submit">
-              Button text
+            <label className="label" htmlFor="form-confirm-title">
+              Confirmation title
             </label>
             <input
-              id="form-submit"
+              id="form-confirm-title"
               className="input"
-              value={submitLabel}
+              maxLength={120}
+              placeholder={props.view.name}
+              value={confirmationTitle}
               disabled={!props.canEdit}
-              onChange={(event) => setSubmitLabel(event.target.value)}
+              onChange={(event) => setConfirmationTitle(event.target.value)}
             />
           </div>
           <div className="field">
             <label className="label" htmlFor="form-success">
-              Success message
+              Confirmation message
             </label>
             <input
               id="form-success"
               className="input"
+              maxLength={2000}
               value={successMessage}
               disabled={!props.canEdit}
               onChange={(event) => setSuccessMessage(event.target.value)}
@@ -3963,6 +4078,79 @@ export function FormView(props: {
                 </label>
               ))}
           </fieldset>
+          <div className="stack" style={{ marginTop: 12 }} aria-label="Question settings">
+            {writableProperties
+              .filter((property) => fields.includes(property.name))
+              .map((property) => {
+                const draft =
+                  questionSettings[property.name] ?? defaultFormQuestionSettings([property], undefined)[property.name]!;
+                return (
+                  <section
+                    key={property.name}
+                    className="panel form-question-settings"
+                    aria-label={`Question settings for ${property.name}`}
+                  >
+                    <div className="row-between" style={{ gap: 8, marginBottom: 6, flexWrap: "wrap" }}>
+                      <strong>{property.name}</strong>
+                      <label className="checkbox-row" style={{ margin: 0 }}>
+                        <input
+                          type="checkbox"
+                          checked={draft.required}
+                          disabled={!props.canEdit}
+                          onChange={(event) =>
+                            setQuestionSettings((current) => ({
+                              ...current,
+                              [property.name]: { ...draft, required: event.target.checked },
+                            }))
+                          }
+                        />
+                        Required
+                      </label>
+                    </div>
+                    <div className="field" style={{ marginBottom: 0 }}>
+                      <label className="label" htmlFor={`form-question-desc-${property.id}`}>
+                        Description
+                      </label>
+                      <input
+                        id={`form-question-desc-${property.id}`}
+                        className="input input-sm"
+                        aria-label={`Description for ${property.name}`}
+                        maxLength={500}
+                        placeholder="Add helpful context for respondents"
+                        value={draft.description}
+                        disabled={!props.canEdit}
+                        onChange={(event) =>
+                          setQuestionSettings((current) => ({
+                            ...current,
+                            [property.name]: { ...draft, description: event.target.value },
+                          }))
+                        }
+                      />
+                    </div>
+                    {["select", "status"].includes(property.type) ? (
+                      <div className="field" style={{ marginTop: 8, marginBottom: 0, maxWidth: 260 }}>
+                        <span className="label">Show options as</span>
+                        <SelectMenu
+                          value={draft.display}
+                          ariaLabel={`Options display for ${property.name}`}
+                          options={[
+                            { value: "dropdown", label: "Dropdown", icon: "list" },
+                            { value: "list", label: "List", icon: "list" },
+                          ]}
+                          onChange={(value) =>
+                            setQuestionSettings((current) => ({
+                              ...current,
+                              [property.name]: { ...draft, display: value === "list" ? "list" : "dropdown" },
+                            }))
+                          }
+                          disabled={!props.canEdit}
+                        />
+                      </div>
+                    ) : null}
+                  </section>
+                );
+              })}
+          </div>
           <div className="panel" style={{ marginTop: 12 }}>
             <div className="row-between" style={{ gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
               <strong>Conditional logic</strong>
@@ -4063,6 +4251,7 @@ export function FormView(props: {
 
 function publicFormFieldError(field: { type: string; required: boolean }, raw: string): string | null {
   const value = raw.trim();
+  if (field.required && field.type === "checkbox" && value !== "true") return "This field is required.";
   if (field.required && field.type !== "checkbox" && value === "") return "This field is required.";
   if (field.type === "number" && value !== "" && !Number.isFinite(Number(value))) return "Enter a valid number.";
   if (field.type === "url" || field.type === "email" || field.type === "phone")
@@ -4076,11 +4265,15 @@ export function PublicFormEmbed(props: { viewId: string }) {
     description: string;
     submitLabel: string;
     successMessage: string;
+    confirmationTitle?: string;
+    buttonColor?: string;
     logic?: FormLogicRule[];
     fields: Array<{
       name: string;
       type: string;
       required: boolean;
+      description?: string;
+      display?: "list" | "dropdown";
       config: Record<string, unknown>;
     }>;
   } | null>(null);
@@ -4112,7 +4305,7 @@ export function PublicFormEmbed(props: { viewId: string }) {
   if (message)
     return (
       <div className="card form-preview">
-        <h2>{form.title}</h2>
+        <h2>{form.confirmationTitle?.trim() || form.title}</h2>
         <div className="banner banner-success" role="status">
           {message}
         </div>
@@ -4211,6 +4404,11 @@ export function PublicFormEmbed(props: { viewId: string }) {
               {field.name}
               {field.required ? " *" : ""}
             </label>
+            {field.description ? (
+              <p className="small muted form-field-description" style={{ margin: "0 0 6px" }}>
+                {field.description}
+              </p>
+            ) : null}
             {field.type === "checkbox" ? (
               <SelectMenu
                 id={`form-field-${field.name}`}
@@ -4251,6 +4449,32 @@ export function PublicFormEmbed(props: { viewId: string }) {
                       />
                       {option.value}
                     </label>
+                  );
+                })}
+              </div>
+            ) : (field.type === "select" || field.type === "status") && field.display === "list" ? (
+              <div
+                id={`form-field-${field.name}`}
+                className="row"
+                role="group"
+                aria-label={field.name}
+                style={{ gap: 8, flexWrap: "wrap" }}
+              >
+                {normalizeSelectOptions(field.config.options).map((option) => {
+                  const selected = (values[field.name] ?? "") === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      className={`btn btn-sm${selected ? " btn-primary" : ""}`}
+                      aria-pressed={selected}
+                      onClick={() => {
+                        setValues({ ...values, [field.name]: option.value });
+                        clearFieldError(field.name);
+                      }}
+                    >
+                      {option.value}
+                    </button>
                   );
                 })}
               </div>
@@ -4344,7 +4568,17 @@ export function PublicFormEmbed(props: { viewId: string }) {
           </p>
         ) : null}
       </div>
-      <button type="submit" className="btn btn-primary" disabled={submitting}>
+      <button
+        type="submit"
+        className={`btn${(form.buttonColor ?? "blue") === "blue" ? " btn-primary" : ""}`}
+        style={
+          (form.buttonColor ?? "blue") === "blue"
+            ? undefined
+            : (FORM_BUTTON_PALETTES[form.buttonColor ?? "blue"] ?? FORM_BUTTON_PALETTES.blue)
+        }
+        data-button-color={form.buttonColor ?? "blue"}
+        disabled={submitting}
+      >
         {submitting ? <Spinner /> : form.submitLabel}
       </button>
     </form>
