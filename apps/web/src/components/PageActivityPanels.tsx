@@ -24,6 +24,17 @@ export function PageInsightsPanel(props: { pageId: string; onClose: () => void }
       }>;
       createdBy: { name: string | null; at: string };
       lastEditedBy: { name: string | null; at: string };
+      editors: Array<{
+        userId: string;
+        name: string;
+        email: string;
+        avatarColor: string;
+        avatarIcon: string | null;
+        editCount: number;
+        firstEditedAt: string;
+        lastEditedAt: string;
+        isSelf: boolean;
+      }>;
       myShareHistory: boolean;
     };
   } | null>(null);
@@ -212,6 +223,31 @@ export function PageInsightsPanel(props: { pageId: string; onClose: () => void }
                   <strong>{metrics.lastEditedBy.name ?? "Unknown"}</strong> · {formatDate(metrics.lastEditedBy.at)}
                 </span>
               </div>
+            </div>
+            <div className="panel" style={{ marginTop: 8, padding: 0 }}>
+              <div className="small" style={{ padding: "8px 12px 4px", fontWeight: 600 }}>
+                Page editors
+              </div>
+              {metrics.editors.length === 0 ? (
+                <p className="small" style={{ margin: 0, padding: "4px 12px 10px" }}>
+                  No edits recorded yet.
+                </p>
+              ) : (
+                <div role="list" aria-label="Page editors">
+                  {metrics.editors.map((editor) => (
+                    <div key={editor.userId} className="item-row" role="listitem">
+                      <Avatar name={editor.name} color={editor.avatarColor} icon={editor.avatarIcon} size={24} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <strong>{editor.name}</strong>
+                        <div className="small">
+                          {editor.editCount} edit{editor.editCount === 1 ? "" : "s"} · first{" "}
+                          {formatDate(editor.firstEditedAt)} · last {formatDate(editor.lastEditedAt)}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </section>
         </section>

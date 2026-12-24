@@ -239,7 +239,24 @@ export async function snapshotPage(
   return version;
 }
 
+export async function recordPageEditor(
+  db: DbClient,
+  pageId: string,
+  workspaceId: string,
+  userId: string | null,
+): Promise<void> {
+  if (!userId) return;
+  await db.query(
+    `INSERT INTO page_editors (page_id, workspace_id, user_id, edit_count, first_edited_at, last_edited_at)
+     VALUES ($1, $2, $3, 1, now(), now())
+     ON CONFLICT (page_id, user_id) DO UPDATE
+     SET edit_count = page_editors.edit_count + 1, last_edited_at = now()`,
+    [pageId, workspaceId, userId],
+  );
+}
+
 export async function maybeSnapshotPage(db: DbClient, page: PageRow, userId: string | null): Promise<void> {
+  await recordPageEditor(db, page.id, page.workspace_id, userId);
   const latest = await db.query<{ created_at: string | null }>(
     "SELECT max(created_at) AS created_at FROM page_versions WHERE page_id = $1",
     [page.id],

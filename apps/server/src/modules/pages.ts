@@ -37,6 +37,7 @@ import {
   nextPositionInSet,
   normalizeCodeAndEquationText,
   rebuildPageDerivedData,
+  recordPageEditor,
   snapshotPage,
   updateBlockRow,
   validateBlockPayload,
@@ -852,6 +853,24 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       "SELECT share_history FROM page_view_preferences WHERE user_id = $1 AND page_id = $2",
       [auth.userId, pageId],
     );
+    const editorRows = await db.query<{
+      user_id: string;
+      name: string | null;
+      email: string | null;
+      avatar_color: string | null;
+      avatar_icon: string | null;
+      edit_count: number;
+      first_edited_at: string;
+      last_edited_at: string;
+    }>(
+      `SELECT pe.user_id, u.name, u.email, u.avatar_color, u.avatar_icon,
+              pe.edit_count, pe.first_edited_at, pe.last_edited_at
+       FROM page_editors pe LEFT JOIN users u ON u.id = pe.user_id
+       WHERE pe.page_id = $1
+       ORDER BY pe.last_edited_at DESC, u.name ASC
+       LIMIT 50`,
+      [pageId],
+    );
     return {
       updates: dedupedUpdates,
       metrics: {
@@ -867,6 +886,17 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
         })),
         createdBy: { name: pageMeta?.created_by_name ?? null, at: pageMeta?.created_at ?? page.created_at },
         lastEditedBy: { name: pageMeta?.updated_by_name ?? null, at: pageMeta?.updated_at ?? page.updated_at },
+        editors: editorRows.rows.map((row) => ({
+          userId: row.user_id,
+          name: row.name ?? "Unknown user",
+          email: row.email ?? "",
+          avatarColor: row.avatar_color ?? "#6b7280",
+          avatarIcon: row.avatar_icon ?? null,
+          editCount: Number(row.edit_count),
+          firstEditedAt: row.first_edited_at,
+          lastEditedAt: row.last_edited_at,
+          isSelf: row.user_id === auth.userId,
+        })),
         myShareHistory: preference.rows[0]?.share_history ?? true,
       },
     };
@@ -927,6 +957,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       ],
     );
     const page = updated.rows[0]!;
+    await recordPageEditor(db, pageId, page.workspace_id, access.userId);
     if (input.title !== undefined) {
       const linkedRecords = await db.query<{
         id: string;

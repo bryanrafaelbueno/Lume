@@ -39,6 +39,9 @@ test.describe("Notion parity - page updates and metrics", () => {
       await expect(insights.getByText(/1 view\b/)).toBeVisible();
       await expect(insights.getByText("Created by")).toBeVisible();
       await expect(insights.getByText("Last edited by")).toBeVisible();
+      const editorsList = insights.getByRole("list", { name: "Page editors" });
+      await expect(editorsList).toBeVisible();
+      await expect(editorsList.getByText(/1 edit\b/)).toBeVisible();
 
       const shareSwitch = insights.getByRole("switch", { name: "Share my viewing history with page editors" });
       await expect(shareSwitch).toHaveAttribute("aria-checked", "true");
