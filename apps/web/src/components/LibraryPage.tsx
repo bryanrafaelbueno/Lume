@@ -10,7 +10,16 @@ import { SkillsManager } from "./SkillsManager";
 import { EmptyState, ErrorBanner, errorMessage, LoadingBlock, useConfirm, useToast } from "./ui";
 
 type LibraryTab =
-  "all" | "recents" | "favorites" | "teamspaces" | "shared" | "private" | "meetings" | "skills" | "routines";
+  | "all"
+  | "recents"
+  | "favorites"
+  | "teamspaces"
+  | "shared"
+  | "private"
+  | "archived"
+  | "meetings"
+  | "skills"
+  | "routines";
 type LibrarySort = "updated" | "created" | "title" | "viewed";
 
 interface LibraryMeetingNote {
@@ -42,6 +51,7 @@ const LIBRARY_TABS: ReadonlyArray<{ id: LibraryTab; label: string; icon: IconNam
   { id: "teamspaces", label: "Teamspaces", icon: "building" },
   { id: "shared", label: "Shared", icon: "users" },
   { id: "private", label: "Private", icon: "lock" },
+  { id: "archived", label: "Archived", icon: "archive" },
   { id: "meetings", label: "Meeting notes", icon: "video" },
   { id: "skills", label: "Skills", icon: "lightbulb" },
   { id: "routines", label: "Routines", icon: "clock" },
@@ -88,7 +98,7 @@ export function LibraryPage(props: { workspaceId: string; onChanged: () => void 
     setError(null);
     try {
       const [pagesResponse, recentResponse, notesResponse, skillsResponse, routinesResponse] = await Promise.all([
-        api.get<{ pages: PageSummary[] }>(`/api/workspaces/${props.workspaceId}/pages`),
+        api.get<{ pages: PageSummary[] }>(`/api/workspaces/${props.workspaceId}/pages?archived=all`),
         api.get<{ recent: Array<{ id: string; accessedAt?: string }> }>(`/api/workspaces/${props.workspaceId}/recent`),
         api.get<{ meetingNotes: LibraryMeetingNote[] }>(`/api/workspaces/${props.workspaceId}/ai/meeting-notes`),
         api.get<{ skills: Array<{ id: string }> }>(`/api/workspaces/${props.workspaceId}/ai/skills`),
@@ -124,16 +134,19 @@ export function LibraryPage(props: { workspaceId: string; onChanged: () => void 
     });
   }, [pages]);
 
+  const activePages = useMemo(() => pages.filter((page) => !page.isArchived), [pages]);
+  const archivedPages = useMemo(() => pages.filter((page) => page.isArchived), [pages]);
   const tabPages = useMemo(() => {
     if (tab === "meetings" || tab === "skills" || tab === "routines") return [];
-    if (tab === "recents") return pages.filter((page) => recentAt.has(page.id));
-    if (tab === "favorites") return pages.filter((page) => page.isFavorite);
-    if (tab === "teamspaces") return pages.filter((page) => Boolean(page.teamspaceId));
+    if (tab === "archived") return archivedPages;
+    if (tab === "recents") return activePages.filter((page) => recentAt.has(page.id));
+    if (tab === "favorites") return activePages.filter((page) => page.isFavorite);
+    if (tab === "teamspaces") return activePages.filter((page) => Boolean(page.teamspaceId));
     if (tab === "shared")
-      return pages.filter((page) => page.generalAccess === "workspace" || page.generalAccess === "public");
-    if (tab === "private") return pages.filter((page) => !page.generalAccess || page.generalAccess === "private");
-    return pages;
-  }, [pages, recentAt, tab]);
+      return activePages.filter((page) => page.generalAccess === "workspace" || page.generalAccess === "public");
+    if (tab === "private") return activePages.filter((page) => !page.generalAccess || page.generalAccess === "private");
+    return activePages;
+  }, [activePages, archivedPages, recentAt, tab]);
 
   const visiblePages = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -266,15 +279,27 @@ export function LibraryPage(props: { workspaceId: string; onChanged: () => void 
     }
   }
 
+  async function unarchivePage(page: PageSummary) {
+    try {
+      await api.post(`/api/pages/${page.id}/unarchive`, {});
+      await load();
+      props.onChanged();
+      notify("Page unarchived.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
   const currentTabLabel = LIBRARY_TABS.find((item) => item.id === tab)?.label ?? "All";
   const sortValue: LibrarySort = tab === "recents" && sort === "updated" ? "viewed" : sort;
   const tabCounts: Record<LibraryTab, number> = {
-    all: pages.length,
-    recents: pages.filter((page) => recentAt.has(page.id)).length,
-    favorites: pages.filter((page) => page.isFavorite).length,
-    teamspaces: pages.filter((page) => Boolean(page.teamspaceId)).length,
-    shared: pages.filter((page) => page.generalAccess === "workspace" || page.generalAccess === "public").length,
-    private: pages.filter((page) => !page.generalAccess || page.generalAccess === "private").length,
+    all: activePages.length,
+    recents: activePages.filter((page) => recentAt.has(page.id)).length,
+    favorites: activePages.filter((page) => page.isFavorite).length,
+    teamspaces: activePages.filter((page) => Boolean(page.teamspaceId)).length,
+    shared: activePages.filter((page) => page.generalAccess === "workspace" || page.generalAccess === "public").length,
+    private: activePages.filter((page) => !page.generalAccess || page.generalAccess === "private").length,
+    archived: archivedPages.length,
     meetings: meetingNotes.length,
     skills: skillCount,
     routines: routines.length,
@@ -300,7 +325,7 @@ export function LibraryPage(props: { workspaceId: string; onChanged: () => void 
           <Link className="btn btn-sm" to="/app/skills">
             <Icon name="sparkles" size={14} /> Skills
           </Link>
-          <span className="badge badge-muted">{pages.length} page(s)</span>
+          <span className="badge badge-muted">{activePages.length} page(s)</span>
         </div>
       </div>
       <div className="tabs" role="tablist" aria-label="Library sections">
@@ -527,7 +552,9 @@ export function LibraryPage(props: { workspaceId: string; onChanged: () => void 
                         ? "Pages inside teamspaces will appear here."
                         : tab === "shared"
                           ? "Pages shared with the workspace or public will appear here."
-                          : "Create a page from the sidebar to see it here."
+                          : tab === "archived"
+                            ? "Archived pages will appear here. You can unarchive them at any time."
+                            : "Create a page from the sidebar to see it here."
               }
             />
           ) : null}
@@ -559,9 +586,24 @@ export function LibraryPage(props: { workspaceId: string; onChanged: () => void 
                       </div>
                     </div>
                     <div className="row library-row-badges" style={{ gap: 6, flexWrap: "wrap" }}>
+                      {page.isArchived ? (
+                        <span className="badge badge-warning">
+                          <Icon name="archive" size={12} /> Archived
+                        </span>
+                      ) : null}
                       {page.teamspaceId ? <span className="badge badge-muted">Teamspace</span> : null}
                       <span className="badge badge-muted">{accessBadge(page)}</span>
                     </div>
+                    {page.isArchived ? (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        aria-label={`Unarchive ${title}`}
+                        onClick={() => void unarchivePage(page)}
+                      >
+                        Unarchive
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       className="icon-btn library-favorite-btn"

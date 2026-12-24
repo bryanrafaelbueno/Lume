@@ -37,6 +37,10 @@ export interface PageSummary {
   cover?: string | null;
   layout?: Record<string, unknown>;
   isLocked?: boolean;
+  isArchived?: boolean;
+  archivedAt?: string | null;
+  archivedBy?: string | null;
+  archivedByName?: string | null;
   inTrash?: boolean;
   updatedAt?: string;
   createdAt?: string;

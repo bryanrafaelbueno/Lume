@@ -151,6 +151,7 @@ interface PageDetail {
     following: boolean;
     followMode?: "all" | "mentions" | null;
     isFavorite: boolean;
+    archivedByName?: string | null;
   };
   blocks: Block[];
   backlinksCount: number;
@@ -2319,6 +2320,27 @@ export function EditorPage(props: {
     }
   }
 
+  async function archivePage() {
+    try {
+      await api.post(`/api/pages/${props.pageId}/archive`, {});
+      await load();
+      props.onPagesChanged();
+      notify("Page archived.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+  async function unarchivePage() {
+    try {
+      await api.post(`/api/pages/${props.pageId}/unarchive`, {});
+      await load();
+      props.onPagesChanged();
+      notify("Page unarchived.");
+    } catch (caught) {
+      notify(errorMessage(caught), "error");
+    }
+  }
+
   async function loadPageMarkdownForAi(): Promise<string> {
     return api.get<string>(
       `/api/workspaces/${props.workspaceId}/export?pageId=${encodeURIComponent(props.pageId)}&format=markdown`,
@@ -4441,6 +4463,24 @@ export function EditorPage(props: {
           </button>
         </div>
       ) : null}
+      {detail.page.isArchived ? (
+        <div className="banner archived-banner" role="status">
+          <Icon name="archive" size={14} />
+          <span style={{ flex: 1 }}>
+            Archived
+            {detail.page.archivedByName ? ` by ${detail.page.archivedByName}` : ""}
+            {detail.page.archivedAt
+              ? ` on ${formatDate(detail.page.archivedAt, "en-US", { dateStyle: "medium" })}`
+              : ""}
+            .
+          </span>
+          {canEdit ? (
+            <button type="button" className="btn btn-sm" onClick={() => void unarchivePage()}>
+              Unarchive
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {locked ? (
         <div className="banner" role="status">
           <Icon name="lock" size={14} /> {t("editor.locked")} - read-only. Use More actions to unlock.
@@ -4838,6 +4878,20 @@ export function EditorPage(props: {
                 >
                   <Icon name={detail.page.verification?.state === "verified" ? "check-circle" : "shield"} size={14} />{" "}
                   {detail.page.verification?.state === "verified" ? "Verification..." : "Verify page"}
+                </button>
+              ) : null}
+              {canEdit ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    if (detail.page.isArchived) void unarchivePage();
+                    else void archivePage();
+                  }}
+                >
+                  <Icon name="archive" size={14} /> {detail.page.isArchived ? "Unarchive page" : "Archive page"}
                 </button>
               ) : null}
               <button

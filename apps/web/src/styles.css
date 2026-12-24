@@ -581,6 +581,12 @@ p {
   background: var(--color-success-bg);
   color: var(--color-success-fg);
 }
+.archived-banner {
+  border-color: var(--color-warning-border);
+  background: var(--color-warning-bg);
+  color: var(--color-warning-fg);
+  align-items: center;
+}
 
 .empty-state {
   text-align: center;

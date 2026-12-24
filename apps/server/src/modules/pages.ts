@@ -56,6 +56,8 @@ function pageJson(page: PageRow) {
     layout: page.layout ?? {},
     isLocked: page.is_locked,
     isArchived: page.is_archived,
+    archivedAt: page.archived_at ?? null,
+    archivedBy: page.archived_by ?? null,
     inTrash: page.in_trash,
     trashedAt: page.trashed_at,
     position: page.position,
@@ -488,6 +490,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
     const query = z
       .object({
         trashed: z.coerce.boolean().optional(),
+        archived: z.enum(["exclude", "only", "all"]).default("exclude"),
         parentId: z.string().optional(),
         type: z.string().optional(),
       })
@@ -501,6 +504,8 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       const level = map.levels.get(page.id) ?? "none";
       if (level === "none") continue;
       if (query.trashed === true ? !page.in_trash : page.in_trash) continue;
+      if (query.archived === "exclude" && page.is_archived) continue;
+      if (query.archived === "only" && !page.is_archived) continue;
       if (query.parentId && page.parent_id !== query.parentId) continue;
       if (query.type && page.parent_type !== query.type) continue;
       pages.push({ ...pageJson(page), accessLevel: level, isFavorite: favoriteSet.has(page.id) });
@@ -676,9 +681,13 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       "SELECT count(*)::text AS count FROM pages WHERE parent_id = $1 AND parent_type = 'page' AND deleted_at IS NULL AND in_trash = false",
       [pageId],
     );
+    const archivedByRow = page.archived_by
+      ? await db.query<{ name: string }>("SELECT name FROM users WHERE id = $1", [page.archived_by])
+      : { rows: [] as Array<{ name: string }> };
     return {
       page: {
         ...pageJson(page),
+        archivedByName: archivedByRow.rows[0]?.name ?? null,
         accessLevel: access.level,
         isFavorite: favorite,
         following,
@@ -974,6 +983,77 @@ export function registerPageRoutes(app: FastifyInstance, ctx: AppContext): void 
       updatedAt: page.updated_at,
     });
     return { page: { ...pageJson(page), accessLevel: access.level } };
+  });
+
+  app.post("/api/pages/:pageId/archive", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const access = await requireEditUnlocked(db, request, pageId, "trash");
+    if (access.page.in_trash || access.page.deleted_at) {
+      throw errors.validation("Restore the page before archiving");
+    }
+    const subtree = await db.query<{ id: string }>(
+      `WITH RECURSIVE descendants AS (
+         SELECT id FROM pages WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL
+         UNION ALL
+         SELECT p.id FROM pages p
+         JOIN descendants d ON p.parent_id = d.id
+         WHERE p.parent_type = 'page' AND p.workspace_id = $2 AND p.deleted_at IS NULL AND p.in_trash = false
+       )
+       SELECT id FROM descendants`,
+      [pageId, access.workspace.id],
+    );
+    const ids = [...new Set([pageId, ...subtree.rows.map((row) => row.id)])];
+    await db.transaction(async (tx) => {
+      await tx.query(
+        `UPDATE pages
+         SET is_archived = true, archived_at = COALESCE(archived_at, now()),
+             archived_by = COALESCE(archived_by, $2), updated_by = $2, updated_at = now()
+         WHERE workspace_id = $1 AND id = ANY($3::text[]) AND deleted_at IS NULL`,
+        [access.workspace.id, access.userId, ids],
+      );
+      await tx.query(
+        `UPDATE records SET archived_at = COALESCE(archived_at, now()), updated_at = now()
+         WHERE workspace_id = $1 AND page_id = ANY($2::text[]) AND deleted_at IS NULL`,
+        [access.workspace.id, ids],
+      );
+    });
+    await recordAudit(db, {
+      workspaceId: access.workspace.id,
+      actorId: access.userId,
+      action: "page.archived",
+      resourceType: "page",
+      resourceId: pageId,
+      metadata: { pages: ids.length },
+    });
+    realtime.broadcastWorkspace(access.workspace.id, { type: "page.archived", pageId, ids });
+    return { archived: true, pages: ids.length, ids };
+  });
+
+  app.post("/api/pages/:pageId/unarchive", async (request) => {
+    const { pageId } = z.object({ pageId: z.string() }).parse(request.params);
+    const access = await requireEditUnlocked(db, request, pageId, "trash");
+    await db.transaction(async (tx) => {
+      await tx.query(
+        `UPDATE pages SET is_archived = false, archived_at = NULL, archived_by = NULL,
+           updated_by = $2, updated_at = now()
+         WHERE id = $1 AND workspace_id = $3`,
+        [pageId, access.userId, access.workspace.id],
+      );
+      await tx.query(
+        `UPDATE records SET archived_at = NULL, updated_at = now()
+         WHERE workspace_id = $1 AND page_id = $2 AND deleted_at IS NULL`,
+        [access.workspace.id, pageId],
+      );
+    });
+    await recordAudit(db, {
+      workspaceId: access.workspace.id,
+      actorId: access.userId,
+      action: "page.unarchived",
+      resourceType: "page",
+      resourceId: pageId,
+    });
+    realtime.broadcastWorkspace(access.workspace.id, { type: "page.unarchived", pageId });
+    return { archived: false };
   });
 
   app.delete("/api/pages/:pageId", async (request) => {

@@ -2756,6 +2756,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
       .object({
         limit: z.coerce.number().int().min(1).max(100).optional(),
         cursor: z.string().optional(),
+        archived: z.enum(["exclude", "only", "all"]).default("exclude"),
       })
       .parse(request.query);
     const dataSourceId = view.data_source_id ?? (await loadDatabaseBundle(db, database.id)).dataSources[0]?.id;
@@ -2781,6 +2782,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
             } as ViewConfig,
           } as ViewRow,
           limit: 20,
+          archivedMode: query.archived,
         });
         results.push({ widget, result });
       }
@@ -2796,6 +2798,7 @@ export function registerDatabaseRoutes(app: FastifyInstance, ctx: AppContext): v
     const result = await queryView(db, {
       workspaceId: database.workspace_id,
       viewId,
+      archivedMode: query.archived,
       ...(ownerFilter ? { filter: ownerFilter } : {}),
       ...(query.limit !== undefined ? { limit: query.limit } : {}),
       ...(query.cursor ? { cursor: query.cursor } : {}),

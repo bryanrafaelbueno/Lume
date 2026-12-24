@@ -143,6 +143,7 @@ export function registerSearchRoutes(app: FastifyInstance, ctx: AppContext): voi
         scope: z.enum(["workspace", "page", "recent", "favorites"]).default("workspace"),
         pageId: z.string().optional(),
         titleOnly: z.enum(["true", "false"]).optional(),
+        archived: z.enum(["exclude", "only", "all"]).default("exclude"),
         createdBy: z.string().optional(),
         limit: z.coerce.number().int().min(1).max(100).default(20),
         cursor: z.string().optional(),
@@ -217,15 +218,27 @@ export function registerSearchRoutes(app: FastifyInstance, ctx: AppContext): voi
       };
       creatorFiltered = documents.filter((document) => createdByType[document.type]?.has(document.id) === true);
     }
+    const archivedRows = await db.query<{ id: string }>(
+      "SELECT id FROM pages WHERE workspace_id = $1 AND is_archived = true",
+      [wid],
+    );
+    const archivedSet = new Set(archivedRows.rows.map((row) => row.id));
+    const archivedFiltered = creatorFiltered.filter((document) => {
+      const pageId = typeof document.metadata?.pageId === "string" ? document.metadata.pageId : null;
+      const archived = Boolean(pageId && archivedSet.has(pageId));
+      if (query.archived === "exclude") return !archived;
+      if (query.archived === "only") return archived;
+      return true;
+    });
     // Expand "recent"/"favorites" scope to include pages and child records/comments sharing the page id.
     const scopedDocuments =
       query.scope === "recent" || query.scope === "favorites"
-        ? creatorFiltered.filter((document) => {
+        ? archivedFiltered.filter((document) => {
             const pageId = typeof document.metadata?.pageId === "string" ? document.metadata.pageId : null;
             const set = query.scope === "recent" ? recentSet : favoriteSet;
             return pageId !== null && set.has(pageId);
           })
-        : creatorFiltered;
+        : archivedFiltered;
     let result: ReturnType<typeof searchDocuments>;
     try {
       result = searchDocuments(scopedDocuments, {
@@ -276,6 +289,7 @@ export function registerSearchRoutes(app: FastifyInstance, ctx: AppContext): voi
           icon: typeof hit.document.metadata?.icon === "string" ? hit.document.metadata.icon : null,
           verified,
           verificationExpiresAt: verified && pageId ? (verifiedMap.get(pageId) ?? null) : null,
+          archived: Boolean(pageId && archivedSet.has(pageId)),
           score: hit.score,
           snippet: hit.snippet,
         };

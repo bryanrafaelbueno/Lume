@@ -869,6 +869,7 @@ export function DatabasePage(props: {
   const [result, setResult] = useState<QueryResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [queryLoading, setQueryLoading] = useState(false);
+  const [showArchivedRecords, setShowArchivedRecords] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [sortProperty, setSortProperty] = useState("");
@@ -986,7 +987,8 @@ export function DatabasePage(props: {
           errors: {},
         });
       } else {
-        const data = await api.get<QueryResult>(`/api/views/${activeView.id}/query?limit=100`);
+        const archivedParam = showArchivedRecords ? "&archived=only" : "";
+        const data = await api.get<QueryResult>(`/api/views/${activeView.id}/query?limit=100${archivedParam}`);
         setResult(data);
       }
     } catch (caught) {
@@ -994,7 +996,7 @@ export function DatabasePage(props: {
     } finally {
       setQueryLoading(false);
     }
-  }, [activeView]);
+  }, [activeView, showArchivedRecords]);
 
   useEffect(() => {
     void loadView();
@@ -1597,6 +1599,16 @@ export function DatabasePage(props: {
             ) : null}
           </div>
           <div className="db-view-actions">
+            {activeView && activeView.type !== "form" ? (
+              <button
+                type="button"
+                className={`btn btn-sm${showArchivedRecords ? " btn-primary" : ""}`}
+                aria-pressed={showArchivedRecords}
+                onClick={() => setShowArchivedRecords((current) => !current)}
+              >
+                <Icon name="archive" size={14} /> {showArchivedRecords ? "View active pages" : "View archived pages"}
+              </button>
+            ) : null}
             <div className="db-menu-wrapper" ref={viewPanelRef}>
               <button
                 type="button"

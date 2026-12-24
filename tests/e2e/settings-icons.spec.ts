@@ -118,8 +118,8 @@ test.describe("Notion parity - settings icons, grouped navigation and search", (
     await page.goto("/app/library");
     await expect(page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
     const libraryTabs = page.getByRole("tablist", { name: "Library sections" }).getByRole("tab");
-    await expect(libraryTabs).toHaveCount(9);
-    for (let index = 0; index < 9; index += 1) {
+    await expect(libraryTabs).toHaveCount(10);
+    for (let index = 0; index < 10; index += 1) {
       await expect(libraryTabs.nth(index).locator("svg.lume-icon")).toHaveCount(1);
     }
     await page.goto("/app/tasks");

@@ -38,6 +38,7 @@ export function SearchPage(props: { workspaceId: string; currentUserId?: string 
   const [scope, setScope] = useState("workspace");
   const [types, setTypes] = useState("");
   const [titleOnly, setTitleOnly] = useState(false);
+  const [includeArchived, setIncludeArchived] = useState(false);
   const [createdBy, setCreatedBy] = useState("");
   const [selectedPageId, setSelectedPageId] = useState("");
   const [pages, setPages] = useState<PageSummary[]>([]);
@@ -52,6 +53,7 @@ export function SearchPage(props: { workspaceId: string; currentUserId?: string 
       icon: string | null;
       verified?: boolean;
       verificationExpiresAt?: string | null;
+      archived?: boolean;
       score: number;
     }>
   >([]);
@@ -191,6 +193,7 @@ export function SearchPage(props: { workspaceId: string; currentUserId?: string 
         if (types) params.set("types", types);
         if (scope === "page" && selectedPageId) params.set("pageId", selectedPageId);
         if (titleOnly) params.set("titleOnly", "true");
+        if (includeArchived) params.set("archived", "all");
         if (createdBy) params.set("createdBy", createdBy);
         const response = await api.get<{ results: typeof results; total: number }>(
           `/api/workspaces/${props.workspaceId}/search?${params.toString()}`,
@@ -204,7 +207,7 @@ export function SearchPage(props: { workspaceId: string; currentUserId?: string 
       }
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [mode, query, scope, types, titleOnly, createdBy, selectedPageId, props.workspaceId]);
+  }, [mode, query, scope, types, titleOnly, includeArchived, createdBy, selectedPageId, props.workspaceId]);
   useEffect(() => {
     if (mode !== "chats") return;
     let cancelled = false;
@@ -362,6 +365,15 @@ export function SearchPage(props: { workspaceId: string; currentUserId?: string 
               />
               Title only
             </label>
+            <label className="checkbox-row" style={{ margin: 0 }}>
+              <input
+                type="checkbox"
+                aria-label="Include archived"
+                checked={includeArchived}
+                onChange={(event) => setIncludeArchived(event.target.checked)}
+              />
+              Include archived
+            </label>
             <span className="small" style={{ alignSelf: "center" }}>
               {scope === "page" && !selectedPageId
                 ? "Choose a page to search inside."
@@ -518,6 +530,11 @@ export function SearchPage(props: { workspaceId: string; currentUserId?: string 
                     {result.title}
                   </strong>
                   <span className="row" style={{ gap: 6 }}>
+                    {result.archived ? (
+                      <span className="badge badge-warning">
+                        <Icon name="archive" size={12} /> Archived
+                      </span>
+                    ) : null}
                     {result.verified ? (
                       <span
                         className="badge badge-success"

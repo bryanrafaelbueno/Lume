@@ -169,9 +169,18 @@ export async function loadDataSource(
   return { dataSource, database, properties: props.rows };
 }
 
-export async function listRecords(db: DbClient, dataSourceId: string, includeTemplates = false): Promise<RecordRow[]> {
+export type ArchivedRecordsMode = "exclude" | "only" | "all";
+
+export async function listRecords(
+  db: DbClient,
+  dataSourceId: string,
+  includeTemplates = false,
+  archivedMode: ArchivedRecordsMode = "exclude",
+): Promise<RecordRow[]> {
+  const archivedFilter =
+    archivedMode === "only" ? "AND archived_at IS NOT NULL" : archivedMode === "all" ? "" : "AND archived_at IS NULL";
   const result = await db.query<RecordRow>(
-    `SELECT * FROM records WHERE data_source_id = $1 AND deleted_at IS NULL AND archived_at IS NULL
+    `SELECT * FROM records WHERE data_source_id = $1 AND deleted_at IS NULL ${archivedFilter}
      ${includeTemplates ? "" : "AND is_template = false"} ORDER BY position ASC, created_at ASC`,
     [dataSourceId],
   );
@@ -182,6 +191,7 @@ export async function buildDataSourcesMap(
   db: DbClient,
   workspaceId: string,
   databaseId: string,
+  archivedMode: ArchivedRecordsMode = "exclude",
 ): Promise<{
   bundle: DatabaseBundle;
   map: Map<string, DataSourceData>;
@@ -191,7 +201,7 @@ export async function buildDataSourcesMap(
   const map = new Map<string, DataSourceData>();
   const recordsBySource = new Map<string, RecordRow[]>();
   for (const ds of bundle.dataSources) {
-    const records = await listRecords(db, ds.id, false);
+    const records = await listRecords(db, ds.id, false, archivedMode);
     recordsBySource.set(ds.id, records);
     map.set(ds.id, {
       id: ds.id,
@@ -274,7 +284,7 @@ export async function computeSourceRows(
   db: DbClient,
   workspaceId: string,
   dataSourceId: string,
-  options: { now?: Date; timezone?: string } = {},
+  options: { now?: Date; timezone?: string; archivedMode?: ArchivedRecordsMode } = {},
 ): Promise<{
   dataSource: DataSourceRow;
   database: DatabaseRow;
@@ -284,7 +294,7 @@ export async function computeSourceRows(
   errors: Map<string, Array<{ property: string; code: string; message: string }>>;
 }> {
   const { dataSource, database, properties } = await loadDataSource(db, dataSourceId, workspaceId);
-  const built = await buildDataSourcesMap(db, workspaceId, database.id);
+  const built = await buildDataSourcesMap(db, workspaceId, database.id, options.archivedMode ?? "exclude");
   // Relations can point to data sources in other databases of the same workspace.
   // Load those targets transitively so rollups and formulas can read their values.
   const queued = new Set<string>(built.map.keys());
@@ -313,7 +323,7 @@ export async function computeSourceRows(
       "SELECT id, name, type, config, position FROM database_properties WHERE data_source_id = $1 ORDER BY position ASC, created_at ASC",
       [targetSource.id],
     );
-    const targetRecords = await listRecords(db, targetSource.id, false);
+    const targetRecords = await listRecords(db, targetSource.id, false, options.archivedMode ?? "exclude");
     built.recordsBySource.set(targetSource.id, targetRecords);
     built.map.set(targetSource.id, {
       id: targetSource.id,
@@ -353,11 +363,13 @@ export async function queryDataSource(
     cursor?: string | null;
     now?: Date;
     timezone?: string;
+    archivedMode?: ArchivedRecordsMode;
   },
 ): Promise<ComputedViewResult> {
   const source = await computeSourceRows(db, input.workspaceId, input.dataSourceId, {
     ...(input.now ? { now: input.now } : {}),
     ...(input.timezone ? { timezone: input.timezone } : {}),
+    ...(input.archivedMode ? { archivedMode: input.archivedMode } : {}),
   });
   const properties = source.properties as PropertyDefinition[];
   const viewConfig: ViewConfig = input.view?.config ?? ({ type: "table" } as ViewConfig);
@@ -478,6 +490,7 @@ export async function queryView(
     cursor?: string | null;
     now?: Date;
     timezone?: string;
+    archivedMode?: ArchivedRecordsMode;
   },
 ): Promise<{ view: ViewRow; dataSourceId: string; result: ComputedViewResult }> {
   const viewResult = await db.query<ViewRow>("SELECT * FROM views WHERE id = $1 AND workspace_id = $2", [
@@ -499,6 +512,7 @@ export async function queryView(
     ...(input.cursor !== undefined ? { cursor: input.cursor } : {}),
     ...(input.now ? { now: input.now } : {}),
     ...(input.timezone ? { timezone: input.timezone } : {}),
+    ...(input.archivedMode ? { archivedMode: input.archivedMode } : {}),
   });
   return { view, dataSourceId, result };
 }

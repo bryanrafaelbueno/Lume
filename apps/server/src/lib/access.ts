@@ -70,6 +70,7 @@ export interface PageRow {
   verification_expires_at?: string | null;
   verified_by?: string | null;
   verification_expiry_notified_at?: string | null;
+  archived_by?: string | null;
 }
 
 export interface AccessResult {
