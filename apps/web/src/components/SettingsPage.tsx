@@ -2674,7 +2674,8 @@ function ImportExportTab(props: { workspaceId: string; onChanged: () => void }) 
           Export workspace
         </IconHeading>
         <p className="small" style={{ marginBottom: 10 }}>
-          Full export requires the owner role. Includes pages in Markdown, databases in CSV, and portable JSON.
+          Full export requires the owner role. Includes pages in Markdown, databases in CSV, and portable JSON. PDF
+          exports include subpages and embedded images.
         </p>
         <div className="row">
           {(["json", "zip", "html", "markdown", "pdf"] as const).map((item) => (

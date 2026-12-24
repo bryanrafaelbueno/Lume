@@ -17,6 +17,7 @@ import type { FastifyInstance } from "fastify";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { z } from "zod";
 import type { AppContext } from "../context";
+import type { DbClient } from "../db/client";
 import {
   assertPageUnlocked,
   assertWorkspaceAction,
@@ -29,6 +30,7 @@ import { requireAuth } from "../lib/auth";
 import { errors } from "../lib/errors";
 import { publishEvent, recordAudit, upsertSearchDocument } from "../lib/events";
 import { newId, slugify } from "../lib/ids";
+import { createStoragePort, type StoragePort } from "../lib/storage";
 import {
   calendarAccountsForUser,
   ensureDefaultCalendars,
@@ -65,7 +67,7 @@ import {
   snapshotPage,
   validateBlockPayload,
 } from "../services/pageService";
-import { generatePdf } from "../services/pdf";
+import { generatePdf, type PdfBlock, type PdfImageInput } from "../services/pdf";
 import { createDatabaseInternal, createRecordInternal } from "./databases";
 
 function blocksAsParsed(rows: readonly BlockRow[]): ParsedBlock[] {
@@ -100,6 +102,183 @@ function portablePage(
 
 export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, config } = ctx;
+  const storage = createStoragePort(config, db);
+  type PdfPageInfo = {
+    id: string;
+    title: string;
+    parent_id: string | null;
+    parent_type: string;
+    archived_at?: string | null;
+    in_trash?: boolean;
+  };
+
+  type PdfAssetCache = Map<string, PdfImageInput | null>;
+
+  async function pdfImageForFile(
+    db: DbClient,
+    storage: StoragePort,
+    workspaceId: string,
+    fileId: string,
+    cache: PdfAssetCache,
+  ): Promise<PdfImageInput | null> {
+    if (cache.has(fileId)) return cache.get(fileId) ?? null;
+    const row = await db.query<{
+      mime_type: string;
+      storage_key: string;
+      status: string;
+      size_bytes: string | number;
+    }>(
+      "SELECT mime_type, storage_key, status, size_bytes FROM files WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL",
+      [fileId, workspaceId],
+    );
+    const file = row.rows[0];
+    const mime = file?.mime_type.toLowerCase() ?? "";
+    if (
+      !file ||
+      file.status !== "uploaded" ||
+      !["image/png", "image/jpeg", "image/jpg"].includes(mime) ||
+      Number(file.size_bytes) > 8 * 1024 * 1024
+    ) {
+      cache.set(fileId, null);
+      return null;
+    }
+    try {
+      const data = await storage.get(file.storage_key);
+      const input: PdfImageInput = { key: fileId, mimeType: mime, data };
+      cache.set(fileId, input);
+      return input;
+    } catch {
+      cache.set(fileId, null);
+      return null;
+    }
+  }
+
+  async function pdfBlocksForPage(
+    db: DbClient,
+    storage: StoragePort,
+    workspaceId: string,
+    page: { id: string; title: string },
+    depth: number,
+    cache: PdfAssetCache,
+  ): Promise<PdfBlock[]> {
+    const blocks: PdfBlock[] = [];
+    blocks.push({
+      type: "text",
+      text: page.title || "Untitled",
+      style: depth === 0 ? "title" : depth === 1 ? "heading" : "subheading",
+    });
+    if (depth > 0) blocks.push({ type: "spacer", height: 6 });
+    const rows = await listBlocksFlat(db, page.id);
+    for (const row of rows) {
+      const content = row.content ?? {};
+      if (row.type === "image") {
+        const caption = typeof content.caption === "string" ? content.caption.trim() : "";
+        const fileId = typeof content.fileId === "string" ? content.fileId : "";
+        if (fileId) {
+          const image = await pdfImageForFile(db, storage, workspaceId, fileId, cache);
+          if (image) {
+            blocks.push({ type: "image", image, ...(caption ? { caption } : {}) });
+            continue;
+          }
+          blocks.push({
+            type: "text",
+            text: caption ? `[Image unavailable: ${caption}]` : "[Image unavailable]",
+            style: "muted",
+          });
+          continue;
+        }
+        blocks.push({ type: "text", text: caption ? `[Image: ${caption}]` : "[Image]", style: "muted" });
+        continue;
+      }
+      if (["file", "audio", "video", "pdf"].includes(row.type)) {
+        const name =
+          (typeof content.caption === "string" && content.caption.trim()) ||
+          (typeof content.name === "string" && content.name.trim()) ||
+          "";
+        const label =
+          row.type === "pdf" ? "PDF" : row.type === "audio" ? "Audio" : row.type === "video" ? "Video" : "File";
+        blocks.push({ type: "text", text: name ? `[${label}: ${name}]` : `[${label}]`, style: "caption" });
+        continue;
+      }
+      if (row.type === "divider") {
+        blocks.push({ type: "text", text: "----------------------------------------", style: "muted" });
+        continue;
+      }
+      let text =
+        (row.rich_text ?? []).map((span) => span.text).join("") || String(content.code ?? content.expression ?? "");
+      if (!text.trim()) continue;
+      if (row.type === "bulleted_list_item") text = `- ${text}`;
+      else if (row.type === "numbered_list_item") text = `1. ${text}`;
+      else if (row.type === "to_do") text = `${content.checked === true ? "[x]" : "[ ]"} ${text}`;
+      else if (row.type === "quote") text = `"${text}"`;
+      const style =
+        row.type === "heading_1" || row.type === "heading_2" || row.type === "heading_3" ? "subheading" : "body";
+      blocks.push({ type: "text", text, style });
+    }
+    return blocks;
+  }
+
+  async function pdfSubtreeBlocks(
+    db: DbClient,
+    storage: StoragePort,
+    workspaceId: string,
+    root: { id: string; title: string },
+    pages: readonly PdfPageInfo[],
+    cache: PdfAssetCache,
+    includeSubpages: boolean,
+  ): Promise<PdfBlock[]> {
+    const blocks = await pdfBlocksForPage(db, storage, workspaceId, root, 0, cache);
+    if (!includeSubpages) return blocks;
+    const children = new Map<string, PdfPageInfo[]>();
+    for (const page of pages) {
+      if (page.parent_type !== "page" || !page.parent_id) continue;
+      children.set(page.parent_id, [...(children.get(page.parent_id) ?? []), page]);
+    }
+    const visited = new Set<string>([root.id]);
+    const walk = async (parentId: string, depth: number): Promise<void> => {
+      for (const child of children.get(parentId) ?? []) {
+        if (visited.has(child.id)) continue;
+        visited.add(child.id);
+        if (child.in_trash || child.archived_at) continue;
+        blocks.push({ type: "spacer", height: 14 });
+        blocks.push(...(await pdfBlocksForPage(db, storage, workspaceId, child, depth, cache)));
+        await walk(child.id, depth + 1);
+      }
+    };
+    await walk(root.id, 1);
+    return blocks;
+  }
+
+  async function workspacePdfBlocks(
+    db: DbClient,
+    storage: StoragePort,
+    workspaceId: string,
+    pages: readonly PdfPageInfo[],
+    cache: PdfAssetCache,
+  ): Promise<PdfBlock[]> {
+    const active = pages.filter((page) => !page.in_trash && !page.archived_at);
+    const activeIds = new Set(active.map((page) => page.id));
+    const children = new Map<string, PdfPageInfo[]>();
+    const roots: PdfPageInfo[] = [];
+    for (const page of active) {
+      if (page.parent_type === "page" && page.parent_id && activeIds.has(page.parent_id)) {
+        children.set(page.parent_id, [...(children.get(page.parent_id) ?? []), page]);
+      } else {
+        roots.push(page);
+      }
+    }
+    const blocks: PdfBlock[] = [];
+    const visited = new Set<string>();
+    const walk = async (page: PdfPageInfo, depth: number): Promise<void> => {
+      if (visited.has(page.id)) return;
+      visited.add(page.id);
+      if (blocks.length > 0) blocks.push({ type: "spacer", height: 16 });
+      blocks.push(...(await pdfBlocksForPage(db, storage, workspaceId, page, depth, cache)));
+      for (const child of children.get(page.id) ?? []) await walk(child, depth + 1);
+    };
+    for (const root of roots) await walk(root, 0);
+    return blocks;
+  }
 
   // -------------------------------------------------------------------------
   // Templates & Marketplace (FUN-098, FUN-042)
@@ -1147,6 +1326,12 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
         pageId: z.string().optional(),
         databaseId: z.string().optional(),
         dataSourceId: z.string().optional(),
+        includeSubpages: z
+          .preprocess(
+            (value) => (typeof value === "string" ? !["false", "0", "no"].includes(value.toLowerCase()) : value),
+            z.boolean(),
+          )
+          .optional(),
       })
       .parse(request.query);
 
@@ -1199,13 +1384,18 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
         return reply.send(renderHtmlDocument(page.title, blocksToHtml(blocks)));
       }
       if (query.format === "pdf") {
-        const lines = rows.flatMap((row) => {
-          const text =
-            (row.rich_text ?? []).map((span) => span.text).join("") ||
-            String(row.content.code ?? row.content.expression ?? "");
-          return text ? [text] : [];
-        });
-        const pdf = generatePdf({ title: page.title || "Untitled", lines });
+        const accessMap = await buildWorkspaceAccessMap(db, { workspaceId: wid, auth });
+        const cache: PdfAssetCache = new Map();
+        const pdfBlocks = await pdfSubtreeBlocks(
+          db,
+          storage,
+          wid,
+          { id: page.id, title: page.title || "Untitled" },
+          accessMap.pages,
+          cache,
+          query.includeSubpages !== false,
+        );
+        const pdf = generatePdf({ title: page.title || "Untitled", blocks: pdfBlocks });
         reply.header("content-type", "application/pdf");
         reply.header("content-disposition", `attachment; filename="${slugify(page.title || "page")}.pdf"`);
         return reply.send(pdf);
@@ -1354,18 +1544,14 @@ export function registerProductivityRoutes(app: FastifyInstance, ctx: AppContext
       return reply.send(markdown);
     }
     if (query.format === "pdf") {
-      const lines = portablePages
-        .flatMap((page) => [
-          page.title,
-          ...page.blocks.map(
-            (block) =>
-              (block.richText ?? []).map((span) => span.text).join("") ||
-              String(block.content.code ?? block.content.expression ?? ""),
-          ),
-        ])
-        .filter(Boolean);
-      const pdf = generatePdf({ title: workspace.name, lines });
+      const cache: PdfAssetCache = new Map();
+      const pdfPages = map.pages.filter(
+        (page) => !page.in_trash && !page.archived_at && (map.levels.get(page.id) ?? "none") !== "none",
+      );
+      const pdfBlocks = await workspacePdfBlocks(db, storage, wid, pdfPages, cache);
+      const pdf = generatePdf({ title: workspace.name, blocks: pdfBlocks });
       reply.header("content-type", "application/pdf");
+      reply.header("content-disposition", `attachment; filename="${slugify(workspace.name)}-export.pdf"`);
       return reply.send(pdf);
     }
     throw errors.validation("Invalid export format for the requested scope");
